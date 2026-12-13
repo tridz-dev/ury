@@ -343,7 +343,9 @@ def validate_invoice(doc, method):
         return
     remove_items = frappe.db.get_value("POS Profile", doc.pos_profile, "remove_items")
     
-    if doc.invoice_printed == 1 and remove_items == 0:
+    # A credit note copies invoice_printed from the bill it returns but has no row of its own (and returns fewer items by definition):
+    # reloading "POS Invoice <its name>" raised DoesNotExistError on every return of a printed bill.
+    if doc.invoice_printed == 1 and remove_items == 0 and not doc.is_return and not doc.is_new():
         # Get the original items from db
         original_doc = frappe.get_doc("POS Invoice", doc.name)
         
