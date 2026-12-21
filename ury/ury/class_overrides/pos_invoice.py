@@ -115,6 +115,13 @@ def set_packed_item_warehouses(doc):
 
 
 class CustomPOSInvoice(POSInvoice):
+	def validate_full_payment(self):
+		# cancel_order() submits an unpaid draft only to cancel it straight away;
+		# the full-payment rule is for settling an order, not for voiding one.
+		if self.flags.ury_cancel_order:
+			return
+		return super().validate_full_payment()
+
 	def validate_pos_opening_entry(self):
 		# POS Profile "Validate Outdated POS Opening Entry" off: allow orders on an
 		# opening entry started on an earlier date (e.g. sessions running past midnight).
