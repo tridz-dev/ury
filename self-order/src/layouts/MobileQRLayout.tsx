@@ -289,8 +289,8 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
               cartTotal={cartTotal}
               submitting={submitting}
               error={orderError}
-              areas={context?.delivery_areas}
-              defaultDialCode={context?.default_dial_code}
+              areas={context?.portal?.delivery_areas}
+              defaultDialCode={context?.portal?.default_dial_code}
               onSubmit={(fields) => {
                 submitCart(fields).then((success) => {
                   if (success) goToStatusPage()

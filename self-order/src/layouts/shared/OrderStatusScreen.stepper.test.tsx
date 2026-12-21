@@ -38,7 +38,7 @@ describe('OrderStatusScreen stepper', () => {
     const onNewOrder = vi.fn()
     const order = {
       invoice: 'POS-1', items: [{ item_code: 'T', item_name: 'Tea', qty: 1, comment: null, rate: 10, amount: 10 }],
-      grand_total: 15, billed: false, delivery_fee: 5,
+      grand_total: 15, billed: false, charges_total: 5,
     }
     render(<OrderStatusScreen {...base} tracking={{ stage: 'received' }} order={order} onNewOrder={onNewOrder} />)
     expect(screen.getByText('Delivery fee').nextSibling).toHaveTextContent('5')
