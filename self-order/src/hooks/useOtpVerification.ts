@@ -50,6 +50,16 @@ export function useOtpVerification(
 
   const secondsLeft = Math.max(0, Math.ceil((resendAt - now) / 1000))
 
+  // The session is not known on the first render of a full page load (the status page): pick up the
+  // stored verification once it is, so the account entry points survive the load.
+  useEffect(() => {
+    if (!enabled || !session) return
+    const stored = getVerified(session)
+    if (!stored) return
+    setVerifiedState((prev) => prev ?? stored)
+    setStatus((s) => (s === 'idle' ? 'verified' : s))
+  }, [enabled, session])
+
   // Tick only while a countdown is running.
   useEffect(() => {
     if (resendAt <= Date.now()) return

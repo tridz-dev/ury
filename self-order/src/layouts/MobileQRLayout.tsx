@@ -13,6 +13,10 @@ import CheckoutScreen from './shared/CheckoutScreen'
 import OrderStatusScreen from './shared/OrderStatusScreen'
 import ModeSelector from './shared/ModeSelector'
 import PortalCheckoutScreen from './shared/PortalCheckoutScreen'
+import AccountGate from './shared/AccountGate'
+import MyOrdersScreen from './shared/MyOrdersScreen'
+import SavedAddressesScreen from './shared/SavedAddressesScreen'
+import { buildReorder } from '../lib/reorder'
 
 interface LayoutProps {
   initialContext?: OrderingContext
@@ -52,6 +56,7 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
     goToMenu,
     goToDetail,
     goToCart,
+    fillCart,
     goToCheckout,
     goToStatus,
   } = useOrderingSession(initialContext)
@@ -67,6 +72,13 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
     if (orderError?.kind === 'verification') verification.expire()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [orderError])
+
+  // Account screens (portal only, and only when the server named the endpoints).
+  const [accountView, setAccountView] = useState<'orders' | 'addresses' | null>(null)
+  const accountOtp = isPortal && context?.portal?.otp?.enabled && context.portal.otp.account ? context.portal.otp : undefined
+  const verifiedNow = accountOtp && verification.status === 'verified' ? verification.verified : null
+  const openOrders = accountOtp?.account?.orders ? () => setAccountView('orders') : undefined
+  const openAddresses = accountOtp?.account?.addresses ? () => setAccountView('addresses') : undefined
 
   // Local state for category and search filters
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null)
@@ -142,6 +154,44 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
       <div className="flex min-h-screen items-center justify-center p-6 text-center text-destructive">
         {error}
       </div>
+    )
+  }
+
+  if (accountView && accountOtp) {
+    return (
+      <AccountGate
+        title={accountView === 'orders' ? 'My orders' : 'Saved addresses'}
+        onBack={() => setAccountView(null)}
+        verification={verification}
+        defaultDialCode={context?.portal?.default_dial_code}
+      >
+        {(v) =>
+          accountView === 'orders' ? (
+            <MyOrdersScreen
+              otp={accountOtp}
+              verified={v}
+              currency={context?.portal?.currency}
+              onExpired={verification.expire}
+              onReorder={(payload) => {
+                const result = buildReorder(payload, menu)
+                if (result.added > 0) fillCart(result.cart)
+                return result
+              }}
+              onViewCart={() => {
+                setAccountView(null)
+                goToCart()
+              }}
+            />
+          ) : (
+            <SavedAddressesScreen
+              otp={accountOtp}
+              verified={v}
+              areas={context?.portal?.delivery_areas}
+              onExpired={verification.expire}
+            />
+          )
+        }
+      </AccountGate>
     )
   }
 
@@ -307,6 +357,9 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
               quote={{ delivery_fee: context?.portal?.delivery_fee, min_total: context?.portal?.min_total }}
               currency={context?.portal?.currency}
               verification={verification}
+              accountOtp={accountOtp}
+              onMyOrders={openOrders}
+              onSavedAddresses={openAddresses}
               onSubmit={(fields) => {
                 submitCart(fields).then((success) => {
                   if (success) goToStatusPage()
@@ -364,6 +417,8 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
           onNewOrder={startNewOrder}
           currency={context?.portal?.currency}
           orderType={context?.order_type}
+          onMyOrders={verifiedNow ? openOrders : undefined}
+          onSavedAddresses={verifiedNow ? openAddresses : undefined}
         />
       )
     }

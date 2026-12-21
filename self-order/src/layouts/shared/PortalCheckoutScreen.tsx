@@ -7,6 +7,8 @@ import type { OrderError } from '../../lib/orderErrors'
 import { toE164 } from '../../lib/phone'
 import type { VerificationController } from '../../hooks/useOtpVerification'
 import PhoneVerification from './PhoneVerification'
+import SavedAddressPicker from './SavedAddressPicker'
+import type { PortalOtp } from '../../lib/api'
 
 export interface PortalCheckoutScreenProps {
   orderType: WebOrderType
@@ -30,6 +32,10 @@ export interface PortalCheckoutScreenProps {
   quote?: { delivery_fee?: number | null; min_total?: number | null } | null
   /** Optional phone verification (portal OTP). Absent or disabled: the step is not shown. */
   verification?: VerificationController
+  /** Account endpoints (from the portal context); with a verified phone they offer saved addresses and the account screens. */
+  accountOtp?: PortalOtp
+  onMyOrders?: () => void
+  onSavedAddresses?: () => void
   onSubmit: (fields: CheckoutFields) => void
 }
 
@@ -76,6 +82,9 @@ function PortalCheckoutScreen({
   quote,
   currency,
   verification,
+  accountOtp,
+  onMyOrders,
+  onSavedAddresses,
   onSubmit,
 }: PortalCheckoutScreenProps) {
   const isDelivery = orderType === 'Delivery'
@@ -87,6 +96,10 @@ function PortalCheckoutScreen({
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({})
   const [loyalty, setLoyalty] = useState(true)
   const hasAreas = isDelivery && !!areas && areas.length > 0
+  const verifiedPhone = verification?.enabled ? verification.verified?.phone ?? null : null
+  const verifiedToken = verifiedPhone ? verification?.tokenFor(verifiedPhone) ?? null : null
+  const verifiedNow = verifiedPhone && verifiedToken ? { phone: verifiedPhone, token: verifiedToken } : null
+  const accountOn = !!verifiedNow && !!accountOtp?.account
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault()
@@ -184,6 +197,19 @@ function PortalCheckoutScreen({
         )}
         {isDelivery && (
           <>
+            {accountOn && verifiedNow && accountOtp?.account?.addresses && (
+              <SavedAddressPicker
+                otp={accountOtp}
+                phone={verifiedNow.phone}
+                token={verifiedNow.token}
+                fillDefault={!address.trim()}
+                onPick={(a) => {
+                  setAddress(a.address)
+                  setArea(hasAreas && a.area && areas!.some((x) => x.name === a.area) ? a.area : '')
+                }}
+                onExpired={() => verification?.expire()}
+              />
+            )}
             {hasAreas && (
               <Field id="co-area" label="Area" error={fieldErrors.area}>
                 <select
@@ -216,6 +242,21 @@ function PortalCheckoutScreen({
           </>
         )}
       </section>
+
+      {accountOn && (onMyOrders || onSavedAddresses) && (
+        <nav aria-label="Your account" className="flex flex-wrap gap-2" data-testid="account-links">
+          {onMyOrders && accountOtp?.account?.orders && (
+            <button type="button" className="rounded-md border px-3 py-2 text-sm font-medium" onClick={onMyOrders}>
+              My orders
+            </button>
+          )}
+          {onSavedAddresses && accountOtp?.account?.addresses && (
+            <button type="button" className="rounded-md border px-3 py-2 text-sm font-medium" onClick={onSavedAddresses}>
+              Saved addresses
+            </button>
+          )}
+        </nav>
+      )}
 
       <label className="flex items-center gap-2 rounded-lg border p-3 text-sm">
         <input

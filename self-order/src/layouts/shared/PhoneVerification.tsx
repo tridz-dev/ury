@@ -16,13 +16,16 @@ interface Props {
   controller: VerificationController
   /** The phone as typed, normalised to E.164, or null while it is not a valid number. */
   phone: string | null
+  /** `account` words the step for viewing orders and addresses instead of earning points. */
+  purpose?: 'order' | 'account'
 }
 
 /**
  * Optional "Verify phone to earn points" step under the phone field. Logical
  * (start/end) spacing and wrapping rows keep it intact in RTL and at 375px.
  */
-function PhoneVerification({ controller: c, phone }: Props) {
+function PhoneVerification({ controller: c, phone, purpose = 'order' }: Props) {
+  const account = purpose === 'account'
   const [code, setCode] = useState('')
   const matches = !!phone && c.verified?.phone === phone
 
@@ -58,7 +61,11 @@ function PhoneVerification({ controller: c, phone }: Props) {
       {!inCode && (
         <>
           <p className="text-muted-foreground">
-            {c.required ? 'Verify your phone to place this order.' : 'Optional: verify your phone to earn points on this order.'}
+            {account
+              ? 'Verify your phone to continue.'
+              : c.required
+                ? 'Verify your phone to place this order.'
+                : 'Optional: verify your phone to earn points on this order.'}
           </p>
           <button
             type="button"
@@ -72,7 +79,9 @@ function PhoneVerification({ controller: c, phone }: Props) {
                 ? `Try again in ${c.secondsLeft}s`
                 : c.status === 'locked'
                   ? 'Request a new code'
-                  : 'Verify phone to earn points'}
+                  : account
+                    ? 'Send me a code'
+                    : 'Verify phone to earn points'}
           </button>
           {!phone && <p className="text-xs text-muted-foreground">Enter a valid phone number first.</p>}
         </>

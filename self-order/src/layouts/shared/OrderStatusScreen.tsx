@@ -21,6 +21,9 @@ interface OrderStatusScreenProps {
   /** Portal only: currency code to show next to amounts, and the order type label. */
   currency?: string | null
   orderType?: string | null
+  /** Portal with a verified phone: entry points to the account screens. */
+  onMyOrders?: () => void
+  onSavedAddresses?: () => void
 }
 
 /**
@@ -39,6 +42,8 @@ function OrderStatusScreen({
   onNewOrder,
   currency,
   orderType,
+  onMyOrders,
+  onSavedAddresses,
 }: OrderStatusScreenProps) {
   const openRequests = status?.open_requests ?? []
   const currentIndex = tracking?.stage ? ORDER_STAGES.indexOf(tracking.stage) : -1
@@ -176,6 +181,16 @@ function OrderStatusScreen({
             className="w-full rounded-md bg-primary py-3 font-medium text-primary-foreground"
           >
             Add more items
+          </button>
+        )}
+        {onMyOrders && (
+          <button onClick={onMyOrders} className="w-full rounded-md border py-3 font-medium">
+            My orders
+          </button>
+        )}
+        {onSavedAddresses && (
+          <button onClick={onSavedAddresses} className="w-full rounded-md border py-3 font-medium">
+            Saved addresses
           </button>
         )}
         {onNewOrder && (

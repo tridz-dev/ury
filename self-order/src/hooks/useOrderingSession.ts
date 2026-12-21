@@ -244,6 +244,11 @@ export function useOrderingSession(initialContext?: OrderingContext) {
     setScreen('detail')
   }
 
+  /** Replace the cart with these entries (reorder from the account screens). */
+  function fillCart(entries: Cart) {
+    setCart(entries)
+  }
+
   function goToCart() {
     setScreen('cart')
   }
@@ -459,6 +464,7 @@ export function useOrderingSession(initialContext?: OrderingContext) {
     goToMenu,
     goToDetail,
     goToCart,
+    fillCart,
     goToCheckout,
     goToStatus,
   }

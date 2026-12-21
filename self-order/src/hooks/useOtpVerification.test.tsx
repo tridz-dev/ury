@@ -6,7 +6,7 @@ vi.mock('../lib/otp', async (orig) => ({ ...(await orig<typeof import('../lib/ot
 vi.mock('@ury/core', () => ({ call: {}, parseFrappeError: (e: unknown) => (e as Error)?.message ?? '' }))
 
 import { useOtpVerification } from './useOtpVerification'
-import { clearVerified, getVerified } from '../lib/otpSession'
+import { clearVerified, getVerified, setVerified as setVerifiedForTest } from '../lib/otpSession'
 
 const PHONE = '+971550000001'
 const cfg = { enabled: true, request: 'r', verify: 'v', max_attempts: 3, resend_seconds: 30 }
@@ -23,6 +23,19 @@ describe('useOtpVerification', () => {
     otpApi.requestOtp.mockResolvedValue({ challenge: 'C1', resend_in: 30 })
   })
   afterEach(() => vi.useRealTimers())
+
+  it('restores a stored verification when the session arrives after the first render (full page load)', () => {
+    const t = tok(Math.floor(Date.now() / 1000) + 1800)
+    sessionStorage.clear()
+    setVerifiedForTest('S9', { token: t, phone: PHONE })
+    const { result, rerender } = renderHook(({ s }: { s: string | null }) => useOtpVerification(s, cfg, 'Branch'), {
+      initialProps: { s: null as string | null },
+    })
+    expect(result.current.verified).toBeNull()
+    rerender({ s: 'S9' })
+    expect(result.current.status).toBe('verified')
+    expect(result.current.tokenFor(PHONE)).toBe(t)
+  })
 
   it('is off without the flag', () => {
     const { result } = renderHook(() => useOtpVerification('S', undefined, null))

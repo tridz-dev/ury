@@ -38,3 +38,7 @@ export const deleteAddress = <T = unknown>(otp: PortalOtp, phone: string, otpTok
 /** Cancel one of the verified phone's own orders through the account endpoint. */
 export const cancelMyOrder = <T = unknown>(otp: PortalOtp, phone: string, otpToken: string, order: string) =>
   run<T>(otp, 'cancel', { phone, otp_token: otpToken, order })
+
+/** A cart for ordering the same again: still-available lines and the names that are not. */
+export const reorderPayload = <T = unknown>(otp: PortalOtp, phone: string, otpToken: string, order: string) =>
+  run<T>(otp, 'reorder', { phone, otp_token: otpToken, order })
