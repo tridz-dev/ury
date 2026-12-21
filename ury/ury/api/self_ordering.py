@@ -389,6 +389,35 @@ def _resolve_hook_failed():
     frappe.throw(_("Ordering is currently unavailable"), frappe.ValidationError)
 
 
+EXTRAS_HOOK = "self_ordering_context_extras"
+
+
+def _context_extras(session, profile):
+    """Ask the registered `self_ordering_context_extras` hook (the last one
+    registered wins) for extra, customer-safe context for a portal (Web)
+    session. It is called as `extras(session, profile)` and returns a dict
+    (or None for nothing). The dict is JSON-serialised as given into the
+    `portal` key of the ordering context. Without a hook nothing is added.
+    A failing hook is logged and the customer only sees that ordering is
+    unavailable."""
+    hooks = frappe.get_hooks(EXTRAS_HOOK)
+    if not hooks:
+        return None
+    try:
+        with _elevated():
+            extras = frappe.get_attr(hooks[-1])(session, profile)
+        if extras is None:
+            return None
+        if not isinstance(extras, dict):
+            raise TypeError("context extras hook must return a dict or None")
+        frappe.as_json(extras)
+        return extras or None
+    except (frappe.ValidationError, frappe.PermissionError):
+        raise
+    except Exception:
+        _resolve_hook_failed()
+
+
 def _apply_charges(invoice, charges):
     """Add each charge to the invoice's taxes as an Actual row, replacing the
     row of the same account head from an earlier order."""
@@ -517,11 +546,12 @@ def _resolve_session(session_token):
 # Bootstrap
 # ---------------------------------------------------------------------------
 
-def _ordering_context_response(raw_session_token, source, profile, table, layout, order_type=None):
+def _ordering_context_response(raw_session_token, source, profile, table, layout, order_type=None, portal=None):
     """Shared response shape for every bootstrap-style entry point
     (get_ordering_context, assign_device_table) — never raw branch/table
-    names the client didn't already have a right to see."""
-    return {
+    names the client didn't already have a right to see. `portal` is what the
+    context extras hook returned for a Web session; it is added as given."""
+    response = {
         "session": raw_session_token,
         "source": source,
         "branch": profile.branch,
@@ -556,6 +586,9 @@ def _ordering_context_response(raw_session_token, source, profile, table, layout
         # expire the session itself, so the two can't drift.
         "session_idle_timeout_minutes": profile.session_idle_timeout_minutes or 30,
     }
+    if portal:
+        response["portal"] = portal
+    return response
 
 
 @frappe.whitelist(allow_guest=True)
@@ -682,9 +715,12 @@ def _open_web_session(profile_or_branch, mode):
     resolved = _run_resolve_hook(None, profile, _resolve_payload(), "open")
     if resolved and resolved["order_type"]:
         mode = resolved["order_type"]
-    raw_session_token = _open_session(profile, "Web", None, order_type=mode)[0]
+    raw_session_token, session = _open_session(profile, "Web", None, order_type=mode)
 
-    return _ordering_context_response(raw_session_token, "Web", profile, None, "Mobile", order_type=mode)
+    return _ordering_context_response(
+        raw_session_token, "Web", profile, None, "Mobile", order_type=mode,
+        portal=_context_extras(session, profile),
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -790,8 +826,19 @@ def _linked_item_options(child_doctype, parent_item_code, invoice_price_list):
 # Current order / append-only mutation
 # ---------------------------------------------------------------------------
 
-def _sanitize_invoice_for_customer(invoice):
-    return {
+def _charges_from_invoice(invoice):
+    """The Actual charge rows on `invoice`, as {description, amount}."""
+    return [
+        {"description": row.description, "amount": row.tax_amount}
+        for row in invoice.get("taxes") if row.charge_type == "Actual"
+    ]
+
+
+def _sanitize_invoice_for_customer(invoice, min_total=None, with_charges=False):
+    """Customer-safe view of `invoice`. With `with_charges` (the order call)
+    it also carries the server-side extras charges and min_total, so a client
+    can show them without working them out itself."""
+    response = {
         "invoice": invoice.name,
         "table": invoice.restaurant_table,
         "order_type": invoice.order_type,
@@ -813,6 +860,12 @@ def _sanitize_invoice_for_customer(invoice):
         "grand_total": invoice.grand_total,
         "billed": bool(invoice.invoice_printed),
     }
+    if with_charges:
+        charges = _charges_from_invoice(invoice)
+        response["charges"] = charges
+        response["charges_total"] = sum(c["amount"] for c in charges)
+        response["min_total"] = min_total
+    return response
 
 
 @frappe.whitelist(allow_guest=True)
@@ -877,6 +930,11 @@ def add_customer_items(session, items, idempotency_key=None):
     proxy is the proxy's address unless the proxy passes X-Forwarded-For
     through, in which case all customers behind one proxy share one limit.
 
+    The response is the customer view of the invoice plus `charges`
+    ([{description, amount}], the invoice's Actual charges, e.g. a delivery
+    fee), `charges_total` and `min_total` (what the resolve hook asked for on
+    this call, else None), all worked out server-side.
+
     Never trusts client-supplied price/tax/discount/warehouse/cost-center —
     price_items_for_invoice() re-derives price server-side from Item Price,
     exactly as it does for staff orders.
@@ -905,7 +963,11 @@ def add_customer_items(session, items, idempotency_key=None):
             if last != fingerprint:
                 frappe.throw(_("This idempotency key was already used for a different order"), frappe.ValidationError)
             with _elevated():
-                return _sanitize_invoice_for_customer(frappe.get_doc("POS Invoice", session.invoice))
+                # The minimum is not stored with the order, so a repeat does
+                # not report it.
+                return _sanitize_invoice_for_customer(
+                    frappe.get_doc("POS Invoice", session.invoice), with_charges=True,
+                )
 
     if not profile.enabled:
         frappe.throw(_("Ordering is currently unavailable"), frappe.ValidationError)
@@ -1155,7 +1217,7 @@ def add_customer_items(session, items, idempotency_key=None):
             frappe.log_error(f"Self-order KOT creation failed: {e}", "KOT Error")
             frappe.throw(_("Failed to create kitchen order ticket(s) for this order: {0}").format(str(e)))
 
-    return _sanitize_invoice_for_customer(invoice)
+    return _sanitize_invoice_for_customer(invoice, min_total=resolved["min_total"], with_charges=True)
 
 
 # ---------------------------------------------------------------------------

@@ -95,6 +95,31 @@ def noop_resolver(session, profile, payload, stage):
 	return None
 
 
+def hooks_for(hook_name, *names):
+	"""Make frappe.get_hooks(hook_name) report these functions of this module."""
+	real = frappe.get_hooks
+	paths = [f"{__name__}.{name}" for name in names]
+
+	def get_hooks(hook=None, *args, **kwargs):
+		if hook == hook_name:
+			return paths
+		return real(hook, *args, **kwargs)
+
+	return patch("frappe.get_hooks", get_hooks)
+
+
+EXTRAS = {"fn": None, "calls": []}
+
+
+def extras_under_test(session, profile):
+	EXTRAS["calls"].append((session, profile))
+	return EXTRAS["fn"](session, profile)
+
+
+def extras_other(session, profile):
+	return {"from": "other"}
+
+
 # What hook_under_test does, set per test, and the calls it received.
 HOOK = {"fn": None, "calls": []}
 
@@ -1221,7 +1246,7 @@ class TestGetCustomerOrderStatus(SelfOrderPlacingFixtures):
 # self_ordering_resolve_order hook
 # ---------------------------------------------------------------------------
 
-class TestResolveHook(SelfOrderPlacingFixtures):
+class HookFixtures(SelfOrderPlacingFixtures):
 	GENERIC = "Ordering is currently unavailable"
 
 	@classmethod
@@ -1277,6 +1302,7 @@ class TestResolveHook(SelfOrderPlacingFixtures):
 	def invoice(self, out):
 		return frappe.get_doc("POS Invoice", out["invoice"])
 
+class TestResolveHook(HookFixtures):
 	# -- no hook / which hook ------------------------------------------------
 
 	def test_no_hook_leaves_orders_as_they_are(self):
@@ -1505,3 +1531,102 @@ class TestResolveHook(SelfOrderPlacingFixtures):
 		with self.hook(lambda *a: {"min_total": 1000000, "charges": [self.fee(2000000)]}):
 			with self.assertRaisesRegex(frappe.ValidationError, "minimum order total"):
 				self.order(raw)
+
+
+class TestOrderResponseCharges(HookFixtures):
+	"""add_customer_items reports the charges and minimum the server applied."""
+
+	def test_response_carries_charges_and_min_total(self):
+		raw = self.web_session("Delivery")
+		charge = {"account_head": self.fee_account, "amount": 7.5, "description": "Delivery fee"}
+		with self.hook(lambda *a: {"charges": [charge], "min_total": 1}):
+			out, _kot = self.order(raw)
+		self.assertEqual(out["charges"], [{"description": "Delivery fee", "amount": 7.5}])
+		self.assertEqual(out["charges_total"], 7.5)
+		self.assertEqual(out["min_total"], 1)
+
+	def test_response_without_hook_has_empty_charges(self):
+		out, _kot = self.order(self.web_session())
+		self.assertEqual(out["charges"], [])
+		self.assertEqual(out["charges_total"], 0)
+		self.assertIsNone(out["min_total"])
+
+	def test_repeated_key_returns_the_charges_again(self):
+		raw = self.web_session("Delivery")
+		charge = {"account_head": self.fee_account, "amount": 7.5, "description": "Delivery fee"}
+		with self.hook(lambda *a: {"charges": [charge]}):
+			first, _kot = self.order(raw, key="k1")
+			again, _kot = self.order(raw, key="k1")
+		self.assertEqual(again["charges_total"], first["charges_total"])
+		self.assertEqual(again["invoice"], first["invoice"])
+
+	def test_other_reads_do_not_carry_the_fields(self):
+		raw = self.web_session()
+		self.order(raw)
+		self.assertNotIn("charges", get_customer_order(raw))
+
+
+class TestContextExtrasHook(HookFixtures):
+	def setUp(self):
+		super().setUp()
+		EXTRAS.update(fn=None, calls=[])
+		self.addCleanup(EXTRAS.update, fn=None, calls=[])
+
+	def open(self, mode="Take Away"):
+		with resolve_hooks("noop_resolver"):
+			return open_web_session(self.a["profile"], mode)
+
+	def test_no_hook_adds_nothing(self):
+		self.assertNotIn("portal", self.open())
+
+	def test_extras_are_added_under_portal(self):
+		EXTRAS["fn"] = lambda s, p: {"delivery_areas": [{"name": "Marina", "fee": 10}], "currency": "AED"}
+		with hooks_for("self_ordering_context_extras", "extras_under_test"):
+			ctx = self.open("Delivery")
+		self.assertEqual(ctx["portal"], {"delivery_areas": [{"name": "Marina", "fee": 10}], "currency": "AED"})
+		session, profile = EXTRAS["calls"][0]
+		self.assertEqual(session.source, "Web")
+		self.assertEqual(session.name, self.session_doc(ctx["session"]).name)
+		self.assertEqual(profile.name, self.a["profile"])
+
+	def test_none_or_empty_adds_nothing(self):
+		for result in (None, {}):
+			EXTRAS["fn"] = lambda s, p, r=result: r
+			with hooks_for("self_ordering_context_extras", "extras_under_test"):
+				self.assertNotIn("portal", self.open())
+
+	def test_last_registered_wins(self):
+		EXTRAS["fn"] = lambda s, p: {"from": "under_test"}
+		with hooks_for("self_ordering_context_extras", "extras_under_test", "extras_other"):
+			self.assertEqual(self.open()["portal"], {"from": "other"})
+		with hooks_for("self_ordering_context_extras", "extras_other", "extras_under_test"):
+			self.assertEqual(self.open()["portal"], {"from": "under_test"})
+
+	def test_not_called_for_qr_and_device_sessions(self):
+		EXTRAS["fn"] = lambda s, p: {"x": 1}
+		with hooks_for("self_ordering_context_extras", "extras_under_test"):
+			self.open_real_session(table=True)
+			self.open_real_session(table=False)
+		self.assertEqual(EXTRAS["calls"], [])
+
+	def test_refusal_reaches_the_customer(self):
+		def refuse(s, p):
+			frappe.throw("Closed today", frappe.ValidationError)
+
+		EXTRAS["fn"] = refuse
+		with hooks_for("self_ordering_context_extras", "extras_under_test"):
+			with self.assertRaisesRegex(frappe.ValidationError, "Closed today"):
+				self.open()
+
+	def test_failures_and_bad_results_are_logged_and_hidden(self):
+		def broken(s, p):
+			raise RuntimeError("secret internals")
+
+		for fn in (broken, lambda s, p: "text", lambda s, p: {"x": object()}):
+			EXTRAS["fn"] = fn
+			with hooks_for("self_ordering_context_extras", "extras_under_test"), patch("frappe.log_error") as log_error:
+				with self.assertRaises(frappe.ValidationError) as ctx:
+					self.open()
+			self.assertIn(self.GENERIC, str(ctx.exception))
+			self.assertNotIn("secret internals", str(ctx.exception))
+			log_error.assert_called_once()

@@ -255,6 +255,12 @@ before_migrate = ["ury.ury.workflow.ury_sales_plan.install.before_migrate"]
 # ([{account_head, amount, description}]) and min_total; other keys are errors.
 self_ordering_resolve_order = []
 
+# An app may also register one function that adds customer-safe extras to the
+# ordering context of a portal (Web) session: extras(session, profile) -> dict | None.
+# The last registered hook wins; the dict is returned as given under the
+# "portal" key of open_web_session's response. Without one nothing is added.
+self_ordering_context_extras = []
+
 doc_events = {
     "WhatsApp Message": {
         "after_insert": "ury.ury.api.chairman_whatsapp.on_incoming",
