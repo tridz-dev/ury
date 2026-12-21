@@ -23,6 +23,7 @@ const navMock = vi.hoisted(() => ({ load: vi.fn(), replaceSearch: vi.fn() }))
 vi.mock('../lib/nav', () => ({ nav: navMock }))
 
 import { useOrderingSession } from './useOrderingSession'
+import { getItemAvailability } from '../lib/availability'
 import type { MenuItem, OrderingContext } from '../lib/api'
 
 const item = (code: string, rate = 10): MenuItem => ({
@@ -174,6 +175,14 @@ describe('useOrderingSession portal mode', () => {
       expect(options.idempotencyKey).toEqual(expect.any(String))
       expect(result.current.cartCount).toBe(0)
       expect(localStorage.getItem('ury_order_cart:WEB-1')).toBeNull()
+    })
+
+    it('does not call the staff availability endpoint for a portal guest', async () => {
+      api.addItems.mockResolvedValue(order)
+      const { result } = await ready()
+      act(() => result.current.addToCart(item('TEA')))
+      await act(async () => { await result.current.submitCart(fields) })
+      expect(getItemAvailability).not.toHaveBeenCalled()
     })
 
     it('reuses the key when the same cart is retried after a failure, and uses a new one when the cart changes', async () => {

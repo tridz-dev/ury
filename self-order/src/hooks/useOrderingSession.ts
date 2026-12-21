@@ -314,7 +314,9 @@ export function useOrderingSession(initialContext?: OrderingContext) {
       // app (pos frontend, ProductDialog.tsx) against the same
       // getItemAvailability(..., { skipCache: true }) contract documented
       // in lib/availability.ts.
-      if (context.branch && context.company) {
+      // Portal guests cannot call the staff availability endpoint; the order
+      // call itself is the authority for them.
+      if (!portal && context.branch && context.company) {
         for (const entry of cartItems) {
           const availability = await getItemAvailability(
             { item_code: entry.item.item, branch: context.branch, company: context.company },
