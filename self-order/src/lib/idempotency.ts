@@ -13,6 +13,8 @@ export interface KeyedLine {
   comment?: string | null
 }
 
+import { sha256Hex } from './sha256'
+
 const PREFIX = 'ury_order_idem:'
 
 export function cartSignature(lines: KeyedLine[]): string {
@@ -41,7 +43,7 @@ const memory = new Map<string, { sig: string; key: string }>()
 
 export function getIdempotencyKey(session: string, lines: KeyedLine[]): string {
   const sig = cartSignature(lines)
-  const id = PREFIX + session
+  const id = PREFIX + sha256Hex(session)
   let current = memory.get(id)
   if (!current) {
     try {
@@ -66,7 +68,7 @@ export function getIdempotencyKey(session: string, lines: KeyedLine[]): string {
 }
 
 export function clearIdempotencyKey(session: string) {
-  const id = PREFIX + session
+  const id = PREFIX + sha256Hex(session)
   memory.delete(id)
   try {
     store()?.removeItem(id)

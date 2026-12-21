@@ -1,3 +1,4 @@
+import { sessionStorageKey } from '../lib/cartStorage'
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -43,6 +44,8 @@ const webContext = (session = 'WEB-1', order_type = 'Take Away'): OrderingContex
 function setSearch(search: string) {
   vi.stubGlobal('location', { ...window.location, search, pathname: '/ury/order' })
 }
+
+const cartKey = (session: string) => 'ury_order_cart:' + sessionStorageKey(session)
 
 describe('useOrderingSession portal mode', () => {
   beforeEach(() => {
@@ -117,7 +120,7 @@ describe('useOrderingSession portal mode', () => {
     act(() => first.result.current.addToCart(item('TEA'), { comment: 'no sugar' }))
     act(() => first.result.current.addToCart(item('TEA')))
     act(() => first.result.current.addToCart(item('CAKE', 25)))
-    expect(JSON.parse(localStorage.getItem('ury_order_cart:WEB-1')!)).toHaveLength(2)
+    expect(JSON.parse(localStorage.getItem(cartKey('WEB-1'))!)).toHaveLength(2)
     first.unmount()
 
     api.getStoredWebContext.mockReturnValue(webContext())
@@ -130,7 +133,7 @@ describe('useOrderingSession portal mode', () => {
   it('drops cart lines that left the menu and takes rates from the menu', async () => {
     setSearch('?mode=takeaway&branch=Main')
     localStorage.setItem(
-      'ury_order_cart:WEB-1',
+      cartKey('WEB-1'),
       JSON.stringify([{ item: 'TEA', qty: 2 }, { item: 'GONE', qty: 1 }]),
     )
     api.getStoredWebContext.mockReturnValue(webContext())
@@ -146,7 +149,7 @@ describe('useOrderingSession portal mode', () => {
     const { result } = renderHook(() => useOrderingSession())
     await waitFor(() => expect(result.current.loading).toBe(false))
     act(() => result.current.addToCart(item('TEA')))
-    expect(localStorage.getItem('ury_order_cart:QR-1')).toBeNull()
+    expect(localStorage.getItem(cartKey('QR-1'))).toBeNull()
   })
 
   describe('checkout', () => {
@@ -174,7 +177,7 @@ describe('useOrderingSession portal mode', () => {
       expect(options.fields).toEqual(fields)
       expect(options.idempotencyKey).toEqual(expect.any(String))
       expect(result.current.cartCount).toBe(0)
-      expect(localStorage.getItem('ury_order_cart:WEB-1')).toBeNull()
+      expect(localStorage.getItem(cartKey('WEB-1'))).toBeNull()
     })
 
     it('keeps the order extras for the status page after a full reload', async () => {
@@ -276,7 +279,7 @@ describe('useOrderingSession portal mode', () => {
     it('Order again forgets the session and reloads the entry URL', async () => {
       setSearch('?mode=takeaway&branch=Main&view=status')
       api.getStoredWebContext.mockReturnValue(webContext('WEB-9'))
-      localStorage.setItem('ury_order_cart:WEB-9', '[{"item":"TEA","qty":1}]')
+      localStorage.setItem(cartKey('WEB-9'), '[{"item":"TEA","qty":1}]')
       const { result } = renderHook(() => useOrderingSession())
       await waitFor(() => expect(result.current.loading).toBe(false))
       act(() => result.current.startNewOrder())

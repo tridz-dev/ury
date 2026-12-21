@@ -1,3 +1,4 @@
+import { sha256Hex } from './sha256'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { cartSignature, clearIdempotencyKey, getIdempotencyKey } from './idempotency'
 
@@ -20,7 +21,7 @@ describe('idempotency key', () => {
   it('reuses the key after a reload (read back from sessionStorage)', () => {
     const key = getIdempotencyKey('S1', lines)
     // A reload loses module memory but keeps sessionStorage.
-    expect(sessionStorage.getItem('ury_order_idem:S1')).toContain(key)
+    expect(sessionStorage.getItem('ury_order_idem:' + sha256Hex('S1'))).toContain(key)
   })
 
   it('makes a new key when the cart changes', () => {

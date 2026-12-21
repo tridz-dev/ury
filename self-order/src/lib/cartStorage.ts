@@ -1,4 +1,5 @@
 import type { MenuItem } from './api'
+import { sha256Hex } from './sha256'
 
 /** One persisted cart line. Rates are never trusted from storage. */
 export interface StoredCartLine {
@@ -11,6 +12,14 @@ export interface StoredCartLine {
 
 const PREFIX = 'ury_order_cart:'
 
+/**
+ * Storage key suffix for a session: a hash of the token, so the raw session token
+ * (the customer's only credential) is never written to localStorage.
+ */
+export function sessionStorageKey(session: string): string {
+  return sha256Hex(session)
+}
+
 function storage(): Storage | null {
   try {
     return window.localStorage
@@ -21,7 +30,7 @@ function storage(): Storage | null {
 
 export function loadCartLines(session: string): StoredCartLine[] {
   try {
-    const raw = storage()?.getItem(PREFIX + session)
+    const raw = storage()?.getItem(PREFIX + sessionStorageKey(session))
     if (!raw) return []
     const parsed: unknown = JSON.parse(raw)
     if (!Array.isArray(parsed)) return []
@@ -38,8 +47,8 @@ export function saveCartLines(session: string, lines: StoredCartLine[]) {
   try {
     const s = storage()
     if (!s) return
-    if (lines.length === 0) s.removeItem(PREFIX + session)
-    else s.setItem(PREFIX + session, JSON.stringify(lines))
+    if (lines.length === 0) s.removeItem(PREFIX + sessionStorageKey(session))
+    else s.setItem(PREFIX + sessionStorageKey(session), JSON.stringify(lines))
   } catch {
     // Storage full or blocked: the cart simply is not persisted.
   }
@@ -111,7 +120,7 @@ const EXTRAS_PREFIX = 'ury_order_extras:'
 
 export function saveOrderExtras(session: string, extras: OrderExtras) {
   try {
-    storage()?.setItem(EXTRAS_PREFIX + session, JSON.stringify(extras))
+    storage()?.setItem(EXTRAS_PREFIX + sessionStorageKey(session), JSON.stringify(extras))
   } catch {
     // Not persisted; the status page simply omits the fee row after a reload.
   }
@@ -119,7 +128,7 @@ export function saveOrderExtras(session: string, extras: OrderExtras) {
 
 export function loadOrderExtras(session: string, invoice: string | null): OrderExtras | null {
   try {
-    const raw = storage()?.getItem(EXTRAS_PREFIX + session)
+    const raw = storage()?.getItem(EXTRAS_PREFIX + sessionStorageKey(session))
     const parsed: unknown = raw ? JSON.parse(raw) : null
     if (!parsed || typeof parsed !== 'object') return null
     const extras = parsed as OrderExtras
