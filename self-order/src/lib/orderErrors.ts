@@ -25,6 +25,20 @@ function statusOf(err: unknown): number | undefined {
 }
 
 /**
+ * A refusal can arrive after framework notes (for example "Note: Changed
+ * customer name to ..."). Show only the last real message.
+ */
+function primaryMessage(text: string): string {
+  const lines = text
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean)
+  const real = lines.filter((l) => !/^note:/i.test(l))
+  const pick = real.length > 0 ? real : lines
+  return pick.length > 0 ? pick[pick.length - 1] : ''
+}
+
+/**
  * Map whatever a failed order call threw to something a customer can read.
  * The server's own refusal texts (below minimum, store closed, hook messages)
  * are written for customers and pass through; stack traces, internal errors
@@ -32,7 +46,7 @@ function statusOf(err: unknown): number | undefined {
  */
 export function mapOrderError(err: unknown): OrderError {
   const status = statusOf(err)
-  const raw = parseFrappeError(err, '').trim()
+  const raw = primaryMessage(parseFrappeError(err, ''))
   const lower = raw.toLowerCase()
 
   if (status === 429 || lower.includes('rate limit') || lower.includes('too many requests')) {

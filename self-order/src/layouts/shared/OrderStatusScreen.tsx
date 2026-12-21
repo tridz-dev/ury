@@ -18,6 +18,9 @@ interface OrderStatusScreenProps {
   order?: CustomerOrder | null
   /** Start a new order (reorder) after this one. */
   onNewOrder?: () => void
+  /** Portal only: currency code to show next to amounts, and the order type label. */
+  currency?: string | null
+  orderType?: string | null
 }
 
 /**
@@ -34,6 +37,8 @@ function OrderStatusScreen({
   tracking,
   order,
   onNewOrder,
+  currency,
+  orderType,
 }: OrderStatusScreenProps) {
   const openRequests = status?.open_requests ?? []
   const currentIndex = tracking?.stage ? ORDER_STAGES.indexOf(tracking.stage) : -1
@@ -45,10 +50,12 @@ function OrderStatusScreen({
         Thanks — your order has been sent to the restaurant.
       </p>
 
-      {isPickup && pickupCode && (
-        <div className="mt-6 w-full max-w-xs rounded-lg border bg-muted p-4">
-          <div className="text-xs uppercase tracking-wide text-muted-foreground">Pickup code</div>
-          <div className="mt-1 text-3xl font-bold">{pickupCode}</div>
+      {((isPickup && pickupCode) || (tracking && (pickupCode || order?.invoice))) && (
+        <div className="mt-6 w-full max-w-xs rounded-lg border bg-muted p-4" data-testid="order-code">
+          <div className="text-xs uppercase tracking-wide text-muted-foreground">
+            {isPickup ? 'Pickup code' : 'Order code'}
+          </div>
+          <div className="mt-1 text-3xl font-bold">{pickupCode ?? order?.invoice}</div>
         </div>
       )}
 
@@ -94,6 +101,24 @@ function OrderStatusScreen({
 
       {order && order.items.length > 0 && (
         <section className="mt-6 w-full max-w-xs space-y-1 text-start text-sm">
+          {tracking && (orderType ?? order.order_type) && (
+            <div className="flex justify-between text-xs text-muted-foreground" data-testid="status-type">
+              <span>Order type</span>
+              <span>{orderType ?? order.order_type}</span>
+            </div>
+          )}
+          {tracking && (
+            <ul className="space-y-1 pb-1" data-testid="status-items">
+              {order.items.map((line, i) => (
+                <li key={`${line.item_code}-${i}`} className="flex justify-between gap-2">
+                  <span>
+                    {line.qty} x {line.item_name}
+                  </span>
+                  <span>{line.amount}</span>
+                </li>
+              ))}
+            </ul>
+          )}
           {!!order.charges_total && (
             <div className="flex justify-between">
               <span className="text-muted-foreground">Delivery fee</span>
@@ -108,7 +133,10 @@ function OrderStatusScreen({
           )}
           <div className="flex justify-between border-t pt-1 font-semibold">
             <span>Total</span>
-            <span>{order.grand_total}</span>
+            <span>
+              {order.grand_total}
+              {tracking && currency ? ` ${currency}` : ''}
+            </span>
           </div>
         </section>
       )}

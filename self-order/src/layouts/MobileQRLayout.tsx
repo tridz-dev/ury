@@ -244,6 +244,7 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
         menuItem={menuItem}
         onAddToCart={addToCart}
         onBack={goToMenu}
+        hideOptions={isPortal}
       />
     )
   }
@@ -348,6 +349,8 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
           tracking={{ stage: tracking.stage, error: tracking.error }}
           order={order}
           onNewOrder={startNewOrder}
+          currency={context?.portal?.currency}
+          orderType={context?.order_type}
         />
       )
     }

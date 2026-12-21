@@ -59,3 +59,15 @@ describe('mapOrderError', () => {
     expect(mapOrderError({ httpStatus: 500 }).kind).toBe('unavailable')
   })
 })
+
+describe('mapOrderError framework notes', () => {
+  it('shows only the refusal when notes come first', () => {
+    const err = {
+      _server_messages: JSON.stringify([
+        JSON.stringify({ message: 'Note: Changed customer name to Sam - 1 as Customer with same name already exists.' }),
+        JSON.stringify({ message: 'The minimum order total is 40.0' }),
+      ]),
+    }
+    expect(mapOrderError(err).message).toBe('The minimum order total is 40.0')
+  })
+})
