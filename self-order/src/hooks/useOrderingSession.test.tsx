@@ -249,6 +249,17 @@ describe('useOrderingSession', () => {
       expect(addItemsMock).not.toHaveBeenCalled()
     })
 
+    it('still places the order when the availability endpoint refuses a guest', async () => {
+      const view = await renderReady({ context: buildContext({ branch: 'Kozhikode', company: 'URY' }) })
+      act(() => view.result.current.addToCart(buildMenuItem({ item: 'COFFEE' })))
+      getItemAvailabilityMock.mockRejectedValue(new Error('403'))
+      addItemsMock.mockResolvedValueOnce(buildOrder({ invoice: 'INV-1' }))
+      let ok: boolean | undefined
+      await act(async () => { ok = await view.result.current.submitCart() })
+      expect(ok).toBe(true)
+      expect(addItemsMock).toHaveBeenCalledTimes(1)
+    })
+
     it('re-checks availability with skipCache:true for every cart line before submitting', async () => {
       const context = buildContext({ branch: 'Kozhikode', company: 'URY' })
       const view = await renderReady({ context })

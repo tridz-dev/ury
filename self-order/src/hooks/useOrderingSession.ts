@@ -318,11 +318,13 @@ export function useOrderingSession(initialContext?: OrderingContext) {
       // call itself is the authority for them.
       if (!portal && context.branch && context.company) {
         for (const entry of cartItems) {
+          // A guest QR session cannot call the staff endpoint either (403):
+          // an unavailable check is not a refusal, the order call decides.
           const availability = await getItemAvailability(
             { item_code: entry.item.item, branch: context.branch, company: context.company },
             { skipCache: true },
-          )
-          if (!availability.sellable) {
+          ).catch(() => null)
+          if (availability && !availability.sellable) {
             setError(`${entry.item.item_name}: ${getAvailabilityMessage(availability.reason_code)}`)
             return false
           }
