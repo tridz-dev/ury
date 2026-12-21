@@ -505,8 +505,35 @@ class TestSessionGate(SelfOrderingSessionFixtures):
 		with self.assertRaises(frappe.PermissionError):
 			get_order_status(raw)
 
+	def test_expired_status_survives_the_request_rollback(self):
+		"""The request that finds a session expired is rolled back when it
+		throws; the Expired flag must already be committed by then."""
+		raw, doc = self.insert_session_at_state(status="Active", expires_in_minutes=-5)
+		frappe.db.commit()
+
+		with self.assertRaises(frappe.PermissionError):
+			get_order_status(raw)
+		frappe.db.rollback()
+
+		self.assertEqual(frappe.db.get_value("URY Ordering Session", doc.name, "status"), "Expired")
+
+	def test_activity_writes_are_throttled(self):
+		raw, doc = self.insert_session_at_state(status="Active", expires_in_minutes=10)
+		frappe.db.set_value("URY Ordering Session", doc.name, "last_activity", add_to_date(now_datetime(), minutes=-5))
+
+		get_order_status(raw)
+		first = frappe.db.get_value("URY Ordering Session", doc.name, ["last_activity", "expires_at", "modified"])
+		get_order_status(raw)
+		get_order_status(raw)
+		second = frappe.db.get_value("URY Ordering Session", doc.name, ["last_activity", "expires_at", "modified"])
+
+		self.assertEqual(first, second, "calls within a minute must not write the session again")
+		self.assertGreater(first[1], add_to_date(now_datetime(), minutes=25))
+
 	def test_successful_call_slides_the_expiry_window(self):
-		raw, _doc = self.insert_session_at_state(status="Active", expires_in_minutes=1)
+		raw, doc = self.insert_session_at_state(status="Active", expires_in_minutes=1)
+		# last activity long enough ago for the window to be written again
+		frappe.db.set_value("URY Ordering Session", doc.name, "last_activity", add_to_date(now_datetime(), minutes=-5))
 		before = frappe.db.get_value("URY Ordering Session", self.session_doc(raw).name, "expires_at")
 
 		get_order_status(raw)

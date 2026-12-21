@@ -31,7 +31,7 @@ import json
 import frappe
 from frappe import _
 from frappe.rate_limiter import rate_limit
-from frappe.utils import add_to_date, cint, now_datetime
+from frappe.utils import add_to_date, cint, now_datetime, time_diff_in_seconds
 
 from ury.ury_pos.api import resolve_restaurant_menu
 from ury.ury.doctype.ury_order.ury_order import (
@@ -56,6 +56,7 @@ WEB_ORDER_TYPES = ("Take Away", "Delivery")
 DEFAULT_WEB_SESSION_LIMIT_PER_MINUTE = 10
 DEFAULT_ORDER_LIMIT_PER_MINUTE = 30
 MAX_IDEMPOTENCY_KEY_LEN = 140
+LAST_ACTIVITY_WRITE_INTERVAL_SECONDS = 60
 
 
 # ---------------------------------------------------------------------------
@@ -369,19 +370,24 @@ def _resolve_session(session_token):
 
     with _elevated():
         session = frappe.get_doc("URY Ordering Session", session_name)
-        if session.expires_at and session.expires_at < now_datetime():
-            session.status = "Expired"
-            session.save(ignore_permissions=True)
+        now = now_datetime()
+        if session.expires_at and session.expires_at < now:
+            # Commit before throwing: frappe.throw() rolls the request back,
+            # which would undo the flip and leave the session Active.
+            session.db_set("status", "Expired", commit=True)
             frappe.throw(_("Ordering session expired. Please rescan the QR code."), frappe.PermissionError)
 
-        session.last_activity = now_datetime()
-        session.expires_at = add_to_date(
-            now_datetime(),
-            minutes=frappe.db.get_value(
-                "URY Self Ordering Profile", session.ordering_profile, "session_idle_timeout_minutes"
-            ) or 30,
-        )
-        session.save(ignore_permissions=True)
+        timeout_minutes = frappe.db.get_value(
+            "URY Self Ordering Profile", session.ordering_profile, "session_idle_timeout_minutes"
+        ) or 30
+        # Status polling calls this many times a minute; writing the row each
+        # time is wasted work. Slide the window at most once per
+        # LAST_ACTIVITY_WRITE_INTERVAL_SECONDS (less for very short timeouts).
+        write_interval = min(LAST_ACTIVITY_WRITE_INTERVAL_SECONDS, timeout_minutes * 30)
+        if not session.last_activity or time_diff_in_seconds(now, session.last_activity) >= write_interval:
+            session.last_activity = now
+            session.expires_at = add_to_date(now, minutes=timeout_minutes)
+            session.save(ignore_permissions=True)
 
     return session
 
