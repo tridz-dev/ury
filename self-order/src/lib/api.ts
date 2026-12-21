@@ -213,13 +213,32 @@ export async function getCurrentOrder(session: string): Promise<CustomerOrder> {
   return response.message
 }
 
+/**
+ * Customer details for a pickup or delivery order. The server does not
+ * interpret them itself: they reach the order policy hook as request fields
+ * (the hook finds or creates the customer by phone, checks the area, adds the
+ * delivery fee and enforces the minimum).
+ */
+export interface CheckoutFields {
+  name: string
+  phone: string
+  address?: string
+  area?: string
+}
+
+// TODO: variants and add-ons are not accepted by add_customer_items (it reads
+// only item, qty and comment per row), so they stay out of the payload until
+// the backend supports them.
 export async function addItems(
   session: string,
   items: { item: string; qty: number; comment?: string }[],
+  options?: { idempotencyKey?: string; fields?: CheckoutFields },
 ): Promise<CustomerOrder> {
   const response = await call.post<FrappeResponse<CustomerOrder>>(`${M}.add_customer_items`, {
     session,
     items: JSON.stringify(items),
+    ...(options?.idempotencyKey ? { idempotency_key: options.idempotencyKey } : {}),
+    ...(options?.fields ?? {}),
   })
   return response.message
 }

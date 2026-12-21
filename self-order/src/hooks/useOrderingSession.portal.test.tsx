@@ -147,4 +147,95 @@ describe('useOrderingSession portal mode', () => {
     act(() => result.current.addToCart(item('TEA')))
     expect(localStorage.getItem('ury_order_cart:QR-1')).toBeNull()
   })
+
+  describe('checkout', () => {
+    const order = { invoice: 'POS-1', items: [], grand_total: 25, billed: false }
+    const fields = { name: 'Sam', phone: '+966551234567' }
+
+    async function ready() {
+      setSearch('?mode=takeaway&branch=Main')
+      api.openWebSession.mockResolvedValue(webContext())
+      const view = renderHook(() => useOrderingSession())
+      await waitFor(() => expect(view.result.current.loading).toBe(false))
+      return view
+    }
+
+    it('sends the idempotency key and customer fields, then clears the cart', async () => {
+      api.addItems.mockResolvedValue(order)
+      const { result } = await ready()
+      act(() => result.current.addToCart(item('TEA')))
+      let ok = false
+      await act(async () => { ok = await result.current.submitCart(fields) })
+      expect(ok).toBe(true)
+      const [session, payload, options] = api.addItems.mock.calls[0]
+      expect(session).toBe('WEB-1')
+      expect(payload).toEqual([{ item: 'TEA', qty: 1, comment: undefined }])
+      expect(options.fields).toEqual(fields)
+      expect(options.idempotencyKey).toEqual(expect.any(String))
+      expect(result.current.cartCount).toBe(0)
+      expect(localStorage.getItem('ury_order_cart:WEB-1')).toBeNull()
+    })
+
+    it('reuses the key when the same cart is retried after a failure, and uses a new one when the cart changes', async () => {
+      api.addItems.mockRejectedValueOnce(new TypeError('Failed to fetch')).mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      api.addItems.mockResolvedValue(order)
+      const { result } = await ready()
+      act(() => result.current.addToCart(item('TEA')))
+      await act(async () => { await result.current.submitCart(fields) })
+      expect(result.current.orderError?.kind).toBe('network')
+      expect(result.current.cart.TEA).toBeDefined() // cart kept for the retry
+      await act(async () => { await result.current.submitCart(fields) })
+      act(() => result.current.addToCart(item('TEA')))
+      await act(async () => { await result.current.submitCart(fields) })
+      const keys = api.addItems.mock.calls.map((c) => c[2].idempotencyKey)
+      expect(keys[1]).toBe(keys[0])
+      expect(keys[2]).not.toBe(keys[0])
+    })
+
+    it('ignores a second submit while the first is pending (double tap)', async () => {
+      let resolve!: (v: unknown) => void
+      api.addItems.mockReturnValue(new Promise((r) => { resolve = r }))
+      const { result } = await ready()
+      act(() => result.current.addToCart(item('TEA')))
+      let first!: Promise<boolean>
+      let second!: boolean
+      await act(async () => {
+        first = result.current.submitCart(fields)
+        second = await result.current.submitCart(fields)
+      })
+      expect(second).toBe(false)
+      resolve(order)
+      await act(async () => { await first })
+      expect(api.addItems).toHaveBeenCalledTimes(1)
+    })
+
+    it('maps a server refusal to customer text and keeps the cart', async () => {
+      api.addItems.mockRejectedValue({
+        _server_messages: JSON.stringify([JSON.stringify({ message: 'The minimum order total is 40.0' })]),
+      })
+      const { result } = await ready()
+      act(() => result.current.addToCart(item('TEA')))
+      await act(async () => { await result.current.submitCart(fields) })
+      expect(result.current.orderError?.message).toBe('The minimum order total is 40.0')
+      expect(result.current.cartCount).toBe(1)
+    })
+
+    it('loads the status page with a full navigation', async () => {
+      const { result } = await ready()
+      vi.stubGlobal('location', { ...window.location, pathname: '/ury/order', search: '' })
+      act(() => result.current.goToStatusPage())
+      expect(navMock.load).toHaveBeenCalledWith('/ury/order?mode=takeaway&branch=Main&view=status')
+    })
+
+    it('does not send an idempotency key or fields for a QR order', async () => {
+      setSearch('?t=abc')
+      api.bootstrap.mockResolvedValue({ ...webContext('QR-1'), source: 'QR Table', table: 'T1' })
+      api.addItems.mockResolvedValue(order)
+      const { result } = renderHook(() => useOrderingSession())
+      await waitFor(() => expect(result.current.loading).toBe(false))
+      act(() => result.current.addToCart(item('TEA')))
+      await act(async () => { await result.current.submitCart() })
+      expect(api.addItems.mock.calls[0]).toHaveLength(2)
+    })
+  })
 })
