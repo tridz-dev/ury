@@ -165,7 +165,7 @@ function PortalCheckoutScreen({
             type="tel"
             inputMode="tel"
             autoComplete="tel"
-            placeholder="+966 55 123 4567"
+            placeholder={`+${defaultDialCode || '966'} 55 123 4567`}
             aria-invalid={!!fieldErrors.phone}
           />
         </Field>
