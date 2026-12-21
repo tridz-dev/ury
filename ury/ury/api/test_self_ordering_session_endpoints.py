@@ -925,6 +925,10 @@ class TestOrderTypes(SelfOrderingSessionFixtures):
 		"""The profile name and its branch name reach one profile, so they
 		share one counter and cannot be alternated to double the limit."""
 		self._configure(web=True)
+		# Counters left in the cache by an earlier run in the same minute would
+		# trip the limit before this test makes its calls.
+		frappe.cache.delete_keys("rl:")
+		self.addCleanup(frappe.cache.delete_keys, "rl:")
 		frappe.conf.ury_web_session_rate_limit = 2
 		previous_request = getattr(frappe.local, "request", None)
 		frappe.local.request = MagicMock(method="POST")
