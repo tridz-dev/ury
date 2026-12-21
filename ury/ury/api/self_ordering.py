@@ -896,6 +896,16 @@ def get_customer_order(session):
     return _sanitize_invoice_for_customer(invoice)
 
 
+def _order_failed(title, message):
+    """Log the exception being handled and tell the customer only `message`,
+    never the cause. The throw rolls the request back, which would take the
+    log with it, so roll back, log and commit first."""
+    frappe.db.rollback()
+    frappe.log_error(title=title)
+    frappe.db.commit()
+    frappe.throw(message, frappe.ValidationError)
+
+
 def _whole_qty(value):
     """The quantity as an int when it is a whole number from 1 to
     MAX_QTY_PER_ITEM (an int, a whole float or a digit string), else None."""
@@ -1242,8 +1252,10 @@ def add_customer_items(session, items, idempotency_key=None):
 
         try:
             invoice.save(ignore_permissions=True)
-        except Exception as e:
-            frappe.throw(_("Error while placing order: {0}").format(e))
+        except (frappe.ValidationError, frappe.PermissionError):
+            raise
+        except Exception:
+            _order_failed("Self-order placement failed", _("We could not place your order. Please try again or ask our team for help."))
 
         if not session.invoice or idempotency_key:
             session.invoice = invoice.name
@@ -1278,15 +1290,16 @@ def add_customer_items(session, items, idempotency_key=None):
                 for code in qty_by_item
             ]
             kot_execute(invoice.name, invoice.customer, invoice.restaurant_table, current_items_for_kot, past_item, None)
-        except Exception as e:
+        except (frappe.ValidationError, frappe.PermissionError):
+            raise
+        except Exception:
             # Same class of bug as sa-post-373-review-fixes Blocker 2 in
             # sync_order(): swallowing this exception let a QR self-order be
             # fully accepted (invoice saved, customer sees confirmation)
             # while the kitchen silently never received one or more items.
             # Log for diagnostics, then re-raise so the whole confirm
             # request -- including the invoice.save() above -- rolls back.
-            frappe.log_error(f"Self-order KOT creation failed: {e}", "KOT Error")
-            frappe.throw(_("Failed to create kitchen order ticket(s) for this order: {0}").format(str(e)))
+            _order_failed("KOT Error", _("We could not send your order to the kitchen. Please try again or ask our team for help."))
 
     return _sanitize_invoice_for_customer(invoice, min_total=resolved["min_total"], with_charges=True)
 

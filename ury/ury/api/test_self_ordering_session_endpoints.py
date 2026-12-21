@@ -1711,6 +1711,44 @@ class TestOrderCaps(HookFixtures):
 		self.assertEqual(len(self.place(raw)["items"]), 1)
 
 
+class TestOrderErrorsAreCustomerSafe(HookFixtures):
+	SECRET = "secret internals /srv/db password"
+
+	def order_with(self, **patches):
+		raw = self.web_session()
+		with patch("ury.ury.api.self_ordering.kot_execute", side_effect=patches.get("kot")):
+			if "save" in patches:
+				with patch("erpnext.accounts.doctype.pos_invoice.pos_invoice.POSInvoice.save", side_effect=patches["save"]):
+					return add_customer_items(raw, [{"item": self.a["item"], "qty": 1}])
+			return add_customer_items(raw, [{"item": self.a["item"], "qty": 1}])
+
+	def test_unexpected_save_failure_is_logged_and_hidden(self):
+		with patch("frappe.log_error") as log_error:
+			with self.assertRaises(frappe.ValidationError) as ctx:
+				self.order_with(save=RuntimeError(self.SECRET))
+		self.assertNotIn("secret", str(ctx.exception))
+		self.assertIn("could not place your order", str(ctx.exception))
+		log_error.assert_called_once()
+
+	def test_unexpected_kitchen_failure_is_logged_and_hidden(self):
+		with patch("frappe.log_error") as log_error:
+			with self.assertRaises(frappe.ValidationError) as ctx:
+				self.order_with(kot=RuntimeError(self.SECRET))
+		self.assertNotIn("secret", str(ctx.exception))
+		self.assertIn("could not send your order to the kitchen", str(ctx.exception))
+		log_error.assert_called_once()
+
+	def test_validation_and_permission_messages_are_kept(self):
+		for exc, kind in ((frappe.ValidationError("Not enough stock for Dosa"), frappe.ValidationError),
+				(frappe.PermissionError("Not allowed here"), frappe.PermissionError)):
+			for where in ("save", "kot"):
+				with self.subTest(where=where, kind=kind.__name__), patch("frappe.log_error") as log_error:
+					with self.assertRaises(kind) as ctx:
+						self.order_with(**{where: exc})
+					self.assertIn(str(exc), str(ctx.exception))
+					log_error.assert_not_called()
+
+
 class TestOrderResponseCharges(HookFixtures):
 	"""add_customer_items reports the charges and minimum the server applied."""
 
