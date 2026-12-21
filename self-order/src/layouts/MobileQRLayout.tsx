@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { useOtpVerification } from '../hooks/useOtpVerification'
 import { useIdleReset } from '../hooks/useIdleReset'
 import { useOrderTracking } from '../hooks/useOrderTracking'
 import { useOrderingSession } from '../hooks/useOrderingSession'
@@ -54,6 +55,18 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
     goToCheckout,
     goToStatus,
   } = useOrderingSession(initialContext)
+
+  // Optional phone verification for portal checkout (the server decides whether it is offered).
+  const verification = useOtpVerification(
+    isPortal ? (context?.session ?? null) : null,
+    context?.portal?.otp,
+    context?.branch ?? null,
+  )
+  // The server says the phone is not verified (the token ran out): ask again.
+  useEffect(() => {
+    if (orderError?.kind === 'verification') verification.expire()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [orderError])
 
   // Local state for category and search filters
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null)
@@ -293,6 +306,7 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
               defaultDialCode={context?.portal?.default_dial_code}
               quote={{ delivery_fee: context?.portal?.delivery_fee, min_total: context?.portal?.min_total }}
               currency={context?.portal?.currency}
+              verification={verification}
               onSubmit={(fields) => {
                 submitCart(fields).then((success) => {
                   if (success) goToStatusPage()

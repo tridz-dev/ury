@@ -5,6 +5,8 @@ import { loadCustomerDetails, saveCustomerDetails } from '../../lib/cartStorage'
 import type { WebOrderType } from '../../lib/entry'
 import type { OrderError } from '../../lib/orderErrors'
 import { toE164 } from '../../lib/phone'
+import type { VerificationController } from '../../hooks/useOtpVerification'
+import PhoneVerification from './PhoneVerification'
 
 export interface PortalCheckoutScreenProps {
   orderType: WebOrderType
@@ -26,6 +28,8 @@ export interface PortalCheckoutScreenProps {
    * the server has not sent them yet, only a notice is shown.
    */
   quote?: { delivery_fee?: number | null; min_total?: number | null } | null
+  /** Optional phone verification (portal OTP). Absent or disabled: the step is not shown. */
+  verification?: VerificationController
   onSubmit: (fields: CheckoutFields) => void
 }
 
@@ -71,6 +75,7 @@ function PortalCheckoutScreen({
   defaultDialCode,
   quote,
   currency,
+  verification,
   onSubmit,
 }: PortalCheckoutScreenProps) {
   const isDelivery = orderType === 'Delivery'
@@ -90,8 +95,13 @@ function PortalCheckoutScreen({
     const { fields, errors } = validateCheckout({ ...values, loyalty }, orderType, hasAreas, defaultDialCode)
     setFieldErrors(errors)
     if (!fields) return
+    const token = verification?.enabled ? verification.tokenFor(fields.phone) : null
+    if (verification?.enabled && verification.required && !token) {
+      setFieldErrors({ phone: 'Verify your phone to place this order.' })
+      return
+    }
     saveCustomerDetails(values)
-    onSubmit(fields)
+    onSubmit(token ? { ...fields, otp_token: token } : fields)
   }
 
   // The fee depends on the chosen area; the server still decides the real one.
@@ -169,6 +179,9 @@ function PortalCheckoutScreen({
             aria-invalid={!!fieldErrors.phone}
           />
         </Field>
+        {verification?.enabled && (
+          <PhoneVerification controller={verification} phone={toE164(phone, defaultDialCode)} />
+        )}
         {isDelivery && (
           <>
             {hasAreas && (

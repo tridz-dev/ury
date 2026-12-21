@@ -1,4 +1,5 @@
 import { call } from '@ury/core'
+import { clearVerified } from './otpSession'
 
 const M = 'ury.ury.api.self_ordering'
 
@@ -49,6 +50,29 @@ export interface PortalExtras {
   delivery_fee?: number | null
   min_total?: number | null
   currency?: string | null
+  /** Optional phone verification; absent when the server does not offer it. */
+  otp?: PortalOtp
+}
+
+/** Phone verification step. Endpoint names come from the server, never from this page. */
+export interface PortalOtp {
+  enabled: boolean
+  /** True when the server refuses an unverified order that carries a phone. */
+  required?: boolean
+  code_length?: number
+  max_attempts?: number
+  resend_seconds?: number
+  request: string
+  verify: string
+  /** Methods for a verified phone: order history, saved addresses, cancel. */
+  account?: {
+    orders?: string
+    reorder?: string
+    addresses?: string
+    save_address?: string
+    delete_address?: string
+    cancel?: string
+  }
 }
 
 export interface MenuItem {
@@ -127,6 +151,8 @@ export function getStoredContext(): OrderingContext | null {
 }
 
 export function clearStoredContext() {
+  const session = sessionStorage.getItem(SESSION_KEY)
+  if (session) clearVerified(session)
   sessionStorage.removeItem(SESSION_KEY)
   sessionStorage.removeItem(CONTEXT_KEY)
   sessionStorage.removeItem(WEB_TARGET_KEY)
@@ -236,6 +262,8 @@ export interface CheckoutFields {
   area?: string
   /** Customer chose to earn loyalty points with this order. */
   loyalty_opt_in?: boolean
+  /** Proof of a verified phone from the optional OTP step; the server ignores it for any other phone. */
+  otp_token?: string
 }
 
 // `variant` and `addons` are item codes only; the server resolves prices.
@@ -339,6 +367,22 @@ export async function sharePaymentLink(
   const response = await call.post<FrappeResponse<{ status: string; payment_request: string }>>(
     `${M}.share_payment_link`,
     { session, recipient },
+  )
+  return response.message
+}
+
+/**
+ * Cancel the guest's own order. A verified phone's token rides along so the
+ * server can tell the same person; without one the call is the plain guest cancel.
+ */
+export async function cancelCustomerOrder(
+  session: string,
+  invoice: string,
+  otpToken?: string | null,
+): Promise<{ invoice: string; cancelled: boolean; already_cancelled: boolean }> {
+  const response = await call.post<FrappeResponse<{ invoice: string; cancelled: boolean; already_cancelled: boolean }>>(
+    `${M}.cancel_customer_order`,
+    { session, invoice, ...(otpToken ? { otp_token: otpToken } : {}) },
   )
   return response.message
 }

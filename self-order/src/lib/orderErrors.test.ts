@@ -71,3 +71,11 @@ describe('mapOrderError framework notes', () => {
     expect(mapOrderError(err).message).toBe('The minimum order total is 40.0')
   })
 })
+
+describe('mapOrderError verification', () => {
+  it('turns a not-verified refusal into a re-verify prompt', () => {
+    const e = mapOrderError({ message: 'Please verify your mobile number first.' })
+    expect(e.kind).toBe('verification')
+    expect(e.message).toBe('Please verify your phone number to place this order.')
+  })
+})

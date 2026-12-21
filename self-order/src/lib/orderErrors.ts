@@ -3,6 +3,7 @@ import { parseFrappeError } from '@ury/core'
 export type OrderErrorKind =
   | 'rate-limited'
   | 'session-expired'
+  | 'verification'
   | 'network'
   | 'unavailable'
   | 'server-message'
@@ -54,6 +55,13 @@ export function mapOrderError(err: unknown): OrderError {
       kind: 'rate-limited',
       message: 'Too many orders in a short time. Please wait a minute and try again.',
       retryable: true,
+    }
+  }
+  if (/verify your (mobile|phone)/.test(lower)) {
+    return {
+      kind: 'verification',
+      message: 'Please verify your phone number to place this order.',
+      retryable: false,
     }
   }
   if (

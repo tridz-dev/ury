@@ -138,3 +138,79 @@ describe('PortalCheckoutScreen', () => {
     expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ loyalty_opt_in: false }))
   })
 })
+
+describe('PortalCheckoutScreen phone verification', () => {
+  beforeEach(() => localStorage.clear())
+
+  const controller = (over: Partial<import('../../hooks/useOtpVerification').VerificationController> = {}) => ({
+    enabled: true, required: false, codeLength: 6, status: 'idle' as const, error: null, secondsLeft: 0,
+    verified: null, tokenFor: vi.fn().mockReturnValue(null), sendCode: vi.fn(), submitCode: vi.fn(),
+    reset: vi.fn(), expire: vi.fn(), ...over,
+  })
+
+  it('shows no verification step when the server does not offer it', () => {
+    setup({ orderType: 'Take Away' })
+    expect(screen.queryByTestId('otp-step')).toBeNull()
+  })
+
+  it('places an unverified order without a token', async () => {
+    const v = controller()
+    const { onSubmit, user } = setup({ orderType: 'Take Away', verification: v })
+    await user.type(screen.getByLabelText('Name'), 'Sam')
+    await user.type(screen.getByLabelText('Phone'), '0551234567')
+    await user.click(screen.getByRole('button', { name: 'Place order' }))
+    expect(onSubmit).toHaveBeenCalledWith({ name: 'Sam', phone: '+966551234567', loyalty_opt_in: true })
+  })
+
+  it('asks for a code only after a valid phone and sends it', async () => {
+    const v = controller()
+    const { user } = setup({ orderType: 'Take Away', verification: v })
+    const btn = screen.getByRole('button', { name: 'Verify phone to earn points' })
+    expect(btn).toBeDisabled()
+    await user.type(screen.getByLabelText('Phone'), '0551234567')
+    await user.click(btn)
+    expect(v.sendCode).toHaveBeenCalledWith('+966551234567')
+  })
+
+  it('shows the code entry with a resend countdown and submits the 6 digits', async () => {
+    const v = controller({ status: 'code', secondsLeft: 12 })
+    const { user } = setup({ orderType: 'Take Away', verification: v })
+    await user.type(screen.getByLabelText('Phone'), '0551234567')
+    expect(screen.getByRole('button', { name: 'Resend code in 12s' })).toBeDisabled()
+    const input = screen.getByLabelText(/6-digit code/)
+    expect(input).toHaveAttribute('dir', 'ltr')
+    await user.type(input, '12a3456')
+    await user.click(screen.getByRole('button', { name: 'Verify' }))
+    expect(v.submitCode).toHaveBeenCalledWith('+966551234567', '123456')
+  })
+
+  it('sends the token with the order and shows the member line', async () => {
+    const v = controller({
+      status: 'verified',
+      verified: { phone: '+966551234567', member: { display_name: 'Sam', tier_label: 'Gold', balance: 3269 } },
+      tokenFor: vi.fn().mockReturnValue('TOK'),
+    })
+    const { onSubmit, user } = setup({ orderType: 'Take Away', verification: v })
+    await user.type(screen.getByLabelText('Name'), 'Sam')
+    await user.type(screen.getByLabelText('Phone'), '0551234567')
+    expect(screen.getByTestId('otp-member').textContent).toMatch(/Sam · Gold · 3,269 points/)
+    await user.click(screen.getByRole('button', { name: 'Place order' }))
+    expect(onSubmit).toHaveBeenCalledWith({ name: 'Sam', phone: '+966551234567', loyalty_opt_in: true, otp_token: 'TOK' })
+  })
+
+  it('blocks submit when the server requires verification and there is none', async () => {
+    const v = controller({ required: true })
+    const { onSubmit, user } = setup({ orderType: 'Take Away', verification: v })
+    await user.type(screen.getByLabelText('Name'), 'Sam')
+    await user.type(screen.getByLabelText('Phone'), '0551234567')
+    await user.click(screen.getByRole('button', { name: 'Place order' }))
+    expect(onSubmit).not.toHaveBeenCalled()
+    expect(screen.getAllByText('Verify your phone to place this order.').length).toBeGreaterThan(0)
+  })
+
+  it('shows lockout and expiry text from the controller', () => {
+    setup({ orderType: 'Take Away', verification: controller({ status: 'locked', error: 'Too many incorrect codes. Request a new code to try again.' }) })
+    expect(screen.getByTestId('otp-error')).toHaveTextContent(/Too many incorrect codes/)
+    expect(screen.getByRole('button', { name: 'Request a new code' })).toBeInTheDocument()
+  })
+})
