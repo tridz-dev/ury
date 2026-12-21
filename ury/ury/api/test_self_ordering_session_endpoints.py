@@ -1419,6 +1419,9 @@ class TestResolveHook(HookFixtures):
 			{"charges": [{"account_head": self.fee_account, "amount": 1, "description": "x", "extra": 1}]},
 			{"charges": [{"account_head": "No Such Account", "amount": 1, "description": "x"}]},
 			{"customer": "No Such Customer"},
+			{"contact": "Ann"},
+			{"contact": {"name": "Ann", "email": "a@b.c"}},
+			{"contact": {"name": 5}},
 		]
 		for result in bad_results:
 			raw = self.web_session()
@@ -1436,6 +1439,40 @@ class TestResolveHook(HookFixtures):
 		with self.hook(lambda *a: {"customer": self.customer_two}):
 			second = self.order(raw)[0]
 		self.assertEqual(self.invoice(second).customer, self.customer_one)
+
+	def test_contact_is_kept_on_the_invoice_contact_fields_only(self):
+		raw = self.web_session()
+		with self.hook(lambda *a: {"contact": {"name": "  Ann Lee ", "mobile": "+971500000099"}}):
+			out = self.order(raw)[0]
+		invoice = self.invoice(out)
+		self.assertEqual((invoice.contact_display, invoice.contact_mobile), ("Ann Lee", "+971500000099"))
+		self.assertEqual(invoice.customer, self.a["customer"])
+
+	def test_hook_sees_the_session_verified_flag_unset_by_default(self):
+		raw = self.web_session()
+		with self.hook(lambda *a: None):
+			self.order(raw)
+		session = HOOK["calls"][0]["session"]
+		self.assertEqual(frappe.utils.cint(session.phone_verified), 0)
+		self.assertFalse(session.verified_phone)
+
+	def test_request_cannot_set_the_session_verified_flag(self):
+		raw = self.web_session()
+		payload_seen = {}
+
+		def spy(session, profile, payload, stage):
+			payload_seen.update(payload)
+			return None
+
+		frappe.form_dict["phone_verified"] = 1
+		try:
+			with self.hook(spy):
+				self.order(raw)
+		finally:
+			frappe.form_dict.pop("phone_verified", None)
+		session = HOOK["calls"][0]["session"]
+		self.assertEqual(frappe.utils.cint(session.phone_verified), 0)
+		self.assertEqual(frappe.db.get_value("URY Ordering Session", session.name, "phone_verified"), 0)
 
 	# -- order type ----------------------------------------------------------
 

@@ -291,7 +291,8 @@ def _session_menu(session, branch):
 RESOLVE_HOOK = "self_ordering_resolve_order"
 # form_dict entries that are not the customer's own input to the hook.
 RESOLVE_PAYLOAD_EXCLUDED = ("cmd", "session", "items", "idempotency_key")
-RESOLVE_RESULT_KEYS = ("customer", "order_type", "charges", "min_total")
+RESOLVE_RESULT_KEYS = ("customer", "order_type", "charges", "min_total", "contact")
+RESOLVE_CONTACT_KEYS = ("name", "mobile")
 RESOLVE_CHARGE_KEYS = ("account_head", "amount", "description")
 RESOLVE_ORDER_TYPES = ("Take Away", "Delivery")
 
@@ -326,6 +327,15 @@ def _check_resolve_result(result):
     if min_total is not None and not _is_number(min_total):
         raise ValueError("min_total must be a number or None")
 
+    contact = result.get("contact")
+    if contact is not None:
+        if not isinstance(contact, dict) or set(contact) - set(RESOLVE_CONTACT_KEYS):
+            raise ValueError(f"contact must be a dict with the keys {RESOLVE_CONTACT_KEYS} or None")
+        for value in contact.values():
+            if value is not None and not isinstance(value, str):
+                raise ValueError("contact name and mobile must be strings")
+        contact = {key: (contact.get(key) or "").strip()[:140] for key in RESOLVE_CONTACT_KEYS}
+
     charges = []
     for charge in result.get("charges") or []:
         if not isinstance(charge, dict) or set(charge) != set(RESOLVE_CHARGE_KEYS):
@@ -343,6 +353,7 @@ def _check_resolve_result(result):
         "order_type": order_type,
         "charges": charges,
         "min_total": float(min_total) if min_total is not None else None,
+        "contact": contact,
     }
 
 
@@ -364,7 +375,9 @@ def _run_resolve_hook(session, profile, payload, stage):
     `payload` is the request's form_dict without cmd, session, items and
     idempotency_key. It returns None (no opinion) or a dict with the optional
     keys customer, order_type (Take Away or Delivery), charges (a list of
-    {account_head, amount, description}) and min_total; any other key is an
+    {account_head, amount, description}), min_total and contact ({name,
+    mobile}: the contact details the customer typed, kept on the invoice's
+    contact fields only, never on a Customer); any other key is an
     error. A ValidationError or PermissionError it raises reaches the customer
     as it is; any other failure is logged and the customer only sees that
     ordering is unavailable. Returns the checked result, or None."""
@@ -1000,7 +1013,7 @@ def add_customer_items(session, items, idempotency_key=None):
     payload = _resolve_payload()
     with _elevated():
         resolved = _run_resolve_hook(session, profile, payload, "order") or {
-            "customer": None, "order_type": None, "charges": [], "min_total": None,
+            "customer": None, "order_type": None, "charges": [], "min_total": None, "contact": None,
         }
 
     if not items or not isinstance(items, list):
@@ -1083,6 +1096,10 @@ def add_customer_items(session, items, idempotency_key=None):
             if not profile.default_customer:
                 frappe.throw(_("Self ordering profile has no default customer configured"), frappe.ValidationError)
             invoice.customer = profile.default_customer
+
+        if resolved["contact"]:
+            invoice.contact_display = resolved["contact"]["name"] or invoice.contact_display
+            invoice.contact_mobile = resolved["contact"]["mobile"] or invoice.contact_mobile
 
         invoice.pos_profile = profile.pos_profile
         invoice.custom_order_source = session.source
