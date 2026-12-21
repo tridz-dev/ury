@@ -80,6 +80,8 @@ website_route_rules = [
     # staff muscle memory on a system that may already be in real use;
     # renaming those needs its own deliberate, communicated migration.
     {"from_route": "/order/<path:app_path>", "to_route": "order"},
+    {"from_route": "/ury/order", "to_route": "order"},
+    {"from_route": "/ury/order/", "to_route": "order"},
     {"from_route": "/ury/order/<path:app_path>", "to_route": "order"},
     {"from_route": "/mosaic/<path:app_path>", "to_route": "mosaic"},
     # Staff Serve PWA — must precede the generic /ury/<path> catchall.
