@@ -37,6 +37,7 @@ from ury.ury_pos.api import resolve_restaurant_menu
 from ury.ury.doctype.ury_order.ury_order import (
     _resolve_or_create_pos_invoice,
     _ensure_invoice_reservation_ref,
+    cancel_order,
     price_items_for_invoice,
 )
 from ury.ury.api.ury_kot_generate import kot_execute
@@ -58,6 +59,7 @@ DEFAULT_ORDER_TYPES = ("Dine In", "Take Away")
 WEB_ORDER_TYPES = ("Take Away", "Delivery")
 DEFAULT_WEB_SESSION_LIMIT_PER_MINUTE = 10
 DEFAULT_ORDER_LIMIT_PER_MINUTE = 30
+DEFAULT_CANCEL_LIMIT_PER_MINUTE = 5
 MAX_IDEMPOTENCY_KEY_LEN = 140
 LAST_ACTIVITY_WRITE_INTERVAL_SECONDS = 60
 
@@ -372,7 +374,17 @@ def _resolve_payload():
 def _run_resolve_hook(session, profile, payload, stage):
     """Ask the registered `self_ordering_resolve_order` hook (the last one
     registered wins) about this order. stage is "open" (a web session is being
-    opened, `session` is None) or "order" (items are being added).
+    opened, `session` is None), "order" (items are being added) or "cancel"
+    (the guest asked to cancel their order).
+
+    At stage "cancel" the hook is a veto and nothing more: `payload` carries
+    the request's `invoice` (the POS Invoice name) and the order is still
+    open and cancellable. Raise a ValidationError (or PermissionError) to
+    refuse; its message reaches the customer and the order is left as it is.
+    Return None. Anything returned is ignored, so a hook must not create
+    records at this stage. The hook runs after the server has checked that the
+    order belongs to the session and that no kitchen ticket has started, so
+    it never needs to repeat those checks.
 
     The hook is called as `resolve(session, profile, payload, stage)` where
     `payload` is the request's form_dict without cmd, session, items and
@@ -1356,6 +1368,117 @@ def add_customer_items(session, items, idempotency_key=None):
             _order_failed("KOT Error", _("We could not send your order to the kitchen. Please try again or ask our team for help."))
 
     return _sanitize_invoice_for_customer(invoice, min_total=resolved["min_total"], with_charges=True)
+
+
+# ---------------------------------------------------------------------------
+# Cancel
+# ---------------------------------------------------------------------------
+
+# A KOT is waiting in the kitchen while its order_status is this value; every
+# other status means the kitchen has taken it up.
+KOT_NOT_STARTED = "Ready For Prepare"
+EXECUTION_NOT_STARTED = "QUEUED"
+CANCEL_REASON = "Cancelled by the guest"
+
+
+def _cancel_limit():
+    return cint(frappe.conf.get("ury_self_order_cancel_rate_limit")) or DEFAULT_CANCEL_LIMIT_PER_MINUTE
+
+
+def _kitchen_started(invoice_name):
+    """True when the kitchen has started, printed or served any ticket of the
+    invoice. Reads with FOR UPDATE, so it sees what the kitchen last committed
+    and holds the rows: a kitchen action on them waits until this request has
+    finished, and then finds the tickets cancelled."""
+    kots = frappe.db.sql(
+        "select name, order_status from `tabURY KOT` "
+        "where invoice = %s and docstatus = 1 and type in ('New Order', 'Order Modified') for update",
+        invoice_name, as_dict=True,
+    )
+    for kot in kots:
+        if kot.order_status != KOT_NOT_STARTED:
+            return True
+    names = [kot.name for kot in kots]
+    if not names:
+        return False
+    for doctype in ("URY KOT Execution", "URY KOT Item Execution"):
+        if not frappe.db.exists("DocType", doctype):
+            continue
+        rows = frappe.db.sql(
+            f"select state from `tab{doctype}` where kot in %s for update", (names,), as_dict=True,
+        )
+        if any(row.state != EXECUTION_NOT_STARTED for row in rows):
+            return True
+    return False
+
+
+@frappe.whitelist(allow_guest=True)
+@_key_on_session_hash
+@rate_limit(key="_session_hash", limit=_cancel_limit, seconds=60)
+def cancel_customer_order(session, invoice):
+    """Cancel the guest's own order, while the kitchen has not touched it.
+
+    `invoice` must be an order placed by this session. It is refused once the
+    bill is printed or the invoice is submitted, and once any kitchen ticket
+    of it has been started, made ready, served or printed; a cancel that races
+    the kitchen's first action on a ticket takes the ticket's row lock first
+    or finds it started, never both. The cancellation is the staff one
+    (`cancel_order`): the kitchen gets a cancellation ticket, the table is
+    freed, stock reservations are released and the draft is cancelled with its
+    reason. A comment on the invoice records who asked and when.
+
+    Repeating the call for an invoice this session already cancelled returns
+    the same answer. Calls are rate limited per client IP and session
+    (`ury_self_order_cancel_rate_limit`, default 5 a minute). A registered
+    `self_ordering_resolve_order` hook is asked at stage "cancel" first and
+    can refuse (see `_run_resolve_hook`).
+
+    Returns {"invoice", "cancelled": True, "already_cancelled": bool}. The
+    session is left Active with no order, so the guest can order again."""
+    _lock_session(session)
+    session = _resolve_session(session)
+    profile = frappe.get_doc("URY Self Ordering Profile", session.ordering_profile)
+    if not isinstance(invoice, str) or not invoice:
+        frappe.throw(_("Missing order"), frappe.ValidationError)
+    payload = _resolve_payload()
+
+    with _elevated():
+        row = frappe.db.get_value(
+            "POS Invoice", invoice,
+            ["docstatus", "invoice_printed", "custom_ordering_session"], as_dict=True,
+        )
+        # Not found and not yours look the same, so names cannot be probed.
+        if not row or row.custom_ordering_session != session.name:
+            frappe.throw(_("This order does not belong to your session"), frappe.PermissionError)
+        if row.docstatus == 2:
+            return {"invoice": invoice, "cancelled": True, "already_cancelled": True}
+        if row.docstatus != 0 or row.invoice_printed:
+            frappe.throw(_("This order has been billed and can no longer be cancelled here"), frappe.ValidationError)
+        if _kitchen_started(invoice):
+            frappe.throw(
+                _("The kitchen has already started on this order. Please ask our team for help."),
+                frappe.ValidationError,
+            )
+
+        payload["invoice"] = invoice
+        _run_resolve_hook(session, profile, payload, "cancel")
+
+        frappe.get_doc("POS Invoice", invoice).add_comment(
+            "Comment", _("Cancelled by the guest from ordering session {0}.").format(session.name),
+        )
+        try:
+            cancel_order(invoice, CANCEL_REASON)
+        except (frappe.ValidationError, frappe.PermissionError):
+            raise
+        except Exception:
+            _order_failed("Self-order cancel failed", _("We could not cancel your order. Please ask our team for help."))
+
+        if session.invoice == invoice:
+            session.invoice = None
+            session.last_idempotency_key = None
+            session.save(ignore_permissions=True)
+
+    return {"invoice": invoice, "cancelled": True, "already_cancelled": False}
 
 
 # ---------------------------------------------------------------------------
