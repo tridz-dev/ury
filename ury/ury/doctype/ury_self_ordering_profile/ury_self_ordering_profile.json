@@ -40,7 +40,11 @@
   "session_section",
   "session_idle_timeout_minutes",
   "qr_signing_secret",
-  "staff_pin"
+  "staff_pin",
+  "order_limits_section",
+  "max_lines_per_order",
+  "column_break_order_limits",
+  "max_open_web_orders"
  ],
  "fields": [
   {
@@ -240,11 +244,34 @@
    "no_copy": 1,
    "print_hide": 1,
    "report_hide": 1
+  },
+  {
+   "fieldname": "order_limits_section",
+   "fieldtype": "Section Break",
+   "label": "Order Limits"
+  },
+  {
+   "fieldname": "max_lines_per_order",
+   "fieldtype": "Int",
+   "label": "Max Lines per Order",
+   "default": "30",
+   "description": "Most item lines one self-order invoice may hold. 0 uses 30."
+  },
+  {
+   "fieldname": "column_break_order_limits",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "max_open_web_orders",
+   "fieldtype": "Int",
+   "label": "Max Open Web Orders",
+   "default": "50",
+   "description": "Most unpaid online (Web) invoices this profile may have at once; new online orders are refused above it. 0 uses 50."
   }
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-12-01 10:00:00.000000",
+ "modified": "2026-12-21 14:10:00.000000",
  "modified_by": "Administrator",
  "module": "URY",
  "name": "URY Self Ordering Profile",

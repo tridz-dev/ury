@@ -47,6 +47,9 @@ from ury.ury.api.table_occupancy import publish_table_occupancy_update
 SESSION_TOKEN_BYTES_HASH_LEN = 64  # frappe.generate_hash(length=..)
 MAX_ITEMS_PER_REQUEST = 50
 MAX_COMMENT_LEN = 200
+MAX_QTY_PER_ITEM = 50
+DEFAULT_MAX_LINES_PER_ORDER = 30
+DEFAULT_MAX_OPEN_WEB_ORDERS = 50
 
 # Order types a profile offers when its "Order Types" table is empty: the
 # behaviour before the table existed (Dine In with a table, Take Away without).
@@ -893,6 +896,46 @@ def get_customer_order(session):
     return _sanitize_invoice_for_customer(invoice)
 
 
+def _whole_qty(value):
+    """The quantity as an int when it is a whole number from 1 to
+    MAX_QTY_PER_ITEM (an int, a whole float or a digit string), else None."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, str):
+        value = value.strip()
+        if not value.isdigit():
+            return None
+        value = int(value)
+    elif isinstance(value, float):
+        if not value.is_integer():
+            return None
+        value = int(value)
+    if not isinstance(value, int) or not 1 <= value <= MAX_QTY_PER_ITEM:
+        return None
+    return value
+
+
+def _max_lines(profile):
+    return cint(profile.get("max_lines_per_order")) or DEFAULT_MAX_LINES_PER_ORDER
+
+
+def _check_open_web_orders(profile, session):
+    """A Web session about to place its first order is refused while the
+    profile already has its cap of open (draft) Web invoices, so anonymous
+    sessions cannot fill the till with drafts."""
+    if session.invoice or session.source != "Web":
+        return
+    cap = cint(profile.get("max_open_web_orders")) or DEFAULT_MAX_OPEN_WEB_ORDERS
+    open_orders = frappe.db.count("POS Invoice", {
+        "docstatus": 0, "custom_order_source": "Web", "pos_profile": profile.pos_profile,
+    })
+    if open_orders >= cap:
+        frappe.throw(
+            _("We are receiving a lot of online orders right now. Please try again in a few minutes, or order at the counter."),
+            frappe.ValidationError,
+        )
+
+
 def _order_limit():
     return cint(frappe.conf.get("ury_self_order_rate_limit")) or DEFAULT_ORDER_LIMIT_PER_MINUTE
 
@@ -1029,14 +1072,18 @@ def add_customer_items(session, items, idempotency_key=None):
 
         if not item_code or item_code not in menu_names:
             frappe.throw(_("Item {0} is not available on this menu").format(item_code), frappe.ValidationError)
-        try:
-            qty = float(qty)
-        except (TypeError, ValueError):
-            qty = 0
-        if qty <= 0:
-            frappe.throw(_("Invalid quantity for item {0}").format(item_code), frappe.ValidationError)
+        qty = _whole_qty(qty)
+        if qty is None:
+            frappe.throw(
+                _("Invalid quantity for item {0}: use a whole number from 1 to {1}").format(item_code, MAX_QTY_PER_ITEM),
+                frappe.ValidationError,
+            )
 
         clean_items.append({"item": item_code, "item_name": item_code, "qty": qty, "comment": comment})
+
+    if len(clean_items) > _max_lines(profile):
+        frappe.throw(_("Too many items in one order"), frappe.ValidationError)
+    _check_open_web_orders(profile, session)
 
     payload = _resolve_payload()
     with _elevated():
@@ -1104,6 +1151,9 @@ def add_customer_items(session, items, idempotency_key=None):
         if resolved["contact"]:
             invoice.contact_display = resolved["contact"]["name"] or invoice.contact_display
             invoice.contact_mobile = resolved["contact"]["mobile"] or invoice.contact_mobile
+
+        if len(invoice.items) + len(clean_items) > _max_lines(profile):
+            frappe.throw(_("Too many items in one order"), frappe.ValidationError)
 
         invoice.pos_profile = profile.pos_profile
         invoice.custom_order_source = session.source
