@@ -16,6 +16,7 @@ from unittest.mock import patch, MagicMock
 
 import frappe
 
+from ury.ury.api.test_self_ordering_session_endpoints import site_hooks_off
 from ury.ury.api.ury_stock_policy import StockPolicy
 from ury.ury.api.self_ordering import (
     _verify_qr_token,
@@ -128,6 +129,14 @@ class TestAddCustomerItemsAppendOnly(unittest.TestCase):
         lock = patch(f"{MOD}._lock_session")
         lock.start()
         self.addCleanup(lock.stop)
+        # The occupancy push reads the table through the mocked db and builds
+        # a dict from a string; it is a realtime side effect, not under test.
+        hooks = site_hooks_off()
+        hooks.start()
+        self.addCleanup(hooks.stop)
+        occupancy = patch(f"{MOD}.publish_table_occupancy_update")
+        occupancy.start()
+        self.addCleanup(occupancy.stop)
 
     def _session_doc(self, table="Table 7", invoice=None, source="QR Table"):
         session = MagicMock()
@@ -1326,6 +1335,9 @@ class TestQRPickup(unittest.TestCase):
         patcher = patch(f"{MOD}.get_branch_stock_policy", return_value=StockPolicy(True, False, False))
         patcher.start()
         self.addCleanup(patcher.stop)
+        hooks = site_hooks_off()
+        hooks.start()
+        self.addCleanup(hooks.stop)
 
     @patch(f"{MOD}.frappe.db.exists")
     @patch(f"{MOD}.frappe.get_doc")

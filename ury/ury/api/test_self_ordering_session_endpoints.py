@@ -54,7 +54,7 @@ from unittest.mock import MagicMock, patch
 
 import frappe
 from frappe.tests.utils import FrappeTestCase
-from frappe.utils import add_to_date, now_datetime
+from frappe.utils import add_to_date, getdate, now_datetime
 
 from ury.ury.api.self_ordering import (
 	add_customer_items,
@@ -70,6 +70,24 @@ from ury.ury.api.self_ordering import (
 )
 from ury.ury.api.ury_order_kot_status import get_customer_order_status, get_order_kot_status
 from ury.ury.tests.factories import make_branch, make_customer, make_item, make_pos_profile
+
+
+SELF_ORDER_HOOKS = ("self_ordering_resolve_order", "self_ordering_context_extras")
+
+
+def site_hooks_off():
+	"""Hide the self-ordering hooks other installed apps register (the
+	urysquare app's resolver demands a phone number), so the suite means the
+	same on a site with or without them. Tests that want a hook patch
+	frappe.get_hooks again on top of this."""
+	real = frappe.get_hooks
+
+	def get_hooks(hook=None, *args, **kwargs):
+		if hook in SELF_ORDER_HOOKS:
+			return []
+		return real(hook, *args, **kwargs)
+
+	return patch("frappe.get_hooks", get_hooks)
 
 
 def resolve_hooks(*names):
@@ -150,10 +168,49 @@ def _forge_qr_token(profile, table):
 	return base64.urlsafe_b64encode(raw.encode()).decode().rstrip("=")
 
 
+def _fixture_company():
+	"""The company the fixtures build on: the site default when it can host a
+	restaurant (leaf cost center and an Income account), else the first
+	company that can. Never just "the first Company": a test site seeded with
+	many unrelated test companies must not change which one is used."""
+	default = frappe.defaults.get_global_default("company")
+	candidates = ([default] if default else []) + frappe.get_all("Company", pluck="name", order_by="creation")
+	for name in candidates:
+		if frappe.db.exists("Cost Center", {"company": name, "is_group": 0}) and frappe.db.exists(
+			"Account", {"company": name, "is_group": 0, "root_type": "Income"}
+		):
+			return name
+	return frappe.db.get_value("Company", {}, "name")
+
+
+def _ensure_fiscal_year():
+	"""A fresh test site only has the setup wizard's fixed-year Fiscal Year;
+	invoices dated today need one that covers today."""
+	today = frappe.utils.today()
+	if frappe.db.exists("Fiscal Year", {"year_start_date": ["<=", today], "year_end_date": [">=", today]}):
+		return
+	year = getdate(today).year
+	name = f"{year}-selford"
+	if not frappe.db.exists("Fiscal Year", name):
+		frappe.get_doc({
+			"doctype": "Fiscal Year",
+			"year": name,
+			"year_start_date": f"{year}-01-01",
+			"year_end_date": f"{year}-12-31",
+		}).insert(ignore_permissions=True)
+		frappe.db.commit()
+
+
 class SelfOrderingSessionFixtures(FrappeTestCase):
 	"""Two complete, independent self-ordering restaurants (branch A and
 	branch B) so cross-branch/cross-table token misuse can be tested for
 	real rather than asserted against a mock."""
+
+	def setUp(self):
+		super().setUp()
+		hooks = site_hooks_off()
+		hooks.start()
+		self.addCleanup(hooks.stop)
 
 	@classmethod
 	def setUpClass(cls):
@@ -164,7 +221,8 @@ class SelfOrderingSessionFixtures(FrappeTestCase):
 		# change; they only exist after `bench migrate`.
 		if not frappe.get_meta("Branch").has_field("custom_active_menu"):
 			raise unittest.SkipTest("Branch restaurant-setting fields not migrated on this site")
-		cls.company = frappe.db.get_value("Company", {}, "name")
+		_ensure_fiscal_year()
+		cls.company = _fixture_company()
 		cls.cost_center = frappe.db.get_value(
 			"Cost Center", {"company": cls.company, "is_group": 0}, "name"
 		)
@@ -1017,7 +1075,8 @@ time.sleep(max(0, float(start_at) - time.time()))
 try:
 	# KOT routing needs kitchen setup these fixtures do not have; it is not
 	# what is under test.
-	patches = [patch("ury.ury.api.self_ordering.kot_execute")]
+	from ury.ury.api.test_self_ordering_session_endpoints import site_hooks_off
+	patches = [patch("ury.ury.api.self_ordering.kot_execute"), site_hooks_off()]
 	if no_lock:
 		patches.append(patch("ury.ury.api.self_ordering._lock_session", lambda token: None))
 	with contextlib.ExitStack() as stack:
@@ -1042,7 +1101,22 @@ class SelfOrderPlacingFixtures(SelfOrderingSessionFixtures):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()
-		# Invoices can only be saved while the POS Profile has an open shift.
+		# Invoices can only be saved while the POS Profile has an open shift,
+		# and ERPNext rejects a shift that started on an earlier day, so a
+		# shift left over from a previous day is re-dated to now.
+		stale = frappe.get_all(
+			"POS Opening Entry",
+			filters={"pos_profile": cls.a["pos_profile"], "status": "Open", "docstatus": 1},
+			fields=["name", "period_start_date"],
+		)
+		for old in stale:
+			if getdate(old.period_start_date) != getdate():
+				frappe.db.set_value(
+					"POS Opening Entry",
+					old.name,
+					{"period_start_date": now_datetime(), "posting_date": frappe.utils.today()},
+				)
+				frappe.db.commit()
 		if not frappe.db.exists(
 			"POS Opening Entry", {"pos_profile": cls.a["pos_profile"], "status": "Open", "docstatus": 1}
 		):
