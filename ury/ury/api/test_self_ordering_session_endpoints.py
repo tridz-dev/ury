@@ -44,6 +44,11 @@
 
 import base64
 import hashlib
+import json
+import os
+import subprocess
+import sys
+import time
 import unittest
 from unittest.mock import MagicMock, patch
 
@@ -53,6 +58,7 @@ from frappe.utils import add_to_date, getdate, now_datetime
 
 from ury.ury.api.self_ordering import (
 	add_customer_items,
+	_lock_session,
 	_sign,
 	generate_qr_token,
 	get_customer_menu,
@@ -933,4 +939,182 @@ class TestOrderTypes(SelfOrderingSessionFixtures):
 		finally:
 			frappe.local.request = previous_request
 			frappe.conf.pop("ury_web_session_rate_limit", None)
+			frappe.local.form_dict = frappe._dict()
+
+
+# ---------------------------------------------------------------------------
+# add_customer_items: session lock, idempotency key, rate limit
+# ---------------------------------------------------------------------------
+
+# Run in a separate process (own DB connection, own transaction) so two calls
+# really overlap. Waits for a shared start time, then places the order.
+_ORDER_WORKER = """
+import contextlib, json, sys, time
+from unittest.mock import patch
+import frappe
+from ury.ury.api.self_ordering import add_customer_items
+
+site, sites_path, session, item, key, start_at = sys.argv[1:7]
+no_lock = len(sys.argv) > 7 and sys.argv[7] == "nolock"
+frappe.init(site=site, sites_path=sites_path)
+frappe.connect()
+frappe.set_user("Guest")
+# A plain read, as every real request makes (site settings, user) before the
+# endpoint runs: it fixes this transaction's snapshot at the start time, long
+# before the call waits on the other worker's lock.
+frappe.db.get_value("System Settings", "System Settings", "time_zone")
+time.sleep(max(0, float(start_at) - time.time()))
+try:
+	# KOT routing needs kitchen setup these fixtures do not have; it is not
+	# what is under test.
+	patches = [patch("ury.ury.api.self_ordering.kot_execute")]
+	if no_lock:
+		patches.append(patch("ury.ury.api.self_ordering._lock_session", lambda token: None))
+	with contextlib.ExitStack() as stack:
+		for p in patches:
+			stack.enter_context(p)
+		out = add_customer_items(session, [{"item": item, "qty": 1}], idempotency_key=key or None)
+	frappe.db.commit()
+	print("RESULT " + json.dumps({"invoice": out["invoice"], "rows": len(out["items"])}))
+except Exception as e:
+	frappe.db.rollback()
+	print("RESULT " + json.dumps({"error": type(e).__name__ + ": " + str(e)}))
+"""
+
+
+class TestAddCustomerItemsConcurrency(SelfOrderingSessionFixtures):
+	@classmethod
+	def setUpClass(cls):
+		super().setUpClass()
+		# Invoices can only be saved while the POS Profile has an open shift.
+		if not frappe.db.exists(
+			"POS Opening Entry", {"pos_profile": cls.a["pos_profile"], "status": "Open", "docstatus": 1}
+		):
+			entry = frappe.get_doc({
+				"doctype": "POS Opening Entry",
+				"pos_profile": cls.a["pos_profile"],
+				"company": cls.company,
+				"branch": cls.a["branch"],
+				"user": "Administrator",
+				"period_start_date": now_datetime(),
+				"posting_date": frappe.utils.today(),
+				"balance_details": [{"mode_of_payment": cls.mode_of_payment, "opening_amount": 0}],
+			})
+			# The branch comes from the session user's branch mapping, which
+			# Administrator does not have; the shift is looked up by profile.
+			entry.flags.ignore_mandatory = True
+			entry.insert(ignore_permissions=True)
+			entry.submit()
+			frappe.db.commit()
+
+	def place(self, raw, key=None):
+		with patch("ury.ury.api.self_ordering.kot_execute"):
+			return add_customer_items(raw, [{"item": self.a["item"], "qty": 1}], idempotency_key=key)
+
+	def run_in_parallel(self, raw, keys, extra_args=()):
+		start_at = time.time() + 6
+		env = dict(os.environ, PYTHONPATH=os.pathsep.join(sys.path))
+		procs = [
+			subprocess.Popen(
+				[sys.executable, "-c", _ORDER_WORKER, frappe.local.site, frappe.local.sites_path,
+				 raw, self.a["item"], key, str(start_at), *extra_args],
+				stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env,
+			)
+			for key in keys
+		]
+		results = []
+		for proc in procs:
+			out, err = proc.communicate(timeout=180)
+			lines = [line for line in out.splitlines() if line.startswith("RESULT ")]
+			self.assertTrue(lines, f"worker gave no result: {err[-2000:]}")
+			results.append(json.loads(lines[-1][len("RESULT "):]))
+		return results
+
+	def test_same_idempotency_key_returns_the_same_order(self):
+		raw, _ctx = self.open_real_session(table=False)
+		first = self.place(raw, key="tap-1")
+		again = self.place(raw, key="tap-1")
+		self.assertEqual(first["invoice"], again["invoice"])
+		self.assertEqual(len(again["items"]), 1, "the repeated call must not add items")
+
+	def test_new_idempotency_key_adds_to_the_running_order(self):
+		raw, _ctx = self.open_real_session(table=False)
+		first = self.place(raw, key="tap-1")
+		second = self.place(raw, key="tap-2")
+		self.assertEqual(first["invoice"], second["invoice"])
+		self.assertEqual(len(second["items"]), 2)
+
+	def test_parallel_calls_on_one_session_create_one_invoice(self):
+		raw, _ctx = self.open_real_session(table=False)
+		frappe.db.commit()
+		results = self.run_in_parallel(raw, keys=["", ""])
+		self.assertTrue(all("invoice" in r for r in results), results)
+		self.assertEqual(len({r["invoice"] for r in results}), 1, results)
+		self.assertEqual(
+			frappe.db.count("POS Invoice", {"custom_ordering_session": self.session_doc(raw).name}), 1
+		)
+
+	def test_parallel_calls_without_the_lock_create_two_invoices(self):
+		"""Negative check: the parallel test above only proves something if
+		the calls really race, which they do once the lock is removed."""
+		raw, _ctx = self.open_real_session(table=False)
+		frappe.db.commit()
+		results = self.run_in_parallel(raw, keys=["", ""], extra_args=("nolock",))
+		invoices = frappe.db.count("POS Invoice", {"custom_ordering_session": self.session_doc(raw).name})
+		self.assertTrue(invoices > 1 or any("error" in r for r in results), results)
+
+	def test_lock_session_refuses_an_unknown_token(self):
+		with self.assertRaises(frappe.PermissionError):
+			_lock_session("no-such-token")
+		with self.assertRaises(frappe.PermissionError):
+			_lock_session(None)
+		raw, _ctx = self.open_real_session(table=False)
+		self.assertEqual(_lock_session(raw), self.session_doc(raw).name)
+
+	def test_same_key_with_different_items_is_refused(self):
+		raw, _ctx = self.open_real_session(table=False)
+		self.place(raw, key="tap-1")
+		with self.assertRaises(frappe.ValidationError):
+			add_customer_items(raw, [{"item": self.a["item"], "qty": 2}], idempotency_key="tap-1")
+		self.assertEqual(len(get_customer_order(raw)["items"]), 1)
+
+	def test_key_longer_than_the_limit_is_refused_not_truncated(self):
+		raw, _ctx = self.open_real_session(table=False)
+		with self.assertRaises(frappe.ValidationError):
+			self.place(raw, key="k" * 141)
+		self.place(raw, key="k" * 140)
+
+	def test_only_the_last_key_is_remembered(self):
+		raw, _ctx = self.open_real_session(table=False)
+		self.place(raw, key="tap-1")
+		self.place(raw, key="tap-2")
+		again = self.place(raw, key="tap-1")  # no longer the last key: a new order
+		self.assertEqual(len(again["items"]), 3)
+
+	def test_parallel_calls_with_the_same_key_place_the_order_once(self):
+		raw, _ctx = self.open_real_session(table=False)
+		frappe.db.commit()
+		results = self.run_in_parallel(raw, keys=["double-tap", "double-tap"])
+		self.assertTrue(all("invoice" in r for r in results), results)
+		self.assertEqual({r["rows"] for r in results}, {1}, results)
+		self.assertEqual(len({r["invoice"] for r in results}), 1, results)
+
+	def test_orders_are_rate_limited_per_session(self):
+		raw, _ctx = self.open_real_session(table=False)
+		frappe.conf.ury_self_order_rate_limit = 3
+		previous_request = getattr(frappe.local, "request", None)
+		frappe.local.request = MagicMock(method="POST")
+		frappe.local.request_ip = "203.0.113.8"
+		frappe.local.form_dict = frappe._dict(session=raw)
+		try:
+			for n in range(3):
+				self.place(raw, key=f"k{n}")
+			with self.assertRaises(frappe.RateLimitExceededError):
+				self.place(raw, key="k3")
+			token_hash = hashlib.sha256(raw.encode()).hexdigest()
+			self.assertEqual(frappe.form_dict["_session_hash"], token_hash[:32])
+			self.assertFalse([k for k in frappe.cache.keys("*rl:*") if raw.encode() in k])
+		finally:
+			frappe.local.request = previous_request
+			frappe.conf.pop("ury_self_order_rate_limit", None)
 			frappe.local.form_dict = frappe._dict()

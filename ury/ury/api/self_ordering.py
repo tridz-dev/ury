@@ -24,6 +24,7 @@
 
 import base64
 import hashlib
+import functools
 import hmac
 import json
 
@@ -53,6 +54,8 @@ DEFAULT_ORDER_TYPES = ("Dine In", "Take Away")
 # A Web session has no table, so it can only be Take Away or Delivery.
 WEB_ORDER_TYPES = ("Take Away", "Delivery")
 DEFAULT_WEB_SESSION_LIMIT_PER_MINUTE = 10
+DEFAULT_ORDER_LIMIT_PER_MINUTE = 30
+MAX_IDEMPOTENCY_KEY_LEN = 140
 
 
 # ---------------------------------------------------------------------------
@@ -324,6 +327,31 @@ def _open_session(profile, source, table, device=None, order_type=None):
         frappe.db.commit()
 
     return raw_session_token, session
+
+
+def _lock_session(session_token):
+    """Take a row lock on the Active session for `session_token`
+    (SELECT ... FOR UPDATE) so concurrent orders on one session run one after
+    the other until the first commits. Returns the locked row's name and
+    raises PermissionError when there is no Active session for the token.
+
+    MariaDB fixes a transaction's snapshot at its first plain read, and the
+    request may already have read (the site, the user, rate limit settings)
+    before it gets here. A request that then waits on the lock would keep
+    that old snapshot and miss what the request ahead of it committed (the
+    session's invoice). So the transaction is ended first: nothing has been
+    written yet, and the next statement, the locking read, starts a fresh
+    one."""
+    if not session_token:
+        frappe.throw(_("Missing ordering session"), frappe.PermissionError)
+    frappe.db.commit()  # nothing written yet; only gives the lock wait a fresh snapshot
+    rows = frappe.db.sql(
+        "select name from `tabURY Ordering Session` where token_hash = %s and status = 'Active' for update",
+        hashlib.sha256(session_token.encode()).hexdigest(),
+    )
+    if not rows:
+        frappe.throw(_("Ordering session expired or invalid. Please rescan the QR code."), frappe.PermissionError)
+    return rows[0][0]
 
 
 def _resolve_session(session_token):
@@ -665,18 +693,85 @@ def get_customer_order(session):
     return _sanitize_invoice_for_customer(invoice)
 
 
+def _order_limit():
+    return cint(frappe.conf.get("ury_self_order_rate_limit")) or DEFAULT_ORDER_LIMIT_PER_MINUTE
+
+
+def _key_on_session_hash(fn):
+    """Put a hash of the session token in form_dict for rate_limit() to key
+    on, so the raw token never ends up in a cache key. Always overwritten, so
+    a client cannot choose its own counter."""
+    @functools.wraps(fn)
+    def wrapper(*args, **kwargs):
+        token = kwargs.get("session") or (args[0] if args else None) or frappe.form_dict.get("session")
+        frappe.form_dict["_session_hash"] = (
+            hashlib.sha256(token.encode()).hexdigest()[:32] if isinstance(token, str) and token else ""
+        )
+        return fn(*args, **kwargs)
+    return wrapper
+
+
+def _idempotency_fingerprint(key, items):
+    """`<sha256 of key>:<sha256 of key and the canonical items>`: the first
+    half says which key was used, the second which order it was used for."""
+    canonical = json.dumps(items, sort_keys=True, separators=(",", ":"), default=str)
+    return (
+        f"{hashlib.sha256(key.encode()).hexdigest()}:"
+        f"{hashlib.sha256((key + chr(0) + canonical).encode()).hexdigest()}"
+    )
+
+
 @frappe.whitelist(allow_guest=True)
-def add_customer_items(session, items):
+@_key_on_session_hash
+@rate_limit(key="_session_hash", limit=_order_limit, seconds=60)
+def add_customer_items(session, items, idempotency_key=None):
     """Append-only customer order mutation. `items` is a list of
     {"item": <item_code>, "qty": <number>, "comment": <optional str>} —
     same shape sync_order()/price_items_for_invoice() already expect.
+
+    Calls on one session run one at a time (row lock on the session), so a
+    double tap cannot create two invoices. A client may also send an
+    `idempotency_key` (at most 140 characters, longer ones are refused).
+    Only the last key of a session is remembered, together with a hash of the
+    items it was sent with: repeating that key with the same items returns
+    the order again without adding items, repeating it with different items
+    is refused, and a key older than the last one is treated as new.
+
+    Calls are rate limited per client IP and session
+    (`ury_self_order_rate_limit` in site config, default 30 a minute, on by
+    default). The client IP is `frappe.local.request_ip`, which behind a
+    proxy is the proxy's address unless the proxy passes X-Forwarded-For
+    through, in which case all customers behind one proxy share one limit.
 
     Never trusts client-supplied price/tax/discount/warehouse/cost-center —
     price_items_for_invoice() re-derives price server-side from Item Price,
     exactly as it does for staff orders.
     """
+    _lock_session(session)
     session = _resolve_session(session)
     profile = frappe.get_doc("URY Self Ordering Profile", session.ordering_profile)
+
+    idempotency_key = idempotency_key or None
+    if idempotency_key is not None and (
+        not isinstance(idempotency_key, str) or len(idempotency_key) > MAX_IDEMPOTENCY_KEY_LEN
+    ):
+        frappe.throw(_("Invalid idempotency key"), frappe.ValidationError)
+
+    if isinstance(items, str):
+        try:
+            items = json.loads(items)
+        except ValueError:
+            frappe.throw(_("No items provided"), frappe.ValidationError)
+
+    fingerprint = None
+    if idempotency_key:
+        fingerprint = _idempotency_fingerprint(idempotency_key, items)
+        last = session.last_idempotency_key or ""
+        if session.invoice and last.split(":")[0] == fingerprint.split(":")[0]:
+            if last != fingerprint:
+                frappe.throw(_("This idempotency key was already used for a different order"), frappe.ValidationError)
+            with _elevated():
+                return _sanitize_invoice_for_customer(frappe.get_doc("POS Invoice", session.invoice))
 
     if not profile.enabled:
         frappe.throw(_("Ordering is currently unavailable"), frappe.ValidationError)
@@ -706,8 +801,6 @@ def add_customer_items(session, items):
                 frappe.ValidationError,
             )
 
-    if isinstance(items, str):
-        items = json.loads(items)
     if not items or not isinstance(items, list):
         frappe.throw(_("No items provided"), frappe.ValidationError)
     if len(items) > MAX_ITEMS_PER_REQUEST:
@@ -855,8 +948,10 @@ def add_customer_items(session, items):
         except Exception as e:
             frappe.throw(_("Error while placing order: {0}").format(e))
 
-        if not session.invoice:
+        if not session.invoice or idempotency_key:
             session.invoice = invoice.name
+            if fingerprint:
+                session.last_idempotency_key = fingerprint
             session.save(ignore_permissions=True)
 
         if invoice.invoice_printed == 0 and invoice.restaurant_table:
