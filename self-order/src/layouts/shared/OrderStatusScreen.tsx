@@ -94,10 +94,10 @@ function OrderStatusScreen({
 
       {order && order.items.length > 0 && (
         <section className="mt-6 w-full max-w-xs space-y-1 text-start text-sm">
-          {order.delivery_fee != null && (
+          {!!order.charges_total && (
             <div className="flex justify-between">
               <span className="text-muted-foreground">Delivery fee</span>
-              <span>{order.delivery_fee}</span>
+              <span>{order.charges_total}</span>
             </div>
           )}
           <div className="flex justify-between border-t pt-1 font-semibold">

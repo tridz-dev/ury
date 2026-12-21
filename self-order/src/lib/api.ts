@@ -35,12 +35,20 @@ export interface OrderingContext {
   /** Per-profile idle timeout (defaults to 30 server-side) — used to configure
    * idle-reset timers instead of hardcoding a value. */
   session_idle_timeout_minutes: number
-  /** Optional, not sent by the server yet: delivery areas the checkout offers
-   * in a select. Without it the area is typed as free text. */
-  delivery_areas?: { name: string; label?: string }[]
-  /** Optional, not sent by the server yet: digits only, e.g. "966", used to
-   * complete a national phone number. */
+  /** Portal sessions only, from the server's context extras hook. */
+  portal?: PortalExtras
+}
+
+export interface PortalExtras {
+  /** Delivery areas the checkout offers in a select; free text when empty or
+   * absent. `name` is sent back as `area`; `fee` is what the order will charge. */
+  delivery_areas?: { name: string; label?: string; fee?: number }[]
+  /** Digits only, e.g. "966", used to complete a national phone number. */
   default_dial_code?: string
+  /** Flat delivery fee and minimum order total, as the server will apply them. */
+  delivery_fee?: number | null
+  min_total?: number | null
+  currency?: string | null
 }
 
 export interface MenuItem {
@@ -80,9 +88,11 @@ export interface CustomerOrder {
   items: OrderItem[]
   grand_total: number
   billed: boolean
-  // Not returned by the server yet. When present they are shown as given;
-  // the client never computes a fee or a minimum itself.
-  delivery_fee?: number | null
+  // Returned by add_customer_items only, worked out by the server: the
+  // invoice's extra charges (e.g. a delivery fee), their total and the
+  // minimum order total. Shown as given; the client never computes them.
+  charges?: { description: string; amount: number }[]
+  charges_total?: number
   min_total?: number | null
 }
 
