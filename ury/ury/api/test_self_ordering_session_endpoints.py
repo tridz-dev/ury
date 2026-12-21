@@ -54,6 +54,7 @@ from ury.ury.api.self_ordering import (
 	_sign,
 	generate_qr_token,
 	get_customer_menu,
+	get_customer_order,
 	get_customer_product,
 	get_order_status,
 	get_ordering_context,
@@ -538,6 +539,36 @@ class TestGetCustomerMenu(SelfOrderingSessionFixtures):
 		try:
 			get_customer_menu(raw)
 			self.assertEqual(frappe.session.user, "Guest")
+		finally:
+			frappe.set_user("Administrator")
+
+	def test_logged_in_caller_keeps_sid_data_and_form_dict(self):
+		"""frappe.set_user() resets session.sid, session.data and form_dict;
+		a logged-in Website User must get all of them back, otherwise the
+		response would carry a wrong sid cookie and end their login."""
+		raw, _response = self.open_real_session()
+		user = "self-order-website-user@example.com"
+		if not frappe.db.exists("User", user):
+			frappe.get_doc({
+				"doctype": "User", "email": user, "first_name": "Web",
+				"user_type": "Website User", "send_welcome_email": 0,
+			}).insert(ignore_permissions=True)
+
+		frappe.set_user(user)
+		try:
+			frappe.session.sid = "caller-sid-cookie"
+			frappe.session.data = frappe._dict(marker="kept")
+			frappe.local.form_dict = frappe._dict(session=raw, cmd="x")
+			for call in (
+				lambda: get_customer_menu(raw),
+				lambda: get_customer_order(raw),
+				lambda: get_order_status(raw),
+			):
+				call()
+				self.assertEqual(frappe.session.user, user)
+				self.assertEqual(frappe.session.sid, "caller-sid-cookie")
+				self.assertEqual(frappe.session.data.marker, "kept")
+				self.assertEqual(frappe.local.form_dict.session, raw)
 		finally:
 			frappe.set_user("Administrator")
 
