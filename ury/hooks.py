@@ -247,6 +247,14 @@ before_migrate = ["ury.ury.workflow.ury_sales_plan.install.before_migrate"]
 # ---------------
 # Hook on document methods and events
 
+# Self ordering (ury.ury.api.self_ordering). An app may register one function
+# to shape web and QR orders: resolve(session, profile, payload, stage) -> dict | None.
+# stage is "open" (open_web_session) or "order" (add_customer_items). The last
+# registered hook wins. Without one, Delivery orders are refused.
+# Result keys: customer, order_type ("Take Away" | "Delivery"), charges
+# ([{account_head, amount, description}]) and min_total; other keys are errors.
+self_ordering_resolve_order = []
+
 doc_events = {
     "WhatsApp Message": {
         "after_insert": "ury.ury.api.chairman_whatsapp.on_incoming",

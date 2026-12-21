@@ -31,7 +31,7 @@ import json
 import frappe
 from frappe import _
 from frappe.rate_limiter import rate_limit
-from frappe.utils import add_to_date, cint, now_datetime, time_diff_in_seconds
+from frappe.utils import add_to_date, cint, flt, now_datetime, time_diff_in_seconds
 
 from ury.ury_pos.api import resolve_restaurant_menu
 from ury.ury.doctype.ury_order.ury_order import (
@@ -285,6 +285,127 @@ def _session_menu(session, branch):
 
 
 # ---------------------------------------------------------------------------
+# Resolve hook
+# ---------------------------------------------------------------------------
+
+RESOLVE_HOOK = "self_ordering_resolve_order"
+# form_dict entries that are not the customer's own input to the hook.
+RESOLVE_PAYLOAD_EXCLUDED = ("cmd", "session", "items", "idempotency_key")
+RESOLVE_RESULT_KEYS = ("customer", "order_type", "charges", "min_total")
+RESOLVE_CHARGE_KEYS = ("account_head", "amount", "description")
+RESOLVE_ORDER_TYPES = ("Take Away", "Delivery")
+
+
+def _resolve_hook_fn():
+    hooks = frappe.get_hooks(RESOLVE_HOOK)
+    return frappe.get_attr(hooks[-1]) if hooks else None
+
+
+def _is_number(value):
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _check_resolve_result(result):
+    """Validate what a resolve hook returned and normalise it. A hook that
+    returns anything else is a bug in that hook, not a customer error."""
+    if result is None:
+        return None
+    if not isinstance(result, dict):
+        raise TypeError("resolve hook must return a dict or None")
+    unknown = set(result) - set(RESOLVE_RESULT_KEYS)
+    if unknown:
+        raise ValueError(f"resolve hook returned unknown keys {sorted(unknown)}")
+
+    customer = result.get("customer")
+    if customer is not None and not (isinstance(customer, str) and customer):
+        raise ValueError("customer must be a customer name or None")
+    order_type = result.get("order_type")
+    if order_type is not None and order_type not in RESOLVE_ORDER_TYPES:
+        raise ValueError(f"order_type must be one of {RESOLVE_ORDER_TYPES} or None")
+    min_total = result.get("min_total")
+    if min_total is not None and not _is_number(min_total):
+        raise ValueError("min_total must be a number or None")
+
+    charges = []
+    for charge in result.get("charges") or []:
+        if not isinstance(charge, dict) or set(charge) != set(RESOLVE_CHARGE_KEYS):
+            raise ValueError(f"each charge needs exactly the keys {RESOLVE_CHARGE_KEYS}")
+        if not (isinstance(charge["account_head"], str) and charge["account_head"]):
+            raise ValueError("charge account_head must be an account name")
+        if not _is_number(charge["amount"]):
+            raise ValueError("charge amount must be a number")
+        if not isinstance(charge["description"], str):
+            raise ValueError("charge description must be a string")
+        charges.append({**charge, "amount": float(charge["amount"])})
+
+    return {
+        "customer": customer,
+        "order_type": order_type,
+        "charges": charges,
+        "min_total": float(min_total) if min_total is not None else None,
+    }
+
+
+def _resolve_payload():
+    """The customer's request fields for the hook. Read this outside
+    `_elevated()`, which empties form_dict."""
+    return {
+        key: value for key, value in frappe.form_dict.items()
+        if key not in RESOLVE_PAYLOAD_EXCLUDED and not key.startswith("_")
+    }
+
+
+def _run_resolve_hook(session, profile, payload, stage):
+    """Ask the registered `self_ordering_resolve_order` hook (the last one
+    registered wins) about this order. stage is "open" (a web session is being
+    opened, `session` is None) or "order" (items are being added).
+
+    The hook is called as `resolve(session, profile, payload, stage)` where
+    `payload` is the request's form_dict without cmd, session, items and
+    idempotency_key. It returns None (no opinion) or a dict with the optional
+    keys customer, order_type (Take Away or Delivery), charges (a list of
+    {account_head, amount, description}) and min_total; any other key is an
+    error. A ValidationError or PermissionError it raises reaches the customer
+    as it is; any other failure is logged and the customer only sees that
+    ordering is unavailable. Returns the checked result, or None."""
+    fn = _resolve_hook_fn()
+    if not fn:
+        return None
+    try:
+        return _check_resolve_result(fn(session, profile, payload, stage))
+    except (frappe.ValidationError, frappe.PermissionError):
+        raise
+    except Exception:
+        _resolve_hook_failed()
+
+
+def _resolve_hook_failed():
+    """Log the exception being handled and tell the customer only that
+    ordering is unavailable. The request is rolled back by the throw, which
+    would take the log with it, so roll back, log and commit first."""
+    frappe.db.rollback()
+    frappe.log_error(title="Self ordering resolve hook failed")
+    frappe.db.commit()
+    frappe.throw(_("Ordering is currently unavailable"), frappe.ValidationError)
+
+
+def _apply_charges(invoice, charges):
+    """Add each charge to the invoice's taxes as an Actual row, replacing the
+    row of the same account head from an earlier order."""
+    for charge in charges:
+        if not frappe.db.exists("Account", charge["account_head"]):
+            raise ValueError(f"unknown account {charge['account_head']}")
+        for row in [r for r in invoice.get("taxes") if r.account_head == charge["account_head"]]:
+            invoice.remove(row)
+        invoice.append("taxes", {
+            "charge_type": "Actual",
+            "account_head": charge["account_head"],
+            "description": charge["description"] or charge["account_head"],
+            "tax_amount": charge["amount"],
+        })
+
+
+# ---------------------------------------------------------------------------
 # Ordering session lifecycle
 # ---------------------------------------------------------------------------
 
@@ -533,7 +654,10 @@ def open_web_session(profile_or_branch, mode):
     minute). The limit is keyed on the profile the target resolves to, so the
     branch name and the profile name of one profile share a counter. Delivery
     is refused unless an app registers a `self_ordering_resolve_order` hook
-    (see `_delivery_available`). The session is a fresh random token like any other session; the
+    (see `_delivery_available`), which is also asked, with stage "open", and
+    may refuse the session or set its order type.
+
+    The session is a fresh random token like any other session; the
     profile's QR signing secret is never involved, so a QR link cannot be
     turned into a web link or the other way round."""
     try:
@@ -554,7 +678,11 @@ def _open_web_session(profile_or_branch, mode):
     profile = _resolve_web_profile(profile_or_branch)
     if mode == "Delivery" and not _delivery_available():
         frappe.throw(_("Delivery ordering is not available"), frappe.ValidationError)
-    raw_session_token, _session = _open_session(profile, "Web", None, order_type=mode)
+
+    resolved = _run_resolve_hook(None, profile, _resolve_payload(), "open")
+    if resolved and resolved["order_type"]:
+        mode = resolved["order_type"]
+    raw_session_token = _open_session(profile, "Web", None, order_type=mode)[0]
 
     return _ordering_context_response(raw_session_token, "Web", profile, None, "Mobile", order_type=mode)
 
@@ -807,6 +935,12 @@ def add_customer_items(session, items, idempotency_key=None):
                 frappe.ValidationError,
             )
 
+    payload = _resolve_payload()
+    with _elevated():
+        resolved = _run_resolve_hook(session, profile, payload, "order") or {
+            "customer": None, "order_type": None, "charges": [], "min_total": None,
+        }
+
     if not items or not isinstance(items, list):
         frappe.throw(_("No items provided"), frappe.ValidationError)
     if len(items) > MAX_ITEMS_PER_REQUEST:
@@ -832,6 +966,10 @@ def add_customer_items(session, items, idempotency_key=None):
         clean_items.append({"item": item_code, "item_name": item_code, "qty": qty, "comment": comment})
 
     order_type = _session_order_type(session)
+    if resolved["order_type"]:
+        if session.table:
+            frappe.throw(_("The order type of a table order cannot be changed"), frappe.ValidationError)
+        order_type = resolved["order_type"]
     # The profile may have changed since the session opened.
     if order_type not in _enabled_order_types(profile):
         frappe.throw(_("{0} ordering is not enabled").format(_(order_type)), frappe.ValidationError)
@@ -872,6 +1010,13 @@ def add_customer_items(session, items, idempotency_key=None):
         if not session.table:
             invoice.order_type = order_type
 
+        if not invoice.customer and resolved["customer"]:
+            try:
+                if not frappe.db.exists("Customer", resolved["customer"]):
+                    raise ValueError(f"unknown customer {resolved['customer']}")
+            except ValueError:
+                _resolve_hook_failed()
+            invoice.customer = resolved["customer"]
         if not invoice.customer:
             if not profile.default_customer:
                 frappe.throw(_("Self ordering profile has no default customer configured"), frappe.ValidationError)
@@ -940,6 +1085,19 @@ def add_customer_items(session, items, idempotency_key=None):
         )
         for item_dict in priced_items:
             invoice.append("items", item_dict)
+
+        # Charges go on the invoice only, never on the KOT (built from items).
+        try:
+            _apply_charges(invoice, resolved["charges"])
+        except ValueError:
+            _resolve_hook_failed()
+        if resolved["min_total"] is not None:
+            invoice.calculate_taxes_and_totals()
+            if flt(invoice.net_total) < resolved["min_total"]:
+                frappe.throw(
+                    _("The minimum order total is {0}").format(resolved["min_total"]),
+                    frappe.ValidationError,
+                )
 
         if invoice.invoice_created == 0:
             posprofile = frappe.get_doc("POS Profile", profile.pos_profile)

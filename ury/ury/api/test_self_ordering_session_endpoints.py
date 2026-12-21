@@ -72,21 +72,36 @@ from ury.ury.api.ury_order_kot_status import get_customer_order_status, get_orde
 from ury.ury.tests.factories import make_branch, make_customer, make_item, make_pos_profile
 
 
-def delivery_hook(fn=None):
-	"""Make frappe.get_hooks() report a self_ordering_resolve_order hook, as
-	if an app had registered one (Delivery is refused without it)."""
+def resolve_hooks(*names):
+	"""Make frappe.get_hooks() report these functions of this module as the
+	registered self_ordering_resolve_order hooks, as if apps had registered
+	them (Delivery is refused without any)."""
 	real = frappe.get_hooks
+	paths = [f"{__name__}.{name}" for name in names]
 
 	def get_hooks(hook=None, *args, **kwargs):
 		if hook == "self_ordering_resolve_order":
-			return ["ury.ury.api.test_self_ordering_session_endpoints.noop_resolver"]
+			return paths
 		return real(hook, *args, **kwargs)
 
 	return patch("frappe.get_hooks", get_hooks)
 
 
+def delivery_hook():
+	return resolve_hooks("noop_resolver")
+
+
 def noop_resolver(session, profile, payload, stage):
 	return None
+
+
+# What hook_under_test does, set per test, and the calls it received.
+HOOK = {"fn": None, "calls": []}
+
+
+def hook_under_test(session, profile, payload, stage):
+	HOOK["calls"].append({"session": session, "profile": profile, "payload": payload, "stage": stage})
+	return HOOK["fn"](session, profile, payload, stage) if HOOK["fn"] else None
 
 
 def _forge_qr_token(profile, table):
@@ -781,6 +796,9 @@ class TestOrderTypes(SelfOrderingSessionFixtures):
 		doc.set("order_types", [])
 		doc.enable_web_ordering = 0
 		doc.save(ignore_permissions=True)
+		# add_customer_items commits, so the profile settings a test made
+		# would otherwise outlive it.
+		frappe.db.commit()
 
 	def _configure(self, web=False, order_types=None):
 		doc = frappe.get_doc("URY Self Ordering Profile", self.profile)
@@ -922,7 +940,7 @@ class TestOrderTypes(SelfOrderingSessionFixtures):
 		frappe.conf.ury_web_session_rate_limit = 2
 		previous_request = getattr(frappe.local, "request", None)
 		frappe.local.request = MagicMock(method="POST")
-		frappe.local.request_ip = "203.0.113.9"
+		frappe.local.request_ip = f"2001:db8::{frappe.generate_hash(length=6)}"  # fresh counter each run
 		try:
 			for target in (self.profile, self.a["branch"]):
 				frappe.local.form_dict = frappe._dict(profile_or_branch=target)
@@ -1103,7 +1121,7 @@ class TestAddCustomerItemsConcurrency(SelfOrderPlacingFixtures):
 		frappe.conf.ury_self_order_rate_limit = 3
 		previous_request = getattr(frappe.local, "request", None)
 		frappe.local.request = MagicMock(method="POST")
-		frappe.local.request_ip = "203.0.113.8"
+		frappe.local.request_ip = f"2001:db8::{frappe.generate_hash(length=6)}"
 		frappe.local.form_dict = frappe._dict(session=raw)
 		try:
 			for n in range(3):
@@ -1197,3 +1215,293 @@ class TestGetCustomerOrderStatus(SelfOrderPlacingFixtures):
 				get_order_kot_status(invoice)
 		finally:
 			frappe.set_user("Administrator")
+
+
+# ---------------------------------------------------------------------------
+# self_ordering_resolve_order hook
+# ---------------------------------------------------------------------------
+
+class TestResolveHook(SelfOrderPlacingFixtures):
+	GENERIC = "Ordering is currently unavailable"
+
+	@classmethod
+	def setUpClass(cls):
+		super().setUpClass()
+		cls.fee_account = frappe.db.get_value(
+			"Account", {"company": cls.company, "is_group": 0, "root_type": "Income"}, "name"
+		)
+		cls.other_account = frappe.db.get_value(
+			"Account",
+			{"company": cls.company, "is_group": 0, "root_type": "Income", "name": ["!=", cls.fee_account]},
+			"name",
+		)
+		cls.customer_one = make_customer(customer_name="Hook Customer One").name
+		cls.customer_two = make_customer(customer_name="Hook Customer Two").name
+
+	def setUp(self):
+		super().setUp()
+		HOOK.update(fn=None, calls=[])
+		self.addCleanup(HOOK.update, fn=None, calls=[])
+		self.addCleanup(self._reset_profile)
+		doc = frappe.get_doc("URY Self Ordering Profile", self.a["profile"])
+		doc.enable_web_ordering = 1
+		doc.set("order_types", [
+			{"order_type": "Dine In", "enabled": 1},
+			{"order_type": "Take Away", "enabled": 1},
+			{"order_type": "Delivery", "enabled": 1},
+		])
+		doc.save(ignore_permissions=True)
+
+	def _reset_profile(self):
+		doc = frappe.get_doc("URY Self Ordering Profile", self.a["profile"])
+		doc.set("order_types", [])
+		doc.enable_web_ordering = 0
+		doc.save(ignore_permissions=True)
+		# add_customer_items commits, so the profile settings a test made
+		# would otherwise outlive it.
+		frappe.db.commit()
+
+	def hook(self, fn):
+		HOOK["fn"] = fn
+		return resolve_hooks("hook_under_test")
+
+	def web_session(self, mode="Take Away"):
+		with resolve_hooks("noop_resolver"):
+			return open_web_session(self.a["profile"], mode)["session"]
+
+	def order(self, raw, key=None, qty=1):
+		with patch("ury.ury.api.self_ordering.kot_execute") as kot:
+			out = add_customer_items(raw, [{"item": self.a["item"], "qty": qty}], idempotency_key=key)
+		return out, kot
+
+	def invoice(self, out):
+		return frappe.get_doc("POS Invoice", out["invoice"])
+
+	# -- no hook / which hook ------------------------------------------------
+
+	def test_no_hook_leaves_orders_as_they_are(self):
+		raw = self.web_session()
+		invoice = self.invoice(self.order(raw)[0])
+		self.assertEqual(invoice.order_type, "Take Away")
+		self.assertEqual(len([t for t in invoice.taxes if t.charge_type == "Actual"]), 0)
+		self.assertEqual(invoice.customer, self.a["customer"])
+
+	def test_hook_returning_none_changes_nothing(self):
+		raw = self.web_session()
+		with self.hook(lambda *a: None):
+			invoice = self.invoice(self.order(raw)[0])
+		self.assertEqual(invoice.customer, self.a["customer"])
+		self.assertEqual(HOOK["calls"][0]["stage"], "order")
+
+	def test_last_registered_hook_wins(self):
+		raw = self.web_session()
+		HOOK["fn"] = lambda *a: {"customer": self.customer_one}
+		with resolve_hooks("hook_under_test", "noop_resolver"):
+			self.assertEqual(self.invoice(self.order(raw)[0]).customer, self.a["customer"])
+		raw = self.web_session()
+		with resolve_hooks("noop_resolver", "hook_under_test"):
+			self.assertEqual(self.invoice(self.order(raw)[0]).customer, self.customer_one)
+
+	def test_hook_receives_session_profile_payload_and_stage(self):
+		raw = self.web_session()
+		frappe.local.form_dict = frappe._dict(
+			cmd="x", session=raw, items="[]", idempotency_key="k", address="12 Road", _session_hash="h",
+		)
+		try:
+			with self.hook(lambda *a: None):
+				self.order(raw, key="k")
+		finally:
+			frappe.local.form_dict = frappe._dict()
+		call = HOOK["calls"][0]
+		self.assertEqual(call["stage"], "order")
+		self.assertEqual(call["payload"], {"address": "12 Road"})
+		self.assertEqual(call["session"].name, self.session_doc(raw).name)
+		self.assertEqual(call["profile"].name, self.a["profile"])
+
+	# -- open stage ----------------------------------------------------------
+
+	def test_open_stage_may_set_the_order_type(self):
+		with self.hook(lambda *a: {"order_type": "Delivery", "customer": self.customer_one}):
+			ctx = open_web_session(self.a["profile"], "Take Away")
+		self.assertEqual(HOOK["calls"][0]["stage"], "open")
+		self.assertIsNone(HOOK["calls"][0]["session"])
+		self.assertEqual(ctx["order_type"], "Delivery")
+		self.assertEqual(self.session_doc(ctx["session"]).order_type, "Delivery")
+
+	def test_open_stage_order_type_must_be_enabled(self):
+		doc = frappe.get_doc("URY Self Ordering Profile", self.a["profile"])
+		doc.set("order_types", [{"order_type": "Take Away", "enabled": 1}])
+		doc.save(ignore_permissions=True)
+		with self.hook(lambda *a: {"order_type": "Delivery"}):
+			with self.assertRaises(frappe.ValidationError):
+				open_web_session(self.a["profile"], "Take Away")
+
+	def test_open_stage_may_refuse(self):
+		def refuse(*a):
+			frappe.throw("We are closed for delivery today", frappe.ValidationError)
+
+		with self.hook(refuse):
+			with self.assertRaisesRegex(frappe.ValidationError, "closed for delivery today"):
+				open_web_session(self.a["profile"], "Take Away")
+
+	def test_qr_and_device_opens_do_not_call_the_hook(self):
+		with self.hook(lambda *a: None):
+			self.open_real_session(table=True)
+			self.open_real_session(table=False)
+		self.assertEqual(HOOK["calls"], [])
+
+	# -- errors --------------------------------------------------------------
+
+	def test_validation_and_permission_errors_reach_the_customer(self):
+		raw = self.web_session()
+
+		def refuse(*a):
+			frappe.throw("Outside our delivery area", frappe.ValidationError)
+
+		with self.hook(refuse):
+			with self.assertRaisesRegex(frappe.ValidationError, "Outside our delivery area"):
+				self.order(raw)
+
+		def deny(*a):
+			frappe.throw("Sign in first", frappe.PermissionError)
+
+		with self.hook(deny):
+			with self.assertRaisesRegex(frappe.PermissionError, "Sign in first"):
+				self.order(raw)
+
+	def test_other_failures_are_logged_and_hidden(self):
+		raw = self.web_session()
+
+		def broken(*a):
+			raise RuntimeError("secret internals")
+
+		with self.hook(broken), patch("frappe.log_error") as log_error:
+			with self.assertRaises(frappe.ValidationError) as ctx:
+				self.order(raw)
+		self.assertIn(self.GENERIC, str(ctx.exception))
+		self.assertNotIn("secret internals", str(ctx.exception))
+		log_error.assert_called_once()
+
+	def test_bad_results_are_hook_errors(self):
+		bad_results = [
+			{"surprise": 1},
+			"text",
+			{"order_type": "Dine In"},
+			{"min_total": "ten"},
+			{"charges": [{"account_head": self.fee_account, "amount": 1}]},
+			{"charges": [{"account_head": self.fee_account, "amount": "1", "description": "x"}]},
+			{"charges": [{"account_head": self.fee_account, "amount": 1, "description": "x", "extra": 1}]},
+			{"charges": [{"account_head": "No Such Account", "amount": 1, "description": "x"}]},
+			{"customer": "No Such Customer"},
+		]
+		for result in bad_results:
+			raw = self.web_session()
+			with self.subTest(result=result), self.hook(lambda *a, r=result: r), patch("frappe.log_error"):
+				with self.assertRaisesRegex(frappe.ValidationError, self.GENERIC):
+					self.order(raw)
+
+	# -- customer ------------------------------------------------------------
+
+	def test_customer_applies_only_while_the_invoice_has_none(self):
+		raw = self.web_session()
+		with self.hook(lambda *a: {"customer": self.customer_one}):
+			first = self.order(raw)[0]
+		self.assertEqual(self.invoice(first).customer, self.customer_one)
+		with self.hook(lambda *a: {"customer": self.customer_two}):
+			second = self.order(raw)[0]
+		self.assertEqual(self.invoice(second).customer, self.customer_one)
+
+	# -- order type ----------------------------------------------------------
+
+	def test_order_stage_order_type_sets_the_invoice_type(self):
+		raw = self.web_session("Take Away")
+		with self.hook(lambda *a: {"order_type": "Delivery"}):
+			out, _kot = self.order(raw)
+		self.assertEqual(self.invoice(out).order_type, "Delivery")
+
+	def test_order_stage_order_type_must_be_enabled(self):
+		raw = self.web_session("Take Away")
+		doc = frappe.get_doc("URY Self Ordering Profile", self.a["profile"])
+		doc.set("order_types", [{"order_type": "Take Away", "enabled": 1}])
+		doc.save(ignore_permissions=True)
+		with self.hook(lambda *a: {"order_type": "Delivery"}):
+			with self.assertRaisesRegex(frappe.ValidationError, "not enabled"):
+				self.order(raw)
+
+	def test_order_type_cannot_change_a_table_session(self):
+		raw, _ctx = self.open_real_session(table=True)
+		with self.hook(lambda *a: {"order_type": "Delivery"}):
+			with self.assertRaises(frappe.ValidationError):
+				self.order(raw)
+		self.assertIsNone(self.session_doc(raw).invoice)
+
+	def test_delivery_session_orders_with_a_hook(self):
+		raw = self.web_session("Delivery")
+		with self.hook(lambda *a: None):
+			out, _kot = self.order(raw)
+		self.assertEqual(self.invoice(out).order_type, "Delivery")
+
+	# -- charges -------------------------------------------------------------
+
+	def fee(self, amount=30, account=None):
+		return {"account_head": account or self.fee_account, "amount": amount, "description": "Delivery fee"}
+
+	def test_charge_becomes_an_actual_tax_row_and_not_a_kot_line(self):
+		raw = self.web_session("Delivery")
+		before_total = None
+		with self.hook(lambda *a: {"charges": []}):
+			before_total = self.invoice(self.order(self.web_session("Delivery"))[0]).grand_total
+		with self.hook(lambda *a: {"charges": [self.fee()]}):
+			out, kot = self.order(raw)
+		invoice = self.invoice(out)
+		rows = [t for t in invoice.taxes if t.account_head == self.fee_account]
+		self.assertEqual(len(rows), 1)
+		self.assertEqual((rows[0].charge_type, rows[0].tax_amount), ("Actual", 30))
+		self.assertEqual(rows[0].description, "Delivery fee")
+		self.assertAlmostEqual(invoice.grand_total, before_total + 30)
+		# the kitchen only sees dishes
+		sent = kot.call_args[0][3]
+		self.assertEqual([row["item_code"] for row in sent], [self.a["item"]])
+
+	def test_same_account_charge_replaces_the_earlier_row(self):
+		raw = self.web_session("Delivery")
+		with self.hook(lambda *a: {"charges": [self.fee(30)]}):
+			self.order(raw)
+		with self.hook(lambda *a: {"charges": [self.fee(45)]}):
+			out, _kot = self.order(raw)
+		rows = [t for t in self.invoice(out).taxes if t.account_head == self.fee_account]
+		self.assertEqual([(r.charge_type, r.tax_amount) for r in rows], [("Actual", 45)])
+
+	def test_charges_with_different_accounts_are_kept_side_by_side(self):
+		if not self.other_account:
+			self.skipTest("needs a second income account")
+		raw = self.web_session("Delivery")
+		charges = [self.fee(30), self.fee(5, account=self.other_account)]
+		with self.hook(lambda *a: {"charges": charges}):
+			out, _kot = self.order(raw)
+		heads = sorted(t.account_head for t in self.invoice(out).taxes if t.charge_type == "Actual")
+		self.assertEqual(heads, sorted([self.fee_account, self.other_account]))
+
+	# -- minimum total ---------------------------------------------------------
+
+	def test_order_below_the_minimum_is_refused_before_saving(self):
+		raw = self.web_session()
+		with self.hook(lambda *a: {"min_total": 1000000}):
+			with self.assertRaisesRegex(frappe.ValidationError, "minimum order total"):
+				self.order(raw)
+		frappe.db.rollback()
+		self.assertFalse(frappe.db.count("POS Invoice", {"custom_ordering_session": self.session_doc(raw).name}))
+		self.assertIsNone(self.session_doc(raw).invoice)
+
+	def test_order_at_or_above_the_minimum_is_placed(self):
+		raw = self.web_session()
+		with self.hook(lambda *a: {"min_total": 0.01}):
+			out, _kot = self.order(raw)
+		self.assertTrue(out["invoice"])
+
+	def test_minimum_ignores_the_charge(self):
+		"""The minimum is on the net total, so a fee cannot make up for it."""
+		raw = self.web_session("Delivery")
+		with self.hook(lambda *a: {"min_total": 1000000, "charges": [self.fee(2000000)]}):
+			with self.assertRaisesRegex(frappe.ValidationError, "minimum order total"):
+				self.order(raw)
