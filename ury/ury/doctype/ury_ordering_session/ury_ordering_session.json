@@ -11,6 +11,7 @@
   "session_section",
   "ordering_profile",
   "source",
+  "order_type",
   "device",
   "table",
   "token_hash",
@@ -38,8 +39,15 @@
    "fieldname": "source",
    "fieldtype": "Select",
    "label": "Source",
-   "options": "\nQR Table\nQR Pickup\nKiosk\nTable Tablet",
+   "options": "\nQR Table\nQR Pickup\nKiosk\nTable Tablet\nWeb",
    "reqd": 1
+  },
+  {
+   "fieldname": "order_type",
+   "fieldtype": "Select",
+   "label": "Order Type",
+   "options": "\nDine In\nTake Away\nDelivery",
+   "read_only": 1
   },
   {
    "fieldname": "device",

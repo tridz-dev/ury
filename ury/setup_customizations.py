@@ -245,7 +245,7 @@ def get_custom_fields():
 					"fieldname": "custom_order_source",
 					"fieldtype": "Select",
 					"default": "POS",
-					"options": "\nPOS\nCaptain\nQR Table\nQR Pickup\nKiosk\nTable Tablet",
+					"options": "\nPOS\nCaptain\nQR Table\nQR Pickup\nKiosk\nTable Tablet\nWeb",
 					"label": "Order Source",
 					"insert_after": "self_ordering_info",
 					"read_only": 1,

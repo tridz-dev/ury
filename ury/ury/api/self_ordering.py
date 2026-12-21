@@ -29,7 +29,8 @@ import json
 
 import frappe
 from frappe import _
-from frappe.utils import add_to_date, now_datetime
+from frappe.rate_limiter import rate_limit
+from frappe.utils import add_to_date, cint, now_datetime
 
 from ury.ury_pos.api import resolve_restaurant_menu
 from ury.ury.doctype.ury_order.ury_order import (
@@ -45,6 +46,13 @@ from ury.ury.api.table_occupancy import publish_table_occupancy_update
 SESSION_TOKEN_BYTES_HASH_LEN = 64  # frappe.generate_hash(length=..)
 MAX_ITEMS_PER_REQUEST = 50
 MAX_COMMENT_LEN = 200
+
+# Order types a profile offers when its "Order Types" table is empty: the
+# behaviour before the table existed (Dine In with a table, Take Away without).
+DEFAULT_ORDER_TYPES = ("Dine In", "Take Away")
+# A Web session has no table, so it can only be Take Away or Delivery.
+WEB_ORDER_TYPES = ("Take Away", "Delivery")
+DEFAULT_WEB_SESSION_LIMIT_PER_MINUTE = 10
 
 
 # ---------------------------------------------------------------------------
@@ -229,19 +237,68 @@ def _resolve_device(device_id, credential):
 
 
 # ---------------------------------------------------------------------------
+# Order types
+# ---------------------------------------------------------------------------
+
+def _enabled_order_types(profile):
+    """Order types `profile` accepts: the enabled rows of its "Order Types"
+    table, or DEFAULT_ORDER_TYPES when the table is empty."""
+    rows = profile.get("order_types") or []
+    if not rows:
+        return DEFAULT_ORDER_TYPES
+    return tuple(row.order_type for row in rows if row.enabled)
+
+
+def _delivery_available():
+    """Delivery needs a fee, a minimum and an address that only an app can
+    supply, so it is offered only while some app registers the
+    `self_ordering_resolve_order` hook."""
+    return bool(frappe.get_hooks("self_ordering_resolve_order"))
+
+
+def _session_order_type(session):
+    """Order type of `session`. Sessions opened before the field existed
+    have none and keep the old rule: Dine In at a table, Take Away without."""
+    return session.order_type or ("Dine In" if session.table else "Take Away")
+
+
+def _session_menu(session, branch):
+    """Menu for a customer session, resolved server-side from the session's
+    order type.
+
+    Guests are resolved with `cashier=False`, which never applies the
+    branch's order-type-wise menu, so every order type, Delivery included,
+    gets the branch's default menu, the same one Take Away gets today. When
+    guests should see a separate Delivery menu, pass `cashier=True` here for
+    that type in one place."""
+    with _elevated():
+        return resolve_restaurant_menu(
+            branch=branch,
+            room=None,
+            order_type=_session_order_type(session),
+            cashier=False,
+        )
+
+
+# ---------------------------------------------------------------------------
 # Ordering session lifecycle
 # ---------------------------------------------------------------------------
 
-def _open_session(profile, source, table, device=None):
+def _open_session(profile, source, table, device=None, order_type=None):
     raw_session_token = frappe.generate_hash(length=SESSION_TOKEN_BYTES_HASH_LEN)
     token_hash = hashlib.sha256(raw_session_token.encode()).hexdigest()
     timeout_minutes = profile.session_idle_timeout_minutes or 30
+
+    order_type = order_type or ("Dine In" if table else "Take Away")
+    if order_type not in _enabled_order_types(profile):
+        frappe.throw(_("{0} ordering is not enabled").format(_(order_type)), frappe.ValidationError)
 
     with _elevated():
         session = frappe.get_doc({
             "doctype": "URY Ordering Session",
             "ordering_profile": profile.name,
             "source": source,
+            "order_type": order_type,
             "device": device,
             "table": table,
             "token_hash": token_hash,
@@ -305,7 +362,7 @@ def _resolve_session(session_token):
 # Bootstrap
 # ---------------------------------------------------------------------------
 
-def _ordering_context_response(raw_session_token, source, profile, table, layout):
+def _ordering_context_response(raw_session_token, source, profile, table, layout, order_type=None):
     """Shared response shape for every bootstrap-style entry point
     (get_ordering_context, assign_device_table) — never raw branch/table
     names the client didn't already have a right to see."""
@@ -321,6 +378,7 @@ def _ordering_context_response(raw_session_token, source, profile, table, layout
         # does (see this file's invoice.company fallback), never guessed client-side.
         "company": frappe.db.get_value("Branch", profile.branch, "company"),
         "table": table,
+        "order_type": order_type or ("Dine In" if table else "Take Away"),
         # "Mobile" for QR sessions (no device involved); otherwise the
         # provisioned URY Ordering Device's configured layout (Tablet /
         # Landscape Kiosk / Portrait Kiosk) — the frontend layout shell
@@ -363,7 +421,9 @@ def get_ordering_context(token=None, device_id=None, device_credential=None):
 
     raw_session_token, session = _open_session(profile, source, table, device_name)
 
-    return _ordering_context_response(raw_session_token, source, profile, table, layout)
+    return _ordering_context_response(
+        raw_session_token, source, profile, table, layout, order_type=session.order_type,
+    )
 
 
 @frappe.whitelist(allow_guest=True)
@@ -401,7 +461,68 @@ def assign_device_table(device_id, device_credential, staff_pin, table):
 
     raw_session_token, session = _open_session(profile, source, table, device_name)
 
-    return _ordering_context_response(raw_session_token, source, profile, table, layout)
+    return _ordering_context_response(
+        raw_session_token, source, profile, table, layout, order_type=session.order_type,
+    )
+
+
+def _web_session_limit():
+    return cint(frappe.conf.get("ury_web_session_rate_limit")) or DEFAULT_WEB_SESSION_LIMIT_PER_MINUTE
+
+
+def _resolve_web_profile(profile_or_branch):
+    """The enabled, web-ordering profile named `profile_or_branch` or, when
+    no profile has that name, the one for the branch of that name. A branch
+    with several such profiles is ambiguous and refused."""
+    filters = {"enabled": 1, "enable_web_ordering": 1}
+    names = []
+    if profile_or_branch:
+        names = frappe.get_all(
+            "URY Self Ordering Profile", filters={**filters, "name": profile_or_branch}, pluck="name",
+        ) or frappe.get_all(
+            "URY Self Ordering Profile", filters={**filters, "branch": profile_or_branch}, pluck="name", limit=2,
+        )
+    if len(names) != 1:
+        frappe.throw(_("Web ordering is not available"), frappe.ValidationError)
+    name = names[0]
+    return frappe.get_doc("URY Self Ordering Profile", name)
+
+
+@frappe.whitelist(allow_guest=True)
+def open_web_session(profile_or_branch, mode):
+    """Open an ordering session for a guest on the web, with no QR code or
+    device. `mode` is the order type, Take Away or Delivery.
+
+    Only profiles with "Enable Web Ordering" accept it, the order type must be
+    enabled on the profile, and calls are rate limited per client IP and
+    profile (`ury_web_session_rate_limit` in site config, default 10 a
+    minute). The limit is keyed on the profile the target resolves to, so the
+    branch name and the profile name of one profile share a counter. Delivery
+    is refused unless an app registers a `self_ordering_resolve_order` hook
+    (see `_delivery_available`). The session is a fresh random token like any other session; the
+    profile's QR signing secret is never involved, so a QR link cannot be
+    turned into a web link or the other way round."""
+    try:
+        resolved = _resolve_web_profile(profile_or_branch).name
+    except frappe.ValidationError:
+        resolved = ""  # counted per IP only; the call below refuses it
+    # rate_limit() keys on a form_dict entry; always overwrite it so a client
+    # cannot choose its own counter.
+    frappe.form_dict["_web_profile"] = resolved
+    return _open_web_session(profile_or_branch, mode)
+
+
+@rate_limit(key="_web_profile", limit=_web_session_limit, seconds=60)
+def _open_web_session(profile_or_branch, mode):
+    if mode not in WEB_ORDER_TYPES:
+        frappe.throw(_("Invalid order type"), frappe.ValidationError)
+
+    profile = _resolve_web_profile(profile_or_branch)
+    if mode == "Delivery" and not _delivery_available():
+        frappe.throw(_("Delivery ordering is not available"), frappe.ValidationError)
+    raw_session_token, _session = _open_session(profile, "Web", None, order_type=mode)
+
+    return _ordering_context_response(raw_session_token, "Web", profile, None, "Mobile", order_type=mode)
 
 
 # ---------------------------------------------------------------------------
@@ -411,15 +532,9 @@ def assign_device_table(device_id, device_credential, staff_pin, table):
 @frappe.whitelist(allow_guest=True)
 def get_customer_menu(session):
     session = _resolve_session(session)
-    order_type = "Dine In" if session.table else "Take Away"
-
-    with _elevated():
-        menu = resolve_restaurant_menu(
-            branch=frappe.db.get_value("URY Self Ordering Profile", session.ordering_profile, "branch"),
-            room=None,
-            order_type=order_type,
-            cashier=False,
-        )
+    menu = _session_menu(
+        session, frappe.db.get_value("URY Self Ordering Profile", session.ordering_profile, "branch"),
+    )
 
     # resolve_restaurant_menu() already returns a sanitized item list
     # (item/item_name/rate/course/image) — no raw Item doc fields leak here.
@@ -440,9 +555,8 @@ def get_customer_product(session, item_code):
         # doc linked to that menu via restaurant_menu). No client input
         # involved — same server-side resolution path, just done ahead of an
         # invoice existing yet.
-        order_type = "Dine In" if session.table else "Take Away"
         branch = frappe.db.get_value("URY Self Ordering Profile", session.ordering_profile, "branch")
-        menu = resolve_restaurant_menu(branch=branch, room=None, order_type=order_type, cashier=False)
+        menu = _session_menu(session, branch)
 
         # U12: a guest session must only be able to fetch metadata for an
         # Item that's actually on its active menu -- not any arbitrary Item
@@ -599,16 +713,7 @@ def add_customer_items(session, items):
     if len(items) > MAX_ITEMS_PER_REQUEST:
         frappe.throw(_("Too many items in a single request"), frappe.ValidationError)
 
-    with _elevated():
-        menu_names = {
-            m.get("item")
-            for m in resolve_restaurant_menu(
-                branch=profile.branch,
-                room=None,
-                order_type="Dine In" if session.table else "Take Away",
-                cashier=False,
-            )["items"]
-        }
+    menu_names = {m.get("item") for m in _session_menu(session, profile.branch)["items"]}
 
     clean_items = []
     for raw in items:
@@ -627,7 +732,12 @@ def add_customer_items(session, items):
 
         clean_items.append({"item": item_code, "item_name": item_code, "qty": qty, "comment": comment})
 
-    order_type = "Dine In" if session.table else "Take Away"
+    order_type = _session_order_type(session)
+    # The profile may have changed since the session opened.
+    if order_type not in _enabled_order_types(profile):
+        frappe.throw(_("{0} ordering is not enabled").format(_(order_type)), frappe.ValidationError)
+    if order_type == "Delivery" and not _delivery_available():
+        frappe.throw(_("Delivery ordering is not available"), frappe.ValidationError)
 
     with _elevated():
         _ensure_admin_branch_mapping(profile.branch)
@@ -658,7 +768,8 @@ def add_customer_items(session, items):
         # branch leaves it untouched, expecting the caller to set it
         # (sync_order() does `if order_type: invoice.order_type =
         # order_type` itself). Confirmed live: a pickup order's invoice had
-        # an empty order_type instead of "Take Away" before this.
+        # an empty order_type instead of "Take Away" before this. A Web
+        # session's Delivery type is carried the same way.
         if not session.table:
             invoice.order_type = order_type
 
