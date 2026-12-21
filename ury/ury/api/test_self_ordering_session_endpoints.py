@@ -95,6 +95,17 @@ def noop_resolver(session, profile, payload, stage):
 	return None
 
 
+def customer_creating_resolver(session, profile, payload, stage):
+	"""A resolver that writes a Customer, as a real one may, without committing."""
+	if stage != "order":
+		return None
+	customer = frappe.get_doc({
+		"doctype": "Customer", "customer_name": "Hook Race " + frappe.generate_hash(length=8),
+		"customer_type": "Individual",
+	}).insert(ignore_permissions=True)
+	return {"customer": customer.name}
+
+
 def hooks_for(hook_name, *names):
 	"""Make frappe.get_hooks(hook_name) report these functions of this module."""
 	real = frappe.get_hooks
@@ -992,7 +1003,8 @@ import frappe
 from ury.ury.api.self_ordering import add_customer_items
 
 site, sites_path, session, item, key, start_at = sys.argv[1:7]
-no_lock = len(sys.argv) > 7 and sys.argv[7] == "nolock"
+no_lock = "nolock" in sys.argv[7:]
+with_hook = "hook" in sys.argv[7:]
 frappe.init(site=site, sites_path=sites_path)
 frappe.connect()
 frappe.set_user("Guest")
@@ -1010,6 +1022,9 @@ try:
 	with contextlib.ExitStack() as stack:
 		for p in patches:
 			stack.enter_context(p)
+		if with_hook:
+			from ury.ury.api.test_self_ordering_session_endpoints import resolve_hooks
+			stack.enter_context(resolve_hooks("customer_creating_resolver"))
 		out = add_customer_items(session, [{"item": item, "qty": 1}], idempotency_key=key or None)
 	frappe.db.commit()
 	print("RESULT " + json.dumps({"invoice": out["invoice"], "rows": len(out["items"])}))
@@ -1095,6 +1110,21 @@ class TestAddCustomerItemsConcurrency(SelfOrderPlacingFixtures):
 		self.assertEqual(
 			frappe.db.count("POS Invoice", {"custom_ordering_session": self.session_doc(raw).name}), 1
 		)
+
+	def test_parallel_calls_with_the_same_key_and_a_hook_that_writes_place_the_order_once(self):
+		raw, _ctx = self.open_real_session(table=False)
+		frappe.db.commit()
+		before = frappe.db.count("Customer", {"customer_name": ["like", "Hook Race %"]})
+		results = self.run_in_parallel(raw, keys=["double-tap", "double-tap"], extra_args=("hook",))
+		self.assertTrue(all("invoice" in r for r in results), results)
+		self.assertEqual(len({r["invoice"] for r in results}), 1, results)
+		self.assertEqual({r["rows"] for r in results}, {1}, results)
+		frappe.db.commit()  # a fresh snapshot: the workers committed after `before` was read
+		self.assertEqual(
+			frappe.db.count("POS Invoice", {"custom_ordering_session": self.session_doc(raw).name}), 1
+		)
+		# the second tap returns the first order before the hook runs again
+		self.assertEqual(frappe.db.count("Customer", {"customer_name": ["like", "Hook Race %"]}), before + 1)
 
 	def test_parallel_calls_without_the_lock_create_two_invoices(self):
 		"""Negative check: the parallel test above only proves something if
@@ -1439,6 +1469,24 @@ class TestResolveHook(HookFixtures):
 		with self.hook(lambda *a: {"customer": self.customer_two}):
 			second = self.order(raw)[0]
 		self.assertEqual(self.invoice(second).customer, self.customer_one)
+
+	def test_empty_items_never_reach_the_hook_or_create_a_customer(self):
+		raw = self.web_session()
+		made = []
+
+		def writing_hook(session, profile, payload, stage):
+			made.append(frappe.get_doc({"doctype": "Customer", "customer_name": "Hook Empty " + frappe.generate_hash(length=8),
+				"customer_type": "Individual"}).insert(ignore_permissions=True).name)
+			return None
+
+		for items in ([], None, "[]", [{"item": "No Such Item", "qty": 1}], [{"item": self.a["item"], "qty": 0}], ["x"]):
+			with self.subTest(items=items), self.hook(writing_hook):
+				with self.assertRaises(frappe.ValidationError):
+					with patch("ury.ury.api.self_ordering.kot_execute"):
+						add_customer_items(raw, items)
+		self.assertEqual(made, [])
+		self.assertEqual(HOOK["calls"], [])
+		self.assertFalse(frappe.db.exists("Customer", {"customer_name": ["like", "Hook Empty %"]}))
 
 	def test_contact_is_kept_on_the_invoice_contact_fields_only(self):
 		raw = self.web_session()

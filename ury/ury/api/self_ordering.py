@@ -1010,12 +1010,8 @@ def add_customer_items(session, items, idempotency_key=None):
                 frappe.ValidationError,
             )
 
-    payload = _resolve_payload()
-    with _elevated():
-        resolved = _run_resolve_hook(session, profile, payload, "order") or {
-            "customer": None, "order_type": None, "charges": [], "min_total": None, "contact": None,
-        }
-
+    # The items are checked before the resolve hook runs: a hook may create
+    # records (a Customer), which an empty or invalid order must not leave behind.
     if not items or not isinstance(items, list):
         frappe.throw(_("No items provided"), frappe.ValidationError)
     if len(items) > MAX_ITEMS_PER_REQUEST:
@@ -1025,6 +1021,8 @@ def add_customer_items(session, items, idempotency_key=None):
 
     clean_items = []
     for raw in items:
+        if not isinstance(raw, dict):
+            frappe.throw(_("No items provided"), frappe.ValidationError)
         item_code = raw.get("item")
         qty = raw.get("qty")
         comment = (raw.get("comment") or "")[:MAX_COMMENT_LEN]
@@ -1039,6 +1037,12 @@ def add_customer_items(session, items, idempotency_key=None):
             frappe.throw(_("Invalid quantity for item {0}").format(item_code), frappe.ValidationError)
 
         clean_items.append({"item": item_code, "item_name": item_code, "qty": qty, "comment": comment})
+
+    payload = _resolve_payload()
+    with _elevated():
+        resolved = _run_resolve_hook(session, profile, payload, "order") or {
+            "customer": None, "order_type": None, "charges": [], "min_total": None, "contact": None,
+        }
 
     order_type = _session_order_type(session)
     if resolved["order_type"]:
