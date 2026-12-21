@@ -10,6 +10,7 @@ import CartPage from './shared/CartPage'
 import CheckoutScreen from './shared/CheckoutScreen'
 import OrderStatusScreen from './shared/OrderStatusScreen'
 import ModeSelector from './shared/ModeSelector'
+import PortalCheckoutScreen from './shared/PortalCheckoutScreen'
 
 interface LayoutProps {
   initialContext?: OrderingContext
@@ -37,6 +38,8 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
     payOnline,
     resetSession,
     isPortal,
+    orderError,
+    goToStatusPage,
     needsMode,
     entry,
     chooseMode,
@@ -273,6 +276,23 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
           <span className="w-[92px]" aria-hidden="true" />
         </header>
         <div className="flex-1 overflow-y-auto pb-4">
+          {isPortal ? (
+            <PortalCheckoutScreen
+              orderType={context?.order_type === 'Delivery' ? 'Delivery' : 'Take Away'}
+              cartItems={cartItems}
+              cartCount={cartCount}
+              cartTotal={cartTotal}
+              submitting={submitting}
+              error={orderError}
+              areas={context?.delivery_areas}
+              defaultDialCode={context?.default_dial_code}
+              onSubmit={(fields) => {
+                submitCart(fields).then((success) => {
+                  if (success) goToStatusPage()
+                })
+              }}
+            />
+          ) : (
           <CheckoutScreen
             capabilities={{
               customer_payment_enabled: context?.capabilities.customer_payment_enabled ?? false,
@@ -297,6 +317,7 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
             }}
             onRequestBill={handleRequestBill}
           />
+          )}
         </div>
       </div>
     )

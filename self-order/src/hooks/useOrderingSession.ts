@@ -11,6 +11,7 @@ import {
   getStoredWebContext,
   openWebSession,
   requestBill,
+  type CheckoutFields,
   type CustomerOrder,
   type MenuItem,
   type OrderingContext,
@@ -20,7 +21,9 @@ import {
 import { getAvailabilityMessage, getItemAvailability } from '../lib/availability'
 import { clearCartLines, loadCartLines, restoreCart, saveCartLines } from '../lib/cartStorage'
 import { buildEntrySearch, MODE_TO_ORDER_TYPE, parseEntry, type PortalMode } from '../lib/entry'
+import { clearIdempotencyKey, getIdempotencyKey } from '../lib/idempotency'
 import { nav } from '../lib/nav'
+import { mapOrderError, type OrderError } from '../lib/orderErrors'
 
 // `comment`/`variant`/`addons` extend the original `{item, qty}` shape so a
 // cart line can carry the per-item note the backend already accepts
@@ -69,6 +72,8 @@ export function useOrderingSession(initialContext?: OrderingContext) {
   const [mode, setMode] = useState<PortalMode | null>(entry.mode)
   const [needsMode, setNeedsMode] = useState(false)
   const cartReady = useRef(false)
+  const submitLock = useRef(false)
+  const [orderError, setOrderError] = useState<OrderError | null>(null)
   const [context, setContext] = useState<OrderingContext | null>(null)
   const [menu, setMenu] = useState<MenuItem[]>([])
   const [order, setOrder] = useState<CustomerOrder | null>(null)
@@ -291,10 +296,16 @@ export function useOrderingSession(initialContext?: OrderingContext) {
   // screen to render inline), so a caller doing `submitCart().then(...)`
   // without checking this return value would navigate to "Order confirmed"
   // even when submission failed.
-  async function submitCart(): Promise<boolean> {
+  async function submitCart(fields?: CheckoutFields): Promise<boolean> {
     if (!context || cartItems.length === 0) return false
+    // A ref, not `submitting`: a second tap in the same frame still sees the
+    // old state, but never the old ref.
+    if (submitLock.current) return false
+    submitLock.current = true
+    const portal = context.source === 'Web'
     setSubmitting(true)
     setError(null)
+    setOrderError(null)
     try {
       // Live (skipCache) re-check right before order-confirmation — the
       // display-only availability cache used while browsing the menu
@@ -321,16 +332,43 @@ export function useOrderingSession(initialContext?: OrderingContext) {
         qty: entry.qty,
         comment: entry.comment,
       }))
-      const updated = await addItems(context.session, payload)
+      // Portal checkouts carry an idempotency key: the same cart retried (slow
+      // network, double tap, reload) reuses it, a changed cart gets a new one.
+      const updated = portal
+        ? await addItems(context.session, payload, {
+            idempotencyKey: getIdempotencyKey(context.session, payload),
+            fields,
+          })
+        : await addItems(context.session, payload)
       setOrder(updated)
       setCart({})
+      if (portal) {
+        clearIdempotencyKey(context.session)
+        clearCartLines(context.session)
+      }
       return true
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not place the order. Please try again.')
+      if (portal) {
+        const mapped = mapOrderError(err)
+        setOrderError(mapped)
+        setError(mapped.message)
+      } else {
+        setError(err instanceof Error ? err.message : 'Could not place the order. Please try again.')
+      }
       return false
     } finally {
+      submitLock.current = false
       setSubmitting(false)
     }
+  }
+
+  /**
+   * After a portal order: a full page load of the status view (an app web
+   * view needs a real navigation, not a client-side route change). The
+   * session and the placed order survive the load in sessionStorage.
+   */
+  function goToStatusPage() {
+    nav.load(`${window.location.pathname}${buildEntrySearch({ mode, target: entry.target }, 'status')}`)
   }
 
   async function handleRequestBill() {
@@ -381,6 +419,8 @@ export function useOrderingSession(initialContext?: OrderingContext) {
     payOnline,
     resetSession,
     isPortal,
+    orderError,
+    goToStatusPage,
     needsMode,
     entry,
     chooseMode,

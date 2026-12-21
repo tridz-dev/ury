@@ -66,3 +66,31 @@ export function restoreCart(lines: StoredCartLine[], menu: MenuItem[]) {
   }
   return cart
 }
+
+/** Name, phone and address typed at checkout, kept for the next order. */
+export interface CustomerDetails {
+  name: string
+  phone: string
+  address: string
+  area: string
+}
+
+const DETAILS_KEY = 'ury_order_customer'
+
+export function loadCustomerDetails(): Partial<CustomerDetails> {
+  try {
+    const raw = storage()?.getItem(DETAILS_KEY)
+    const parsed: unknown = raw ? JSON.parse(raw) : null
+    return parsed && typeof parsed === 'object' ? (parsed as Partial<CustomerDetails>) : {}
+  } catch {
+    return {}
+  }
+}
+
+export function saveCustomerDetails(details: CustomerDetails) {
+  try {
+    storage()?.setItem(DETAILS_KEY, JSON.stringify(details))
+  } catch {
+    // Not persisted; the form is simply empty next time.
+  }
+}
