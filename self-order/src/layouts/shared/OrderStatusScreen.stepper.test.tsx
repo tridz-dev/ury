@@ -1,0 +1,56 @@
+import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { describe, expect, it, vi } from 'vitest'
+import OrderStatusScreen from './OrderStatusScreen'
+
+const base = { status: null, isPickup: true, canAddMore: false, onAddMore: vi.fn() }
+
+describe('OrderStatusScreen stepper', () => {
+  it('is absent without tracking (QR confirmation unchanged)', () => {
+    render(<OrderStatusScreen {...base} />)
+    expect(screen.queryByLabelText('Order progress')).toBeNull()
+    expect(screen.queryByTestId('points-note')).toBeNull()
+  })
+
+  it('marks reached stages done and the current one', () => {
+    render(<OrderStatusScreen {...base} tracking={{ stage: 'preparing' }} />)
+    const state = (stage: string) =>
+      document.querySelector(`[data-stage="${stage}"]`)!.getAttribute('data-state')
+    expect(state('received')).toBe('done')
+    expect(state('preparing')).toBe('current')
+    expect(state('ready')).toBe('todo')
+    expect(state('paid')).toBe('todo')
+    expect(document.querySelector('[aria-current="step"]')).toHaveTextContent('Preparing')
+  })
+
+  it('shows no current stage before the order is read back', () => {
+    render(<OrderStatusScreen {...base} tracking={{ stage: null }} />)
+    expect(document.querySelector('[aria-current="step"]')).toBeNull()
+  })
+
+  it('shows the points placeholder and a refresh error', () => {
+    render(<OrderStatusScreen {...base} tracking={{ stage: 'received', error: 'Connection problem.' }} />)
+    expect(screen.getByTestId('points-note')).toHaveTextContent('Points are added after payment.')
+    expect(screen.getByRole('status')).toHaveTextContent('Connection problem.')
+  })
+
+  it('shows the server total and fee, and an order again action', async () => {
+    const onNewOrder = vi.fn()
+    const order = {
+      invoice: 'POS-1', items: [{ item_code: 'T', item_name: 'Tea', qty: 1, comment: null, rate: 10, amount: 10 }],
+      grand_total: 15, billed: false, delivery_fee: 5,
+    }
+    render(<OrderStatusScreen {...base} tracking={{ stage: 'received' }} order={order} onNewOrder={onNewOrder} />)
+    expect(screen.getByText('Delivery fee').nextSibling).toHaveTextContent('5')
+    expect(screen.getByText('Total').nextSibling).toHaveTextContent('15')
+    await userEvent.click(screen.getByRole('button', { name: 'Order again' }))
+    expect(onNewOrder).toHaveBeenCalled()
+  })
+
+  it('offers add more items when allowed', async () => {
+    const onAddMore = vi.fn()
+    render(<OrderStatusScreen {...base} canAddMore onAddMore={onAddMore} tracking={{ stage: 'ready' }} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Add more items' }))
+    expect(onAddMore).toHaveBeenCalled()
+  })
+})

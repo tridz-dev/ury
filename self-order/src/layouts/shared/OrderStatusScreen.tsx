@@ -1,4 +1,5 @@
-import type { OrderStatus } from '../../lib/api'
+import type { CustomerOrder, OrderStatus } from '../../lib/api'
+import { ORDER_STAGES, STAGE_LABELS, type OrderStage } from '../../lib/orderStage'
 
 interface OrderStatusScreenProps {
   status: OrderStatus | null
@@ -7,16 +8,35 @@ interface OrderStatusScreenProps {
   canAddMore: boolean
   onAddMore: () => void
   onDone?: () => void
+  /**
+   * Portal orders only: live progress for the stepper. `stage` null means the
+   * order has not been read back yet. Without this prop the screen is the
+   * plain QR confirmation it always was.
+   */
+  tracking?: { stage: OrderStage | null; error?: string | null }
+  /** The placed order, for the total and for a fee the server reported. */
+  order?: CustomerOrder | null
+  /** Start a new order (reorder) after this one. */
+  onNewOrder?: () => void
 }
 
 /**
- * Post-submit confirmation/status screen. Deliberately scoped to what
- * `get_order_status` actually returns (`session_status`/`invoice`/`billed`/
- * `submitted`/`open_requests`) — there is no kitchen-stage data
- * (preparing/ready) on the backend, so this does not fabricate one.
+ * Post-submit confirmation/status screen. The stepper stages come from the
+ * server (kitchen status plus invoice state); nothing is guessed client-side.
  */
-function OrderStatusScreen({ status, isPickup, pickupCode, canAddMore, onAddMore, onDone }: OrderStatusScreenProps) {
+function OrderStatusScreen({
+  status,
+  isPickup,
+  pickupCode,
+  canAddMore,
+  onAddMore,
+  onDone,
+  tracking,
+  order,
+  onNewOrder,
+}: OrderStatusScreenProps) {
   const openRequests = status?.open_requests ?? []
+  const currentIndex = tracking?.stage ? ORDER_STAGES.indexOf(tracking.stage) : -1
 
   return (
     <div className="flex min-h-screen flex-col items-center px-4 py-8 text-center">
@@ -32,14 +52,69 @@ function OrderStatusScreen({ status, isPickup, pickupCode, canAddMore, onAddMore
         </div>
       )}
 
+      {tracking && (
+        <section className="mt-6 w-full max-w-xs text-start" aria-label="Order progress">
+          <ol className="space-y-3">
+            {ORDER_STAGES.map((stage, index) => {
+              const reached = index <= currentIndex
+              const current = index === currentIndex
+              return (
+                <li
+                  key={stage}
+                  data-stage={stage}
+                  data-state={current ? 'current' : reached ? 'done' : 'todo'}
+                  aria-current={current ? 'step' : undefined}
+                  className="flex items-center gap-3"
+                >
+                  <span
+                    aria-hidden="true"
+                    className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border text-xs ${
+                      reached ? 'border-primary bg-primary text-primary-foreground' : 'text-muted-foreground'
+                    }`}
+                  >
+                    {reached && !current ? '✓' : index + 1}
+                  </span>
+                  <span className={current ? 'font-semibold' : reached ? '' : 'text-muted-foreground'}>
+                    {STAGE_LABELS[stage]}
+                  </span>
+                </li>
+              )
+            })}
+          </ol>
+          {tracking.error && (
+            <p className="mt-3 text-xs text-muted-foreground" role="status">
+              Could not refresh the status. {tracking.error}
+            </p>
+          )}
+          <p className="mt-4 rounded-md bg-muted p-2 text-center text-xs text-muted-foreground" data-testid="points-note">
+            Points are added after payment.
+          </p>
+        </section>
+      )}
+
+      {order && order.items.length > 0 && (
+        <section className="mt-6 w-full max-w-xs space-y-1 text-start text-sm">
+          {order.delivery_fee != null && (
+            <div className="flex justify-between">
+              <span className="text-muted-foreground">Delivery fee</span>
+              <span>{order.delivery_fee}</span>
+            </div>
+          )}
+          <div className="flex justify-between border-t pt-1 font-semibold">
+            <span>Total</span>
+            <span>{order.grand_total}</span>
+          </div>
+        </section>
+      )}
+
       <div className="mt-6 w-full max-w-xs space-y-2 text-left text-sm">
-        {status?.submitted !== undefined && (
+        {!tracking && status?.submitted !== undefined && (
           <div className="flex justify-between rounded-md border p-2">
             <span className="text-muted-foreground">Order status</span>
             <span className="font-medium">{status.submitted ? 'Submitted' : 'Pending'}</span>
           </div>
         )}
-        {status?.billed !== undefined && (
+        {!tracking && status?.billed !== undefined && (
           <div className="flex justify-between rounded-md border p-2">
             <span className="text-muted-foreground">Bill status</span>
             <span className="font-medium">{status.billed ? 'Billed' : 'Not billed yet'}</span>
@@ -67,6 +142,11 @@ function OrderStatusScreen({ status, isPickup, pickupCode, canAddMore, onAddMore
             className="w-full rounded-md bg-primary py-3 font-medium text-primary-foreground"
           >
             Add more items
+          </button>
+        )}
+        {onNewOrder && (
+          <button onClick={onNewOrder} className="w-full rounded-md border py-3 font-medium">
+            Order again
           </button>
         )}
         {onDone && (
