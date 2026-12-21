@@ -53,15 +53,28 @@ MAX_COMMENT_LEN = 200
 
 class _elevated:
     """Context manager: run a narrow block as Administrator, then restore
-    the caller's original (Guest) user. Never widen what happens inside."""
+    the caller's original user and request state. Never widen what happens
+    inside.
+
+    `frappe.set_user()` also overwrites `session.sid`, `session.data` and
+    `form_dict`. Restoring only the user would leave a logged-in caller (for
+    example a Website User ordering from the same browser) with their sid
+    replaced by their user name, so the response would set a wrong `sid`
+    cookie and drop their login. All four are therefore put back on exit."""
 
     def __enter__(self):
         self._previous_user = frappe.session.user
+        self._previous_sid = frappe.session.sid
+        self._previous_data = frappe.session.data
+        self._previous_form_dict = frappe.local.form_dict
         frappe.set_user("Administrator")
         return self
 
     def __exit__(self, exc_type, exc, tb):
         frappe.set_user(self._previous_user)
+        frappe.session.sid = self._previous_sid
+        frappe.session.data = self._previous_data
+        frappe.local.form_dict = self._previous_form_dict
         return False
 
 
