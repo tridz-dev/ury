@@ -234,6 +234,8 @@ export interface CheckoutFields {
   phone: string
   address?: string
   area?: string
+  /** Customer chose to earn loyalty points with this order. */
+  loyalty_opt_in?: boolean
 }
 
 // TODO: variants and add-ons are not accepted by add_customer_items (it reads

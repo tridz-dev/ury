@@ -29,11 +29,11 @@ describe('validateCheckout', () => {
   const ok = { name: ' Sam ', phone: '055 123 4567', address: ' 1 Main St ', area: '' }
   it('normalises the phone and trims text', () => {
     expect(validateCheckout(ok, 'Delivery', false, '966').fields).toEqual({
-      name: 'Sam', phone: '+966551234567', address: '1 Main St',
+      name: 'Sam', phone: '+966551234567', loyalty_opt_in: true, address: '1 Main St',
     })
   })
   it('sends no address for pickup', () => {
-    expect(validateCheckout(ok, 'Take Away', false, '966').fields).toEqual({ name: 'Sam', phone: '+966551234567' })
+    expect(validateCheckout(ok, 'Take Away', false, '966').fields).toEqual({ name: 'Sam', phone: '+966551234567', loyalty_opt_in: true })
   })
   it('requires an area only when the server offers areas', () => {
     expect(validateCheckout(ok, 'Delivery', true, '966').errors.area).toBeTruthy()
@@ -55,7 +55,7 @@ describe('PortalCheckoutScreen', () => {
     await user.type(screen.getByLabelText('Phone'), '0551234567')
     await user.type(screen.getByLabelText('Delivery address'), '1 Main St')
     await user.click(screen.getByRole('button', { name: 'Place order' }))
-    expect(onSubmit).toHaveBeenCalledWith({ name: 'Sam', phone: '+966551234567', address: '1 Main St' })
+    expect(onSubmit).toHaveBeenCalledWith({ name: 'Sam', phone: '+966551234567', loyalty_opt_in: true, address: '1 Main St' })
   })
 
   it('does not submit and shows field errors for invalid input', async () => {
@@ -112,5 +112,29 @@ describe('PortalCheckoutScreen', () => {
   it('shows the server refusal text in an alert', () => {
     setup({ error: { kind: 'server-message', message: 'The minimum order total is 40.0', retryable: false } })
     expect(screen.getByRole('alert')).toHaveTextContent('The minimum order total is 40.0')
+  })
+
+  it('shows the fee of the chosen area and the minimum', async () => {
+    const { user } = setup({
+      areas: [{ name: 'olaya', fee: 7 }, { name: 'malaz', fee: 12 }],
+      quote: { delivery_fee: 5, min_total: 30 },
+      currency: 'AED',
+    })
+    expect(screen.getByTestId('delivery-fee')).toHaveTextContent('5 AED')
+    expect(screen.getByTestId('min-order')).toHaveTextContent('30 AED')
+    await user.selectOptions(screen.getByLabelText('Area'), 'malaz')
+    expect(screen.getByTestId('delivery-fee')).toHaveTextContent('12 AED')
+  })
+
+  it('sends the loyalty choice, checked by default', async () => {
+    const { onSubmit, user } = setup()
+    const box = screen.getByLabelText('Earn points with this order')
+    expect(box).toBeChecked()
+    await user.click(box)
+    await user.type(screen.getByLabelText('Name'), 'Sam')
+    await user.type(screen.getByLabelText('Phone'), '0551234567')
+    await user.type(screen.getByLabelText('Delivery address'), '1 Main St')
+    await user.click(screen.getByRole('button', { name: 'Place order' }))
+    expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ loyalty_opt_in: false }))
   })
 })

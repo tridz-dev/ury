@@ -291,6 +291,8 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
               error={orderError}
               areas={context?.portal?.delivery_areas}
               defaultDialCode={context?.portal?.default_dial_code}
+              quote={{ delivery_fee: context?.portal?.delivery_fee, min_total: context?.portal?.min_total }}
+              currency={context?.portal?.currency}
               onSubmit={(fields) => {
                 submitCart(fields).then((success) => {
                   if (success) goToStatusPage()

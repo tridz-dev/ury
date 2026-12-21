@@ -100,6 +100,12 @@ function OrderStatusScreen({
               <span>{order.charges_total}</span>
             </div>
           )}
+          {!!order.min_total && (
+            <div className="flex justify-between text-xs text-muted-foreground" data-testid="status-min">
+              <span>Minimum order</span>
+              <span>{order.min_total}</span>
+            </div>
+          )}
           <div className="flex justify-between border-t pt-1 font-semibold">
             <span>Total</span>
             <span>{order.grand_total}</span>

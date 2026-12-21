@@ -17,7 +17,8 @@ export interface PortalCheckoutScreenProps {
   /** Last refusal or failure, already mapped to customer text. */
   error: OrderError | null
   /** Delivery areas from the server's context; free text when absent. */
-  areas?: { name: string; label?: string }[]
+  areas?: { name: string; label?: string; fee?: number }[]
+  currency?: string | null
   /** Digits only, completes a national phone number. */
   defaultDialCode?: string
   /**
@@ -31,7 +32,7 @@ export interface PortalCheckoutScreenProps {
 type FieldErrors = Partial<Record<'name' | 'phone' | 'address' | 'area', string>>
 
 export function validateCheckout(
-  values: { name: string; phone: string; address: string; area: string },
+  values: { name: string; phone: string; address: string; area: string; loyalty?: boolean },
   orderType: WebOrderType,
   hasAreas: boolean,
   defaultDialCode?: string,
@@ -52,6 +53,7 @@ export function validateCheckout(
     fields: {
       name,
       phone,
+      loyalty_opt_in: values.loyalty ?? true,
       ...(orderType === 'Delivery' ? { address, ...(area ? { area } : {}) } : {}),
     },
     errors,
@@ -68,6 +70,7 @@ function PortalCheckoutScreen({
   areas,
   defaultDialCode,
   quote,
+  currency,
   onSubmit,
 }: PortalCheckoutScreenProps) {
   const isDelivery = orderType === 'Delivery'
@@ -77,18 +80,26 @@ function PortalCheckoutScreen({
   const [address, setAddress] = useState(saved.address ?? '')
   const [area, setArea] = useState(saved.area ?? '')
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({})
+  const [loyalty, setLoyalty] = useState(true)
   const hasAreas = isDelivery && !!areas && areas.length > 0
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault()
     if (submitting) return
     const values = { name, phone, address, area }
-    const { fields, errors } = validateCheckout(values, orderType, hasAreas, defaultDialCode)
+    const { fields, errors } = validateCheckout({ ...values, loyalty }, orderType, hasAreas, defaultDialCode)
     setFieldErrors(errors)
     if (!fields) return
     saveCustomerDetails(values)
     onSubmit(fields)
   }
+
+  // The fee depends on the chosen area; the server still decides the real one.
+  const areaFee = hasAreas ? areas!.find((a) => a.name === area)?.fee : undefined
+  const shownFee = areaFee != null ? areaFee : quote?.delivery_fee
+  const shownMin = quote?.min_total
+  const money = (n: number) => (currency ? `${n} ${currency}` : String(n))
+  const hasQuote = shownFee != null || shownMin != null
 
   const inputClass = 'w-full rounded-md border bg-background px-3 py-3 text-base'
 
@@ -113,20 +124,20 @@ function PortalCheckoutScreen({
             </dt>
             <dd>{cartTotal}</dd>
           </div>
-          {isDelivery && quote?.delivery_fee != null && (
+          {isDelivery && shownFee != null && (
             <div className="flex justify-between" data-testid="delivery-fee">
               <dt>Delivery fee</dt>
-              <dd>{quote.delivery_fee}</dd>
+              <dd>{money(shownFee)}</dd>
             </div>
           )}
-          {isDelivery && quote?.min_total != null && (
+          {isDelivery && shownMin != null && shownMin > 0 && (
             <div className="flex justify-between" data-testid="min-order">
               <dt>Minimum order</dt>
-              <dd>{quote.min_total}</dd>
+              <dd>{money(shownMin)}</dd>
             </div>
           )}
         </dl>
-        {isDelivery && (
+        {isDelivery && !hasQuote && (
           <p className="mt-2 text-xs text-muted-foreground">
             The delivery fee and any minimum order are set by the restaurant and shown on your order once it is placed.
           </p>
@@ -172,7 +183,7 @@ function PortalCheckoutScreen({
                   <option value="">Choose your area</option>
                   {areas!.map((a) => (
                     <option key={a.name} value={a.name}>
-                      {a.label || a.name}
+                      {a.label || a.name}{a.fee != null ? ` (${money(a.fee)})` : ''}
                     </option>
                   ))}
                 </select>
@@ -192,6 +203,16 @@ function PortalCheckoutScreen({
           </>
         )}
       </section>
+
+      <label className="flex items-center gap-2 rounded-lg border p-3 text-sm">
+        <input
+          type="checkbox"
+          checked={loyalty}
+          onChange={(e) => setLoyalty(e.target.checked)}
+          className="h-5 w-5"
+        />
+        Earn points with this order
+      </label>
 
       <section className="rounded-lg border p-3 text-sm">
         <h2 className="mb-1 text-sm font-medium text-muted-foreground">Payment</h2>
