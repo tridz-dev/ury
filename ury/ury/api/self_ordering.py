@@ -946,6 +946,48 @@ def _check_open_web_orders(profile, session):
         )
 
 
+def _allowed_options(child_doctype, item_code):
+    """Item codes configured on `item_code` in the child table `child_doctype`."""
+    if not frappe.db.exists("DocType", child_doctype):
+        return []
+    return [
+        row.item for row in frappe.get_all(
+            child_doctype, filters={"parenttype": "Item", "parent": item_code}, fields=["item"],
+        ) if row.item
+    ]
+
+
+def _line_options(raw, item_code, menu_names):
+    """Validated (variant, add-ons) of one order line, as item codes.
+
+    The selection is ids only. A variant must be one of the item's variants and
+    an add-on one of its add-ons, each present on the session's menu. At most
+    one variant; each add-on at most once, and no more add-ons than the item
+    offers. Any client price field is never read."""
+    variant = raw.get("variant") or None
+    addons = raw.get("addons") or []
+    if variant is None and not addons:
+        return None, []
+
+    if variant is not None:
+        if not isinstance(variant, str) or variant not in _allowed_options("POS Item Variants", item_code):
+            frappe.throw(_("Variant {0} is not available for item {1}").format(variant, item_code), frappe.ValidationError)
+        if variant not in menu_names:
+            frappe.throw(_("Item {0} is not available on this menu").format(variant), frappe.ValidationError)
+
+    if not isinstance(addons, list) or any(not isinstance(a, str) for a in addons):
+        frappe.throw(_("Invalid add-ons for item {0}").format(item_code), frappe.ValidationError)
+    allowed = _allowed_options("Item Add On", item_code)
+    if len(set(addons)) != len(addons) or len(addons) > len(allowed):
+        frappe.throw(_("Invalid add-ons for item {0}").format(item_code), frappe.ValidationError)
+    for addon in addons:
+        if addon not in allowed:
+            frappe.throw(_("Add-on {0} is not available for item {1}").format(addon, item_code), frappe.ValidationError)
+        if addon not in menu_names:
+            frappe.throw(_("Item {0} is not available on this menu").format(addon), frappe.ValidationError)
+    return variant, addons
+
+
 def _order_limit():
     return cint(frappe.conf.get("ury_self_order_rate_limit")) or DEFAULT_ORDER_LIMIT_PER_MINUTE
 
@@ -980,7 +1022,12 @@ def _idempotency_fingerprint(key, items):
 def add_customer_items(session, items, idempotency_key=None):
     """Append-only customer order mutation. `items` is a list of
     {"item": <item_code>, "qty": <number>, "comment": <optional str>} —
-    same shape sync_order()/price_items_for_invoice() already expect.
+    same shape sync_order()/price_items_for_invoice() already expect. A row may
+    also carry `variant` (an item code from the item's variants) and `addons`
+    (item codes from its add-ons), ids only: the variant replaces the item on
+    the invoice line and each add-on becomes its own line with the row's
+    quantity, as the staff POS does. Both are checked against the item and the
+    menu and priced from the price list; any client price is ignored.
 
     Calls on one session run one at a time (row lock on the session), so a
     double tap cannot create two invoices. A client may also send an
@@ -1089,7 +1136,14 @@ def add_customer_items(session, items, idempotency_key=None):
                 frappe.ValidationError,
             )
 
-        clean_items.append({"item": item_code, "item_name": item_code, "qty": qty, "comment": comment})
+        # Variant and add-ons arrive as item codes only. They become lines the
+        # same way the staff POS sends them: the variant replaces the item, and
+        # each add-on is its own line with the same quantity. Prices come from
+        # the price list like any other line; nothing price-like is read here.
+        variant, addons = _line_options(raw, item_code, menu_names)
+        clean_items.append({"item": variant or item_code, "item_name": variant or item_code, "qty": qty, "comment": comment})
+        for addon in addons:
+            clean_items.append({"item": addon, "item_name": addon, "qty": qty, "comment": ""})
 
     if len(clean_items) > _max_lines(profile):
         frappe.throw(_("Too many items in one order"), frappe.ValidationError)
