@@ -124,6 +124,10 @@ class TestAddCustomerItemsAppendOnly(unittest.TestCase):
         patcher = patch(f"{MOD}.get_branch_stock_policy", return_value=StockPolicy(True, False, False))
         patcher.start()
         self.addCleanup(patcher.stop)
+        # The row lock needs a real session row; these tests mock the session.
+        lock = patch(f"{MOD}._lock_session")
+        lock.start()
+        self.addCleanup(lock.stop)
 
     def _session_doc(self, table="Table 7", invoice=None, source="QR Table"):
         session = MagicMock()
@@ -1362,6 +1366,10 @@ class TestQRPickup(unittest.TestCase):
         mock_resolve_menu, mock_resolve_invoice, mock_price_items, mock_kot,
     ):
         mock_db_exists.return_value = True
+        lock = patch(f"{MOD}._lock_session")  # needs a real session row
+        lock.start()
+        self.addCleanup(lock.stop)
+
         session = MagicMock()
         session.table = None
         session.order_type = None
