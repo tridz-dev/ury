@@ -9,6 +9,7 @@ import ProductDetail from './shared/ProductDetail'
 import CartPage from './shared/CartPage'
 import CheckoutScreen from './shared/CheckoutScreen'
 import OrderStatusScreen from './shared/OrderStatusScreen'
+import ModeSelector from './shared/ModeSelector'
 
 interface LayoutProps {
   initialContext?: OrderingContext
@@ -35,6 +36,10 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
     handleRequestBill,
     payOnline,
     resetSession,
+    isPortal,
+    needsMode,
+    entry,
+    chooseMode,
     cartItems,
     cartCount,
     cartTotal,
@@ -84,7 +89,9 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
   // clears storage and falls back to the "missing ordering code" error,
   // requiring a fresh scan — resetSession already encodes that distinction,
   // so no separate device/QR branch is needed here.
-  useIdleReset(resetSession, (context?.session_idle_timeout_minutes ?? 30) * 60000)
+  // Portal sessions (opened from a link) never reset on idle: the customer's
+  // cart survives until they order or leave.
+  useIdleReset(resetSession, isPortal ? null : (context?.session_idle_timeout_minutes ?? 30) * 60000)
 
   // Handle product card click — check if detail is enabled
   function handleProductClick(itemCode: string) {
@@ -103,6 +110,10 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
         Loading menu…
       </div>
     )
+  }
+
+  if (needsMode) {
+    return <ModeSelector branch={entry.target} onChoose={chooseMode} />
   }
 
   if (error && !context) {
@@ -124,14 +135,22 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
       <div className="min-h-screen pb-28">
         <header className="sticky top-0 z-20 flex items-center justify-between border-b bg-background/95 px-4 py-3 backdrop-blur">
           <h1 className="text-lg font-semibold">
-            {isPickup ? 'Order for Pickup' : context?.table ? `Table ${context.table}` : 'Order'}
+            {isPickup || context?.order_type === 'Take Away'
+              ? 'Order for Pickup'
+              : context?.order_type === 'Delivery'
+                ? 'Order for Delivery'
+                : context?.table
+                  ? `Table ${context.table}`
+                  : 'Order'}
           </h1>
-          <button
-            onClick={handleStartOver}
-            className="rounded-md border px-2 py-1 text-xs font-medium text-muted-foreground"
-          >
-            Start Over
-          </button>
+          {!isPortal && (
+            <button
+              onClick={handleStartOver}
+              className="rounded-md border px-2 py-1 text-xs font-medium text-muted-foreground"
+            >
+              Start Over
+            </button>
+          )}
         </header>
 
         {error && (

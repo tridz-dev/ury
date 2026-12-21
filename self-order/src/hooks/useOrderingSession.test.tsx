@@ -9,6 +9,7 @@ const addItemsMock = vi.fn()
 const requestBillMock = vi.fn()
 const createPaymentRequestMock = vi.fn()
 const getStoredContextMock = vi.fn()
+const openWebSessionMock = vi.fn()
 
 vi.mock('../lib/api', () => ({
   bootstrap: (...args: any[]) => bootstrapMock(...args),
@@ -19,6 +20,12 @@ vi.mock('../lib/api', () => ({
   requestBill: (...args: any[]) => requestBillMock(...args),
   createPaymentRequest: (...args: any[]) => createPaymentRequestMock(...args),
   getStoredContext: (...args: any[]) => getStoredContextMock(...args),
+  getStoredWebContext: () => null,
+  openWebSession: (...args: any[]) => openWebSessionMock(...args),
+  clearStoredContext: () => {
+    sessionStorage.removeItem('ury_order_session')
+    sessionStorage.removeItem('ury_order_context')
+  },
 }))
 
 const getItemAvailabilityMock = vi.fn()

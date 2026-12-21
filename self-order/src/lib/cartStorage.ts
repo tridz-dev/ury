@@ -1,0 +1,68 @@
+import type { MenuItem } from './api'
+
+/** One persisted cart line. Rates are never trusted from storage. */
+export interface StoredCartLine {
+  item: string
+  qty: number
+  comment?: string
+  variant?: string
+  addons?: string[]
+}
+
+const PREFIX = 'ury_order_cart:'
+
+function storage(): Storage | null {
+  try {
+    return window.localStorage
+  } catch {
+    return null
+  }
+}
+
+export function loadCartLines(session: string): StoredCartLine[] {
+  try {
+    const raw = storage()?.getItem(PREFIX + session)
+    if (!raw) return []
+    const parsed: unknown = JSON.parse(raw)
+    if (!Array.isArray(parsed)) return []
+    return parsed.filter(
+      (l): l is StoredCartLine =>
+        !!l && typeof l.item === 'string' && typeof l.qty === 'number' && l.qty > 0,
+    )
+  } catch {
+    return []
+  }
+}
+
+export function saveCartLines(session: string, lines: StoredCartLine[]) {
+  try {
+    const s = storage()
+    if (!s) return
+    if (lines.length === 0) s.removeItem(PREFIX + session)
+    else s.setItem(PREFIX + session, JSON.stringify(lines))
+  } catch {
+    // Storage full or blocked: the cart simply is not persisted.
+  }
+}
+
+export function clearCartLines(session: string) {
+  saveCartLines(session, [])
+}
+
+/**
+ * Rebuild cart entries from stored lines against the current menu: items that
+ * left the menu are dropped and rates come from the menu, not from storage.
+ */
+export function restoreCart(lines: StoredCartLine[], menu: MenuItem[]) {
+  const byCode = new Map(menu.map((m) => [m.item, m]))
+  const cart: Record<
+    string,
+    { item: MenuItem; qty: number; comment?: string; variant?: string; addons?: string[] }
+  > = {}
+  for (const line of lines) {
+    const item = byCode.get(line.item)
+    if (!item) continue
+    cart[line.item] = { item, qty: line.qty, comment: line.comment, variant: line.variant, addons: line.addons }
+  }
+  return cart
+}
