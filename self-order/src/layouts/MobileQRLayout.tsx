@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { useIdleReset } from '../hooks/useIdleReset'
+import { useOrderTracking } from '../hooks/useOrderTracking'
 import { useOrderingSession } from '../hooks/useOrderingSession'
 import type { OrderingContext } from '../lib/api'
 import CategoryTabs from './shared/CategoryTabs'
@@ -40,6 +41,7 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
     isPortal,
     orderError,
     goToStatusPage,
+    startNewOrder,
     needsMode,
     entry,
     chooseMode,
@@ -95,6 +97,9 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
   // Portal sessions (opened from a link) never reset on idle: the customer's
   // cart survives until they order or leave.
   useIdleReset(resetSession, isPortal ? null : (context?.session_idle_timeout_minutes ?? 30) * 60000)
+
+  // Portal orders show a live stepper; QR orders keep the plain confirmation.
+  const tracking = useOrderTracking(context?.session ?? null, isPortal && screen === 'status')
 
   // Handle product card click — check if detail is enabled
   function handleProductClick(itemCode: string) {
@@ -326,6 +331,24 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
   // Status screen
   if (screen === 'status') {
     const canAddMore = context?.capabilities.add_to_running_table_enabled ?? false
+    if (isPortal) {
+      return (
+        <OrderStatusScreen
+          status={tracking.status ?? orderStatus}
+          isPickup={context?.order_type !== 'Delivery'}
+          pickupCode={order?.pickup_code}
+          canAddMore={canAddMore && tracking.stage !== 'paid'}
+          onAddMore={() => {
+            goToMenu()
+            setSelectedCategory(null)
+            setSearchQuery('')
+          }}
+          tracking={{ stage: tracking.stage, error: tracking.error }}
+          order={order}
+          onNewOrder={startNewOrder}
+        />
+      )
+    }
     return (
       <OrderStatusScreen
         status={orderStatus}

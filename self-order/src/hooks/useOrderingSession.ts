@@ -363,6 +363,16 @@ export function useOrderingSession(initialContext?: OrderingContext) {
   }
 
   /**
+   * "Order again" on the status page: forget the finished session so the page
+   * opens a new one, with a full page load like the status page itself.
+   */
+  function startNewOrder() {
+    if (context?.source === 'Web') clearCartLines(context.session)
+    clearStoredContext()
+    nav.load(`${window.location.pathname}${buildEntrySearch({ mode, target: entry.target })}`)
+  }
+
+  /**
    * After a portal order: a full page load of the status view (an app web
    * view needs a real navigation, not a client-side route change). The
    * session and the placed order survive the load in sessionStorage.
@@ -421,6 +431,7 @@ export function useOrderingSession(initialContext?: OrderingContext) {
     isPortal,
     orderError,
     goToStatusPage,
+    startNewOrder,
     needsMode,
     entry,
     chooseMode,

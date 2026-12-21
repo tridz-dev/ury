@@ -238,4 +238,26 @@ describe('useOrderingSession portal mode', () => {
       expect(api.addItems.mock.calls[0]).toHaveLength(2)
     })
   })
+
+  describe('status page', () => {
+    it('opens on the status screen for ?view=status with the stored session, without a new one', async () => {
+      setSearch('?mode=takeaway&branch=Main&view=status')
+      api.getStoredWebContext.mockReturnValue(webContext('WEB-9'))
+      const { result } = renderHook(() => useOrderingSession())
+      await waitFor(() => expect(result.current.loading).toBe(false))
+      expect(result.current.screen).toBe('status')
+      expect(api.openWebSession).not.toHaveBeenCalled()
+    })
+
+    it('Order again forgets the session and reloads the entry URL', async () => {
+      setSearch('?mode=takeaway&branch=Main&view=status')
+      api.getStoredWebContext.mockReturnValue(webContext('WEB-9'))
+      localStorage.setItem('ury_order_cart:WEB-9', '[{"item":"TEA","qty":1}]')
+      const { result } = renderHook(() => useOrderingSession())
+      await waitFor(() => expect(result.current.loading).toBe(false))
+      act(() => result.current.startNewOrder())
+      expect(api.clearStoredContext).toHaveBeenCalled()
+      expect(navMock.load).toHaveBeenCalledWith('/ury/order?mode=takeaway&branch=Main')
+    })
+  })
 })

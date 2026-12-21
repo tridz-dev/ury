@@ -243,6 +243,23 @@ export async function addItems(
   return response.message
 }
 
+export type KitchenState = 'QUEUED' | 'IN_PREPARATION' | 'READY' | 'SERVED'
+
+export interface CustomerKitchenStatus {
+  invoice: string | null
+  /** Least advanced state of the order's items; null while there is no order. */
+  stage: KitchenState | null
+  items: Record<string, KitchenState>
+}
+
+export async function getCustomerOrderStatus(session: string): Promise<CustomerKitchenStatus> {
+  const response = await call.get<FrappeResponse<CustomerKitchenStatus>>(
+    'ury.ury.api.ury_order_kot_status.get_customer_order_status',
+    { session },
+  )
+  return response.message
+}
+
 export interface ProductOption {
   item_code: string
   item_name: string
