@@ -40,6 +40,18 @@ class TestSelfOrderOptions(SelfOrderPlacingFixtures):
 		dish.save(ignore_permissions=True)
 		frappe.db.commit()
 
+	@classmethod
+	def tearDownClass(cls):
+		# The options are committed on the shared dish; other modules expect a
+		# dish without variants or add-ons.
+		dish = frappe.get_doc("Item", cls.a["item"])
+		dish.set("custom_pos_item_variants", [])
+		dish.set("custom_pos_add_on_items", [])
+		dish.flags.ignore_validate = True
+		dish.save(ignore_permissions=True)
+		frappe.db.commit()
+		super().tearDownClass()
+
 	def setUp(self):
 		super().setUp()
 		# The site's own resolver (phone, delivery) is not under test.
