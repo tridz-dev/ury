@@ -124,6 +124,11 @@ class TestAddCustomerItemsAppendOnly(unittest.TestCase):
         patcher = patch(f"{MOD}.get_branch_stock_policy", return_value=StockPolicy(True, False, False))
         patcher.start()
         self.addCleanup(patcher.stop)
+        # The occupancy push reads the table through the mocked db and builds
+        # a dict from a string; it is a realtime side effect, not under test.
+        occupancy = patch(f"{MOD}.publish_table_occupancy_update")
+        occupancy.start()
+        self.addCleanup(occupancy.stop)
 
     def _session_doc(self, table="Table 7", invoice=None, source="QR Table"):
         session = MagicMock()

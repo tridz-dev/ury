@@ -48,7 +48,7 @@ import unittest
 
 import frappe
 from frappe.tests.utils import FrappeTestCase
-from frappe.utils import add_to_date, now_datetime
+from frappe.utils import add_to_date, getdate, now_datetime
 
 from ury.ury.api.self_ordering import (
 	_sign,
@@ -71,6 +71,39 @@ def _forge_qr_token(profile, table):
 	return base64.urlsafe_b64encode(raw.encode()).decode().rstrip("=")
 
 
+def _fixture_company():
+	"""The company the fixtures build on: the site default when it can host a
+	restaurant (leaf cost center and an Income account), else the first
+	company that can. Never just "the first Company": a test site seeded with
+	many unrelated test companies must not change which one is used."""
+	default = frappe.defaults.get_global_default("company")
+	candidates = ([default] if default else []) + frappe.get_all("Company", pluck="name", order_by="creation")
+	for name in candidates:
+		if frappe.db.exists("Cost Center", {"company": name, "is_group": 0}) and frappe.db.exists(
+			"Account", {"company": name, "is_group": 0, "root_type": "Income"}
+		):
+			return name
+	return frappe.db.get_value("Company", {}, "name")
+
+
+def _ensure_fiscal_year():
+	"""A fresh test site only has the setup wizard's fixed-year Fiscal Year;
+	invoices dated today need one that covers today."""
+	today = frappe.utils.today()
+	if frappe.db.exists("Fiscal Year", {"year_start_date": ["<=", today], "year_end_date": [">=", today]}):
+		return
+	year = getdate(today).year
+	name = f"{year}-selford"
+	if not frappe.db.exists("Fiscal Year", name):
+		frappe.get_doc({
+			"doctype": "Fiscal Year",
+			"year": name,
+			"year_start_date": f"{year}-01-01",
+			"year_end_date": f"{year}-12-31",
+		}).insert(ignore_permissions=True)
+		frappe.db.commit()
+
+
 class SelfOrderingSessionFixtures(FrappeTestCase):
 	"""Two complete, independent self-ordering restaurants (branch A and
 	branch B) so cross-branch/cross-table token misuse can be tested for
@@ -85,7 +118,8 @@ class SelfOrderingSessionFixtures(FrappeTestCase):
 		# change; they only exist after `bench migrate`.
 		if not frappe.get_meta("Branch").has_field("custom_active_menu"):
 			raise unittest.SkipTest("Branch restaurant-setting fields not migrated on this site")
-		cls.company = frappe.db.get_value("Company", {}, "name")
+		_ensure_fiscal_year()
+		cls.company = _fixture_company()
 		cls.cost_center = frappe.db.get_value(
 			"Cost Center", {"company": cls.company, "is_group": 0}, "name"
 		)
