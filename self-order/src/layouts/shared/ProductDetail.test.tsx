@@ -369,26 +369,20 @@ describe("ProductDetail", () => {
 
     expect(onBack).toHaveBeenCalled()
   })
-  it("hides variant and add-on pickers when hideOptions is set, keeps them otherwise", async () => {
-    const detail = {
+  it("sends the chosen variant and add-ons as item codes only", async () => {
+    getCustomerProductMock.mockResolvedValue({
       item_code: "TEST-001",
       item_name: "Test Pizza",
       description: null,
       image: null,
       variants: [{ item_code: "V1", item_name: "Large", image: null, rate: 10 }],
       addons: [{ item_code: "A1", item_name: "Extra cheese", image: null, rate: 5 }],
-    }
-    getCustomerProductMock.mockResolvedValue(detail)
-    const props = { session: "s", itemCode: "TEST-001", menuItem: baseItem, onAddToCart: vi.fn(), onBack: vi.fn() }
-
-    const hidden = render(<ProductDetail {...props} hideOptions />)
-    await waitFor(() => expect(screen.getByText("Test Pizza")).toBeInTheDocument())
-    expect(screen.queryByText("Extra cheese")).not.toBeInTheDocument()
-    expect(screen.queryByText("Large")).not.toBeInTheDocument()
-    hidden.unmount()
-
-    render(<ProductDetail {...props} />)
-    await waitFor(() => expect(screen.getByText("Extra cheese")).toBeInTheDocument())
-    expect(screen.getByText("Large")).toBeInTheDocument()
+    })
+    const onAddToCart = vi.fn()
+    render(<ProductDetail session="s" itemCode="TEST-001" menuItem={baseItem} onAddToCart={onAddToCart} onBack={vi.fn()} />)
+    await userEvent.click(await screen.findByText("Large"))
+    await userEvent.click(screen.getByText("Extra cheese"))
+    await userEvent.click(screen.getByText("Add to cart"))
+    expect(onAddToCart).toHaveBeenCalledWith(baseItem, { comment: undefined, variant: "V1", addons: ["A1"] })
   })
 })

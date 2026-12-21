@@ -244,7 +244,6 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
         menuItem={menuItem}
         onAddToCart={addToCart}
         onBack={goToMenu}
-        hideOptions={isPortal}
       />
     )
   }

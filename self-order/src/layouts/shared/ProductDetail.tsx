@@ -16,12 +16,6 @@ export interface ProductDetailProps {
   /** Called with the same options shape `useOrderingSession`'s `addToCart` accepts. */
   onAddToCart: (item: MenuItem, options: { comment?: string; variant?: string; addons?: string[] }) => void
   onBack: () => void
-  /**
-   * Hide the variant and add-on pickers. Portal orders do not send them yet
-   * (the backend ignores them), so offering them would let a customer tick
-   * extras for free. TODO: remove once the portal order call supports them.
-   */
-  hideOptions?: boolean
 }
 
 /**
@@ -31,7 +25,7 @@ export interface ProductDetailProps {
  * to cart. Purely presentational about navigation — callers wire `onBack`/
  * `onAddToCart` to whatever the hosting layout's navigation is.
  */
-function ProductDetail({ session, itemCode, menuItem, onAddToCart, onBack, hideOptions = false }: ProductDetailProps) {
+function ProductDetail({ session, itemCode, menuItem, onAddToCart, onBack }: ProductDetailProps) {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [detail, setDetail] = useState<ProductDetailData | null>(null)
@@ -124,7 +118,7 @@ function ProductDetail({ session, itemCode, menuItem, onAddToCart, onBack, hideO
 
         <div className="text-lg font-medium">{menuItem.rate}</div>
 
-        {!hideOptions && detail.variants.length > 0 && (
+        {detail.variants.length > 0 && (
           <div className="flex flex-col gap-2">
             <div className="text-sm font-semibold">Variants</div>
             <div className="flex flex-col gap-2">
@@ -142,7 +136,7 @@ function ProductDetail({ session, itemCode, menuItem, onAddToCart, onBack, hideO
           </div>
         )}
 
-        {!hideOptions && detail.addons.length > 0 && (
+        {detail.addons.length > 0 && (
           <div className="flex flex-col gap-2">
             <div className="text-sm font-semibold">Add-ons</div>
             <div className="flex flex-col gap-2">

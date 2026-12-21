@@ -29,11 +29,9 @@ import { mapOrderError, type OrderError } from '../lib/orderErrors'
 // cart line can carry the per-item note the backend already accepts
 // (`add_customer_items`'s `items[].comment`, see api.ts's `addItems`) plus
 // the variant/add-on selections a Phase 1 product-detail screen will let
-// customers pick. Only `comment` has a server-side field today — `variant`/
-// `addons` are carried for display/UI purposes in this cart model and are
-// NOT sent to `add_customer_items` (which has no such params); see
-// self_ordering.py's `add_customer_items` docstring for the exact payload
-// shape it accepts.
+// customers pick. `variant` (an item code) and `addons` (item codes) are sent
+// to `add_customer_items` as ids only; the server validates them against the
+// item and prices them from the menu.
 export interface CartEntry {
   item: MenuItem
   qty: number
@@ -336,6 +334,9 @@ export function useOrderingSession(initialContext?: OrderingContext) {
         item: entry.item.item,
         qty: entry.qty,
         comment: entry.comment,
+        // Ids only; the server prices and validates them.
+        ...(entry.variant ? { variant: entry.variant } : {}),
+        ...(entry.addons && entry.addons.length > 0 ? { addons: entry.addons } : {}),
       }))
       // Portal checkouts carry an idempotency key: the same cart retried (slow
       // network, double tap, reload) reuses it, a changed cart gets a new one.

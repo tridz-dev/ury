@@ -164,6 +164,16 @@ describe('useOrderingSession portal mode', () => {
       return view
     }
 
+    it('sends the variant and add-ons as ids only', async () => {
+      api.addItems.mockResolvedValue(order)
+      const { result } = await ready()
+      act(() => result.current.addToCart(item('PIZZA'), { variant: 'PIZZA-L', addons: ['CHEESE'] }))
+      await act(async () => { await result.current.submitCart(fields) })
+      expect(api.addItems.mock.calls[0][1]).toEqual([
+        { item: 'PIZZA', qty: 1, comment: undefined, variant: 'PIZZA-L', addons: ['CHEESE'] },
+      ])
+    })
+
     it('sends the idempotency key and customer fields, then clears the cart', async () => {
       api.addItems.mockResolvedValue(order)
       const { result } = await ready()

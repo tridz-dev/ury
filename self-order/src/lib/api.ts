@@ -238,12 +238,10 @@ export interface CheckoutFields {
   loyalty_opt_in?: boolean
 }
 
-// TODO: variants and add-ons are not accepted by add_customer_items (it reads
-// only item, qty and comment per row), so they stay out of the payload until
-// the backend supports them.
+// `variant` and `addons` are item codes only; the server resolves prices.
 export async function addItems(
   session: string,
-  items: { item: string; qty: number; comment?: string }[],
+  items: { item: string; qty: number; comment?: string; variant?: string; addons?: string[] }[],
   options?: { idempotencyKey?: string; fields?: CheckoutFields },
 ): Promise<CustomerOrder> {
   const response = await call.post<FrappeResponse<CustomerOrder>>(`${M}.add_customer_items`, {
