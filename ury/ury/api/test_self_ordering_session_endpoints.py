@@ -865,6 +865,7 @@ class TestOrderTypes(SelfOrderingSessionFixtures):
 		doc = frappe.get_doc("URY Self Ordering Profile", self.profile)
 		doc.set("order_types", [])
 		doc.enable_web_ordering = 0
+		doc.max_open_web_orders = 100000
 		doc.save(ignore_permissions=True)
 		# add_customer_items commits, so the profile settings a test made
 		# would otherwise outlive it.
@@ -1338,6 +1339,8 @@ class HookFixtures(SelfOrderPlacingFixtures):
 		self.addCleanup(self._reset_profile)
 		doc = frappe.get_doc("URY Self Ordering Profile", self.a["profile"])
 		doc.enable_web_ordering = 1
+		# earlier tests leave open Web drafts behind: keep the cap out of the way
+		doc.max_open_web_orders = 100000
 		doc.set("order_types", [
 			{"order_type": "Dine In", "enabled": 1},
 			{"order_type": "Take Away", "enabled": 1},
@@ -1654,6 +1657,96 @@ class TestResolveHook(HookFixtures):
 		with self.hook(lambda *a: {"min_total": 1000000, "charges": [self.fee(2000000)]}):
 			with self.assertRaisesRegex(frappe.ValidationError, "minimum order total"):
 				self.order(raw)
+
+
+class TestOrderCaps(HookFixtures):
+	def set_profile(self, **values):
+		def reset():
+			doc = frappe.get_doc("URY Self Ordering Profile", self.a["profile"])
+			doc.max_lines_per_order = 0
+			doc.max_open_web_orders = 100000
+			doc.save(ignore_permissions=True)
+			frappe.db.commit()
+
+		self.addCleanup(reset)
+		doc = frappe.get_doc("URY Self Ordering Profile", self.a["profile"])
+		doc.update(values)
+		doc.save(ignore_permissions=True)
+		frappe.db.commit()
+
+	def place_lines(self, raw, lines, qty=1):
+		with patch("ury.ury.api.self_ordering.kot_execute"):
+			return add_customer_items(raw, [{"item": self.a["item"], "qty": qty}] * lines)
+
+	def test_quantity_must_be_a_whole_number_from_1_to_50(self):
+		raw = self.web_session()
+		for bad in (0, -1, 51, 1.5, "2.5", True, "abc", None, "", "1e2", -0.0, [1], {"a": 1}, "-3", float("nan")):
+			with self.subTest(qty=bad):
+				with self.assertRaisesRegex(frappe.ValidationError, "Invalid quantity"):
+					with patch("ury.ury.api.self_ordering.kot_execute"):
+						add_customer_items(raw, [{"item": self.a["item"], "qty": bad}])
+		for good, rows in ((1, 1), (50, 2), ("3", 3), (2.0, 4)):
+			with self.subTest(qty=good):
+				out = self.order(raw, qty=good)[0]
+				self.assertEqual(len(out["items"]), rows)
+		self.assertEqual([r["qty"] for r in out["items"]], [1, 50, 3, 2])
+
+	def test_lines_per_invoice_are_capped_across_calls(self):
+		self.set_profile(max_lines_per_order=3)
+		raw = self.web_session()
+		self.assertEqual(len(self.place_lines(raw, 2)["items"]), 2)
+		with self.assertRaisesRegex(frappe.ValidationError, "Too many items"):
+			self.place_lines(raw, 2)
+		self.assertEqual(len(get_customer_order(raw)["items"]), 2)
+		self.assertEqual(len(self.place_lines(raw, 1)["items"]), 3)
+		with self.assertRaisesRegex(frappe.ValidationError, "Too many items"):
+			self.place_lines(raw, 1)
+
+	def test_a_single_request_over_the_line_cap_is_refused_before_the_hook(self):
+		self.set_profile(max_lines_per_order=2)
+		raw = self.web_session()
+		with self.hook(lambda *a: None):
+			with self.assertRaisesRegex(frappe.ValidationError, "Too many items"):
+				self.place_lines(raw, 3)
+		self.assertEqual(HOOK["calls"], [])
+
+	def test_default_line_cap_is_30(self):
+		raw = self.web_session()
+		self.assertEqual(len(self.place_lines(raw, 30)["items"]), 30)
+		with self.assertRaisesRegex(frappe.ValidationError, "Too many items"):
+			self.place_lines(raw, 1)
+
+	def test_open_web_invoices_are_capped_per_profile(self):
+		pos_profile = frappe.db.get_value("URY Self Ordering Profile", self.a["profile"], "pos_profile")
+		open_web = frappe.db.count("POS Invoice", {"docstatus": 0, "custom_order_source": "Web", "pos_profile": pos_profile})
+		self.set_profile(max_open_web_orders=open_web + 1)
+		first, second = self.web_session(), self.web_session()
+		self.order(first)
+		with self.assertRaisesRegex(frappe.ValidationError, "lot of online orders"):
+			self.order(second)
+		self.assertFalse(frappe.db.get_value("URY Ordering Session", self.session_doc(second).name, "invoice"))
+		# the session that already has its order may still add to it
+		self.assertEqual(len(self.order(first)[0]["items"]), 2)
+
+	def test_the_open_order_cap_defaults_to_50(self):
+		self.set_profile(max_open_web_orders=0)
+		real = frappe.db.count
+		for open_now, refused in ((49, False), (50, True)):
+			raw = self.web_session()
+			with self.subTest(open_now=open_now), patch.object(
+				frappe.db, "count", lambda doctype, *a, **k: open_now if doctype == "POS Invoice" else real(doctype, *a, **k)
+			):
+				if refused:
+					with self.assertRaisesRegex(frappe.ValidationError, "lot of online orders"):
+						self.order(raw)
+				else:
+					self.assertEqual(len(self.order(raw)[0]["items"]), 1)
+
+	def test_the_open_order_cap_does_not_apply_to_qr_sessions(self):
+		self.order(self.web_session())
+		self.set_profile(max_open_web_orders=1)
+		raw, _ctx = self.open_real_session(table=False)
+		self.assertEqual(len(self.place(raw)["items"]), 1)
 
 
 class TestOrderResponseCharges(HookFixtures):
