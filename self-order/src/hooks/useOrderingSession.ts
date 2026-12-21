@@ -1,12 +1,15 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   addItems,
   bootstrap,
+  clearStoredContext,
   createPaymentRequest,
   getCurrentOrder,
   getMenu,
   getStatus,
   getStoredContext,
+  getStoredWebContext,
+  openWebSession,
   requestBill,
   type CustomerOrder,
   type MenuItem,
@@ -15,12 +18,9 @@ import {
   type PaymentRequestResult,
 } from '../lib/api'
 import { getAvailabilityMessage, getItemAvailability } from '../lib/availability'
-
-// Same keys api.ts uses internally for sessionStorage persistence. api.ts
-// doesn't expose a clear function (only get/store), so resetSession clears
-// them directly here rather than changing api.ts's exported surface.
-const SESSION_KEY = 'ury_order_session'
-const CONTEXT_KEY = 'ury_order_context'
+import { clearCartLines, loadCartLines, restoreCart, saveCartLines } from '../lib/cartStorage'
+import { buildEntrySearch, MODE_TO_ORDER_TYPE, parseEntry, type PortalMode } from '../lib/entry'
+import { nav } from '../lib/nav'
 
 // `comment`/`variant`/`addons` extend the original `{item, qty}` shape so a
 // cart line can carry the per-item note the backend already accepts
@@ -48,10 +48,6 @@ type Cart = Record<string, CartEntry>
 // across layout shells that each render a completely different chrome.
 export type Screen = 'menu' | 'detail' | 'cart' | 'checkout' | 'status'
 
-function useQueryToken(): string | null {
-  const params = new URLSearchParams(window.location.search)
-  return params.get('t')
-}
 
 /**
  * Owns all the stateful ordering logic shared across layouts: token
@@ -66,7 +62,13 @@ function useQueryToken(): string | null {
  * directly against the given context, so a device only ever bootstraps once.
  */
 export function useOrderingSession(initialContext?: OrderingContext) {
-  const token = useQueryToken()
+  const [entry] = useState(() => parseEntry(window.location.search))
+  const token = entry.token
+  // Portal mode: a web session opened from a link (no QR token, no device).
+  // Its cart is kept in localStorage and nothing wipes it on idle.
+  const [mode, setMode] = useState<PortalMode | null>(entry.mode)
+  const [needsMode, setNeedsMode] = useState(false)
+  const cartReady = useRef(false)
   const [context, setContext] = useState<OrderingContext | null>(null)
   const [menu, setMenu] = useState<MenuItem[]>([])
   const [order, setOrder] = useState<CustomerOrder | null>(null)
@@ -89,14 +91,25 @@ export function useOrderingSession(initialContext?: OrderingContext) {
     setOrder(current)
   }, [])
 
-  const init = useCallback(async () => {
+  const init = useCallback(async (modeOverride?: PortalMode | null) => {
     setLoading(true)
+    setNeedsMode(false)
     try {
       let ctx: OrderingContext
+      const portalMode = modeOverride ?? mode
       if (initialContext) {
         ctx = initialContext
       } else if (token) {
         ctx = await bootstrap(token)
+      } else if (entry.target && !portalMode) {
+        // A branch link without a mode: let the customer choose.
+        setNeedsMode(true)
+        setLoading(false)
+        return
+      } else if (entry.target && portalMode) {
+        const orderType = MODE_TO_ORDER_TYPE[portalMode]
+        ctx =
+          getStoredWebContext(entry.target, orderType) ?? (await openWebSession(entry.target, orderType))
       } else {
         const storedContext = getStoredContext()
         if (storedContext) {
@@ -114,20 +127,50 @@ export function useOrderingSession(initialContext?: OrderingContext) {
       }
       setContext(ctx)
       const menuResponse = await getMenu(ctx.session)
-      setMenu(menuResponse.items.filter((item) => !item.disabled))
+      const available = menuResponse.items.filter((item) => !item.disabled)
+      setMenu(available)
+      if (ctx.source === 'Web') {
+        setCart(restoreCart(loadCartLines(ctx.session), available))
+        cartReady.current = true
+      }
       await loadOrder(ctx.session)
+      if (ctx.source === 'Web' && entry.view === 'status') setScreen('status')
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load the menu. Please rescan the QR code.')
     } finally {
       setLoading(false)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [initialContext, token])
+  }, [initialContext, token, mode, entry])
 
   useEffect(() => {
     init()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  const isPortal = context ? context.source === 'Web' : needsMode || (!token && !!entry.target)
+
+  // Keep a portal cart across reloads (localStorage, per session).
+  useEffect(() => {
+    if (!context || context.source !== 'Web' || !cartReady.current) return
+    saveCartLines(
+      context.session,
+      Object.values(cart).map((e) => ({
+        item: e.item.item,
+        qty: e.qty,
+        comment: e.comment,
+        variant: e.variant,
+        addons: e.addons,
+      })),
+    )
+  }, [cart, context])
+
+  /** Pick pickup or delivery on a branch link that came without a mode. */
+  function chooseMode(next: PortalMode) {
+    nav.replaceSearch(buildEntrySearch({ mode: next, target: entry.target }))
+    setMode(next)
+    init(next)
+  }
 
   /**
    * Manual "start a fresh order" action — the MVP alternative to an
@@ -149,8 +192,9 @@ export function useOrderingSession(initialContext?: OrderingContext) {
    * a bug: a QR session's only source of truth is the token in the URL.
    */
   const resetSession = useCallback(() => {
-    sessionStorage.removeItem(SESSION_KEY)
-    sessionStorage.removeItem(CONTEXT_KEY)
+    if (context?.source === 'Web') clearCartLines(context.session)
+    cartReady.current = false
+    clearStoredContext()
     setCart({})
     setOrder(null)
     setOrderStatus(null)
@@ -164,7 +208,7 @@ export function useOrderingSession(initialContext?: OrderingContext) {
     setScreen('menu')
     setDetailItemCode(null)
     init()
-  }, [init])
+  }, [init, context])
 
   function addToCart(
     item: MenuItem,
@@ -336,6 +380,10 @@ export function useOrderingSession(initialContext?: OrderingContext) {
     handleRequestBill,
     payOnline,
     resetSession,
+    isPortal,
+    needsMode,
+    entry,
+    chooseMode,
     cartItems,
     cartCount,
     cartTotal,

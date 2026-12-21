@@ -28,11 +28,19 @@ export interface OrderingContext {
    * branch -> company lookup — see self_ordering.py's `_ordering_context_response`. */
   company: string
   table: string | null
+  /** Dine In, Take Away or Delivery. Absent on older servers. */
+  order_type?: string
   layout: OrderingLayout
   capabilities: OrderingCapabilities
   /** Per-profile idle timeout (defaults to 30 server-side) — used to configure
    * idle-reset timers instead of hardcoding a value. */
   session_idle_timeout_minutes: number
+  /** Optional, not sent by the server yet: delivery areas the checkout offers
+   * in a select. Without it the area is typed as free text. */
+  delivery_areas?: { name: string; label?: string }[]
+  /** Optional, not sent by the server yet: digits only, e.g. "966", used to
+   * complete a national phone number. */
+  default_dial_code?: string
 }
 
 export interface MenuItem {
@@ -72,6 +80,10 @@ export interface CustomerOrder {
   items: OrderItem[]
   grand_total: number
   billed: boolean
+  // Not returned by the server yet. When present they are shown as given;
+  // the client never computes a fee or a minimum itself.
+  delivery_fee?: number | null
+  min_total?: number | null
 }
 
 export interface OrderStatus {
@@ -104,6 +116,12 @@ export function getStoredContext(): OrderingContext | null {
   }
 }
 
+export function clearStoredContext() {
+  sessionStorage.removeItem(SESSION_KEY)
+  sessionStorage.removeItem(CONTEXT_KEY)
+  sessionStorage.removeItem(WEB_TARGET_KEY)
+}
+
 function storeContext(context: OrderingContext) {
   sessionStorage.setItem(SESSION_KEY, context.session)
   sessionStorage.setItem(CONTEXT_KEY, JSON.stringify(context))
@@ -126,6 +144,37 @@ interface FrappeResponse<T> {
 export async function bootstrap(token: string): Promise<OrderingContext> {
   const response = await call.get<FrappeResponse<OrderingContext>>(`${M}.get_ordering_context`, { token })
   storeContext(response.message)
+  return response.message
+}
+
+/** Open a guest session for the web portal (no QR token, no device). */
+const WEB_TARGET_KEY = 'ury_order_web_target'
+
+function setStoredWebTarget(target: string, mode: string) {
+  sessionStorage.setItem(WEB_TARGET_KEY, `${target}|${mode}`)
+}
+
+/**
+ * The stored web session, if it was opened for this branch/profile and order
+ * type. A refresh keeps the same session (and so the same invoice); a changed
+ * link or mode opens a new one.
+ */
+export function getStoredWebContext(target: string, mode: string): OrderingContext | null {
+  if (sessionStorage.getItem(WEB_TARGET_KEY) !== `${target}|${mode}`) return null
+  const context = getStoredContext()
+  return context && context.source === 'Web' ? context : null
+}
+
+export async function openWebSession(
+  profileOrBranch: string,
+  mode: 'Take Away' | 'Delivery',
+): Promise<OrderingContext> {
+  const response = await call.post<FrappeResponse<OrderingContext>>(`${M}.open_web_session`, {
+    profile_or_branch: profileOrBranch,
+    mode,
+  })
+  storeContext(response.message)
+  setStoredWebTarget(profileOrBranch, mode)
   return response.message
 }
 
