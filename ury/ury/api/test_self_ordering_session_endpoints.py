@@ -68,6 +68,7 @@ from ury.ury.api.self_ordering import (
 	get_ordering_context,
 	open_web_session,
 )
+from ury.ury.api.ury_order_kot_status import get_customer_order_status, get_order_kot_status
 from ury.ury.tests.factories import make_branch, make_customer, make_item, make_pos_profile
 
 
@@ -948,7 +949,10 @@ except Exception as e:
 """
 
 
-class TestAddCustomerItemsConcurrency(SelfOrderingSessionFixtures):
+class SelfOrderPlacingFixtures(SelfOrderingSessionFixtures):
+	"""Adds an open POS shift for restaurant A and a place() helper that
+	orders its dish."""
+
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()
@@ -977,6 +981,8 @@ class TestAddCustomerItemsConcurrency(SelfOrderingSessionFixtures):
 		with patch("ury.ury.api.self_ordering.kot_execute"):
 			return add_customer_items(raw, [{"item": self.a["item"], "qty": 1}], idempotency_key=key)
 
+
+class TestAddCustomerItemsConcurrency(SelfOrderPlacingFixtures):
 	def run_in_parallel(self, raw, keys, extra_args=()):
 		start_at = time.time() + 6
 		env = dict(os.environ, PYTHONPATH=os.pathsep.join(sys.path))
@@ -1084,3 +1090,83 @@ class TestAddCustomerItemsConcurrency(SelfOrderingSessionFixtures):
 			frappe.local.request = previous_request
 			frappe.conf.pop("ury_self_order_rate_limit", None)
 			frappe.local.form_dict = frappe._dict()
+
+
+# ---------------------------------------------------------------------------
+# get_customer_order_status
+# ---------------------------------------------------------------------------
+
+class TestGetCustomerOrderStatus(SelfOrderPlacingFixtures):
+	def status_as_guest(self, raw):
+		"""The endpoint is for guests: read it as one, so a pass cannot
+		depend on Administrator's permissions."""
+		frappe.set_user("Guest")
+		try:
+			return get_customer_order_status(raw)
+		finally:
+			frappe.set_user("Administrator")
+
+	def make_kot(self, invoice, order_status="Ready For Prepare", kot_type="New Order", item=None):
+		kot = frappe.get_doc({
+			"doctype": "URY KOT",
+			"naming_series": "KOT-TEST-.#####",
+			"invoice": invoice,
+			"type": kot_type,
+			"order_status": order_status,
+			"date": frappe.utils.today(),
+			"kot_items": [{"item": item or self.a["item"], "quantity": 1}],
+		})
+		kot.flags.ignore_mandatory = True
+		kot.flags.ignore_links = True
+		kot.insert(ignore_permissions=True)
+		return kot
+
+	def test_session_without_order_has_no_stage(self):
+		raw, _ctx = self.open_real_session(table=False)
+		self.assertEqual(
+			self.status_as_guest(raw), {"invoice": None, "stage": None, "items": {}}
+		)
+
+	def test_kot_stage_follows_the_kitchen(self):
+		raw, _ctx = self.open_real_session(table=False)
+		invoice = self.place(raw)["invoice"]
+		self.assertEqual(self.status_as_guest(raw)["stage"], "QUEUED")
+
+		kot = self.make_kot(invoice)
+		status = self.status_as_guest(raw)
+		self.assertEqual(status["invoice"], invoice)
+		self.assertEqual(status["items"], {self.a["item"]: "QUEUED"})
+
+		frappe.db.set_value("URY KOT", kot.name, "order_status", "Served")
+		status = self.status_as_guest(raw)
+		self.assertEqual((status["stage"], status["items"]), ("SERVED", {self.a["item"]: "SERVED"}))
+
+	def test_cancelled_kots_are_ignored(self):
+		raw, _ctx = self.open_real_session(table=False)
+		invoice = self.place(raw)["invoice"]
+		self.make_kot(invoice, kot_type="Cancelled")
+		self.assertEqual(self.status_as_guest(raw)["items"], {})
+		self.make_kot(invoice, kot_type="Partially cancelled")
+		self.assertEqual(self.status_as_guest(raw)["items"], {})
+
+	def test_another_session_cannot_see_this_order(self):
+		raw, _ctx = self.open_real_session(table=False)
+		self.make_kot(self.place(raw)["invoice"])
+		other, _ctx = self.open_real_session(table=False)
+		self.assertIsNone(self.status_as_guest(other)["invoice"])
+
+	def test_invalid_session_refused(self):
+		with self.assertRaises(frappe.PermissionError):
+			self.status_as_guest(frappe.generate_hash(length=64))
+		with self.assertRaises(frappe.PermissionError):
+			self.status_as_guest(None)
+
+	def test_staff_endpoint_still_refuses_guests(self):
+		raw, _ctx = self.open_real_session(table=False)
+		invoice = self.place(raw)["invoice"]
+		frappe.set_user("Guest")
+		try:
+			with self.assertRaises(frappe.PermissionError):
+				get_order_kot_status(invoice)
+		finally:
+			frappe.set_user("Administrator")
