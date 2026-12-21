@@ -19,7 +19,7 @@ import {
   type PaymentRequestResult,
 } from '../lib/api'
 import { getAvailabilityMessage, getItemAvailability } from '../lib/availability'
-import { clearCartLines, loadCartLines, restoreCart, saveCartLines } from '../lib/cartStorage'
+import { clearCartLines, loadCartLines, loadOrderExtras, restoreCart, saveCartLines, saveOrderExtras } from '../lib/cartStorage'
 import { buildEntrySearch, MODE_TO_ORDER_TYPE, parseEntry, type PortalMode } from '../lib/entry'
 import { clearIdempotencyKey, getIdempotencyKey } from '../lib/idempotency'
 import { nav } from '../lib/nav'
@@ -93,7 +93,8 @@ export function useOrderingSession(initialContext?: OrderingContext) {
 
   const loadOrder = useCallback(async (session: string) => {
     const current = await getCurrentOrder(session)
-    setOrder(current)
+    const extras = current.charges_total == null ? loadOrderExtras(session, current.invoice) : null
+    setOrder(extras ? { ...current, charges: extras.charges, charges_total: extras.charges_total, min_total: extras.min_total } : current)
   }, [])
 
   const init = useCallback(async (modeOverride?: PortalMode | null) => {
@@ -347,6 +348,14 @@ export function useOrderingSession(initialContext?: OrderingContext) {
       setOrder(updated)
       setCart({})
       if (portal) {
+        if (updated.invoice) {
+          saveOrderExtras(context.session, {
+            invoice: updated.invoice,
+            charges: updated.charges,
+            charges_total: updated.charges_total,
+            min_total: updated.min_total,
+          })
+        }
         clearIdempotencyKey(context.session)
         clearCartLines(context.session)
       }

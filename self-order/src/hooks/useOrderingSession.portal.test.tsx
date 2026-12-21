@@ -177,6 +177,21 @@ describe('useOrderingSession portal mode', () => {
       expect(localStorage.getItem('ury_order_cart:WEB-1')).toBeNull()
     })
 
+    it('keeps the order extras for the status page after a full reload', async () => {
+      api.addItems.mockResolvedValue({ ...order, invoice: 'INV-9', charges_total: 8, min_total: 30 })
+      const first = await ready()
+      act(() => first.result.current.addToCart(item('TEA')))
+      await act(async () => { await first.result.current.submitCart(fields) })
+      first.unmount()
+      // Reload: the status read carries no charges.
+      api.getStoredWebContext.mockReturnValue(webContext())
+      api.getCurrentOrder.mockResolvedValue({ invoice: 'INV-9', items: [{ item_code: 'TEA', item_name: 'TEA', qty: 1, comment: null, rate: 10, amount: 10 }], grand_total: 18, billed: false })
+      setSearch('?mode=takeaway&branch=Main&view=status')
+      const view = renderHook(() => useOrderingSession())
+      await waitFor(() => expect(view.result.current.order?.charges_total).toBe(8))
+      expect(view.result.current.order?.min_total).toBe(30)
+    })
+
     it('does not call the staff availability endpoint for a portal guest', async () => {
       api.addItems.mockResolvedValue(order)
       const { result } = await ready()

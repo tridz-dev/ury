@@ -94,3 +94,37 @@ export function saveCustomerDetails(details: CustomerDetails) {
     // Not persisted; the form is simply empty next time.
   }
 }
+
+/**
+ * What the order call reported beyond the items (charges, their total, the
+ * minimum). The status page is a full page load whose order read does not
+ * carry them, so the values the server gave are kept for the same invoice.
+ */
+export interface OrderExtras {
+  invoice: string
+  charges?: { description: string; amount: number }[]
+  charges_total?: number
+  min_total?: number | null
+}
+
+const EXTRAS_PREFIX = 'ury_order_extras:'
+
+export function saveOrderExtras(session: string, extras: OrderExtras) {
+  try {
+    storage()?.setItem(EXTRAS_PREFIX + session, JSON.stringify(extras))
+  } catch {
+    // Not persisted; the status page simply omits the fee row after a reload.
+  }
+}
+
+export function loadOrderExtras(session: string, invoice: string | null): OrderExtras | null {
+  try {
+    const raw = storage()?.getItem(EXTRAS_PREFIX + session)
+    const parsed: unknown = raw ? JSON.parse(raw) : null
+    if (!parsed || typeof parsed !== 'object') return null
+    const extras = parsed as OrderExtras
+    return invoice && extras.invoice === invoice ? extras : null
+  } catch {
+    return null
+  }
+}
