@@ -45,12 +45,14 @@
 import base64
 import hashlib
 import unittest
+from unittest.mock import MagicMock, patch
 
 import frappe
 from frappe.tests.utils import FrappeTestCase
 from frappe.utils import add_to_date, now_datetime
 
 from ury.ury.api.self_ordering import (
+	add_customer_items,
 	_sign,
 	generate_qr_token,
 	get_customer_menu,
@@ -58,8 +60,26 @@ from ury.ury.api.self_ordering import (
 	get_customer_product,
 	get_order_status,
 	get_ordering_context,
+	open_web_session,
 )
 from ury.ury.tests.factories import make_branch, make_customer, make_item, make_pos_profile
+
+
+def delivery_hook(fn=None):
+	"""Make frappe.get_hooks() report a self_ordering_resolve_order hook, as
+	if an app had registered one (Delivery is refused without it)."""
+	real = frappe.get_hooks
+
+	def get_hooks(hook=None, *args, **kwargs):
+		if hook == "self_ordering_resolve_order":
+			return ["ury.ury.api.test_self_ordering_session_endpoints.noop_resolver"]
+		return real(hook, *args, **kwargs)
+
+	return patch("frappe.get_hooks", get_hooks)
+
+
+def noop_resolver(session, profile, payload, stage):
+	return None
 
 
 def _forge_qr_token(profile, table):
@@ -217,7 +237,10 @@ class SelfOrderingSessionFixtures(FrappeTestCase):
 		self.assertIsNotNone(name, "no URY Ordering Session row for this token")
 		return frappe.get_doc("URY Ordering Session", name)
 
-	def insert_session_at_state(self, ctx=None, status="Active", expires_in_minutes=30, table=True, invoice=None):
+	def insert_session_at_state(
+		self, ctx=None, status="Active", expires_in_minutes=30, table=True, invoice=None,
+		source=None, order_type=None,
+	):
 		"""Insert a session row directly at a given verification state.
 
 		Used only for states unreachable through the public API inside a
@@ -230,7 +253,8 @@ class SelfOrderingSessionFixtures(FrappeTestCase):
 		doc = frappe.get_doc({
 			"doctype": "URY Ordering Session",
 			"ordering_profile": ctx["profile"],
-			"source": "QR Table" if table else "QR Pickup",
+			"source": source or ("QR Table" if table else "QR Pickup"),
+			"order_type": order_type,
 			"table": ctx["table"] if table else None,
 			"token_hash": hashlib.sha256(raw.encode()).hexdigest(),
 			"status": status,
@@ -706,3 +730,173 @@ class TestGetOrderStatus(SelfOrderingSessionFixtures):
 		raw, _doc = self.insert_session_at_state(status="Active", expires_in_minutes=-1)
 		with self.assertRaises(frappe.PermissionError):
 			get_order_status(raw)
+
+
+# ---------------------------------------------------------------------------
+# Order types and Web sessions
+# ---------------------------------------------------------------------------
+
+class TestOrderTypes(SelfOrderingSessionFixtures):
+	def setUp(self):
+		super().setUp()
+		self.profile = self.a["profile"]
+		self.addCleanup(self._reset_profile)
+
+	def _reset_profile(self):
+		doc = frappe.get_doc("URY Self Ordering Profile", self.profile)
+		doc.set("order_types", [])
+		doc.enable_web_ordering = 0
+		doc.save(ignore_permissions=True)
+
+	def _configure(self, web=False, order_types=None):
+		doc = frappe.get_doc("URY Self Ordering Profile", self.profile)
+		doc.enable_web_ordering = 1 if web else 0
+		doc.set("order_types", [
+			{"order_type": name, "enabled": enabled} for name, enabled in (order_types or {}).items()
+		])
+		doc.save(ignore_permissions=True)
+
+	def test_default_profile_keeps_dine_in_and_take_away(self):
+		table_raw, table_ctx = self.open_real_session(table=True)
+		pickup_raw, pickup_ctx = self.open_real_session(table=False)
+		self.assertEqual(table_ctx["order_type"], "Dine In")
+		self.assertEqual(pickup_ctx["order_type"], "Take Away")
+		self.assertEqual(self.session_doc(table_raw).order_type, "Dine In")
+		self.assertEqual(self.session_doc(pickup_raw).order_type, "Take Away")
+
+	def test_session_without_stored_order_type_falls_back_to_table_rule(self):
+		raw, doc = self.insert_session_at_state(table=True)
+		self.assertFalse(doc.order_type)
+		self.assertEqual(get_customer_menu(raw)["name"], self.a["menu"])
+		raw, doc = self.insert_session_at_state(table=False)
+		self.assertEqual(get_customer_menu(raw)["name"], self.a["menu"])
+
+	def test_disabled_order_type_blocks_qr_sessions_of_that_type(self):
+		self._configure(order_types={"Dine In": 0, "Take Away": 1})
+		with self.assertRaises(frappe.ValidationError):
+			self.open_real_session(table=True)
+		_raw, ctx = self.open_real_session(table=False)
+		self.assertEqual(ctx["order_type"], "Take Away")
+
+	def test_duplicate_order_type_rows_rejected(self):
+		with self.assertRaises(frappe.ValidationError):
+			self._configure(order_types={"Delivery": 1})
+			doc = frappe.get_doc("URY Self Ordering Profile", self.profile)
+			doc.append("order_types", {"order_type": "Delivery", "enabled": 1})
+			doc.save(ignore_permissions=True)
+
+	def test_web_session_refused_unless_web_ordering_enabled(self):
+		with self.assertRaises(frappe.ValidationError):
+			open_web_session(self.profile, "Take Away")
+
+	def test_web_take_away_session(self):
+		self._configure(web=True)
+		ctx = open_web_session(self.profile, "Take Away")
+		self.assertEqual(ctx["source"], "Web")
+		self.assertEqual(ctx["order_type"], "Take Away")
+		self.assertIsNone(ctx["table"])
+		doc = self.session_doc(ctx["session"])
+		self.assertEqual((doc.source, doc.order_type, doc.table), ("Web", "Take Away", None))
+		self.assertEqual(get_customer_menu(ctx["session"])["name"], self.a["menu"])
+
+	def test_web_delivery_needs_the_order_type_enabled(self):
+		self._configure(web=True)
+		with self.assertRaises(frappe.ValidationError):
+			open_web_session(self.profile, "Delivery")
+
+		self._configure(web=True, order_types={"Take Away": 1, "Delivery": 1})
+		with delivery_hook():
+			ctx = open_web_session(self.profile, "Delivery")
+		self.assertEqual(self.session_doc(ctx["session"]).order_type, "Delivery")
+		# Delivery uses the branch's default menu, same as Take Away.
+		self.assertEqual(get_customer_menu(ctx["session"])["name"], self.a["menu"])
+		self.assertEqual(
+			get_customer_product(ctx["session"], self.a["item"])["item_code"], self.a["item"]
+		)
+
+	def test_delivery_refused_without_a_resolve_hook(self):
+		self._configure(web=True, order_types={"Take Away": 1, "Delivery": 1})
+		with self.assertRaisesRegex(frappe.ValidationError, "Delivery ordering is not available"):
+			open_web_session(self.profile, "Delivery")
+		# a Delivery session that already exists cannot order either
+		raw, _doc = self.insert_session_at_state(table=False, source="Web", order_type="Delivery")
+		with self.assertRaisesRegex(frappe.ValidationError, "Delivery ordering is not available"):
+			add_customer_items(raw, [{"item": self.a["item"], "qty": 1}])
+		with delivery_hook():
+			with self.assertRaises(frappe.ValidationError) as ctx:
+				add_customer_items(raw, [])
+			self.assertNotIn("not available", str(ctx.exception))
+
+	def test_order_type_disabled_after_session_opened_is_refused(self):
+		self._configure(web=True)
+		ctx = open_web_session(self.profile, "Take Away")
+		self._configure(web=True, order_types={"Dine In": 1})
+		with self.assertRaisesRegex(frappe.ValidationError, "not enabled"):
+			add_customer_items(ctx["session"], [{"item": self.a["item"], "qty": 1}])
+
+	def test_context_reports_the_stored_order_type(self):
+		raw, _doc = self.insert_session_at_state(table=False, source="Web", order_type="Take Away")
+		self.assertEqual(self.session_doc(raw).order_type, "Take Away")
+		_raw, ctx = self.open_real_session(table=False)
+		self.assertEqual(ctx["order_type"], "Take Away")
+
+	def test_web_session_cannot_be_dine_in(self):
+		self._configure(web=True, order_types={"Dine In": 1, "Take Away": 1})
+		with self.assertRaises(frappe.ValidationError):
+			open_web_session(self.profile, "Dine In")
+
+	def test_web_session_resolves_by_branch(self):
+		self._configure(web=True)
+		ctx = open_web_session(self.a["branch"], "Take Away")
+		self.assertEqual(self.session_doc(ctx["session"]).ordering_profile, self.profile)
+
+	def test_web_session_unknown_target_refused(self):
+		with self.assertRaises(frappe.ValidationError):
+			open_web_session("No Such Profile", "Take Away")
+
+	def test_web_session_token_is_not_a_qr_token(self):
+		"""The session token is random, not derived from the QR signing
+		secret, so it cannot open a session through get_ordering_context."""
+		self._configure(web=True)
+		ctx = open_web_session(self.profile, "Take Away")
+		with self.assertRaises(frappe.PermissionError):
+			get_ordering_context(token=ctx["session"])
+
+	def test_open_web_session_is_rate_limited(self):
+		self._configure(web=True)
+		target = f"rate-limit-{frappe.generate_hash(length=8)}"
+		frappe.conf.ury_web_session_rate_limit = 2
+		previous_request = getattr(frappe.local, "request", None)
+		frappe.local.request = MagicMock(method="POST")
+		frappe.local.request_ip = "203.0.113.7"
+		frappe.local.form_dict = frappe._dict(profile_or_branch=target)
+		try:
+			for _i in range(2):
+				with self.assertRaises(frappe.ValidationError):
+					open_web_session(target, "Take Away")  # unknown target, but counted
+			with self.assertRaises(frappe.RateLimitExceededError):
+				open_web_session(target, "Take Away")
+		finally:
+			frappe.local.request = previous_request
+			frappe.conf.pop("ury_web_session_rate_limit", None)
+			frappe.local.form_dict = frappe._dict()
+
+	def test_rate_limit_is_keyed_on_the_resolved_profile(self):
+		"""The profile name and its branch name reach one profile, so they
+		share one counter and cannot be alternated to double the limit."""
+		self._configure(web=True)
+		frappe.conf.ury_web_session_rate_limit = 2
+		previous_request = getattr(frappe.local, "request", None)
+		frappe.local.request = MagicMock(method="POST")
+		frappe.local.request_ip = "203.0.113.9"
+		try:
+			for target in (self.profile, self.a["branch"]):
+				frappe.local.form_dict = frappe._dict(profile_or_branch=target)
+				open_web_session(target, "Take Away")
+			frappe.local.form_dict = frappe._dict(profile_or_branch=self.profile)
+			with self.assertRaises(frappe.RateLimitExceededError):
+				open_web_session(self.profile, "Take Away")
+		finally:
+			frappe.local.request = previous_request
+			frappe.conf.pop("ury_web_session_rate_limit", None)
+			frappe.local.form_dict = frappe._dict()

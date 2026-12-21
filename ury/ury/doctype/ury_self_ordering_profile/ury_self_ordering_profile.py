@@ -11,3 +11,13 @@ class URYSelfOrderingProfile(Document):
         # (see ury/ury/api/self_ordering.py). Never exposed via the API.
         if not self.qr_signing_secret:
             self.qr_signing_secret = frappe.generate_hash(length=48)
+
+    def validate(self):
+        seen = set()
+        for row in self.get("order_types") or []:
+            if row.order_type in seen:
+                frappe.throw(
+                    frappe._("Order type {0} is listed more than once").format(row.order_type),
+                    frappe.ValidationError,
+                )
+            seen.add(row.order_type)

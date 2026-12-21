@@ -22,6 +22,9 @@
   "column_break_ordering_modes",
   "enable_kiosk_ordering",
   "allow_add_to_running_table",
+  "enable_web_ordering",
+  "order_types_section",
+  "order_types",
   "product_display_section",
   "enable_product_detail_page",
   "show_item_images",
@@ -122,6 +125,25 @@
    "fieldname": "allow_add_to_running_table",
    "fieldtype": "Check",
    "label": "Allow Add to Running Table"
+  },
+  {
+   "default": "0",
+   "description": "Allow guests to open an ordering session without a QR code or device (Take Away or Delivery only).",
+   "fieldname": "enable_web_ordering",
+   "fieldtype": "Check",
+   "label": "Enable Web Ordering"
+  },
+  {
+   "fieldname": "order_types_section",
+   "fieldtype": "Section Break",
+   "label": "Order Types"
+  },
+  {
+   "description": "Leave empty to keep the default: Dine In for table sessions, Take Away for the rest. When set, only the enabled types can be ordered.",
+   "fieldname": "order_types",
+   "fieldtype": "Table",
+   "label": "Order Types",
+   "options": "URY Self Ordering Order Type"
   },
   {
    "fieldname": "product_display_section",

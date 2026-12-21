@@ -128,6 +128,7 @@ class TestAddCustomerItemsAppendOnly(unittest.TestCase):
     def _session_doc(self, table="Table 7", invoice=None, source="QR Table"):
         session = MagicMock()
         session.table = table
+        session.order_type = None
         session.invoice = invoice
         session.source = source
         session.device = None
@@ -157,6 +158,7 @@ class TestAddCustomerItemsAppendOnly(unittest.TestCase):
         profile = MagicMock()
         profile.enabled = 1
         profile.allow_add_to_running_table = 1
+        profile.get.return_value = []  # no Order Types rows: the defaults
         profile.branch = "Branch A"
         profile.pos_profile = "POS Profile A"
         profile.default_customer = "Walk-in Customer"
@@ -258,6 +260,7 @@ class TestAddCustomerItemsAppendOnly(unittest.TestCase):
         profile = MagicMock()
         profile.enabled = 1
         profile.allow_add_to_running_table = 1
+        profile.get.return_value = []  # no Order Types rows: the defaults
         profile.branch = "Branch A"
         profile.pos_profile = "POS Profile A"
         profile.default_customer = "Walk-in Customer"
@@ -333,6 +336,7 @@ class TestAddCustomerItemsAppendOnly(unittest.TestCase):
         profile = MagicMock()
         profile.enabled = 1
         profile.allow_add_to_running_table = 1
+        profile.get.return_value = []  # no Order Types rows: the defaults
         profile.branch = "Untouched Branch"
         profile.pos_profile = "POS Profile A"
         profile.default_customer = "Walk-in Customer"
@@ -408,6 +412,7 @@ class TestAddCustomerItemsAppendOnly(unittest.TestCase):
         profile = MagicMock()
         profile.enabled = 1
         profile.allow_add_to_running_table = 1
+        profile.get.return_value = []  # no Order Types rows: the defaults
         profile.branch = "Branch A"
         profile.pos_profile = "POS Profile A"
         profile.default_customer = "Walk-in Customer"
@@ -482,6 +487,7 @@ class TestAddCustomerItemsAppendOnly(unittest.TestCase):
         profile = MagicMock()
         profile.enabled = 1
         profile.allow_add_to_running_table = 1
+        profile.get.return_value = []  # no Order Types rows: the defaults
         profile.branch = "Branch A"
         profile.pos_profile = "POS Profile A"
         profile.default_customer = "Walk-in Customer"
@@ -572,6 +578,7 @@ class TestAddCustomerItemsAppendOnly(unittest.TestCase):
         profile = MagicMock()
         profile.enabled = 1
         profile.allow_add_to_running_table = 1
+        profile.get.return_value = []  # no Order Types rows: the defaults
         profile.branch = "Branch A"
         profile.pos_profile = "POS Profile A"
         profile.default_customer = "Walk-in Customer"
@@ -657,6 +664,7 @@ class TestAddCustomerItemsAppendOnly(unittest.TestCase):
         profile = MagicMock()
         profile.enabled = 1
         profile.allow_add_to_running_table = 1
+        profile.get.return_value = []  # no Order Types rows: the defaults
         profile.branch = "Branch A"
         profile.pos_profile = "POS Profile A"
         profile.default_customer = "Walk-in Customer"
@@ -742,6 +750,7 @@ class TestAddCustomerItemsAppendOnly(unittest.TestCase):
         profile = MagicMock()
         profile.enabled = 1
         profile.allow_add_to_running_table = 1
+        profile.get.return_value = []  # no Order Types rows: the defaults
         profile.branch = "Branch A"
         profile.pos_profile = "POS Profile A"
         profile.default_customer = "Walk-in Customer"
@@ -797,6 +806,7 @@ class TestAddCustomerItemsAppendOnly(unittest.TestCase):
             profile = MagicMock()
             profile.enabled = 1
             profile.allow_add_to_running_table = 1
+            profile.get.return_value = []  # no Order Types rows: the defaults
             profile.branch = "Branch A"
             mock_get_doc.return_value = profile
             mock_resolve_menu.return_value = {"items": [{"item": "Biryani"}]}
@@ -813,6 +823,7 @@ class TestAddCustomerItemsAppendOnly(unittest.TestCase):
             profile = MagicMock()
             profile.enabled = 1
             profile.allow_add_to_running_table = 0
+            profile.get.return_value = []  # no Order Types rows: the defaults
             mock_get_doc.return_value = profile
 
             with self.assertRaises(frappe.ValidationError):
@@ -835,6 +846,7 @@ class TestAddCustomerItemsAppendOnly(unittest.TestCase):
             profile = MagicMock()
             profile.enabled = 1
             profile.allow_add_to_running_table = 0
+            profile.get.return_value = []  # no Order Types rows: the defaults
             mock_get_doc.return_value = profile
 
             mock_get_all.return_value = [MagicMock(name="POS-INV-EXISTING")]
@@ -863,6 +875,7 @@ class TestAddCustomerItemsAppendOnly(unittest.TestCase):
             profile = MagicMock()
             profile.enabled = 1
             profile.allow_add_to_running_table = 0
+            profile.get.return_value = []  # no Order Types rows: the defaults
             profile.branch = "Branch A"
             mock_get_doc.return_value = profile
             mock_resolve_menu.return_value = {"items": [{"item": "Biryani"}]}
@@ -1213,6 +1226,7 @@ class TestAssignDeviceTable(unittest.TestCase):
         profile.enable_payment_link = 0
         profile.enable_pay_at_counter = 1
         profile.allow_add_to_running_table = 1
+        profile.get.return_value = []  # no Order Types rows: the defaults
         return profile
 
     @patch(f"{MOD}._open_session")
@@ -1348,9 +1362,9 @@ class TestQRPickup(unittest.TestCase):
         mock_resolve_menu, mock_resolve_invoice, mock_price_items, mock_kot,
     ):
         mock_db_exists.return_value = True
-
         session = MagicMock()
         session.table = None
+        session.order_type = None
         session.invoice = None
         session.source = "QR Pickup"
         session.device = None
@@ -1361,6 +1375,7 @@ class TestQRPickup(unittest.TestCase):
         profile = MagicMock()
         profile.enabled = 1
         profile.allow_add_to_running_table = 1
+        profile.get.return_value = []  # no Order Types rows: the defaults
         profile.branch = "Branch A"
         profile.pos_profile = "POS Profile A"
         profile.default_customer = "Walk-in Customer"
