@@ -9,8 +9,11 @@ TABLE <-> COUNTER and COUNTER <-> PICKUP (in store) with a reason. The change:
 - writes an audit comment with the reason;
 - reprints the KOT with a CHANGED banner (`kot_banner` on the reprint doc).
 
-Anything -> DELIVERY is refused (cancel and re-order). A submitted invoice
-is refused too: the credit note + re-invoice path is not built here.
+Anything -> DELIVERY is refused (cancel and re-order). A submitted (paid)
+invoice is re-issued: a credit note (POS return) reverses it and a new draft
+invoice carries the order in the new mode, so taxes are computed afresh and
+the cashier settles the difference on the new invoice. An invoice already
+consolidated into a Sales Invoice is refused (SM_MODE_LOCKED).
 """
 
 import frappe
@@ -75,6 +78,23 @@ def _reprint_changed(invoice):
 		return kr.PRINT_FAILED_MESSAGE
 
 
+def reissue(doc):
+	"""Reverse a submitted POS Invoice with a credit note; return (credit note name, new draft copy)."""
+	from erpnext.accounts.doctype.pos_invoice.pos_invoice import make_sales_return
+
+	ret = make_sales_return(doc.name)
+	ret.insert()
+	ret.submit()
+	new = frappe.copy_doc(doc)
+	new.amended_from = None
+	new.is_return = 0
+	new.return_against = None
+	for p in new.get("payments") or []:
+		p.amount = p.base_amount = 0
+	new.paid_amount = new.base_paid_amount = 0
+	return ret.name, new
+
+
 @frappe.whitelist(methods=["POST"])
 def change_service_mode(invoice, service_mode, reason=None):
 	"""Move an open order to another service mode (staff only, reason required)."""
@@ -89,7 +109,7 @@ def change_service_mode(invoice, service_mode, reason=None):
 	doc = frappe.get_doc("POS Invoice", invoice)
 	if not frappe.has_permission("POS Invoice", "write", doc=doc):
 		frappe.throw(_("Not permitted to change this order"), frappe.PermissionError)
-	if doc.docstatus != 0:
+	if doc.docstatus == 2 or doc.get("status") == "Consolidated" or doc.get("consolidated_invoice"):
 		_throw("SM_MODE_LOCKED", _("The service mode cannot change after the order is closed"))
 	current = _current_mode(doc)
 	target = check_transition(current, service_mode, doc.get("custom_service_location"))
@@ -98,14 +118,22 @@ def change_service_mode(invoice, service_mode, reason=None):
 	location = _target_location(target)
 	mapped = service_mode_to_order_type(target, location)
 
+	credit_note = None
+	if doc.docstatus == 1:
+		credit_note, doc = reissue(doc)
+
 	doc.order_type = mapped["order_type"]
 	stamp_invoice(doc, frappe._dict(service_mode=target, service_location=location,
 		timing=doc.get("custom_service_timing") or "ASAP", mode_fields=doc.get("custom_mode_fields")))
-	doc.save()  # recomputes taxes for the new order type
-	doc.add_comment("Info", _("Service mode changed from {0} to {1}: {2}").format(current, target, reason))
+	doc.save() if not doc.is_new() else doc.insert()  # recomputes taxes for the new order type
+	note = _("Service mode changed from {0} to {1}: {2}").format(current, target, reason)
+	if credit_note:
+		note += " " + _("(re-issued from {0}, credit note {1})").format(invoice, credit_note)
+	doc.add_comment("Info", note)
 	reprint = _reprint_changed(doc)
 	return {
 		"invoice": doc.name,
+		"credit_note": credit_note,
 		"from": current,
 		"service_mode": target,
 		"location": location,
