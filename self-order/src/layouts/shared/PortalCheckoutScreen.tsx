@@ -5,6 +5,7 @@ import { loadCustomerDetails, saveCustomerDetails } from '../../lib/cartStorage'
 import type { WebOrderType } from '../../lib/entry'
 import type { OrderError } from '../../lib/orderErrors'
 import { toE164 } from '../../lib/phone'
+import { formatMoney } from '../../lib/cartLine'
 import type { VerificationController } from '../../hooks/useOtpVerification'
 import PhoneVerification from './PhoneVerification'
 import SavedAddressPicker from './SavedAddressPicker'
@@ -121,7 +122,7 @@ function PortalCheckoutScreen({
   const areaFee = hasAreas ? areas!.find((a) => a.name === area)?.fee : undefined
   const shownFee = areaFee != null ? areaFee : quote?.delivery_fee
   const shownMin = quote?.min_total
-  const money = (n: number) => (currency ? `${n} ${currency}` : String(n))
+  const money = (n: number) => formatMoney(n, currency)
   const hasQuote = shownFee != null || shownMin != null
 
   const inputClass = 'w-full rounded-md border bg-background px-3 py-3 text-base'
@@ -135,8 +136,11 @@ function PortalCheckoutScreen({
             <li key={entry.item.item} className="flex justify-between gap-2">
               <span>
                 {entry.item.item_name} × {entry.qty}
+                {entry.optionNames && entry.optionNames.length > 0 && (
+                  <span className="block text-xs text-muted-foreground">{entry.optionNames.join(' · ')}</span>
+                )}
               </span>
-              <span>{entry.qty * entry.item.rate}</span>
+              <span className="whitespace-nowrap">{money(entry.qty * (entry.unitPrice ?? entry.item.rate))}</span>
             </li>
           ))}
         </ul>
@@ -145,7 +149,7 @@ function PortalCheckoutScreen({
             <dt>
               Items ({cartCount})
             </dt>
-            <dd>{cartTotal}</dd>
+            <dd>{money(cartTotal)}</dd>
           </div>
           {isDelivery && shownFee != null && (
             <div className="flex justify-between" data-testid="delivery-fee">

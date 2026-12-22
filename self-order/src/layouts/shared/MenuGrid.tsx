@@ -24,6 +24,8 @@ interface MenuGridProps {
   /** Company for the V3-44 availability lookup (from OrderingContext.company);
    * when unset, availability is not checked and every item renders as normal. */
   company?: string
+  /** Portal currency shown next to prices. */
+  currency?: string | null
 }
 
 /**
@@ -44,6 +46,7 @@ function MenuGrid({
   imageClassName,
   branch,
   company,
+  currency,
 }: MenuGridProps) {
   return (
     <div className={gridClassName}>
@@ -58,6 +61,7 @@ function MenuGrid({
           imageClassName={imageClassName}
           branch={branch}
           company={company}
+          currency={currency}
         />
       ))}
     </div>
@@ -73,9 +77,10 @@ interface MenuGridCardProps {
   imageClassName?: string
   branch?: string
   company?: string
+  currency?: string | null
 }
 
-function MenuGridCard({ item, cartQty, showImage, onClick, cardClassName, imageClassName, branch, company }: MenuGridCardProps) {
+function MenuGridCard({ item, cartQty, showImage, onClick, cardClassName, imageClassName, branch, company, currency }: MenuGridCardProps) {
   const [availability, setAvailability] = useState<ItemAvailability | null>(null)
   // Timestamp (ms) of the last successful availability refresh, from any
   // source (mount fetch, I1 realtime event, or an I2 poll tick). The I2
@@ -165,6 +170,7 @@ function MenuGridCard({ item, cartQty, showImage, onClick, cardClassName, imageC
       imageClassName={imageClassName}
       disabled={isUnavailable}
       unavailableMessage={unavailableMessage}
+      currency={currency}
     />
   )
 }

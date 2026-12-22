@@ -1,4 +1,5 @@
 import type { MenuItem } from '../../lib/api'
+import { formatMoney } from '../../lib/cartLine'
 
 export interface ProductCardProps {
   item: MenuItem
@@ -13,6 +14,8 @@ export interface ProductCardProps {
   /** Reason shown in place of the "in cart" badge when `disabled` is true
    * (e.g. "Out of stock", "Sold out for today"). */
   unavailableMessage?: string | null
+  /** Portal currency shown next to the price. */
+  currency?: string | null
 }
 
 /**
@@ -30,6 +33,7 @@ function ProductCard({
   cardClassName = 'flex flex-col cursor-pointer',
   disabled = false,
   unavailableMessage = null,
+  currency,
 }: ProductCardProps) {
   return (
     <button
@@ -43,7 +47,7 @@ function ProductCard({
       )}
       <div className="flex flex-1 flex-col gap-1 p-3">
         <div className="font-medium">{item.item_name}</div>
-        <div className="text-muted-foreground">{item.rate}</div>
+        <div className="text-muted-foreground">{formatMoney(item.rate, currency)}</div>
         {unavailableMessage ? (
           <div className="mt-1 text-sm font-semibold text-destructive">{unavailableMessage}</div>
         ) : (

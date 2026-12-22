@@ -23,6 +23,7 @@ import { clearCartLines, loadCartLines, loadOrderExtras, restoreCart, saveCartLi
 import { buildEntrySearch, MODE_TO_ORDER_TYPE, parseEntry, type PortalMode } from '../lib/entry'
 import { clearIdempotencyKey, getIdempotencyKey } from '../lib/idempotency'
 import { nav } from '../lib/nav'
+import { priceLine } from '../lib/cartLine'
 import { mapOrderError, type OrderError } from '../lib/orderErrors'
 
 // `comment`/`variant`/`addons` extend the original `{item, qty}` shape so a
@@ -38,6 +39,10 @@ export interface CartEntry {
   comment?: string
   variant?: string
   addons?: string[]
+  /** Derived for display (never stored): unit price with the variant and add-ons. */
+  unitPrice?: number
+  /** Derived for display: short names of the chosen variant and add-ons. */
+  optionNames?: string[]
 }
 
 type Cart = Record<string, CartEntry>
@@ -289,9 +294,9 @@ export function useOrderingSession(initialContext?: OrderingContext) {
     })
   }
 
-  const cartItems = Object.values(cart)
+  const cartItems: CartEntry[] = Object.values(cart).map((entry) => ({ ...entry, ...priceLine(entry, menu) }))
   const cartCount = cartItems.reduce((sum, entry) => sum + entry.qty, 0)
-  const cartTotal = cartItems.reduce((sum, entry) => sum + entry.qty * entry.item.rate, 0)
+  const cartTotal = cartItems.reduce((sum, entry) => sum + entry.qty * (entry.unitPrice ?? entry.item.rate), 0)
 
   // Returns whether the order actually reached the backend, so callers can
   // gate post-submit navigation (e.g. to the status screen) on real success
