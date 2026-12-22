@@ -1,0 +1,316 @@
+# Copyright (c) 2026, Tridz Technologies Pvt. Ltd. and contributors
+# For license information, please see license.txt
+
+"""Service modes on ordering sessions and POS Invoices (T-SM1).
+
+The `URY Service Mode` registry is the source of truth: a mode code maps to
+its ERPNext order type, packaging and KOT take-away flag here, never through a
+hard-coded list. Location and proof come from the session's source (server
+side), never from the client.
+
+Error codes: SM_MODE_UNKNOWN, SM_MODE_DISABLED, SM_MODE_NOT_IMPLEMENTED,
+SM_FIELD_REQUIRED (payload carries `field`), SM_LOCATION_UNPROVEN.
+"""
+
+import json
+
+import frappe
+from frappe import _
+
+from ury.ury.doctype.ury_service_mode.ury_service_mode import (
+	PACKAGING_BY_GROUP,
+	_as_list,
+	get_effective_modes,
+)
+
+MODE_DOCTYPE = "URY Service Mode"
+
+# Session source -> (location, proof). The branch QR is the entrance code
+# (T-SM2): it proves the guest is in the store, so COUNTER is allowed and
+# PICKUP gets location IN_STORE. Its stored source is still "QR Pickup"
+# until the session doctype option is renamed; guests and staff see the
+# label "QR Branch" (SOURCE_LABELS).
+ENTRANCE_SOURCES = ("QR Branch", "QR Pickup")
+SOURCE_CONTEXT = {
+	"QR Table": ("AT_TABLE", "TABLE_QR"),
+	"Table Tablet": ("AT_TABLE", "TABLE_DEVICE"),
+	"Kiosk": ("IN_STORE", "KIOSK"),
+	**{source: ("IN_STORE", "ENTRANCE_CODE") for source in ENTRANCE_SOURCES},
+	"Web": ("AWAY", "NONE"),
+}
+# Contract spelling of the session source.
+SOURCE_CODES = {
+	"QR Table": "QR_TABLE",
+	"Table Tablet": "TABLE_TABLET",
+	"Kiosk": "KIOSK",
+	**{source: "ENTRANCE_CODE" for source in ENTRANCE_SOURCES},
+	"Web": "WEB",
+}
+SOURCE_LABELS = {source: "QR Branch" for source in ENTRANCE_SOURCES}
+# Modes an in-store context without a table offers: Eat here / Take away.
+IN_STORE_CHOICES = (("COUNTER", "Eat here"), ("PICKUP", "Take away"))
+TIMINGS = ("ASAP", "SCHEDULED")
+
+# POS Invoice custom fields stamped from the session (the existing
+# custom_order_source carries the source).
+POS_INVOICE_FIELDS = [
+	{"fieldname": "custom_service_mode", "fieldtype": "Link", "options": MODE_DOCTYPE, "label": "Service Mode",
+	 "insert_after": "order_type", "read_only": 1},
+	{"fieldname": "custom_service_location", "fieldtype": "Select", "options": "\nAT_TABLE\nIN_STORE\nAWAY",
+	 "label": "Service Location", "insert_after": "custom_service_mode", "read_only": 1},
+	{"fieldname": "custom_service_timing", "fieldtype": "Select", "options": "\nASAP\nSCHEDULED",
+	 "label": "Service Timing", "insert_after": "custom_service_location", "read_only": 1},
+	{"fieldname": "custom_mode_fields", "fieldtype": "JSON", "label": "Mode Fields",
+	 "insert_after": "custom_service_timing", "read_only": 1},
+]
+
+
+def _throw(code, message, **payload):
+	from ury.ury.api.self_ordering import ury_error_class
+
+	if payload:
+		frappe.local.response["error_payload"] = payload
+	frappe.throw(message, ury_error_class(code, frappe.ValidationError))
+
+
+def registry_active():
+	"""False on a site whose catalogue is not seeded yet: callers then keep
+	the order-type-only behaviour."""
+	return bool(frappe.db.table_exists(MODE_DOCTYPE) and frappe.db.count(MODE_DOCTYPE))
+
+
+def get_mode(code):
+	code = (code or "").strip().upper()
+	if not code or not frappe.db.exists(MODE_DOCTYPE, code):
+		_throw("SM_MODE_UNKNOWN", _("Unknown service mode {0}").format(code or "-"))
+	return frappe.get_cached_doc(MODE_DOCTYPE, code)
+
+
+def source_context(source):
+	"""(location, proof) a session source establishes."""
+	return SOURCE_CONTEXT.get(source, ("AWAY", "NONE"))
+
+
+def source_label(source):
+	"""Display label of a session source ("QR Pickup" -> "QR Branch")."""
+	return SOURCE_LABELS.get(source, source)
+
+
+def has_in_store_proof(source):
+	"""True when the source proves the guest is in the store (entrance code,
+	kiosk)."""
+	return source_context(source)[0] == "IN_STORE"
+
+
+def in_store_choices(profile, source):
+	"""The Eat here / Take away choice for an in-store source: the enabled
+	modes among COUNTER and PICKUP, each with its mapping at IN_STORE. Empty
+	when the source carries no in-store proof."""
+	if not has_in_store_proof(source):
+		return []
+	enabled = {s["code"] for s in get_effective_modes(profile) if s["enabled"]}
+	return [
+		{"label": label, **service_mode_to_order_type(code, "IN_STORE")}
+		for code, label in IN_STORE_CHOICES
+		if code in enabled
+	]
+
+
+def _effective(profile, code):
+	return next((s for s in get_effective_modes(profile) if s["code"] == code), None)
+
+
+def check_mode_enabled(profile, code):
+	state = _effective(profile, code)
+	if state is None:
+		_throw("SM_MODE_UNKNOWN", _("Unknown service mode {0}").format(code))
+	if not state["enabled"]:
+		_throw(state["reason"] or "SM_MODE_DISABLED", _("{0} ordering is not enabled").format(code))
+	return state
+
+
+def _overrides(mode, location):
+	overrides = _as_list(mode.overrides) if mode.overrides else {}
+	return (overrides or {}).get(location) or {}
+
+
+def mode_rules(mode, location):
+	"""required_fields, timing and ui_step of `mode` at `location`, per-location overrides applied."""
+	override = _overrides(mode, location)
+	return {
+		"required_fields": override.get("required_fields", _as_list(mode.required_fields)),
+		"timing": override.get("timing", _as_list(mode.timing)) or ["ASAP"],
+		"ui_step": override.get("ui_step", mode.ui_step),
+	}
+
+
+def service_mode_to_order_type(code, location=None):
+	"""Registry mapping of a mode: {order_type, group, packaging, table_takeaway, lifecycle}.
+	Packaging derives from the group; the KOT take-away flag from the registry row."""
+	mode = get_mode(code)
+	return {
+		"service_mode": mode.code,
+		"order_type": mode.order_type,
+		"group": mode.group,
+		"packaging": PACKAGING_BY_GROUP[mode.group],
+		"table_takeaway": int(bool(mode.kot_table_takeaway)),
+		"lifecycle": mode.lifecycle,
+		"location": location,
+	}
+
+
+def check_location(mode, source):
+	"""The session's source must place it in one of the mode's locations and
+	carry one of the mode's proofs."""
+	location, proof = source_context(source)
+	allowed = _as_list(mode.allowed_locations)
+	proofs = _as_list(mode.proof)
+	if (allowed and location not in allowed) or not ("NONE" in proofs or proof in proofs):
+		_throw("SM_LOCATION_UNPROVEN", _("{0} is not available from here").format(mode.code))
+	return location
+
+
+def check_required_fields(rules, mode_fields):
+	mode_fields = mode_fields or {}
+	for row in rules["required_fields"]:
+		if row.get("optional"):
+			continue
+		if mode_fields.get(row["key"]) in (None, ""):
+			_throw("SM_FIELD_REQUIRED", _("{0} is required").format(row["key"]), field=row["key"])
+
+
+def default_mode(profile, order_type, source):
+	"""First enabled registry mode for an order type at the source's location
+	(Dine In at a table -> TABLE, Dine In at a kiosk -> COUNTER, ...), or None."""
+	location, proof = source_context(source)
+	for state in get_effective_modes(profile):
+		if state["order_type"] != order_type or not state["enabled"]:
+			continue
+		mode = frappe.get_cached_doc(MODE_DOCTYPE, state["code"])
+		proofs = _as_list(mode.proof)
+		if location in _as_list(mode.allowed_locations) and ("NONE" in proofs or proof in proofs):
+			return mode.code
+	return None
+
+
+def _parse_fields(mode_fields):
+	if mode_fields in (None, ""):
+		return {}
+	if isinstance(mode_fields, str):
+		try:
+			mode_fields = json.loads(mode_fields)
+		except ValueError:
+			_throw("SM_FIELD_REQUIRED", _("Mode fields must be an object"), field=None)
+	if not isinstance(mode_fields, dict):
+		_throw("SM_FIELD_REQUIRED", _("Mode fields must be an object"), field=None)
+	return {str(k)[:40]: (str(v)[:140] if v is not None else None) for k, v in mode_fields.items()}
+
+
+def resolve_session_mode(profile, source, service_mode=None, order_type=None, mode_fields=None, timing=None,
+		require_fields=False):
+	"""Validate a mode for a session being opened or changed. Returns the
+	session field values (service_mode, service_location, timing, mode_fields,
+	order_type) or None when the registry is not seeded and no mode was asked
+	for. `require_fields` is off when a session opens (fields are collected at
+	checkout) and on for set_session_service_mode."""
+	if not registry_active():
+		if service_mode:
+			_throw("SM_MODE_UNKNOWN", _("Unknown service mode {0}").format(service_mode))
+		return None
+	if not service_mode:
+		service_mode = default_mode(profile, order_type, source)
+		if not service_mode:
+			_throw("SM_MODE_DISABLED", _("{0} ordering is not enabled").format(_(order_type)))
+	mode = get_mode(service_mode)
+	check_mode_enabled(profile, mode.code)
+	location = check_location(mode, source)
+	rules = mode_rules(mode, location)
+	timing = (timing or "ASAP").upper()
+	if timing not in TIMINGS or timing not in rules["timing"]:
+		_throw("SM_FIELD_REQUIRED", _("Timing {0} is not offered for {1}").format(timing, mode.code), field="timing")
+	fields = _parse_fields(mode_fields)
+	if require_fields:
+		check_required_fields(rules, fields)
+	return {
+		"service_mode": mode.code,
+		"service_location": location,
+		"timing": timing,
+		"mode_fields": json.dumps(fields) if fields else None,
+		"order_type": mode.order_type,
+	}
+
+
+def session_mode_context(session):
+	"""OrderingContext additions for a session (contract 9.4)."""
+	if not session.get("service_mode"):
+		return {}
+	mapped = service_mode_to_order_type(session.service_mode, session.service_location)
+	return {
+		"service_mode": session.service_mode,
+		"group": mapped["group"],
+		"location": session.service_location,
+		"source_code": SOURCE_CODES.get(session.source),
+		"timing": session.timing or "ASAP",
+		"mode_fields": json.loads(session.mode_fields) if session.mode_fields else {},
+		"lifecycle": mapped["lifecycle"],
+	}
+
+
+def stamp_invoice(invoice, session):
+	"""Copy the session's mode onto its POS Invoice (fields present only after the patch)."""
+	if not session.get("service_mode"):
+		return
+	meta = frappe.get_meta("POS Invoice")
+	values = {
+		"custom_service_mode": session.service_mode,
+		"custom_service_location": session.service_location,
+		"custom_service_timing": session.timing,
+		"custom_mode_fields": session.mode_fields,
+	}
+	for field, value in values.items():
+		if meta.has_field(field):
+			invoice.set(field, value)
+
+
+def ensure_pos_invoice_fields():
+	from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
+
+	create_custom_fields({"POS Invoice": POS_INVOICE_FIELDS}, update=True)
+	frappe.clear_cache(doctype="POS Invoice")
+
+
+@frappe.whitelist(allow_guest=True)
+def set_session_service_mode(session, service_mode, mode_fields=None, timing=None):
+	"""Change the service mode of an Active session before its order is
+	submitted. Guest-initiated: the effective registry state, location proof
+	and required fields are checked. A table session keeps Dine In."""
+	from ury.ury.api import self_ordering as so
+
+	name = so._lock_session(session)
+	doc = frappe.get_doc("URY Ordering Session", name)
+	profile = frappe.get_doc("URY Self Ordering Profile", doc.ordering_profile)
+	if not registry_active():
+		_throw("SM_MODE_UNKNOWN", _("Unknown service mode {0}").format(service_mode))
+	values = resolve_session_mode(profile, doc.source, service_mode=service_mode, mode_fields=mode_fields,
+		timing=timing, require_fields=True)
+	if doc.table and values["order_type"] != "Dine In":
+		_throw("SM_LOCATION_UNPROVEN", _("The order type of a table order cannot be changed"))
+	if values["order_type"] not in so._enabled_order_types(profile):
+		_throw("SM_MODE_DISABLED", _("{0} ordering is not enabled").format(_(values["order_type"])))
+	if values["order_type"] == "Delivery" and not so._delivery_available():
+		_throw("SM_MODE_DISABLED", _("Delivery ordering is not available"))
+	invoice = None
+	if doc.invoice:
+		invoice = frappe.get_doc("POS Invoice", doc.invoice)
+		if invoice.docstatus != 0:
+			_throw("SM_MODE_DISABLED", _("The service mode cannot change after the order is closed"))
+	with so._elevated():
+		doc.update(values)
+		doc.save(ignore_permissions=True)
+		if invoice:
+			if not doc.table:
+				invoice.order_type = values["order_type"]
+			stamp_invoice(invoice, doc)
+			invoice.save(ignore_permissions=True)
+	frappe.db.commit()
+	return {"order_type": doc.order_type, **session_mode_context(doc)}

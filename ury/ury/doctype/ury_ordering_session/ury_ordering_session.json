@@ -12,6 +12,10 @@
   "ordering_profile",
   "source",
   "order_type",
+  "service_mode",
+  "service_location",
+  "timing",
+  "mode_fields",
   "device",
   "table",
   "token_hash",
@@ -50,6 +54,33 @@
    "fieldtype": "Select",
    "label": "Order Type",
    "options": "\nDine In\nTake Away\nDelivery",
+   "read_only": 1
+  },
+  {
+   "fieldname": "service_mode",
+   "fieldtype": "Link",
+   "label": "Service Mode",
+   "options": "URY Service Mode",
+   "read_only": 1
+  },
+  {
+   "fieldname": "service_location",
+   "fieldtype": "Select",
+   "label": "Location",
+   "options": "\nAT_TABLE\nIN_STORE\nAWAY",
+   "read_only": 1
+  },
+  {
+   "fieldname": "timing",
+   "fieldtype": "Select",
+   "label": "Timing",
+   "options": "\nASAP\nSCHEDULED",
+   "read_only": 1
+  },
+  {
+   "fieldname": "mode_fields",
+   "fieldtype": "JSON",
+   "label": "Mode Fields",
    "read_only": 1
   },
   {
@@ -136,7 +167,7 @@
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-12-21 14:00:00.000000",
+ "modified": "2026-12-22 20:00:00.000000",
  "modified_by": "Administrator",
  "module": "URY",
  "name": "URY Ordering Session",
