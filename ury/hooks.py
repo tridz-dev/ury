@@ -263,6 +263,17 @@ self_ordering_resolve_order = []
 # "portal" key of open_web_session's response. Without one nothing is added.
 self_ordering_context_extras = []
 
+# Service mode plug-ins (ury.ury.api.service_mode_plugins). A lifecycle id
+# resolves to a function returning its state-machine table
+# {"transitions": {state: [next, ...]}, "roles": {target: [role, ...]}}.
+# Apps add lifecycles here (the last registration of an id wins); a mode whose
+# lifecycle is not registered counts as disabled (SM_MODE_NOT_IMPLEMENTED).
+ury_service_mode_lifecycles = {
+	"sm.table.v1": "ury.ury.api.service_mode_plugins.table_lifecycle",
+	"sm.collect.v1": "ury.ury.api.service_mode_plugins.collect_lifecycle",
+	"sm.delivery.v1": "ury.ury.api.service_mode_plugins.delivery_lifecycle",
+}
+
 doc_events = {
     "WhatsApp Message": {
         "after_insert": "ury.ury.api.chairman_whatsapp.on_incoming",
