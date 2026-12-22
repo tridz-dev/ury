@@ -226,6 +226,7 @@ override_doctype_class = {
 	"POS Invoice": "ury.ury.class_overrides.pos_invoice.CustomPOSInvoice",
 	"Sales Invoice": "ury.ury.class_overrides.sales_invoice.CustomSalesInvoice",
 	"Report": "ury.ury.class_overrides.report.CustomReport",
+	"URY KOT": "ury.ury.api.fire_gate.FireGateKOT",
 }
 
 # HUF-optional: seeds/self-heals the "URY Dashboard Assistant" Agent record
@@ -294,6 +295,7 @@ doc_events = {
         "on_submit": [
             "ury.ury.hooks.ury_pos_invoice.on_submit",
             "ury.ury.api.ury_feature_flags.maybe_wire_fulfilment_on_submit",
+            "ury.ury.api.fire_gate.on_invoice_submit",
         ],
         "on_update": "ury.ury.hooks.ury_pos_invoice.on_update",
         "on_cancel": "ury.ury.hooks.ury_pos_invoice.on_trash",
@@ -363,6 +365,7 @@ doc_events = {
 		"validate": "ury.ury.api.ury_menu_course_validation.validate_priority",
 	},
     "URY KOT": {
+        "before_insert": "ury.ury.api.fire_gate.hold_kot",
         "on_submit": "ury.ury.api.ury_kot_item_execution_service.seed_kot_item_executions_on_submit",
     },
     "AI Provider": {"on_update": "ury.ury.ai_tools.agent_seeding.on_ai_provider_update"},
@@ -408,6 +411,7 @@ scheduler_events = {
 			"ury.ury.api.reservation_scheduler.process_reservation_no_shows",
 			"ury.ury.printing.print_job_poller.poll_active_print_jobs",
 			"ury.ury.printing.file_store.prune_expired_jobs",
+			"ury.ury.api.fire_gate.auto_cancel_unpaid",
 		],
 		"*/5 * * * *":[
 			"ury.ury.services.food_cost_alerts.notify_high_food_cost"
