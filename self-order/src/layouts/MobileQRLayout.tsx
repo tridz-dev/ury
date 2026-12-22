@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { UryLogo } from "./shared/UryLogo";
 import { useOtpVerification } from "../hooks/useOtpVerification";
 import { useIdleReset } from "../hooks/useIdleReset";
@@ -12,7 +12,9 @@ import ProductDetail from "./shared/ProductDetail";
 import CartPage from "./shared/CartPage";
 import CheckoutScreen from "./shared/CheckoutScreen";
 import OrderStatusScreen from "./shared/OrderStatusScreen";
-import ModeSelector from "./shared/ModeSelector";
+import RegistryModeSelector from "./shared/RegistryModeSelector";
+import { setSessionServiceMode } from "../lib/serviceModes";
+import type { PublicEntry } from "../modes/types";
 import BranchPicker from "./shared/BranchPicker";
 import PortalCheckoutScreen from "./shared/PortalCheckoutScreen";
 import AccountGate from "./shared/AccountGate";
@@ -66,6 +68,19 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
     goToCheckout,
     goToStatus,
   } = useOrderingSession(initialContext);
+
+  // Service-mode registry: the mode chosen on the selector is bound to the
+  // portal session once it opens (modes needing extra fields, such as a
+  // delivery address, keep the order-type default until checkout).
+  const pendingServiceMode = useRef<PublicEntry | null>(null);
+  useEffect(() => {
+    const chosen = pendingServiceMode.current;
+    const session = context?.session;
+    if (!chosen || !session || !isPortal) return;
+    pendingServiceMode.current = null;
+    if ((chosen.required_fields ?? []).length) return;
+    setSessionServiceMode(session, chosen.code).catch(() => undefined);
+  }, [context?.session, isPortal]);
 
   // Optional phone verification for portal checkout (the server decides whether it is offered).
   const verification = useOtpVerification(
@@ -183,7 +198,15 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
   }
 
   if (needsMode) {
-    return <ModeSelector branch={entry.target} onChoose={chooseMode} />;
+    return (
+      <RegistryModeSelector
+        branch={entry.target}
+        onChoose={(mode, serviceMode) => {
+          pendingServiceMode.current = serviceMode;
+          chooseMode(mode);
+        }}
+      />
+    );
   }
 
   if (error && !context) {

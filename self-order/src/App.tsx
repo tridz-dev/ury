@@ -3,6 +3,7 @@ import MobileQRLayout from './layouts/MobileQRLayout'
 import TabletLayout from './layouts/TabletLayout'
 import LandscapeKioskLayout from './layouts/LandscapeKioskLayout'
 import PortraitKioskLayout from './layouts/PortraitKioskLayout'
+import KioskGate from './layouts/shared/KioskGate'
 import type { OrderingLayout } from './lib/api'
 
 const LAYOUTS: Record<OrderingLayout, typeof MobileQRLayout> = {
@@ -11,6 +12,8 @@ const LAYOUTS: Record<OrderingLayout, typeof MobileQRLayout> = {
   'Landscape Kiosk': LandscapeKioskLayout,
   'Portrait Kiosk': PortraitKioskLayout,
 }
+
+const KIOSK_LAYOUTS = new Set<OrderingLayout>(['Landscape Kiosk', 'Portrait Kiosk'])
 
 /**
  * Layout-shell selector. A provisioned device (kiosk/tablet, resolved via
@@ -40,7 +43,9 @@ function App() {
       )
     }
     const Layout = LAYOUTS[deviceContext.layout] ?? MobileQRLayout
-    return <Layout initialContext={deviceContext} />
+    const screen = <Layout initialContext={deviceContext} />
+    // Kiosk layouts start with the service-mode / member steps (W01).
+    return KIOSK_LAYOUTS.has(deviceContext.layout) ? <KioskGate context={deviceContext}>{screen}</KioskGate> : screen
   }
 
   return <MobileQRLayout />
