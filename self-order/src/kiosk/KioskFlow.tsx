@@ -9,13 +9,12 @@ import {
   type IdentifyRequest,
   type KioskMemberApi,
 } from './memberCode'
-
-export type KioskServiceMode = 'COUNTER' | 'PICKUP'
+import { kioskChoices, kioskModeFields, kioskText, type KioskModeFields, type KioskModeRow, type KioskServiceMode } from './serviceModes'
 
 /** What the kiosk hands to the ordering context (`context.open {by: device}`). */
 export interface KioskStart {
   service_mode: KioskServiceMode
-  mode_fields: { table_tent?: string; location?: 'IN_STORE' }
+  mode_fields: KioskModeFields
   member: IdentifiedMember | null
 }
 
@@ -29,6 +28,10 @@ export interface KioskFlowProps {
   onReset?: () => void
   idleTimeoutMs?: number
   initialLocale?: Locale
+  /** `modes.list` rows for this kiosk's branch; a single enabled mode skips the Eat here / Take away step. */
+  modes?: KioskModeRow[] | null
+  /** Venue runs table service: the tent number cannot be skipped. */
+  tentRequired?: boolean
 }
 
 export function KioskFlow({ initialLocale = 'en', ...props }: KioskFlowProps) {
@@ -47,11 +50,30 @@ function KioskSteps({
   idleTimeoutMs = 90000,
   locale,
   onToggleLocale,
+  modes,
+  tentRequired = false,
 }: Omit<KioskFlowProps, 'initialLocale'> & { locale: Locale; onToggleLocale: () => void }) {
   const { t, dir } = useI18n()
   const [step, setStep] = useState<Step>('welcome')
   const [mode, setMode] = useState<KioskServiceMode | null>(null)
   const [tent, setTent] = useState<string | null>(null)
+  const choices = kioskChoices(modes)
+
+  function choose(next: KioskServiceMode) {
+    setMode(next)
+    setTent(null)
+    setStep(next === 'COUNTER' ? 'tent' : 'member')
+  }
+
+  function begin() {
+    if (choices.length === 1) choose(choices[0])
+    else setStep('type')
+  }
+
+  function back() {
+    if (choices.length === 1) reset()
+    else setStep('type')
+  }
 
   function reset() {
     setStep('welcome')
@@ -66,9 +88,7 @@ function KioskSteps({
 
   function finish(member: IdentifiedMember | null) {
     if (!mode) return
-    const mode_fields: KioskStart['mode_fields'] =
-      mode === 'COUNTER' ? (tent ? { table_tent: tent } : {}) : { location: 'IN_STORE' }
-    onStart({ service_mode: mode, mode_fields, member })
+    onStart({ service_mode: mode, mode_fields: kioskModeFields(mode, tent), member })
   }
 
   return (
@@ -78,27 +98,20 @@ function KioskSteps({
       </button>
       {step === 'welcome' && (
         <StepFrame title={t('kiosk.welcome.title')}>
-          <BigButton onClick={() => setStep('type')}>{t('kiosk.welcome.start')}</BigButton>
+          {choices.length === 0 ? (
+            <p role="status">{kioskText(locale, 'unavailable')}</p>
+          ) : (
+            <BigButton onClick={begin}>{t('kiosk.welcome.start')}</BigButton>
+          )}
         </StepFrame>
       )}
       {step === 'type' && (
         <StepFrame title={t('kiosk.type.title')} onBack={reset}>
           <div role="group" aria-label={t('kiosk.type.title')} className="flex flex-wrap gap-4 justify-center">
-            <BigButton
-              onClick={() => {
-                setMode('COUNTER')
-                setStep('tent')
-              }}
-            >
+            <BigButton onClick={() => choose('COUNTER')}>
               {t('kiosk.type.eat_here')}
             </BigButton>
-            <BigButton
-              onClick={() => {
-                setMode('PICKUP')
-                setTent(null)
-                setStep('member')
-              }}
-            >
+            <BigButton onClick={() => choose('PICKUP')}>
               {t('kiosk.type.take_away')}
             </BigButton>
           </div>
@@ -106,7 +119,8 @@ function KioskSteps({
       )}
       {step === 'tent' && (
         <TentStep
-          onBack={() => setStep('type')}
+          required={tentRequired}
+          onBack={back}
           onDone={(value) => {
             setTent(value)
             setStep('member')
@@ -114,7 +128,7 @@ function KioskSteps({
         />
       )}
       {step === 'member' && (
-        <MemberStep api={api} onBack={() => setStep(mode === 'COUNTER' ? 'tent' : 'type')} onDone={finish} />
+        <MemberStep api={api} onBack={() => (mode === 'COUNTER' ? setStep('tent') : back())} onDone={finish} />
       )}
     </div>
   )
@@ -168,8 +182,12 @@ function FieldError({ id, messageKey }: { id: string; messageKey: MessageKey | n
   )
 }
 
-function TentStep({ onBack, onDone }: { onBack: () => void; onDone: (tent: string | null) => void }) {
-  const { t } = useI18n()
+function TentStep({ required, onBack, onDone }: {
+  required: boolean
+  onBack: () => void
+  onDone: (tent: string | null) => void
+}) {
+  const { t, locale } = useI18n()
   const [value, setValue] = useState('')
   const [error, setError] = useState<MessageKey | null>(null)
 
@@ -182,7 +200,7 @@ function TentStep({ onBack, onDone }: { onBack: () => void; onDone: (tent: strin
 
   return (
     <StepFrame title={t('kiosk.tent.title')} onBack={onBack}>
-      <p>{t('kiosk.tent.hint')}</p>
+      <p>{required ? kioskText(locale, 'tent_required') : t('kiosk.tent.hint')}</p>
       <form onSubmit={submit} className="flex flex-col gap-3 items-center" noValidate>
         <label htmlFor="kiosk-tent">{t('kiosk.tent.label')}</label>
         <input
@@ -201,9 +219,11 @@ function TentStep({ onBack, onDone }: { onBack: () => void; onDone: (tent: strin
         <FieldError id="kiosk-tent-error" messageKey={error} />
         <BigButton type="submit">{t('kiosk.continue')}</BigButton>
       </form>
-      <button type="button" className="underline" onClick={() => onDone(null)}>
-        {t('kiosk.tent.skip')}
-      </button>
+      {!required && (
+        <button type="button" className="underline" onClick={() => onDone(null)}>
+          {t('kiosk.tent.skip')}
+        </button>
+      )}
     </StepFrame>
   )
 }

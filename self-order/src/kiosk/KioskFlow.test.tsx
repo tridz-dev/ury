@@ -57,7 +57,7 @@ describe('KioskFlow', () => {
     await user.click(screen.getByRole('button', { name: 'Take away' }))
     expect(screen.getByRole('heading', { name: 'Are you a member?' })).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Continue without' }))
-    expect(onStart).toHaveBeenCalledWith({ service_mode: 'PICKUP', mode_fields: { location: 'IN_STORE' }, member: null })
+    expect(onStart).toHaveBeenCalledWith({ service_mode: 'PICKUP', mode_fields: { location: 'IN_STORE', timing: 'ASAP' }, member: null })
   })
 
   it('identifies a member by phone and OTP', async () => {
@@ -73,7 +73,7 @@ describe('KioskFlow', () => {
     expect(api.identify).toHaveBeenCalledWith({ phone: '+971501234567', otp: '123456' })
     expect(await screen.findByRole('heading', { name: 'Hello Aisha K.' })).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Continue' }))
-    expect(onStart).toHaveBeenCalledWith({ service_mode: 'PICKUP', mode_fields: { location: 'IN_STORE' }, member: aisha })
+    expect(onStart).toHaveBeenCalledWith({ service_mode: 'PICKUP', mode_fields: { location: 'IN_STORE', timing: 'ASAP' }, member: aisha })
   })
 
   it('rejects an invalid phone without calling the API', async () => {
