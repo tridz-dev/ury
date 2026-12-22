@@ -28,3 +28,12 @@ describe('deriveStage', () => {
     expect(deriveStage(kitchen('READY'), status({ billed: true, submitted: true }))).toBe('paid')
   })
 })
+
+describe('cancelled orders', () => {
+  it('is cancelled, and final, when the server says so', async () => {
+    const { isTerminal } = await import('./orderStage')
+    const stage = deriveStage(kitchen('IN_PREPARATION'), status({ cancelled: true }))
+    expect(stage).toBe('cancelled')
+    expect(isTerminal(stage)).toBe(true)
+  })
+})

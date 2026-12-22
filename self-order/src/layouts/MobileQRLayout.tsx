@@ -13,6 +13,7 @@ import CartPage from "./shared/CartPage";
 import CheckoutScreen from "./shared/CheckoutScreen";
 import OrderStatusScreen from "./shared/OrderStatusScreen";
 import ModeSelector from "./shared/ModeSelector";
+import BranchPicker from "./shared/BranchPicker";
 import PortalCheckoutScreen from "./shared/PortalCheckoutScreen";
 import AccountGate from "./shared/AccountGate";
 import MyOrdersScreen from "./shared/MyOrdersScreen";
@@ -28,6 +29,7 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
   const {
     context,
     menu,
+    fullMenu,
     order,
     orderStatus,
     cart,
@@ -50,6 +52,8 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
     goToStatusPage,
     startNewOrder,
     needsMode,
+    needsBranch,
+    chooseBranch,
     entry,
     chooseMode,
     cartItems,
@@ -150,7 +154,9 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
   // Portal orders show a live stepper; QR orders keep the plain confirmation.
   const tracking = useOrderTracking(
     context?.session ?? null,
-    isPortal && screen === "status",
+    // Off while an account screen is open, so coming back (after a cancel in
+    // My orders, say) reads the status again at once.
+    isPortal && screen === "status" && !accountView,
   );
 
   // Handle product card click — check if detail is enabled
@@ -170,6 +176,10 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
         Loading menu…
       </div>
     );
+  }
+
+  if (needsBranch) {
+    return <BranchPicker onChoose={chooseBranch} />;
   }
 
   if (needsMode) {
@@ -200,7 +210,7 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
               currency={context?.portal?.currency}
               onExpired={verification.expire}
               onReorder={(payload) => {
-                const result = buildReorder(payload, menu);
+                const result = buildReorder(payload, fullMenu ?? menu);
                 if (result.added > 0) fillCart(result.cart);
                 return result;
               }}

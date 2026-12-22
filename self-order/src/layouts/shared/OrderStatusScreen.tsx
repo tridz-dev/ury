@@ -49,14 +49,29 @@ function OrderStatusScreen({
   const openRequests = status?.open_requests ?? []
   // Portal (tracked) orders show the currency; table orders keep bare numbers.
   const money = (n: number) => (tracking ? formatMoney(n, currency) : String(n))
-  const currentIndex = tracking?.stage ? ORDER_STAGES.indexOf(tracking.stage) : -1
+  const cancelled = tracking?.stage === 'cancelled'
+  const currentIndex =
+    tracking?.stage && tracking.stage !== 'cancelled' ? ORDER_STAGES.indexOf(tracking.stage) : -1
+  // The minimum order is shown where the portal checkout applies it: delivery.
+  const isDelivery = (orderType ?? order?.order_type) === 'Delivery'
 
   return (
     <div className="flex min-h-screen flex-col items-center px-4 py-8 text-center">
-      <h1 className="text-xl font-semibold">Order confirmed</h1>
-      <p className="mt-2 text-sm text-muted-foreground">
-        Thanks — your order has been sent to the restaurant.
-      </p>
+      {cancelled ? (
+        <>
+          <h1 className="text-xl font-semibold" data-testid="status-heading">Order cancelled</h1>
+          <p className="mt-2 text-sm text-muted-foreground">
+            This order has been cancelled and will not be prepared. Nothing is charged for it.
+          </p>
+        </>
+      ) : (
+        <>
+          <h1 className="text-xl font-semibold" data-testid="status-heading">Order confirmed</h1>
+          <p className="mt-2 text-sm text-muted-foreground">
+            Thanks — your order has been sent to the restaurant.
+          </p>
+        </>
+      )}
 
       {((isPickup && pickupCode) || (tracking && (pickupCode || order?.invoice))) && (
         <div className="mt-6 w-full max-w-xs rounded-lg border bg-muted p-4" data-testid="order-code">
@@ -67,7 +82,17 @@ function OrderStatusScreen({
         </div>
       )}
 
-      {tracking && (
+      {tracking && cancelled && (
+        <div
+          className="mt-6 w-full max-w-xs rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm font-medium text-destructive"
+          role="status"
+          data-testid="status-cancelled"
+        >
+          Cancelled
+        </div>
+      )}
+
+      {tracking && !cancelled && (
         <section className="mt-6 w-full max-w-xs text-start" aria-label="Order progress">
           <ol className="space-y-3">
             {ORDER_STAGES.map((stage, index) => {
@@ -133,7 +158,7 @@ function OrderStatusScreen({
               <span>{money(order.charges_total)}</span>
             </div>
           )}
-          {!!order.min_total && (
+          {!!order.min_total && (!tracking || isDelivery) && (
             <div className="flex justify-between text-xs text-muted-foreground" data-testid="status-min">
               <span>Minimum order</span>
               <span>{money(order.min_total)}</span>
@@ -177,7 +202,7 @@ function OrderStatusScreen({
       </div>
 
       <div className="mt-8 flex w-full max-w-xs flex-col gap-2">
-        {canAddMore && (
+        {canAddMore && !cancelled && (
           <button
             onClick={onAddMore}
             className="w-full rounded-md bg-primary py-3 font-medium text-primary-foreground"

@@ -68,6 +68,16 @@ class TestSelfOrderOptions(SelfOrderPlacingFixtures):
 	def rows(self, out):
 		return {r["item_code"] if "item_code" in r else r["item"]: r for r in out["items"]}
 
+	def test_menu_flags_variants_and_addons_as_options(self):
+		from ury.ury.api.self_ordering import get_customer_menu
+		raw = self.open_real_session(table=False)[0]
+		flags = {row["item"]: row["option_only"] for row in get_customer_menu(raw)["items"]}
+		self.assertEqual(flags[self.a["item"]], 0)
+		self.assertEqual(flags[self.variant], 1)
+		self.assertEqual(flags[self.addon], 1)
+		# On the menu but not an option of any menu item: a dish of its own.
+		self.assertEqual(flags[self.stranger], 0)
+
 	def test_no_options_is_unchanged(self):
 		out, _ = self.order({})
 		self.assertEqual(len(out["items"]), 1)

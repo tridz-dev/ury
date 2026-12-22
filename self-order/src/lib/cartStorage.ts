@@ -1,5 +1,6 @@
 import type { MenuItem } from './api'
 import { sha256Hex } from './sha256'
+import { lineKey } from './cartLine'
 
 /** One persisted cart line. Rates are never trusted from storage. */
 export interface StoredCartLine {
@@ -71,7 +72,9 @@ export function restoreCart(lines: StoredCartLine[], menu: MenuItem[]) {
   for (const line of lines) {
     const item = byCode.get(line.item)
     if (!item) continue
-    cart[line.item] = { item, qty: line.qty, comment: line.comment, variant: line.variant, addons: line.addons }
+    const key = lineKey(line.item, line.variant, line.addons)
+    const existing = cart[key]
+    cart[key] = { item, qty: (existing?.qty ?? 0) + line.qty, comment: line.comment, variant: line.variant, addons: line.addons }
   }
   return cart
 }

@@ -13,6 +13,23 @@ export interface LinePricing {
   optionNames: string[]
 }
 
+/**
+ * Cart key of a line: the item, its variant and its add-ons (order-free), so
+ * the same dish with different options stays on separate lines. A line with
+ * no options is keyed by the item code alone.
+ */
+export function lineKey(itemCode: string, variant?: string | null, addons?: string[] | null): string {
+  const parts = [itemCode]
+  if (variant) parts.push(`v:${variant}`)
+  if (addons && addons.length > 0) parts.push(`a:${[...addons].sort().join(',')}`)
+  return parts.join('|')
+}
+
+/** Menu items to show as dishes: options of another item (variants, add-ons) are left out. */
+export function dishesOnly<T extends { option_only?: number }>(menu: T[]): T[] {
+  return menu.filter((m) => !m.option_only)
+}
+
 /** "Chicken Dum Biryani (Half)" under "Chicken Dum Biryani" reads as "Half". */
 export function shortOptionName(parentName: string, optionName: string): string {
   const prefix = `${parentName} (`

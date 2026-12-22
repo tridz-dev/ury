@@ -84,6 +84,8 @@ export interface MenuItem {
   item_image: string | null
   course: string | null
   course_label: string | null
+  /** 1 when the item is only a variant or add-on of another menu item (not a dish of its own). */
+  option_only?: number
 }
 
 export interface MenuResponse {
@@ -125,6 +127,8 @@ export interface OrderStatus {
   invoice: string | null
   billed?: boolean
   submitted?: boolean
+  /** The order was cancelled (by the guest, a verified member or staff). */
+  cancelled?: boolean
   open_requests?: { name: string; request_type: string; status: string }[]
 }
 
@@ -329,6 +333,17 @@ export async function getCustomerProduct(session: string, itemCode: string): Pro
 export async function requestBill(session: string): Promise<{ status: string; request: string }> {
   const response = await call.post<FrappeResponse<{ status: string; request: string }>>(`${M}.request_bill`, { session })
   return response.message
+}
+
+export interface WebBranch {
+  branch: string
+  order_types: ('Take Away' | 'Delivery')[]
+}
+
+/** Branches open for web ordering, for the portal landing page (a link with no branch). */
+export async function getWebBranches(): Promise<WebBranch[]> {
+  const response = await call.get<FrappeResponse<WebBranch[]>>(`${M}.get_web_branches`)
+  return response.message ?? []
 }
 
 export async function getStatus(session: string): Promise<OrderStatus> {

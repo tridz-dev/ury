@@ -387,11 +387,11 @@ function PortraitKioskLayout({ initialContext }: LayoutProps) {
             <div className="max-h-[50vh] overflow-y-auto border-b p-4">
               <ul className="space-y-2 text-base">
                 {cartItems.map((entry) => (
-                  <li key={entry.item.item} className="flex items-center justify-between">
+                  <li key={entry.key ?? entry.item.item} className="flex items-center justify-between">
                     <span>{entry.item.item_name}</span>
                     <span className="flex items-center gap-3">
                       <button
-                        onClick={() => decrementCart(entry.item.item)}
+                        onClick={() => decrementCart(entry.key ?? entry.item.item)}
                         className="h-8 w-8 rounded-full border text-base leading-none"
                         aria-label={`Remove one ${entry.item.item_name}`}
                       >
@@ -399,7 +399,7 @@ function PortraitKioskLayout({ initialContext }: LayoutProps) {
                       </button>
                       {entry.qty}
                       <button
-                        onClick={() => addToCart(entry.item)}
+                        onClick={() => addToCart(entry.item, { variant: entry.variant, addons: entry.addons, comment: entry.comment })}
                         className="h-8 w-8 rounded-full border text-base leading-none"
                         aria-label={`Add one more ${entry.item.item_name}`}
                       >

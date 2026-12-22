@@ -656,7 +656,7 @@ class TestGetCustomerMenu(SelfOrderingSessionFixtures):
 		row = next(r for r in get_customer_menu(raw)["items"] if r["item"] == self.a["item"])
 		self.assertEqual(
 			set(row),
-			{"item", "item_name", "rate", "special_dish", "disabled", "item_image", "course", "course_label"},
+			{"item", "item_name", "rate", "special_dish", "disabled", "item_image", "course", "course_label", "option_only"},
 		)
 
 	def test_expired_session_cannot_read_the_menu(self):
@@ -902,6 +902,16 @@ class TestOrderTypes(SelfOrderingSessionFixtures):
 			{"order_type": name, "enabled": enabled} for name, enabled in (order_types or {}).items()
 		])
 		doc.save(ignore_permissions=True)
+
+	def test_web_branches_list_only_web_profiles(self):
+		from ury.ury.api.self_ordering import get_web_branches
+		branch = frappe.db.get_value("URY Self Ordering Profile", self.profile, "branch")
+		self.assertNotIn(branch, [b["branch"] for b in get_web_branches()])
+		self._configure(web=True, order_types={"Dine In": 1, "Take Away": 1})
+		with patch("frappe.get_hooks", return_value=[]):
+			row = next(b for b in get_web_branches() if b["branch"] == branch)
+		# Dine In is not a web order type; Delivery needs a resolver app.
+		self.assertEqual(row, {"branch": branch, "order_types": ["Take Away"]})
 
 	def test_default_profile_keeps_dine_in_and_take_away(self):
 		table_raw, table_ctx = self.open_real_session(table=True)

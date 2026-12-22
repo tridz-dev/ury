@@ -23,7 +23,7 @@ import { clearCartLines, loadCartLines, loadOrderExtras, restoreCart, saveCartLi
 import { buildEntrySearch, MODE_TO_ORDER_TYPE, parseEntry, type PortalMode } from '../lib/entry'
 import { clearIdempotencyKey, getIdempotencyKey } from '../lib/idempotency'
 import { nav } from '../lib/nav'
-import { priceLine } from '../lib/cartLine'
+import { dishesOnly, lineKey, priceLine } from '../lib/cartLine'
 import { mapOrderError, type OrderError } from '../lib/orderErrors'
 
 // `comment`/`variant`/`addons` extend the original `{item, qty}` shape so a
@@ -43,6 +43,8 @@ export interface CartEntry {
   unitPrice?: number
   /** Derived for display: short names of the chosen variant and add-ons. */
   optionNames?: string[]
+  /** Derived: the line's cart key (item, variant and add-ons). */
+  key?: string
 }
 
 type Cart = Record<string, CartEntry>
@@ -74,6 +76,8 @@ export function useOrderingSession(initialContext?: OrderingContext) {
   // Its cart is kept in localStorage and nothing wipes it on idle.
   const [mode, setMode] = useState<PortalMode | null>(entry.mode)
   const [needsMode, setNeedsMode] = useState(false)
+  // A link with no ordering code and no branch: the landing page picks one.
+  const [needsBranch, setNeedsBranch] = useState(false)
   const cartReady = useRef(false)
   const submitLock = useRef(false)
   const [orderError, setOrderError] = useState<OrderError | null>(null)
@@ -129,7 +133,7 @@ export function useOrderingSession(initialContext?: OrderingContext) {
           // actually expires.
           ctx = storedContext
         } else {
-          setError('This link is missing an ordering code. Please rescan the QR code on your table.')
+          setNeedsBranch(true)
           setLoading(false)
           return
         }
@@ -219,23 +223,35 @@ export function useOrderingSession(initialContext?: OrderingContext) {
     init()
   }, [init, context])
 
+  /**
+   * Add one of `item` with these options. Lines are keyed by item, variant and
+   * add-ons, so the same dish with other options is a line of its own.
+   */
   function addToCart(
     item: MenuItem,
     options?: { comment?: string; variant?: string; addons?: string[] },
   ) {
+    const variant = options?.variant || undefined
+    const addons = options?.addons && options.addons.length > 0 ? options.addons : undefined
+    const key = lineKey(item.item, variant, addons)
     setCart((prev) => {
-      const existing = prev[item.item]
+      const existing = prev[key]
       return {
         ...prev,
-        [item.item]: {
+        [key]: {
           item,
           qty: (existing?.qty ?? 0) + 1,
           comment: options?.comment ?? existing?.comment,
-          variant: options?.variant ?? existing?.variant,
-          addons: options?.addons ?? existing?.addons,
+          variant,
+          addons,
         },
       }
     })
+  }
+
+  /** Branch picked on the landing page: continue with the normal portal link. */
+  function chooseBranch(branch: string, next: PortalMode) {
+    nav.load(`${window.location.pathname}${buildEntrySearch({ mode: next, target: branch })}`)
   }
 
   // --- screen navigation -----------------------------------------------
@@ -281,20 +297,28 @@ export function useOrderingSession(initialContext?: OrderingContext) {
     loadStatus()
   }
 
-  function decrementCart(itemCode: string) {
+  /**
+   * Take one off a cart line. `key` is a line key (see lineKey); an item code
+   * from a menu card takes one off that item's plain line, or its last line.
+   */
+  function decrementCart(key: string) {
     setCart((prev) => {
-      const existing = prev[itemCode]
-      if (!existing) return prev
+      const lineId =
+        key in prev ? key : [...Object.keys(prev)].reverse().find((k) => prev[k].item.item === key)
+      const existing = lineId ? prev[lineId] : undefined
+      if (!lineId || !existing) return prev
       if (existing.qty <= 1) {
         const rest = { ...prev }
-        delete rest[itemCode]
+        delete rest[lineId]
         return rest
       }
-      return { ...prev, [itemCode]: { ...existing, qty: existing.qty - 1 } }
+      return { ...prev, [lineId]: { ...existing, qty: existing.qty - 1 } }
     })
   }
 
-  const cartItems: CartEntry[] = Object.values(cart).map((entry) => ({ ...entry, ...priceLine(entry, menu) }))
+  // Dishes for the menu grid; the full list still prices variants and add-ons.
+  const dishes = dishesOnly(menu)
+  const cartItems: CartEntry[] = Object.entries(cart).map(([key, entry]) => ({ ...entry, key, ...priceLine(entry, menu) }))
   const cartCount = cartItems.reduce((sum, entry) => sum + entry.qty, 0)
   const cartTotal = cartItems.reduce((sum, entry) => sum + entry.qty * (entry.unitPrice ?? entry.item.rate), 0)
 
@@ -436,7 +460,9 @@ export function useOrderingSession(initialContext?: OrderingContext) {
 
   return {
     context,
-    menu,
+    menu: dishes,
+    /** Every menu item, options included, for pricing and reorders. */
+    fullMenu: menu,
     order,
     orderStatus,
     cart,
@@ -457,6 +483,8 @@ export function useOrderingSession(initialContext?: OrderingContext) {
     goToStatusPage,
     startNewOrder,
     needsMode,
+    needsBranch,
+    chooseBranch,
     entry,
     chooseMode,
     cartItems,

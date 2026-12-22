@@ -9,7 +9,7 @@ interface CartPageProps {
   itemNotesEnabled?: boolean
   /** Portal currency shown next to amounts. */
   currency?: string | null
-  onIncrement: (item: MenuItem) => void
+  onIncrement: (item: MenuItem, options?: { variant?: string; addons?: string[]; comment?: string }) => void
   onDecrement: (itemCode: string) => void
   onBack: () => void
   onCheckout: () => void
@@ -62,7 +62,7 @@ function CartPage({
         ) : (
           <ul className="space-y-3 text-sm">
             {cartItems.map((entry) => (
-              <li key={entry.item.item} className="rounded-lg border p-3">
+              <li key={entry.key ?? entry.item.item} className="rounded-lg border p-3">
                 <div className="flex items-center justify-between gap-2">
                   <span className="flex flex-1 flex-col">
                     <span className="font-medium">{entry.item.item_name}</span>
@@ -75,7 +75,7 @@ function CartPage({
                   </span>
                   <span className="flex items-center gap-2">
                     <button
-                      onClick={() => onDecrement(entry.item.item)}
+                      onClick={() => onDecrement(entry.key ?? entry.item.item)}
                       className="h-10 w-10 rounded-full border text-base leading-none"
                       aria-label={`Remove one ${entry.item.item_name}`}
                     >
@@ -83,7 +83,7 @@ function CartPage({
                     </button>
                     <span className="w-4 text-center">{entry.qty}</span>
                     <button
-                      onClick={() => onIncrement(entry.item)}
+                      onClick={() => onIncrement(entry.item, { variant: entry.variant, addons: entry.addons, comment: entry.comment })}
                       className="h-10 w-10 rounded-full border text-base leading-none"
                       aria-label={`Add one more ${entry.item.item_name}`}
                     >

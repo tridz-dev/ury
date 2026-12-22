@@ -40,7 +40,7 @@ describe('OrderStatusScreen stepper', () => {
       invoice: 'POS-1', items: [{ item_code: 'T', item_name: 'Tea', qty: 1, comment: null, rate: 10, amount: 10 }],
       grand_total: 15, billed: false, charges_total: 5, min_total: 30,
     }
-    render(<OrderStatusScreen {...base} tracking={{ stage: 'received' }} order={order} onNewOrder={onNewOrder} />)
+    render(<OrderStatusScreen {...base} tracking={{ stage: 'received' }} order={order} orderType="Delivery" onNewOrder={onNewOrder} />)
     expect(screen.getByText('Delivery fee').nextSibling).toHaveTextContent('5')
     expect(screen.getByTestId('status-min')).toHaveTextContent('30')
     expect(screen.getByText('Total').nextSibling).toHaveTextContent('15')
@@ -53,5 +53,23 @@ describe('OrderStatusScreen stepper', () => {
     render(<OrderStatusScreen {...base} canAddMore onAddMore={onAddMore} tracking={{ stage: 'ready' }} />)
     await userEvent.click(screen.getByRole('button', { name: 'Add more items' }))
     expect(onAddMore).toHaveBeenCalled()
+  })
+
+  it('does not show the minimum order on a pickup order', () => {
+    const order = {
+      invoice: 'POS-2', items: [{ item_code: 'T', item_name: 'Tea', qty: 1, comment: null, rate: 10, amount: 10 }],
+      grand_total: 10, billed: false, charges_total: 0, min_total: 30,
+    }
+    render(<OrderStatusScreen {...base} tracking={{ stage: 'received' }} order={order} orderType="Take Away" />)
+    expect(screen.queryByTestId('status-min')).toBeNull()
+  })
+
+  it('shows a cancelled order as cancelled, without the stepper or add more', () => {
+    render(<OrderStatusScreen {...base} canAddMore tracking={{ stage: 'cancelled' }} />)
+    expect(screen.getByTestId('status-heading')).toHaveTextContent('Order cancelled')
+    expect(screen.getByTestId('status-cancelled')).toHaveTextContent('Cancelled')
+    expect(screen.queryByText('Order confirmed')).toBeNull()
+    expect(screen.queryByLabelText('Order progress')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Add more items' })).toBeNull()
   })
 })

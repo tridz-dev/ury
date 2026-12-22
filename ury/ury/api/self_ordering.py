@@ -764,7 +764,59 @@ def get_customer_menu(session):
 
     # resolve_restaurant_menu() already returns a sanitized item list
     # (item/item_name/rate/course/image) — no raw Item doc fields leak here.
+    # Items configured as a variant or add-on of another item on this menu are
+    # flagged `option_only`: they stay in the list (the cart prices them and
+    # add_customer_items checks them against the menu) but are not dishes of
+    # their own in the menu grid.
+    with _elevated():
+        options = _option_item_codes({row.get("item") for row in (menu.get("items") or [])})
+    for row in menu.get("items") or []:
+        row["option_only"] = 1 if row.get("item") in options else 0
     return menu
+
+
+def _option_item_codes(menu_codes):
+    """Item codes that are a variant ("POS Item Variants") or an add-on
+    ("Item Add On") of another item in `menu_codes`."""
+    codes = set()
+    if not menu_codes:
+        return codes
+    for child_doctype in ("POS Item Variants", "Item Add On"):
+        if not frappe.db.exists("DocType", child_doctype):
+            continue
+        for row in frappe.get_all(
+            child_doctype,
+            filters={"parenttype": "Item", "parent": ["in", list(menu_codes)]},
+            fields=["parent", "item"],
+        ):
+            if row.item and row.item != row.parent:
+                codes.add(row.item)
+    return codes
+
+
+@frappe.whitelist(allow_guest=True)
+def get_web_branches():
+    """Branches a guest can order from on the web, for the portal landing page
+    (a link with no branch). Only enabled profiles with "Enable Web Ordering"
+    are listed, each with the web order types it accepts; Delivery only while
+    an app supplies it (see `_delivery_available`). Returns branch names and
+    order types only, nothing else of the profile."""
+    delivery = _delivery_available()
+    branches = {}
+    with _elevated():
+        for name in frappe.get_all(
+            "URY Self Ordering Profile", filters={"enabled": 1, "enable_web_ordering": 1}, pluck="name", order_by="branch asc",
+        ):
+            profile = frappe.get_doc("URY Self Ordering Profile", name)
+            if not profile.branch or profile.branch in branches:
+                continue
+            modes = [
+                t for t in _enabled_order_types(profile)
+                if t in WEB_ORDER_TYPES and (t != "Delivery" or delivery)
+            ]
+            if modes:
+                branches[profile.branch] = {"branch": profile.branch, "order_types": modes}
+    return list(branches.values())
 
 
 @frappe.whitelist(allow_guest=True)
@@ -1538,6 +1590,8 @@ def get_order_status(session):
             )
         result["billed"] = bool(invoice_fields and invoice_fields.invoice_printed)
         result["submitted"] = bool(invoice_fields and invoice_fields.docstatus == 1)
+        # A cancelled order (by the guest, a verified member or staff) is final.
+        result["cancelled"] = bool(invoice_fields and invoice_fields.docstatus == 2)
         result["open_requests"] = open_requests
 
     return result

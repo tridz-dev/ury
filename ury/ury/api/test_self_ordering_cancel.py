@@ -88,6 +88,17 @@ class TestCancelCustomerOrder(SelfOrderPlacingFixtures):
 		self.assertEqual(frappe.db.get_value("POS Invoice", invoice, "cancel_reason"), "Cancelled by the guest")
 		self.assertFalse(self.session_doc(raw).invoice)
 
+	def test_order_status_reports_a_cancelled_order(self):
+		from ury.ury.api.self_ordering import get_order_status
+		raw, invoice = self.placed()
+		self.assertFalse(get_order_status(raw)["cancelled"])
+		self.cancel(raw, invoice)
+		# A member cancel from My orders leaves the session pointing at the order.
+		frappe.db.set_value("URY Ordering Session", self.session_doc(raw).name, "invoice", invoice)
+		status = get_order_status(raw)
+		self.assertTrue(status["cancelled"])
+		self.assertFalse(status["submitted"])
+
 	def test_audit_comment_on_the_invoice(self):
 		raw, invoice = self.placed()
 		self.cancel(raw, invoice)
