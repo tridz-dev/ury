@@ -1570,6 +1570,10 @@ class TestTableQRHardening(unittest.TestCase):
         now = patch(f"{MOD}.now_datetime", return_value=frappe.utils.get_datetime("2026-12-22 12:00:00"))
         now.start()
         self.addCleanup(now.stop)
+        # Site config may raise the limits (load-test sites); test the default cap.
+        conf = patch.dict(frappe.conf, {"urysquare_rate_limits": {}})
+        conf.start()
+        self.addCleanup(conf.stop)
         with patch(f"{MOD}.frappe.db.sql") as sql, \
                 patch(f"{MOD}.frappe.db.rollback"), \
                 patch(f"{MOD}.frappe.db.count", return_value=8):
