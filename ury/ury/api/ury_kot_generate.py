@@ -75,9 +75,31 @@ def create_order_items(items):
             # computed one (see _line_keyed_items below) so it survives the
             # trip through KOT item creation instead of being dropped.
             "reservation_line_key": item.get("reservation_line_key"),
+            "pack": _line_pack(item),
         }
         order_items.append(order_item)
     return order_items
+
+
+PACK_MARK = "PACK"
+
+
+def _line_pack(item):
+    """Per-line pack flag (T-SM4): a boxed line inside any service mode,
+    e.g. a take-away dessert at a table. Accepts bool, 0/1 or "0"/"1"."""
+    value = item.get("pack")
+    if isinstance(value, str):
+        value = value.strip().lower() in ("1", "true", "yes")
+    return 1 if value else 0
+
+
+def _kitchen_comment(comments, pack):
+    """Kitchen-facing line comment: a packed line leads with PACK so every
+    KOT print and KDS view that shows the line comment shows it."""
+    comments = comments or ""
+    if not pack or comments.startswith(PACK_MARK):
+        return comments
+    return "{0} | {1}".format(PACK_MARK, comments) if comments else PACK_MARK
 
 
 def _line_keyed_items(items):
@@ -109,6 +131,7 @@ def _line_keyed_items(items):
                 "item_name": row.get("item_name"),
                 "qty": 0,
                 "comments": row.get("comment", row.get("comments", "")),
+                "pack": _line_pack(row),
             }
         result[key]["qty"] = flt(result[key]["qty"]) + flt(row.get("qty"))
     return result
@@ -170,19 +193,26 @@ def create_kot_doc(
         menu = _kot_menu(restaurant_table, pos_invoice)
 
     courses = _menu_courses(menu, [item["item_code"] for item in items])
+    any_packed = False
     for item in items:
         course = courses.get(item["item_code"])
+        pack = _line_pack(item)
+        any_packed = any_packed or bool(pack)
         kot_doc.append(
             "kot_items",
             {
                 "item": item["item_code"],
                 "item_name": item["item_name"],
                 "quantity": item["qty"],
-                "comments": item["comments"],
+                "comments": _kitchen_comment(item["comments"], pack),
+                "pack": pack,
                 "course":course,
                 "reservation_line_key": item.get("reservation_line_key"),
             },
         )
+    if any_packed:
+        # KOT-level flag the kitchen already prints: set when any line is packed.
+        kot_doc.table_takeaway = 1
     kot_doc.insert()
     kot_doc.submit()
 
