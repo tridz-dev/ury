@@ -61,6 +61,11 @@ DEFAULT_WEB_SESSION_LIMIT_PER_MINUTE = 10
 DEFAULT_ORDER_LIMIT_PER_MINUTE = 30
 DEFAULT_CANCEL_LIMIT_PER_MINUTE = 5
 MAX_IDEMPOTENCY_KEY_LEN = 140
+# A client line carries ids and quantities only; a price-like field is refused, never read.
+CLIENT_PRICE_FIELDS = frozenset({
+    "rate", "price", "price_list_rate", "base_rate", "net_rate", "unit_price", "amount",
+    "discount_percentage", "discount_amount", "total",
+})
 LAST_ACTIVITY_WRITE_INTERVAL_SECONDS = 60
 # Table QR hardening. Limits are per window of RATE_LIMIT_WINDOW_SECONDS and
 # can be overridden per key in the `urysquare_rate_limits` site config dict.
@@ -1554,6 +1559,9 @@ def add_customer_items(session, items, idempotency_key=None, table_pin=None):
     for raw in items:
         if not isinstance(raw, dict):
             frappe.throw(_("No items provided"), frappe.ValidationError)
+        if CLIENT_PRICE_FIELDS.intersection(raw):
+            _throw("PRICE_FIELD_REJECTED", _("Prices are set by the restaurant; remove {0} from the order line").format(
+                ", ".join(sorted(CLIENT_PRICE_FIELDS.intersection(raw)))))
         item_code = raw.get("item")
         qty = raw.get("qty")
         comment = (raw.get("comment") or "")[:MAX_COMMENT_LEN]
