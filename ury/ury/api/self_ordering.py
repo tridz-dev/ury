@@ -385,6 +385,17 @@ RESOLVE_CHARGE_KEYS = ("account_head", "amount", "description")
 RESOLVE_ORDER_TYPES = ("Take Away", "Delivery")
 
 
+def _resolve_order_types():
+    """Order types a resolve hook may set: those of the registry's TAKEAWAY
+    modes once the catalogue is seeded, else RESOLVE_ORDER_TYPES."""
+    from ury.ury.api import self_ordering_modes as modes
+
+    if not modes.registry_active():
+        return RESOLVE_ORDER_TYPES
+    types = frappe.get_all("URY Service Mode", {"group": "TAKEAWAY"}, pluck="order_type", distinct=True)
+    return tuple(sorted(set(types))) or RESOLVE_ORDER_TYPES
+
+
 def _resolve_hook_fn():
     hooks = frappe.get_hooks(RESOLVE_HOOK)
     return frappe.get_attr(hooks[-1]) if hooks else None
@@ -409,8 +420,9 @@ def _check_resolve_result(result):
     if customer is not None and not (isinstance(customer, str) and customer):
         raise ValueError("customer must be a customer name or None")
     order_type = result.get("order_type")
-    if order_type is not None and order_type not in RESOLVE_ORDER_TYPES:
-        raise ValueError(f"order_type must be one of {RESOLVE_ORDER_TYPES} or None")
+    allowed_order_types = _resolve_order_types()
+    if order_type is not None and order_type not in allowed_order_types:
+        raise ValueError(f"order_type must be one of {allowed_order_types} or None")
     min_total = result.get("min_total")
     if min_total is not None and not _is_number(min_total):
         raise ValueError("min_total must be a number or None")
@@ -691,12 +703,20 @@ def unlock_table_join(table):
 # Ordering session lifecycle
 # ---------------------------------------------------------------------------
 
-def _open_session(profile, source, table, device=None, order_type=None):
+def _open_session(profile, source, table, device=None, order_type=None, service_mode=None):
+    """Open a session. The service mode comes from the registry: the one asked
+    for, or the first enabled mode for the order type at the source's location
+    (TABLE at a table, COUNTER/PICKUP in store, PICKUP/DELIVERY away)."""
+    from ury.ury.api import self_ordering_modes as modes
+
     raw_session_token = frappe.generate_hash(length=SESSION_TOKEN_BYTES_HASH_LEN)
     token_hash = hashlib.sha256(raw_session_token.encode()).hexdigest()
     timeout_minutes = profile.session_idle_timeout_minutes or 30
 
     order_type = order_type or ("Dine In" if table else "Take Away")
+    mode_values = modes.resolve_session_mode(profile, source, service_mode=service_mode, order_type=order_type)
+    if mode_values:
+        order_type = mode_values["order_type"]
     if order_type not in _enabled_order_types(profile):
         _throw("SM_MODE_DISABLED", _("{0} ordering is not enabled").format(_(order_type)))
 
@@ -716,6 +736,7 @@ def _open_session(profile, source, table, device=None, order_type=None):
             "opened_at": now_datetime(),
             "expires_at": add_to_date(now_datetime(), minutes=timeout_minutes),
             "last_activity": now_datetime(),
+            **(mode_values or {}),
         })
         session.insert(ignore_permissions=True)
         # Explicit commit rather than relying on Frappe's implicit
@@ -869,7 +890,8 @@ def _resolve_session(session_token):
 # Bootstrap
 # ---------------------------------------------------------------------------
 
-def _ordering_context_response(raw_session_token, source, profile, table, layout, order_type=None, portal=None):
+def _ordering_context_response(raw_session_token, source, profile, table, layout, order_type=None, portal=None,
+        session=None):
     """Shared response shape for every bootstrap-style entry point
     (get_ordering_context, assign_device_table) — never raw branch/table
     names the client didn't already have a right to see. `portal` is what the
@@ -909,6 +931,10 @@ def _ordering_context_response(raw_session_token, source, profile, table, layout
         # expire the session itself, so the two can't drift.
         "session_idle_timeout_minutes": profile.session_idle_timeout_minutes or 30,
     }
+    if session is not None:
+        from ury.ury.api import self_ordering_modes as modes
+
+        response.update(modes.session_mode_context(session))
     if portal:
         response["portal"] = portal
     return response
@@ -945,7 +971,7 @@ def get_ordering_context(token=None, device_id=None, device_credential=None):
     raw_session_token, session = _open_session(profile, source, table, device_name)
 
     return _ordering_context_response(
-        raw_session_token, source, profile, table, layout, order_type=session.order_type,
+        raw_session_token, source, profile, table, layout, order_type=session.order_type, session=session,
     )
 
 
@@ -990,7 +1016,7 @@ def assign_device_table(device_id, device_credential, staff_pin, table):
     raw_session_token, session = _open_session(profile, source, table, device_name)
 
     return _ordering_context_response(
-        raw_session_token, source, profile, table, layout, order_type=session.order_type,
+        raw_session_token, source, profile, table, layout, order_type=session.order_type, session=session,
     )
 
 
@@ -1045,7 +1071,17 @@ def open_web_session(profile_or_branch, mode):
 
 @rate_limit(key="_web_profile", limit=_web_session_limit, seconds=60)
 def _open_web_session(profile_or_branch, mode):
+    from ury.ury.api import self_ordering_modes as modes
+
+    service_mode = None
+    if mode not in WEB_ORDER_TYPES and modes.registry_active():
+        # A registry code (PICKUP, DELIVERY, ...): unknown, disabled and
+        # unprovable codes are refused below with their SM_* code.
+        service_mode = modes.get_mode(mode).code
+        mode = modes.service_mode_to_order_type(service_mode)["order_type"]
     if mode not in WEB_ORDER_TYPES:
+        if service_mode:
+            _throw("SM_LOCATION_UNPROVEN", _("{0} is not available from here").format(service_mode))
         frappe.throw(_("Invalid order type"), frappe.ValidationError)
 
     profile = _resolve_web_profile(profile_or_branch)
@@ -1053,13 +1089,13 @@ def _open_web_session(profile_or_branch, mode):
         _throw("SM_MODE_DISABLED", _("Delivery ordering is not available"))
 
     resolved = _run_resolve_hook(None, profile, _resolve_payload(), "open")
-    if resolved and resolved["order_type"]:
-        mode = resolved["order_type"]
-    raw_session_token, session = _open_session(profile, "Web", None, order_type=mode)
+    if resolved and resolved["order_type"] and resolved["order_type"] != mode:
+        mode, service_mode = resolved["order_type"], None
+    raw_session_token, session = _open_session(profile, "Web", None, order_type=mode, service_mode=service_mode)
 
     return _ordering_context_response(
-        raw_session_token, "Web", profile, None, "Mobile", order_type=mode,
-        portal=_context_extras(session, profile),
+        raw_session_token, "Web", profile, None, "Mobile", order_type=session.order_type,
+        portal=_context_extras(session, profile), session=session,
     )
 
 
@@ -1575,6 +1611,9 @@ def add_customer_items(session, items, idempotency_key=None, table_pin=None):
         # session's Delivery type is carried the same way.
         if not session.table:
             invoice.order_type = order_type
+        from ury.ury.api import self_ordering_modes as modes
+
+        modes.stamp_invoice(invoice, session)
 
         if not invoice.customer and resolved["customer"]:
             try:
