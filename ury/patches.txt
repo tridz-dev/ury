@@ -60,3 +60,5 @@ ury.patches.v3_54.split_table_transfer_roles
 ury.patches.v3_55.add_web_order_source
 ury.patches.v16_0.seed_service_modes
 ury.patches.v16_0.add_service_mode_fields
+ury.patches.v16_0.init_table_qr_epoch
+ury.patches.v16_0.add_collection_code_field

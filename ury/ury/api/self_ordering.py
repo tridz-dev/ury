@@ -589,6 +589,7 @@ CALL_SITES = {
     "before_add_items": "(session, profile, items): before an order is checked and placed",
     "after_add_items": "(session, profile, invoice): the order was saved and sent to the kitchen",
     "join_approved": "(session, profile, invoice) -> truthy to let a first join through",
+    "order_status": "(session, result) -> dict of extra keys merged into get_order_status",
 }
 
 
@@ -1966,6 +1967,10 @@ def get_order_status(session):
         result["cancelled"] = bool(invoice_fields and invoice_fields.docstatus == 2)
         result["open_requests"] = open_requests
 
+    for extras in run_call_site("order_status", session, result):
+        if extras:
+            # Extras add keys; they never overwrite the core status fields.
+            result.update({k: v for k, v in extras.items() if k not in result})
     return result
 
 

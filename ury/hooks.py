@@ -264,6 +264,10 @@ self_ordering_resolve_order = []
 # "portal" key of open_web_session's response. Without one nothing is added.
 self_ordering_context_extras = []
 
+# get_order_status call site (run_call_site "order_status"): T-SM3 order state
+# (state, lifecycle, order_number, eta_seconds, rounds) from the KOT roll-up.
+ury_self_ordering_order_status = ["ury.ury.api.order_state.order_status_extras"]
+
 # Service mode plug-ins (ury.ury.api.service_mode_plugins). A lifecycle id
 # resolves to a function returning its state-machine table
 # {"transitions": {state: [next, ...]}, "roles": {target: [role, ...]}}.
