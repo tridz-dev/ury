@@ -66,6 +66,15 @@ describe('availability service (self-order)', () => {
     expect(callGetMock).toHaveBeenCalledTimes(1)
   })
 
+  it('sends one probe while parallel lookups wait for it', async () => {
+    callGetMock.mockRejectedValueOnce({ httpStatus: 403 })
+    const results = await Promise.allSettled(
+      ['A', 'B', 'C'].map((item_code) => getItemAvailability({ item_code, branch: 'B', company: 'C' })),
+    )
+    expect(results.every((r) => r.status === 'rejected')).toBe(true)
+    expect(callGetMock).toHaveBeenCalledTimes(1)
+  })
+
   it('maps every documented reason_code to a user-facing message', () => {
     for (const code of Object.keys(AVAILABILITY_REASON_MESSAGES)) {
       expect(getAvailabilityMessage(code)).toBe(AVAILABILITY_REASON_MESSAGES[code])

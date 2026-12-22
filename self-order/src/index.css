@@ -76,3 +76,8 @@
     --ring: 341 75% 38%;
   }
 }
+
+input[type='checkbox'],
+input[type='radio'] {
+  accent-color: hsl(var(--primary));
+}

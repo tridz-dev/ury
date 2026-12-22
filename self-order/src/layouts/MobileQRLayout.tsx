@@ -317,7 +317,7 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
           cart={cart}
           showImage={context?.capabilities.show_item_images ?? false}
           onItemClick={(item) => handleProductClick(item.item)}
-          gridClassName="mx-4 mt-4 grid grid-cols-2 gap-3"
+          gridClassName="mx-4 mt-4 grid grid-cols-2 gap-3 md:grid-cols-3"
           cardClassName="flex flex-col cursor-pointer overflow-hidden rounded-lg border transition active:scale-[0.98]"
           imageClassName="h-24 w-full object-cover"
           branch={context?.branch}

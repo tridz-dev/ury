@@ -121,7 +121,7 @@ function ProductDetail({ session, itemCode, menuItem, menu = [], currency, onAdd
 
       {image && <img src={image} alt={detail.item_name} className="w-full object-cover" />}
 
-      <div className="flex flex-col gap-4 p-6">
+      <div className="mx-auto flex w-full max-w-2xl flex-col gap-4 p-6">
         <div>
           <h1 className="text-xl font-semibold">{detail.item_name}</h1>
           {detail.description && <p className="mt-1 text-muted-foreground">{detail.description}</p>}
@@ -173,7 +173,7 @@ function ProductDetail({ session, itemCode, menuItem, menu = [], currency, onAdd
             className="h-11 w-11 rounded-full border text-lg font-semibold"
             aria-label="Decrease quantity"
           >
-            -
+            −
           </button>
           <div className="w-6 text-center font-medium">{qty}</div>
           <button
