@@ -1,5 +1,6 @@
 import type { CustomerOrder, OrderStatus } from '../../lib/api'
 import { ORDER_STAGES, STAGE_LABELS, type OrderStage } from '../../lib/orderStage'
+import { formatMoney } from '../../lib/cartLine'
 
 interface OrderStatusScreenProps {
   status: OrderStatus | null
@@ -46,6 +47,8 @@ function OrderStatusScreen({
   onSavedAddresses,
 }: OrderStatusScreenProps) {
   const openRequests = status?.open_requests ?? []
+  // Portal (tracked) orders show the currency; table orders keep bare numbers.
+  const money = (n: number) => (tracking ? formatMoney(n, currency) : String(n))
   const currentIndex = tracking?.stage ? ORDER_STAGES.indexOf(tracking.stage) : -1
 
   return (
@@ -119,7 +122,7 @@ function OrderStatusScreen({
                   <span>
                     {line.qty} x {line.item_name}
                   </span>
-                  <span>{line.amount}</span>
+                  <span>{money(line.amount)}</span>
                 </li>
               ))}
             </ul>
@@ -127,20 +130,19 @@ function OrderStatusScreen({
           {!!order.charges_total && (
             <div className="flex justify-between">
               <span className="text-muted-foreground">Delivery fee</span>
-              <span>{order.charges_total}</span>
+              <span>{money(order.charges_total)}</span>
             </div>
           )}
           {!!order.min_total && (
             <div className="flex justify-between text-xs text-muted-foreground" data-testid="status-min">
               <span>Minimum order</span>
-              <span>{order.min_total}</span>
+              <span>{money(order.min_total)}</span>
             </div>
           )}
           <div className="flex justify-between border-t pt-1 font-semibold">
             <span>Total</span>
             <span>
-              {order.grand_total}
-              {tracking && currency ? ` ${currency}` : ''}
+              {money(order.grand_total)}
             </span>
           </div>
         </section>
