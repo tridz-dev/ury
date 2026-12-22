@@ -98,7 +98,9 @@ def reissue(doc):
 @frappe.whitelist(methods=["POST"])
 def change_service_mode(invoice, service_mode, reason=None):
 	"""Move an open order to another service mode (staff only, reason required)."""
-	from ury.ury.api.self_ordering_modes import service_mode_to_order_type, stamp_invoice
+	from ury.ury.api.self_ordering_modes import (
+		check_mode_enabled, invoice_profile, registry_active, service_mode_to_order_type, stamp_invoice,
+	)
 
 	_check_staff()
 	reason = (reason or "").strip()
@@ -115,6 +117,10 @@ def change_service_mode(invoice, service_mode, reason=None):
 	target = check_transition(current, service_mode, doc.get("custom_service_location"))
 	if target == "TABLE" and not doc.get("restaurant_table"):
 		_throw("SM_FIELD_REQUIRED", _("Assign a table first"), field="table")
+	if registry_active():
+		profile = invoice_profile(doc)
+		if profile:
+			check_mode_enabled(profile, target)
 	location = _target_location(target)
 	mapped = service_mode_to_order_type(target, location)
 

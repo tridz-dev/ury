@@ -4,7 +4,7 @@ from contextlib import contextmanager
 from unittest.mock import patch
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from ury.patches.v16_0 import seed_service_modes
 from ury.ury.api import service_mode_plugins as plugins
@@ -30,7 +30,7 @@ def extra_lifecycles(registrations):
 		yield
 
 
-class TestServiceModePlugins(FrappeTestCase):
+class TestServiceModePlugins(IntegrationTestCase):
 	def setUp(self):
 		seed_service_modes.execute()
 		self.restaurant = "SMP Test " + frappe.generate_hash(length=6)

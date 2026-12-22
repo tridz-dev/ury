@@ -10,7 +10,7 @@ import os
 from unittest.mock import MagicMock, patch
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from ury.ury.api.ury_kot_generate import (
     PACK_MARK,
@@ -38,7 +38,7 @@ def _make_kot(items):
     return kot_doc, rows
 
 
-class TestKotLinePack(FrappeTestCase):
+class TestKotLinePack(IntegrationTestCase):
     def test_packed_line_printed(self):
         kot_doc, rows = _make_kot([
             {"item": "MAIN", "item_name": "Main", "qty": 1, "comment": ""},

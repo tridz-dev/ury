@@ -117,7 +117,25 @@ def in_store_choices(profile, source):
 
 
 def _effective(profile, code):
-	return next((s for s in get_effective_modes(profile) if s["code"] == code), None)
+	"""Effective state of one mode, a mode whose plug-in is missing counted as disabled."""
+	from ury.ury.api.service_mode_plugins import effective_state
+
+	state = effective_state(profile, code)
+	return None if state.get("reason") == "SM_MODE_UNKNOWN" and not state.get("enabled") else state
+
+
+def check_session_mode(profile, session):
+	"""Re-check an open session's mode against the registry (it may have been disabled since)."""
+	if session.get("service_mode") and registry_active():
+		check_mode_enabled(profile, session.service_mode)
+
+
+def invoice_profile(doc):
+	"""Self-ordering profile of a POS Invoice: its session's, else its branch's (None when neither)."""
+	name = frappe.db.get_value("URY Ordering Session", {"invoice": doc.name}, "ordering_profile") if doc.get("name") else None
+	if not name and doc.get("branch"):
+		name = frappe.db.get_value("URY Self Ordering Profile", {"branch": doc.branch}, "name")
+	return name
 
 
 def check_mode_enabled(profile, code):
@@ -291,6 +309,7 @@ def set_session_service_mode(session, service_mode, mode_fields=None, timing=Non
 	profile = frappe.get_doc("URY Self Ordering Profile", doc.ordering_profile)
 	if not registry_active():
 		_throw("SM_MODE_UNKNOWN", _("Unknown service mode {0}").format(service_mode))
+	check_session_mode(profile, doc)
 	values = resolve_session_mode(profile, doc.source, service_mode=service_mode, mode_fields=mode_fields,
 		timing=timing, require_fields=True)
 	if doc.table and values["order_type"] != "Dine In":

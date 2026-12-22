@@ -4,14 +4,14 @@
 """Service mode registry (T-SM16): catalogue save rules, seed, effective-state precedence."""
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from ury.patches.v16_0 import seed_service_modes
 from ury.ury.doctype.ury_service_mode.ury_service_mode import get_effective_modes, is_mode_enabled
 from ury.ury.tests.factories import make_branch
 
 
-class TestServiceModeRegistry(FrappeTestCase):
+class TestServiceModeRegistry(IntegrationTestCase):
 	def setUp(self):
 		seed_service_modes.execute()
 		self.restaurant = "SM Test " + frappe.generate_hash(length=6)

@@ -7,7 +7,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from ury.patches.v16_0 import seed_service_modes
 from ury.ury.api import service_mode_registry as registry
@@ -23,7 +23,7 @@ def _mode(response, code):
 	return next(m for g in response["groups"] for m in g["modes"] if m["code"] == code)
 
 
-class TestServiceModeEndpoint(FrappeTestCase):
+class TestServiceModeEndpoint(IntegrationTestCase):
 	def setUp(self):
 		seed_service_modes.execute()
 		self.profile = self._profile()

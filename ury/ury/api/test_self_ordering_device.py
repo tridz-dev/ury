@@ -5,7 +5,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from ury.ury.api import self_ordering_device as dev
 from ury.ury.doctype.ury_lockout import ury_lockout
@@ -20,7 +20,7 @@ def _fake_resolve(device_id, credential):
 	return PROFILE, None, "Kiosk", DEVICE, "Portrait Kiosk"
 
 
-class TestHandoffCode(FrappeTestCase):
+class TestHandoffCode(IntegrationTestCase):
 	def setUp(self):
 		frappe.local.request_ip = "203.0.113.9"
 		ury_lockout.clear(dev.LOCKOUT_SCOPE_HANDOFF, "ip:203.0.113.9")
@@ -56,7 +56,7 @@ class TestHandoffCode(FrappeTestCase):
 
 
 @patch("ury.ury.api.self_ordering._resolve_device", side_effect=_fake_resolve)
-class TestStaffPin(FrappeTestCase):
+class TestStaffPin(IntegrationTestCase):
 	user = "Administrator"
 
 	def setUp(self):
@@ -88,7 +88,7 @@ class TestStaffPin(FrappeTestCase):
 			dev.set_staff_pin("12a")
 
 
-class TestIdleTimeout(FrappeTestCase):
+class TestIdleTimeout(IntegrationTestCase):
 	def test_phone_has_no_device_timeout(self):
 		self.assertIsNone(dev.device_idle_timeout_seconds(None))
 

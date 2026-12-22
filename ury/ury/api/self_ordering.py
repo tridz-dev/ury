@@ -1604,6 +1604,9 @@ def add_customer_items(session, items, idempotency_key=None, table_pin=None):
         _throw("SM_MODE_DISABLED", _("{0} ordering is not enabled").format(_(order_type)))
     if order_type == "Delivery" and not _delivery_available():
         _throw("SM_MODE_DISABLED", _("Delivery ordering is not available"))
+    from ury.ury.api import self_ordering_modes as modes
+
+    modes.check_session_mode(profile, session)
 
     with _elevated():
         _ensure_admin_branch_mapping(profile.branch)

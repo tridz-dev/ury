@@ -71,7 +71,10 @@ class TestCancelCustomerOrder(SelfOrderPlacingFixtures):
 		doc.flags.ignore_mandatory = True
 		doc.flags.ignore_validate = True
 		doc.insert(ignore_permissions=True)
-		frappe.db.sql("update `tabURY KOT` set docstatus = 1 where name = %s", doc.name)
+		# set the status after insert: the pay-before-fire gate (before_insert) holds tickets of
+		# unpaid orders as Awaiting Payment, which the cancel now treats as not yet started
+		frappe.db.sql("update `tabURY KOT` set docstatus = 1, order_status = %s where name = %s",
+			(fields["order_status"], doc.name))
 		frappe.db.commit()
 		return doc.name
 
