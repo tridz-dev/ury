@@ -13,6 +13,7 @@ import {
   getAvailabilityMessage,
   getItemAvailability,
   invalidateAvailabilityCache,
+  resetAvailabilityDenied,
   ItemAvailability,
 } from './availability'
 
@@ -40,6 +41,7 @@ describe('availability service (self-order)', () => {
   beforeEach(() => {
     callGetMock.mockReset()
     invalidateAvailabilityCache()
+    resetAvailabilityDenied()
   })
 
   it('fetches availability and passes the server response through verbatim', async () => {
@@ -55,6 +57,13 @@ describe('availability service (self-order)', () => {
       department: undefined,
     })
     expect(result).toEqual(payload)
+  })
+
+  it('stops calling the server after a 403 (guest on the web portal)', async () => {
+    callGetMock.mockRejectedValueOnce({ httpStatus: 403 })
+    await expect(getItemAvailability({ item_code: 'A', branch: 'B', company: 'C' })).rejects.toBeTruthy()
+    await expect(getItemAvailability({ item_code: 'D', branch: 'B', company: 'C' })).rejects.toBeTruthy()
+    expect(callGetMock).toHaveBeenCalledTimes(1)
   })
 
   it('maps every documented reason_code to a user-facing message', () => {

@@ -18,6 +18,7 @@ import AccountGate from "./shared/AccountGate";
 import MyOrdersScreen from "./shared/MyOrdersScreen";
 import SavedAddressesScreen from "./shared/SavedAddressesScreen";
 import { buildReorder } from "../lib/reorder";
+import { formatMoney } from "../lib/cartLine";
 
 interface LayoutProps {
   initialContext?: OrderingContext;
@@ -233,6 +234,7 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
         <header className="sticky top-0 z-20 flex items-center justify-between border-b bg-background/95 px-4 py-3 backdrop-blur">
           <div className="flex items-center gap-3">
             <UryLogo />
+            <div className="flex flex-col leading-tight">
             <h1 className="text-lg font-semibold">
               {isPickup || context?.order_type === "Take Away"
                 ? "Order for Pickup"
@@ -242,6 +244,10 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
                     ? `Table ${context.table}`
                     : "Order"}
             </h1>
+            {isPortal && context?.branch && (
+              <p className="text-xs text-muted-foreground">{context.branch}</p>
+            )}
+            </div>
           </div>
           {!isPortal && (
             <button
@@ -316,6 +322,7 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
           imageClassName="h-24 w-full object-cover"
           branch={context?.branch}
           company={context?.company}
+          currency={context?.portal?.currency}
         />
 
         {cartCount > 0 && (
@@ -325,7 +332,7 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
               className="w-full rounded-md bg-primary py-3 font-medium text-primary-foreground"
             >
               View Cart ({cartCount} item{cartCount > 1 ? "s" : ""}) •{" "}
-              {cartTotal}
+              {formatMoney(cartTotal, context?.portal?.currency)}
             </button>
           </div>
         )}
@@ -348,6 +355,8 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
         session={context!.session}
         itemCode={detailItemCode}
         menuItem={menuItem}
+        menu={menu}
+        currency={context?.portal?.currency}
         onAddToCart={addToCart}
         onBack={goToMenu}
       />
@@ -362,6 +371,7 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
         cartCount={cartCount}
         cartTotal={cartTotal}
         itemNotesEnabled={context?.capabilities.item_notes_enabled ?? false}
+        currency={context?.portal?.currency}
         onIncrement={addToCart}
         onDecrement={decrementCart}
         onBack={goToMenu}

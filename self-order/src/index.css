@@ -63,3 +63,16 @@
     @apply bg-background text-foreground;
   }
 }
+
+/* Customer-facing ordering pages wear the URY brand crimson (#AA1845, the
+   logo colour) instead of the staff POS blue from the shared theme. */
+@layer base {
+  :root {
+    --primary: 341 75% 38%;
+    --primary-foreground: 0 0% 100%;
+    --primary-500: 341 75% 38%;
+    --primary-600: 341 75% 33%;
+    --primary-700: 341 72% 28%;
+    --ring: 341 75% 38%;
+  }
+}
