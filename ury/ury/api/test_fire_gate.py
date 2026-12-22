@@ -77,3 +77,47 @@ class TestFireGate(UnitTestCase):
 			patch.object(frappe.db, "commit"):
 			self.assertEqual(fg.auto_cancel_unpaid(), ["A"])
 		cancel.assert_called_once_with("A", fg.AUTO_CANCEL_REASON)
+
+
+from frappe.tests import IntegrationTestCase
+
+
+class TestFireGateRegistry(IntegrationTestCase):
+	"""Real registry and a real ordering session: the gate activates with no
+	``service_mode`` field, from the session's order type."""
+
+	def setUp(self):
+		if not frappe.db.count("URY Service Mode"):
+			from ury.patches.v16_0 import seed_service_modes
+
+			seed_service_modes.execute()
+		self.profile = frappe.db.get_value("URY Self Ordering Profile", {}, "name")
+		if not self.profile:
+			self.skipTest("no URY Self Ordering Profile on this site")
+
+	def _session(self, order_type, table=None):
+		doc = frappe.get_doc(
+			doctype="URY Ordering Session", ordering_profile=self.profile, source="Web",
+			order_type=order_type, table=table, status="Active",
+			token_hash=frappe.generate_hash(length=32),
+		)
+		doc.flags.ignore_links = True
+		doc.insert(ignore_permissions=True, ignore_mandatory=True)
+		return doc.name
+
+	def _ticket(self, session):
+		kot = _kot(invoice="FIRE-GATE-UNPAID")
+		with patch.object(fg, "_session_of", return_value=session):
+			mode = fg.invoice_mode(kot.invoice)
+			fg.hold_kot(kot)
+		return mode, kot.order_status
+
+	def test_unpaid_pickup_held_by_registry(self):
+		self.assertEqual(self._ticket(self._session("Take Away")), ("PICKUP", fg.HELD_STATUS))
+
+	def test_unpaid_counter_held_by_registry(self):
+		self.assertEqual(self._ticket(self._session("Dine In")), ("COUNTER", fg.HELD_STATUS))
+
+	def test_table_order_fires(self):
+		table = frappe.db.get_value("URY Table", {}, "name") or "T-FIRE-GATE"
+		self.assertEqual(self._ticket(self._session("Dine In", table)), ("TABLE", None))

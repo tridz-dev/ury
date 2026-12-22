@@ -42,11 +42,33 @@ def _session_of(invoice):
 	return _field("POS Invoice", invoice, "custom_ordering_session")
 
 
+ORDER_TYPE_MODES = {"Take Away": "PICKUP", "Delivery": "DELIVERY"}
+
+
+def mode_from_order_type(order_type, table=None):
+	"""Registry code implied by a POS order type: dine-in with a table is TABLE,
+	dine-in without one is COUNTER, Take Away is PICKUP, Delivery is DELIVERY."""
+	if order_type == "Dine In":
+		return "TABLE" if table else "COUNTER"
+	return ORDER_TYPE_MODES.get(order_type)
+
+
 def invoice_mode(invoice):
-	"""Service mode code of ``invoice`` (invoice field first, then its ordering session)."""
-	return _field("POS Invoice", invoice, "service_mode") or _field(
-		"URY Ordering Session", _session_of(invoice), "service_mode"
+	"""Service mode code of ``invoice``: an explicit ``service_mode`` field (invoice,
+	then ordering session) wins, else it is derived from the session's order type
+	and table, else from the invoice's own order type and table."""
+	session = _session_of(invoice)
+	explicit = _field("POS Invoice", invoice, "service_mode") or _field(
+		"URY Ordering Session", session, "service_mode"
 	)
+	if explicit:
+		return explicit
+	if session:
+		row = frappe.db.get_value("URY Ordering Session", session, ["order_type", "table"], as_dict=True)
+		if row and row.order_type:
+			return mode_from_order_type(row.order_type, row.table)
+	order_type = _field("POS Invoice", invoice, "order_type")
+	return mode_from_order_type(order_type, _field("POS Invoice", invoice, "restaurant_table"))
 
 
 def fire_before_paid(invoice):
