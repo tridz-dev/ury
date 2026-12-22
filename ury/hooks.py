@@ -357,6 +357,8 @@ doc_events = {
         "on_submit": [
             "ury.ury.hooks.ury_pos_closing_entry.submit_stock_correction",
             "ury.ury.hooks.ury_pos_closing_entry.update_branch_avg_times",
+            # T-SM6: waiting COUNTER/PICKUP orders become no_show at shift end.
+            "ury.ury.api.collect_order.mark_no_shows_on_closing",
         ],
         "on_cancel": [
             "ury.ury.hooks.ury_pos_closing_entry.update_branch_avg_times",

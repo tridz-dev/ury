@@ -77,3 +77,15 @@ class TestCollectOrder(unittest.TestCase):
 			result = mod.mark_no_shows("Main POS", "2026-12-22")
 		self.assertEqual(result["no_show"], ["A", "C"])
 		self.assertEqual([c.args[1] for c in setter.call_args_list], ["no_show", "no_show"])
+
+
+class TestNoShowHook(unittest.TestCase):
+	def test_registered_on_pos_closing_submit(self):
+		import ury.hooks as hooks
+
+		self.assertIn(f"{MODULE}.mark_no_shows_on_closing", hooks.doc_events["POS Closing Entry"]["on_submit"])
+
+	def test_closing_marks_no_shows(self):
+		with patch(f"{MODULE}.mark_no_shows") as mark:
+			mod.mark_no_shows_on_closing(frappe._dict(pos_profile="P1", posting_date="2026-12-22"))
+		mark.assert_called_once_with("P1", "2026-12-22")

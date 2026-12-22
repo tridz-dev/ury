@@ -15,6 +15,8 @@ Three lifecycles (ORDERING_SERVICE_MODES.md section 4):
 ``order_number``, ``eta_seconds`` and ``rounds`` to merge into the response.
 """
 
+import json
+
 import frappe
 from frappe.utils import get_datetime, now_datetime
 
@@ -167,10 +169,24 @@ def _field(doctype, name, fieldname):
 	return frappe.db.get_value(doctype, name, fieldname)
 
 
+def _mode_fields_state(invoice):
+	"""Fallback when the site has no ``fulfilment_state`` field: collect_order
+	writes the state into the ``custom_mode_fields`` JSON instead."""
+	raw = _field("POS Invoice", invoice, "custom_mode_fields")
+	if isinstance(raw, str):
+		try:
+			raw = json.loads(raw) if raw else None
+		except ValueError:
+			raw = None
+	return raw.get("fulfilment_state") if isinstance(raw, dict) else None
+
+
 def _session_lifecycle(session):
 	mode = getattr(session, "service_mode", None)
 	if not mode and session.invoice:
-		mode = _field("POS Invoice", session.invoice, "service_mode")
+		mode = _field("POS Invoice", session.invoice, "service_mode") or _field(
+			"POS Invoice", session.invoice, "custom_service_mode"
+		)
 	return lifecycle_for(mode, getattr(session, "order_type", None))
 
 
@@ -179,7 +195,7 @@ def order_state(invoice, lifecycle):
 	inv = frappe.db.get_value("POS Invoice", invoice, ["docstatus"], as_dict=True) or frappe._dict(docstatus=0)
 	rounds = _kot_rounds(invoice)
 	item_states = [s for r in rounds for s in r["item_states"]]
-	fulfilment = _field("POS Invoice", invoice, "fulfilment_state")
+	fulfilment = _field("POS Invoice", invoice, "fulfilment_state") or _mode_fields_state(invoice)
 	state = derive_state(lifecycle, inv.docstatus, item_states, fulfilment)
 	order_number = _field("POS Invoice", invoice, "custom_ury_order_number") or next(
 		(r["order_no"] for r in rounds if r["order_no"]), None

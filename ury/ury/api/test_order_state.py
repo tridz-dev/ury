@@ -73,3 +73,20 @@ class TestOrderState(UnitTestCase):
 
 		empty = sm.order_status_extras(frappe._dict(invoice=None, service_mode="COUNTER"))
 		self.assertEqual((empty["state"], empty["lifecycle"], empty["rounds"]), (None, COLLECT, []))
+
+	def test_fulfilment_falls_back_to_mode_fields(self):
+		"""No fulfilment_state column: collect_order's state in custom_mode_fields wins (SM06)."""
+		fields = {
+			"fulfilment_state": None,
+			"custom_mode_fields": '{"collection_code": "0427", "fulfilment_state": "collected"}',
+			"custom_service_mode": "COUNTER",
+			"service_mode": None,
+			"custom_ury_order_number": "C-7",
+		}
+		rounds = [{"round": 1, "kot": "K1", "order_no": "C-7", "placed_at": None, "item_states": ["READY"], "state": "ready"}]
+		with patch.object(sm, "_kot_rounds", return_value=rounds), \
+			patch.object(sm, "_field", side_effect=lambda dt, name, f: fields.get(f)), \
+			patch.object(frappe.db, "get_value", return_value=frappe._dict(docstatus=0)):
+			self.assertEqual(sm.order_state("INV-1", COLLECT)["state"], "collected")
+			out = sm.order_status_extras(frappe._dict(invoice="INV-1", service_mode=None))
+		self.assertEqual((out["lifecycle"], out["state"]), (COLLECT, "collected"))
