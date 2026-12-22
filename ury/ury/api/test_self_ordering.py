@@ -137,6 +137,11 @@ class TestAddCustomerItemsAppendOnly(unittest.TestCase):
         occupancy = patch(f"{MOD}.publish_table_occupancy_update")
         occupancy.start()
         self.addCleanup(occupancy.stop)
+        # Service-mode stamping reads POS Invoice meta through the mocked db;
+        # the mocked session carries no real mode, so it is not under test here.
+        stamp = patch("ury.ury.api.self_ordering_modes.stamp_invoice")
+        stamp.start()
+        self.addCleanup(stamp.stop)
 
     def _session_doc(self, table="Table 7", invoice=None, source="QR Table"):
         session = MagicMock()
@@ -1242,6 +1247,7 @@ class TestAssignDeviceTable(unittest.TestCase):
         profile.get.return_value = []  # no Order Types rows: the defaults
         return profile
 
+    @patch("ury.ury.api.self_ordering_modes.session_mode_context", new=MagicMock(return_value={}))
     @patch(f"{MOD}._open_session")
     @patch(f"{MOD}.frappe.db.exists")
     @patch(f"{MOD}.frappe.db.get_value")
@@ -1362,6 +1368,7 @@ class TestQRPickup(unittest.TestCase):
         self.assertIsNone(table)
         self.assertEqual(source, "QR Pickup")
 
+    @patch("ury.ury.api.self_ordering_modes.stamp_invoice", new=MagicMock(return_value={}))
     @patch(f"{MOD}.kot_execute")
     @patch(f"{MOD}.price_items_for_invoice")
     @patch(f"{MOD}._resolve_or_create_pos_invoice")
