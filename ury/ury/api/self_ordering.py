@@ -379,9 +379,12 @@ def _session_menu(session, branch):
 RESOLVE_HOOK = "self_ordering_resolve_order"
 # form_dict entries that are not the customer's own input to the hook.
 RESOLVE_PAYLOAD_EXCLUDED = ("cmd", "session", "items", "idempotency_key")
-RESOLVE_RESULT_KEYS = ("customer", "order_type", "charges", "min_total", "contact")
+RESOLVE_RESULT_KEYS = ("customer", "order_type", "charges", "min_total", "contact", "discounts")
 RESOLVE_CONTACT_KEYS = ("name", "mobile")
 RESOLVE_CHARGE_KEYS = ("account_head", "amount", "description")
+# A loyalty reward reserved for this order: the glue binds the reservation to
+# the invoice and recomputes the amount on submit; the hook's figure is a preview.
+RESOLVE_DISCOUNT_KEYS = ("reservation_id", "label", "amount")
 RESOLVE_ORDER_TYPES = ("Take Away", "Delivery")
 
 
@@ -448,12 +451,25 @@ def _check_resolve_result(result):
             raise ValueError("charge description must be a string")
         charges.append({**charge, "amount": float(charge["amount"])})
 
+    discounts = []
+    for discount in result.get("discounts") or []:
+        if not isinstance(discount, dict) or set(discount) != set(RESOLVE_DISCOUNT_KEYS):
+            raise ValueError(f"each discount needs exactly the keys {RESOLVE_DISCOUNT_KEYS}")
+        if not (isinstance(discount["reservation_id"], str) and discount["reservation_id"]):
+            raise ValueError("discount reservation_id must be a reservation id")
+        if not isinstance(discount["label"], str):
+            raise ValueError("discount label must be a string")
+        if not _is_number(discount["amount"]) or discount["amount"] < 0:
+            raise ValueError("discount amount must be a number not below zero")
+        discounts.append({**discount, "label": discount["label"].strip()[:140], "amount": float(discount["amount"])})
+
     return {
         "customer": customer,
         "order_type": order_type,
         "charges": charges,
         "min_total": float(min_total) if min_total is not None else None,
         "contact": contact,
+        "discounts": discounts,
     }
 
 
@@ -487,7 +503,9 @@ def _run_resolve_hook(session, profile, payload, stage):
     keys customer, order_type (Take Away or Delivery), charges (a list of
     {account_head, amount, description}), min_total and contact ({name,
     mobile}: the contact details the customer typed, kept on the invoice's
-    contact fields only, never on a Customer); any other key is an
+    contact fields only, never on a Customer) and discounts (a list of
+    {reservation_id, label, amount}: loyalty rewards reserved for the
+    order); any other key is an
     error. A ValidationError or PermissionError it raises reaches the customer
     as it is; any other failure is logged and the customer only sees that
     ordering is unavailable. Returns the checked result, or None."""
