@@ -546,6 +546,148 @@ def _apply_charges(invoice, charges):
 
 
 # ---------------------------------------------------------------------------
+# Call-site hooks
+# ---------------------------------------------------------------------------
+
+# Extension points so table, remote and device features live in their own
+# modules (self_ordering_{table,remote,device}.py) instead of this file. A
+# module registers a function under the hook `ury_self_ordering_<call site>`
+# in hooks.py; every registered function runs, in order, with the arguments
+# listed. A hook refuses by raising (use `_throw` for a contract code).
+CALL_SITES = {
+    "after_open_session": "(session, profile): a session was just opened",
+    "before_add_items": "(session, profile, items): before an order is checked and placed",
+    "after_add_items": "(session, profile, invoice): the order was saved and sent to the kitchen",
+    "join_approved": "(session, profile, invoice) -> truthy to let a first join through",
+}
+
+
+def run_call_site(name, *args):
+    """Run every `ury_self_ordering_<name>` hook and return their results."""
+    if name not in CALL_SITES:
+        raise ValueError(f"unknown call site {name}")
+    return [frappe.get_attr(fn)(*args) for fn in frappe.get_hooks(f"ury_self_ordering_{name}")]
+
+
+# ---------------------------------------------------------------------------
+# First join onto a running table order
+# ---------------------------------------------------------------------------
+
+# When `allow_add_to_running_table` is on, a guest whose session is not yet
+# on the table's open order must prove they sit at the table before adding
+# to it: the 4-digit table PIN that guests already on the order see, or a
+# staff approval. Policy comes from site config `urysquare_table_join_policy`:
+# "PIN" (default: table PIN or staff), "Staff Approval" (staff only) or
+# "Open" (no check, the behaviour before the guard).
+JOIN_POLICIES = {"PIN": ["table_pin", "staff"], "Staff Approval": ["staff"], "Open": []}
+DEFAULT_JOIN_POLICY = "PIN"
+LOCKOUT_SCOPE_TABLE_PIN = "Table PIN"
+JOIN_REQUEST_TTL_SECONDS = 15 * 60
+
+
+def _join_methods():
+    policy = frappe.conf.get("urysquare_table_join_policy") or DEFAULT_JOIN_POLICY
+    return JOIN_POLICIES.get(policy, JOIN_POLICIES[DEFAULT_JOIN_POLICY])
+
+
+def _running_table_invoice(table):
+    """Name of the table's open (draft, unprinted) POS Invoice, or None."""
+    with _elevated():
+        rows = frappe.get_all(
+            "POS Invoice",
+            filters={"docstatus": 0, "invoice_printed": 0},
+            or_filters={
+                "restaurant_table": table,
+                "custom_merged_tables": ["like", f"%{table}%"],
+            },
+            pluck="name",
+            limit=1,
+        )
+    return rows[0] if rows else None
+
+
+def table_join_pin(profile_name, invoice_name):
+    """The join PIN of a running order: derived from the profile's signing
+    secret and the invoice, so nothing is stored and it ends with the order."""
+    digest = hmac.new(_get_profile_secret(profile_name).encode(), f"join:{invoice_name}".encode(), hashlib.sha256)
+    return f"{int(digest.hexdigest(), 16) % 10000:04d}"
+
+
+def _join_request_key(session_name):
+    return f"ury_join_request:{session_name}"
+
+
+def _check_table_join(session, profile, invoice_name, table_pin):
+    """Refuse a first join onto `invoice_name` unless the guest gives the
+    table PIN or staff approved this session. Wrong PINs count against the
+    table (URY Lockout), not the caller's IP."""
+    from ury.ury.doctype.ury_lockout import ury_lockout
+
+    methods = _join_methods()
+    if not methods:
+        return
+    if frappe.cache.get_value(_join_request_key(session.name)) == "approved":
+        return
+    if any(run_call_site("join_approved", session, profile, invoice_name)):
+        return
+
+    if table_pin and "table_pin" in methods:
+        with _elevated():
+            until = ury_lockout.locked_until(LOCKOUT_SCOPE_TABLE_PIN, session.table)
+        if until:
+            frappe.local.response["retry_after"] = cint(time_diff_in_seconds(until, now_datetime()))
+            _throw("LOCKED_OUT", _("Too many wrong codes. Please ask staff for help."))
+        if hmac.compare_digest(str(table_pin), table_join_pin(profile.name, invoice_name)):
+            return
+        with _elevated():
+            ury_lockout.register_failure(LOCKOUT_SCOPE_TABLE_PIN, session.table)
+        # The refusal rolls the request back; keep the failure count.
+        frappe.db.commit()
+        _throw("TABLE_PIN_INVALID", _("That table code is not right"), frappe.PermissionError)
+
+    if "staff" in methods and frappe.cache.get_value(_join_request_key(session.name)) != "denied":
+        frappe.cache.set_value(_join_request_key(session.name), "pending", expires_in_sec=JOIN_REQUEST_TTL_SECONDS)
+    frappe.local.response["error_details"] = {"methods": methods, "join_request": session.name}
+    _throw("JOIN_APPROVAL_REQUIRED", _("Enter the table code shown to your table, or ask staff to let you join."))
+
+
+@frappe.whitelist(allow_guest=True)
+def get_join_status(session):
+    """Guest poll of a pending join: pending, approved, denied or expired."""
+    session = _resolve_session(session)
+    return {"join_request": session.name, "status": frappe.cache.get_value(_join_request_key(session.name)) or "expired"}
+
+
+@frappe.whitelist(methods=["POST"])
+def approve_join(join_request, approve=1):
+    """Staff-only: grant or deny a pending first join (the guest's session)."""
+    table = frappe.db.get_value("URY Ordering Session", join_request, "table")
+    if not table:
+        _throw("NOT_FOUND", _("Join request not found"), frappe.DoesNotExistError)
+    if not frappe.has_permission("URY Table", "write", table):
+        _throw("FORBIDDEN", _("Not permitted"), frappe.PermissionError)
+    key = _join_request_key(join_request)
+    if frappe.cache.get_value(key) not in ("pending", "approved", "denied"):
+        _throw("NOT_FOUND", _("Join request expired"), frappe.DoesNotExistError)
+    status = "approved" if cint(approve) else "denied"
+    frappe.cache.set_value(key, status, expires_in_sec=JOIN_REQUEST_TTL_SECONDS)
+    if status == "approved":
+        from ury.ury.doctype.ury_lockout import ury_lockout
+        ury_lockout.clear(LOCKOUT_SCOPE_TABLE_PIN, table)
+    return {"join_request": join_request, "status": status}
+
+
+@frappe.whitelist(methods=["POST"])
+def unlock_table_join(table):
+    """Staff-only: lift a table PIN lockout."""
+    if not frappe.has_permission("URY Table", "write", table):
+        _throw("FORBIDDEN", _("Not permitted"), frappe.PermissionError)
+    from ury.ury.doctype.ury_lockout import ury_lockout
+    ury_lockout.clear(LOCKOUT_SCOPE_TABLE_PIN, table)
+    return {"table": table, "unlocked": True}
+
+
+# ---------------------------------------------------------------------------
 # Ordering session lifecycle
 # ---------------------------------------------------------------------------
 
@@ -591,6 +733,7 @@ def _open_session(profile, source, table, device=None, order_type=None):
         # before the response is, not just eventually consistent.
         frappe.db.commit()
 
+    run_call_site("after_open_session", session, profile)
     return raw_session_token, session
 
 
@@ -1126,7 +1269,12 @@ def get_customer_order(session):
     with _elevated():
         invoice = frappe.get_doc("POS Invoice", session.invoice)
 
-    return _sanitize_invoice_for_customer(invoice)
+    order = _sanitize_invoice_for_customer(invoice)
+    if session.table and invoice.docstatus == 0 and not invoice.invoice_printed:
+        # Guests already on the order share the code that lets the next
+        # guest at the table join it.
+        order["join_pin"] = table_join_pin(session.ordering_profile, invoice.name)
+    return order
 
 
 def _order_failed(title, message):
@@ -1252,7 +1400,7 @@ def _idempotency_fingerprint(key, items):
 @frappe.whitelist(allow_guest=True)
 @_key_on_session_hash
 @rate_limit(key="_session_hash", limit=_order_limit, seconds=60)
-def add_customer_items(session, items, idempotency_key=None):
+def add_customer_items(session, items, idempotency_key=None, table_pin=None):
     """Append-only customer order mutation. `items` is a list of
     {"item": <item_code>, "qty": <number>, "comment": <optional str>} —
     same shape sync_order()/price_items_for_invoice() already expect. A row may
@@ -1326,22 +1474,15 @@ def add_customer_items(session, items, idempotency_key=None):
     # session. Without this check, allow_add_to_running_table=False could
     # be silently bypassed by a customer's first request attaching to (and
     # mutating pos_profile/order_source on) an order they didn't start.
-    if session.table and not session.invoice and not profile.allow_add_to_running_table:
-        with _elevated():
-            existing_invoice = frappe.get_all(
-                "POS Invoice",
-                filters={"docstatus": 0, "invoice_printed": 0},
-                or_filters={
-                    "restaurant_table": session.table,
-                    "custom_merged_tables": ["like", f"%{session.table}%"],
-                },
-                limit=1,
-            )
-        if existing_invoice:
+    if session.table and not session.invoice:
+        existing_invoice = _running_table_invoice(session.table)
+        if existing_invoice and not profile.allow_add_to_running_table:
             frappe.throw(
                 _("This table already has an order in progress. Please ask staff for assistance."),
                 frappe.ValidationError,
             )
+        if existing_invoice:
+            _check_table_join(session, profile, existing_invoice, table_pin)
 
     # The items are checked before the resolve hook runs: a hook may create
     # records (a Customer), which an empty or invalid order must not leave behind.
@@ -1349,6 +1490,8 @@ def add_customer_items(session, items, idempotency_key=None):
         frappe.throw(_("No items provided"), frappe.ValidationError)
     if len(items) > MAX_ITEMS_PER_REQUEST:
         frappe.throw(_("Too many items in a single request"), frappe.ValidationError)
+
+    run_call_site("before_add_items", session, profile, items)
 
     menu_names = {m.get("item") for m in _session_menu(session, profile.branch)["items"]}
 
@@ -1588,6 +1731,7 @@ def add_customer_items(session, items, idempotency_key=None):
             # request -- including the invoice.save() above -- rolls back.
             _order_failed("KOT Error", _("We could not send your order to the kitchen. Please try again or ask our team for help."))
 
+    run_call_site("after_add_items", session, profile, invoice)
     return _sanitize_invoice_for_customer(invoice, min_total=resolved["min_total"], with_charges=True)
 
 

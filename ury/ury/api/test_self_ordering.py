@@ -1589,3 +1589,115 @@ class TestTableQRHardening(unittest.TestCase):
             if "frappe.throw(" in line:
                 for message in listed:
                     self.assertNotIn(message, line)
+
+
+_real_get_doc = frappe.get_doc
+
+
+class TestTableJoinGuard(unittest.TestCase):
+    """First join onto a running table order needs the table PIN or a staff
+    approval when allow_add_to_running_table is on; wrong PINs lock the
+    table through URY Lockout."""
+
+    TABLE = "Join Guard Test Table"
+
+    @classmethod
+    def setUpClass(cls):
+        frappe.reload_doc("ury", "doctype", "ury_lockout")
+
+    def setUp(self):
+        for target, kwargs in (
+            (f"{MOD}._get_profile_secret", {"return_value": "join-secret"}),
+            (f"{MOD}._running_table_invoice", {"return_value": "POS-INV-RUNNING"}),
+            (f"{MOD}._lock_session", {}),
+        ):
+            patcher = patch(target, **kwargs)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        hooks = site_hooks_off()
+        hooks.start()
+        self.addCleanup(hooks.stop)
+        self.addCleanup(self._clear)
+        self._clear()
+
+    def _clear(self):
+        from ury.ury.doctype.ury_lockout import ury_lockout
+        ury_lockout.clear("Table PIN", self.TABLE)
+        frappe.cache.delete_value("ury_join_request:JOIN-SESSION-1")
+        frappe.db.commit()
+
+    def _session(self):
+        session = MagicMock()
+        session.table = self.TABLE
+        session.invoice = None
+        session.name = "JOIN-SESSION-1"
+        session.ordering_profile = "Profile A"
+        session.order_type = None
+        return session
+
+    def _profile(self):
+        profile = MagicMock()
+        profile.name = "Profile A"
+        profile.enabled = 1
+        profile.allow_add_to_running_table = 1
+        profile.get.return_value = []
+        return profile
+
+    def _get_doc(self, *args, **kwargs):
+        if args and args[0] == "URY Self Ordering Profile":
+            return self._profile()
+        return _real_get_doc(*args, **kwargs)
+
+    def _add(self, table_pin=None):
+        with patch(f"{MOD}._resolve_session", return_value=self._session()), \
+             patch(f"{MOD}.frappe.get_doc", side_effect=self._get_doc), \
+             patch(f"{MOD}.run_call_site", return_value=[]) as call_site:
+            # Past the guard the order is refused for the missing menu.
+            call_site.side_effect = lambda name, *a: (_ for _ in ()).throw(RuntimeError("past guard")) if name == "before_add_items" else []
+            add_customer_items("session-token", [{"item": "Biryani", "qty": 1}], table_pin=table_pin)
+
+    def _pin(self):
+        from ury.ury.api.self_ordering import table_join_pin
+        return table_join_pin("Profile A", "POS-INV-RUNNING")
+
+    def test_join_without_pin_refused(self):
+        with self.assertRaises(frappe.ValidationError) as ctx:
+            self._add()
+        self.assertEqual(ctx.exception.code, "JOIN_APPROVAL_REQUIRED")
+        self.assertEqual(frappe.cache.get_value("ury_join_request:JOIN-SESSION-1"), "pending")
+
+    def test_join_with_table_pin_passes(self):
+        with self.assertRaisesRegex(RuntimeError, "past guard"):
+            self._add(table_pin=self._pin())
+
+    def test_wrong_pins_lock_the_table(self):
+        wrong = "0000" if self._pin() != "0000" else "1111"
+        for _attempt in range(5):
+            with self.assertRaises(frappe.PermissionError) as ctx:
+                self._add(table_pin=wrong)
+            self.assertEqual(ctx.exception.code, "TABLE_PIN_INVALID")
+        with self.assertRaises(frappe.ValidationError) as ctx:
+            self._add(table_pin=self._pin())
+        self.assertEqual(ctx.exception.code, "LOCKED_OUT")
+
+    def test_staff_approval_lets_join(self):
+        frappe.cache.set_value("ury_join_request:JOIN-SESSION-1", "approved", expires_in_sec=60)
+        with self.assertRaisesRegex(RuntimeError, "past guard"):
+            self._add()
+
+    def test_open_policy_keeps_current_behaviour(self):
+        with patch.dict(frappe.conf, {"urysquare_table_join_policy": "Open"}), \
+             self.assertRaisesRegex(RuntimeError, "past guard"):
+            self._add()
+
+    def test_join_pin_changes_per_order(self):
+        from ury.ury.api.self_ordering import table_join_pin
+        self.assertRegex(self._pin(), r"^\d{4}$")
+        self.assertNotEqual(
+            {table_join_pin("Profile A", f"POS-INV-{n}") for n in range(20)}, {self._pin()},
+        )
+
+    def test_unknown_call_site_refused(self):
+        from ury.ury.api.self_ordering import run_call_site
+        with self.assertRaises(ValueError):
+            run_call_site("no_such_site")
