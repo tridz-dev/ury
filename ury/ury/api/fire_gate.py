@@ -1,0 +1,180 @@
+# Copyright (c) 2026, Tridz Technologies Pvt. Ltd. and contributors
+# For license information, please see license.txt
+
+"""Pay-before-fire gate (T-SM15).
+
+A service mode with ``fire_before_paid = false`` (COUNTER, PICKUP by default) sends
+nothing to the kitchen until the order is paid or staff "mark paid":
+
+- ``hold_kot`` (URY KOT before_insert) marks a new ticket of an unpaid gated order
+  ``order_status = "Awaiting Payment"``;
+- ``FireGateKOT.on_submit`` skips printing and the kitchen display for a held ticket;
+- ``release`` (invoice submitted, payment, or ``mark_paid``) sets held tickets to
+  ``Ready For Prepare`` and prints/displays them;
+- ``auto_cancel_unpaid`` (every minute) cancels orders still held and unpaid
+  after ``UNPAID_CANCEL_MINUTES``.
+
+"Paid" = POS Invoice submitted, a paid Payment Request, or a staff mark-paid
+marker comment on the invoice.
+"""
+
+import frappe
+from frappe import _
+from frappe.utils import add_to_date, now_datetime
+
+from ury.ury.doctype.ury_kot.ury_kot import URYKOT
+
+HELD_STATUS = "Awaiting Payment"
+RELEASED_STATUS = "Ready For Prepare"
+FIRING_TYPES = ("New Order", "Order Modified")
+UNPAID_CANCEL_MINUTES = 15
+MARK_PAID_MARKER = "fire_gate:marked_paid"
+AUTO_CANCEL_REASON = "Unpaid order auto-cancelled"
+
+
+def _field(doctype, name, fieldname):
+	if not name or not frappe.get_meta(doctype).has_field(fieldname):
+		return None
+	return frappe.db.get_value(doctype, name, fieldname)
+
+
+def _session_of(invoice):
+	return _field("POS Invoice", invoice, "custom_ordering_session")
+
+
+ORDER_TYPE_MODES = {"Take Away": "PICKUP", "Delivery": "DELIVERY"}
+
+
+def mode_from_order_type(order_type, table=None):
+	"""Registry code implied by a POS order type: dine-in with a table is TABLE,
+	dine-in without one is COUNTER, Take Away is PICKUP, Delivery is DELIVERY."""
+	if order_type == "Dine In":
+		return "TABLE" if table else "COUNTER"
+	return ORDER_TYPE_MODES.get(order_type)
+
+
+def invoice_mode(invoice):
+	"""Service mode code of ``invoice``: an explicit ``service_mode`` field (invoice,
+	then ordering session) wins, else it is derived from the session's order type
+	and table, else from the invoice's own order type and table."""
+	session = _session_of(invoice)
+	explicit = _field("POS Invoice", invoice, "service_mode") or _field(
+		"URY Ordering Session", session, "service_mode"
+	)
+	if explicit:
+		return explicit
+	if session:
+		row = frappe.db.get_value("URY Ordering Session", session, ["order_type", "table"], as_dict=True)
+		if row and row.order_type:
+			return mode_from_order_type(row.order_type, row.table)
+	order_type = _field("POS Invoice", invoice, "order_type")
+	return mode_from_order_type(order_type, _field("POS Invoice", invoice, "restaurant_table"))
+
+
+def fire_before_paid(invoice):
+	"""Effective ``fire_before_paid`` of the invoice's mode; True (no gate) when unknown."""
+	mode = invoice_mode(invoice)
+	profile = _field("URY Ordering Session", _session_of(invoice), "ordering_profile")
+	if not mode or not profile:
+		return True
+	from ury.ury.doctype.ury_service_mode.ury_service_mode import get_effective_modes
+
+	state = next((s for s in get_effective_modes(profile) if s["code"] == mode), None)
+	return True if state is None else bool(state["fire_before_paid"])
+
+
+def is_paid(invoice):
+	if frappe.db.get_value("POS Invoice", invoice, "docstatus") == 1:
+		return True
+	if frappe.db.exists("Payment Request", {"reference_doctype": "POS Invoice", "reference_name": invoice, "status": "Paid"}):
+		return True
+	return bool(frappe.db.exists(
+		"Comment",
+		{"reference_doctype": "POS Invoice", "reference_name": invoice, "comment_type": "Info", "content": MARK_PAID_MARKER},
+	))
+
+
+def should_hold(invoice):
+	return bool(invoice) and not fire_before_paid(invoice) and not is_paid(invoice)
+
+
+def hold_kot(doc, method=None):
+	"""URY KOT before_insert: hold a new ticket of an unpaid gated order."""
+	if doc.type in FIRING_TYPES and should_hold(doc.invoice):
+		doc.order_status = HELD_STATUS
+
+
+def is_held(kot):
+	return kot.order_status == HELD_STATUS
+
+
+class FireGateKOT(URYKOT):
+	def on_submit(self):
+		if is_held(self):
+			return
+		super().on_submit()
+
+
+def held_kots(invoice):
+	return frappe.get_all(
+		"URY KOT", filters={"invoice": invoice, "docstatus": 1, "order_status": HELD_STATUS}, pluck="name"
+	)
+
+
+def release(invoice):
+	"""Fire every held ticket of ``invoice``; returns their names."""
+	from ury.ury.printing.kot_print_jobs import queue_kot_print
+
+	names = held_kots(invoice)
+	for name in names:
+		frappe.db.set_value("URY KOT", name, "order_status", RELEASED_STATUS)
+		queue_kot_print(name)
+		frappe.get_doc("URY KOT", name).kotDisplayRealtime()
+	return names
+
+
+def on_invoice_submit(doc, method=None):
+	release(doc.name)
+
+
+@frappe.whitelist()
+def mark_paid(invoice):
+	"""Staff "mark paid" (cash at the counter): record it and fire held tickets."""
+	doc = frappe.get_doc("POS Invoice", invoice)
+	if not frappe.has_permission("POS Invoice", "write", doc=doc):
+		frappe.throw(_("Not permitted to mark this order paid"), frappe.PermissionError)
+	if doc.docstatus == 2:
+		frappe.throw(_("This order is cancelled"), frappe.ValidationError)
+	if not is_paid(invoice):
+		doc.add_comment("Info", MARK_PAID_MARKER)
+	return {"invoice": invoice, "paid": True, "fired": release(invoice)}
+
+
+def stale_unpaid_invoices(cutoff=None):
+	cutoff = cutoff or add_to_date(now_datetime(), minutes=-UNPAID_CANCEL_MINUTES)
+	invoices = frappe.get_all(
+		"URY KOT",
+		filters={"docstatus": 1, "order_status": HELD_STATUS, "creation": ("<", cutoff)},
+		pluck="invoice",
+		distinct=True,
+	)
+	return [
+		inv for inv in invoices
+		if frappe.db.get_value("POS Invoice", inv, "docstatus") == 0 and not is_paid(inv)
+	]
+
+
+def auto_cancel_unpaid():
+	"""Scheduler: cancel orders held unpaid longer than UNPAID_CANCEL_MINUTES."""
+	from ury.ury.doctype.ury_order.ury_order import cancel_order
+
+	cancelled = []
+	for invoice in stale_unpaid_invoices():
+		try:
+			cancel_order(invoice, AUTO_CANCEL_REASON)
+			frappe.db.commit()
+			cancelled.append(invoice)
+		except Exception:
+			frappe.db.rollback()
+			frappe.log_error(title="Fire gate auto-cancel failed", message=frappe.get_traceback())
+	return cancelled
