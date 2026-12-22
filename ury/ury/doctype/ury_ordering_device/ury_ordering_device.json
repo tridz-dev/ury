@@ -20,6 +20,7 @@
   "column_break_device_config",
   "table_mode",
   "fixed_table",
+  "idle_timeout_seconds",
   "auth_status_section",
   "enabled",
   "credential_hash",
@@ -103,6 +104,13 @@
    "options": "URY Table"
   },
   {
+   "description": "Seconds without a touch before the device resets for the next guest. 0 = default (90 for a Kiosk, else the profile timeout).",
+   "fieldname": "idle_timeout_seconds",
+   "fieldtype": "Int",
+   "label": "Idle Timeout (seconds)",
+   "non_negative": 1
+  },
+  {
    "fieldname": "auth_status_section",
    "fieldtype": "Section Break",
    "label": "Auth & Status"
@@ -133,7 +141,7 @@
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-08-19 00:00:00.000000",
+ "modified": "2026-12-22 00:00:00.000000",
  "modified_by": "Administrator",
  "module": "URY",
  "name": "URY Ordering Device",
