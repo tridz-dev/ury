@@ -1,25 +1,26 @@
-import { useEffect, useMemo, useState } from 'react'
-import { useOtpVerification } from '../hooks/useOtpVerification'
-import { useIdleReset } from '../hooks/useIdleReset'
-import { useOrderTracking } from '../hooks/useOrderTracking'
-import { useOrderingSession } from '../hooks/useOrderingSession'
-import type { OrderingContext } from '../lib/api'
-import CategoryTabs from './shared/CategoryTabs'
-import SearchBar from './shared/SearchBar'
-import MenuGrid from './shared/MenuGrid'
-import ProductDetail from './shared/ProductDetail'
-import CartPage from './shared/CartPage'
-import CheckoutScreen from './shared/CheckoutScreen'
-import OrderStatusScreen from './shared/OrderStatusScreen'
-import ModeSelector from './shared/ModeSelector'
-import PortalCheckoutScreen from './shared/PortalCheckoutScreen'
-import AccountGate from './shared/AccountGate'
-import MyOrdersScreen from './shared/MyOrdersScreen'
-import SavedAddressesScreen from './shared/SavedAddressesScreen'
-import { buildReorder } from '../lib/reorder'
+import { useEffect, useMemo, useState } from "react";
+import { UryLogo } from "./shared/UryLogo";
+import { useOtpVerification } from "../hooks/useOtpVerification";
+import { useIdleReset } from "../hooks/useIdleReset";
+import { useOrderTracking } from "../hooks/useOrderTracking";
+import { useOrderingSession } from "../hooks/useOrderingSession";
+import type { OrderingContext } from "../lib/api";
+import CategoryTabs from "./shared/CategoryTabs";
+import SearchBar from "./shared/SearchBar";
+import MenuGrid from "./shared/MenuGrid";
+import ProductDetail from "./shared/ProductDetail";
+import CartPage from "./shared/CartPage";
+import CheckoutScreen from "./shared/CheckoutScreen";
+import OrderStatusScreen from "./shared/OrderStatusScreen";
+import ModeSelector from "./shared/ModeSelector";
+import PortalCheckoutScreen from "./shared/PortalCheckoutScreen";
+import AccountGate from "./shared/AccountGate";
+import MyOrdersScreen from "./shared/MyOrdersScreen";
+import SavedAddressesScreen from "./shared/SavedAddressesScreen";
+import { buildReorder } from "../lib/reorder";
 
 interface LayoutProps {
-  initialContext?: OrderingContext
+  initialContext?: OrderingContext;
 }
 
 function MobileQRLayout({ initialContext }: LayoutProps) {
@@ -59,59 +60,78 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
     fillCart,
     goToCheckout,
     goToStatus,
-  } = useOrderingSession(initialContext)
+  } = useOrderingSession(initialContext);
 
   // Optional phone verification for portal checkout (the server decides whether it is offered).
   const verification = useOtpVerification(
     isPortal ? (context?.session ?? null) : null,
     context?.portal?.otp,
     context?.branch ?? null,
-  )
+  );
   // The server says the phone is not verified (the token ran out): ask again.
   useEffect(() => {
-    if (orderError?.kind === 'verification') verification.expire()
+    if (orderError?.kind === "verification") verification.expire();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [orderError])
+  }, [orderError]);
 
   // Account screens (portal only, and only when the server named the endpoints).
-  const [accountView, setAccountView] = useState<'orders' | 'addresses' | null>(null)
-  const accountOtp = isPortal && context?.portal?.otp?.enabled && context.portal.otp.account ? context.portal.otp : undefined
-  const verifiedNow = accountOtp && verification.status === 'verified' ? verification.verified : null
-  const openOrders = accountOtp?.account?.orders ? () => setAccountView('orders') : undefined
-  const openAddresses = accountOtp?.account?.addresses ? () => setAccountView('addresses') : undefined
+  const [accountView, setAccountView] = useState<"orders" | "addresses" | null>(
+    null,
+  );
+  const accountOtp =
+    isPortal && context?.portal?.otp?.enabled && context.portal.otp.account
+      ? context.portal.otp
+      : undefined;
+  const verifiedNow =
+    accountOtp && verification.status === "verified"
+      ? verification.verified
+      : null;
+  const openOrders = accountOtp?.account?.orders
+    ? () => setAccountView("orders")
+    : undefined;
+  const openAddresses = accountOtp?.account?.addresses
+    ? () => setAccountView("addresses")
+    : undefined;
 
   // Local state for category and search filters
-  const [selectedCategory, setSelectedCategory] = useState<string | null>(null)
-  const [searchQuery, setSearchQuery] = useState('')
+  const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState("");
 
   // Extract unique categories from menu
   const categories = useMemo(() => {
-    const seen = new Map<string, string>()
+    const seen = new Map<string, string>();
     for (const item of menu) {
-      const key = item.course || 'Uncategorized'
+      const key = item.course || "Uncategorized";
       if (!seen.has(key)) {
-        seen.set(key, item.course_label || item.course || 'Uncategorized')
+        seen.set(key, item.course_label || item.course || "Uncategorized");
       }
     }
-    return Array.from(seen.entries()).map(([course, label]) => ({ course, course_label: label }))
-  }, [menu])
+    return Array.from(seen.entries()).map(([course, label]) => ({
+      course,
+      course_label: label,
+    }));
+  }, [menu]);
 
   // Filter menu by category and search
   const filteredMenu = useMemo(() => {
-    let filtered = menu
+    let filtered = menu;
     if (selectedCategory !== null) {
-      filtered = filtered.filter((item) => (item.course || 'Uncategorized') === selectedCategory)
+      filtered = filtered.filter(
+        (item) => (item.course || "Uncategorized") === selectedCategory,
+      );
     }
     if (searchQuery) {
-      const lowerQuery = searchQuery.toLowerCase()
-      filtered = filtered.filter((item) => item.item_name.toLowerCase().includes(lowerQuery))
+      const lowerQuery = searchQuery.toLowerCase();
+      filtered = filtered.filter((item) =>
+        item.item_name.toLowerCase().includes(lowerQuery),
+      );
     }
-    return filtered
-  }, [menu, selectedCategory, searchQuery])
+    return filtered;
+  }, [menu, selectedCategory, searchQuery]);
 
   function handleStartOver() {
-    if (window.confirm('Start over? Your current cart will be cleared.')) {
-      resetSession()
+    if (window.confirm("Start over? Your current cart will be cleared.")) {
+      resetSession();
     }
   }
 
@@ -121,19 +141,25 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
   // so no separate device/QR branch is needed here.
   // Portal sessions (opened from a link) never reset on idle: the customer's
   // cart survives until they order or leave.
-  useIdleReset(resetSession, isPortal ? null : (context?.session_idle_timeout_minutes ?? 30) * 60000)
+  useIdleReset(
+    resetSession,
+    isPortal ? null : (context?.session_idle_timeout_minutes ?? 30) * 60000,
+  );
 
   // Portal orders show a live stepper; QR orders keep the plain confirmation.
-  const tracking = useOrderTracking(context?.session ?? null, isPortal && screen === 'status')
+  const tracking = useOrderTracking(
+    context?.session ?? null,
+    isPortal && screen === "status",
+  );
 
   // Handle product card click — check if detail is enabled
   function handleProductClick(itemCode: string) {
     if (context?.capabilities.product_detail_enabled) {
-      goToDetail(itemCode)
+      goToDetail(itemCode);
     } else {
       // Add to cart directly if detail is disabled
-      const item = menu.find((m) => m.item === itemCode)
-      if (item) addToCart(item)
+      const item = menu.find((m) => m.item === itemCode);
+      if (item) addToCart(item);
     }
   }
 
@@ -142,11 +168,11 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
       <div className="flex min-h-screen items-center justify-center text-muted-foreground">
         Loading menu…
       </div>
-    )
+    );
   }
 
   if (needsMode) {
-    return <ModeSelector branch={entry.target} onChoose={chooseMode} />
+    return <ModeSelector branch={entry.target} onChoose={chooseMode} />;
   }
 
   if (error && !context) {
@@ -154,32 +180,32 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
       <div className="flex min-h-screen items-center justify-center p-6 text-center text-destructive">
         {error}
       </div>
-    )
+    );
   }
 
   if (accountView && accountOtp) {
     return (
       <AccountGate
-        title={accountView === 'orders' ? 'My orders' : 'Saved addresses'}
+        title={accountView === "orders" ? "My orders" : "Saved addresses"}
         onBack={() => setAccountView(null)}
         verification={verification}
         defaultDialCode={context?.portal?.default_dial_code}
       >
         {(v) =>
-          accountView === 'orders' ? (
+          accountView === "orders" ? (
             <MyOrdersScreen
               otp={accountOtp}
               verified={v}
               currency={context?.portal?.currency}
               onExpired={verification.expire}
               onReorder={(payload) => {
-                const result = buildReorder(payload, menu)
-                if (result.added > 0) fillCart(result.cart)
-                return result
+                const result = buildReorder(payload, menu);
+                if (result.added > 0) fillCart(result.cart);
+                return result;
               }}
               onViewCart={() => {
-                setAccountView(null)
-                goToCart()
+                setAccountView(null);
+                goToCart();
               }}
             />
           ) : (
@@ -192,28 +218,31 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
           )
         }
       </AccountGate>
-    )
+    );
   }
 
   // `source` (not the absence of a table) is the authoritative signal for
   // pickup mode — set server-side by _verify_qr_token/_resolve_device, never
   // guessed from context.table being falsy.
-  const isPickup = context?.source === 'QR Pickup'
+  const isPickup = context?.source === "QR Pickup";
 
   // Menu screen: header + category tabs + search bar + product grid
-  if (screen === 'menu') {
+  if (screen === "menu") {
     return (
       <div className="min-h-screen pb-28">
         <header className="sticky top-0 z-20 flex items-center justify-between border-b bg-background/95 px-4 py-3 backdrop-blur">
-          <h1 className="text-lg font-semibold">
-            {isPickup || context?.order_type === 'Take Away'
-              ? 'Order for Pickup'
-              : context?.order_type === 'Delivery'
-                ? 'Order for Delivery'
-                : context?.table
-                  ? `Table ${context.table}`
-                  : 'Order'}
-          </h1>
+          <div className="flex items-center gap-3">
+            <UryLogo />
+            <h1 className="text-lg font-semibold">
+              {isPickup || context?.order_type === "Take Away"
+                ? "Order for Pickup"
+                : context?.order_type === "Delivery"
+                  ? "Order for Delivery"
+                  : context?.table
+                    ? `Table ${context.table}`
+                    : "Order"}
+            </h1>
+          </div>
           {!isPortal && (
             <button
               onClick={handleStartOver}
@@ -225,12 +254,16 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
         </header>
 
         {error && (
-          <div className="mx-4 mt-3 rounded-md bg-destructive/10 p-3 text-sm text-destructive">{error}</div>
+          <div className="mx-4 mt-3 rounded-md bg-destructive/10 p-3 text-sm text-destructive">
+            {error}
+          </div>
         )}
 
         {order && order.items.length > 0 && (
           <section className="mx-4 mt-4 rounded-lg border p-3">
-            <h2 className="mb-2 text-sm font-medium text-muted-foreground">Your order so far</h2>
+            <h2 className="mb-2 text-sm font-medium text-muted-foreground">
+              Your order so far
+            </h2>
             {isPickup && order.pickup_code && (
               <p className="mb-2 rounded-md bg-muted p-2 text-center text-sm font-semibold">
                 Pickup code: {order.pickup_code}
@@ -238,8 +271,13 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
             )}
             <ul className="space-y-1 text-sm">
               {order.items.map((row, idx) => (
-                <li key={`${row.item_code}-${idx}`} className="flex justify-between">
-                  <span>{row.item_name} × {row.qty}</span>
+                <li
+                  key={`${row.item_code}-${idx}`}
+                  className="flex justify-between"
+                >
+                  <span>
+                    {row.item_name} × {row.qty}
+                  </span>
                   <span>{row.amount}</span>
                 </li>
               ))}
@@ -258,7 +296,11 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
         />
 
         <div className="mx-4 mt-4">
-          <SearchBar value={searchQuery} onChange={setSearchQuery} placeholder="Search menu..." />
+          <SearchBar
+            value={searchQuery}
+            onChange={setSearchQuery}
+            placeholder="Search menu..."
+          />
         </div>
 
         {/* MenuGrid layers V3-44 availability gating (sold-out badge/disabled
@@ -282,23 +324,24 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
               onClick={goToCart}
               className="w-full rounded-md bg-primary py-3 font-medium text-primary-foreground"
             >
-              View Cart ({cartCount} item{cartCount > 1 ? 's' : ''}) • {cartTotal}
+              View Cart ({cartCount} item{cartCount > 1 ? "s" : ""}) •{" "}
+              {cartTotal}
             </button>
           </div>
         )}
       </div>
-    )
+    );
   }
 
   // Detail screen
-  if (screen === 'detail' && detailItemCode) {
-    const menuItem = menu.find((m) => m.item === detailItemCode)
+  if (screen === "detail" && detailItemCode) {
+    const menuItem = menu.find((m) => m.item === detailItemCode);
     if (!menuItem) {
       return (
         <div className="flex h-screen items-center justify-center text-destructive">
           Item not found
         </div>
-      )
+      );
     }
     return (
       <ProductDetail
@@ -308,11 +351,11 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
         onAddToCart={addToCart}
         onBack={goToMenu}
       />
-    )
+    );
   }
 
   // Cart screen
-  if (screen === 'cart') {
+  if (screen === "cart") {
     return (
       <CartPage
         cartItems={cartItems}
@@ -325,11 +368,11 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
         onCheckout={goToCheckout}
         className="flex h-screen flex-col"
       />
-    )
+    );
   }
 
   // Checkout screen
-  if (screen === 'checkout') {
+  if (screen === "checkout") {
     return (
       <div className="flex h-screen flex-col overflow-y-auto">
         <header className="flex items-center gap-2 border-b p-4">
@@ -346,7 +389,9 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
         <div className="flex-1 overflow-y-auto pb-4">
           {isPortal ? (
             <PortalCheckoutScreen
-              orderType={context?.order_type === 'Delivery' ? 'Delivery' : 'Take Away'}
+              orderType={
+                context?.order_type === "Delivery" ? "Delivery" : "Take Away"
+              }
               cartItems={cartItems}
               cartCount={cartCount}
               cartTotal={cartTotal}
@@ -354,7 +399,10 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
               error={orderError}
               areas={context?.portal?.delivery_areas}
               defaultDialCode={context?.portal?.default_dial_code}
-              quote={{ delivery_fee: context?.portal?.delivery_fee, min_total: context?.portal?.min_total }}
+              quote={{
+                delivery_fee: context?.portal?.delivery_fee,
+                min_total: context?.portal?.min_total,
+              }}
               currency={context?.portal?.currency}
               verification={verification}
               accountOtp={accountOtp}
@@ -362,55 +410,59 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
               onSavedAddresses={openAddresses}
               onSubmit={(fields) => {
                 submitCart(fields).then((success) => {
-                  if (success) goToStatusPage()
-                })
+                  if (success) goToStatusPage();
+                });
               }}
             />
           ) : (
-          <CheckoutScreen
-            capabilities={{
-              customer_payment_enabled: context?.capabilities.customer_payment_enabled ?? false,
-              pay_at_counter_enabled: context?.capabilities.pay_at_counter_enabled ?? false,
-              request_bill_enabled: context?.capabilities.request_bill_enabled ?? false,
-            }}
-            cartItems={cartItems}
-            cartCount={cartCount}
-            cartTotal={cartTotal}
-            submitting={submitting}
-            payingOnline={payingOnline}
-            billRequested={billRequested}
-            paymentRequest={paymentRequest}
-            onSubmitCart={() => {
-              submitCart().then((success) => {
-                if (success) goToStatus()
-              })
-            }}
-            onPayOnline={async () => {
-              if (cartItems.length > 0 && !(await submitCart())) return
-              payOnline()
-            }}
-            onRequestBill={handleRequestBill}
-          />
+            <CheckoutScreen
+              capabilities={{
+                customer_payment_enabled:
+                  context?.capabilities.customer_payment_enabled ?? false,
+                pay_at_counter_enabled:
+                  context?.capabilities.pay_at_counter_enabled ?? false,
+                request_bill_enabled:
+                  context?.capabilities.request_bill_enabled ?? false,
+              }}
+              cartItems={cartItems}
+              cartCount={cartCount}
+              cartTotal={cartTotal}
+              submitting={submitting}
+              payingOnline={payingOnline}
+              billRequested={billRequested}
+              paymentRequest={paymentRequest}
+              onSubmitCart={() => {
+                submitCart().then((success) => {
+                  if (success) goToStatus();
+                });
+              }}
+              onPayOnline={async () => {
+                if (cartItems.length > 0 && !(await submitCart())) return;
+                payOnline();
+              }}
+              onRequestBill={handleRequestBill}
+            />
           )}
         </div>
       </div>
-    )
+    );
   }
 
   // Status screen
-  if (screen === 'status') {
-    const canAddMore = context?.capabilities.add_to_running_table_enabled ?? false
+  if (screen === "status") {
+    const canAddMore =
+      context?.capabilities.add_to_running_table_enabled ?? false;
     if (isPortal) {
       return (
         <OrderStatusScreen
           status={tracking.status ?? orderStatus}
-          isPickup={context?.order_type !== 'Delivery'}
+          isPickup={context?.order_type !== "Delivery"}
           pickupCode={order?.pickup_code}
-          canAddMore={canAddMore && tracking.stage !== 'paid'}
+          canAddMore={canAddMore && tracking.stage !== "paid"}
           onAddMore={() => {
-            goToMenu()
-            setSelectedCategory(null)
-            setSearchQuery('')
+            goToMenu();
+            setSelectedCategory(null);
+            setSearchQuery("");
           }}
           tracking={{ stage: tracking.stage, error: tracking.error }}
           order={order}
@@ -420,7 +472,7 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
           onMyOrders={verifiedNow ? openOrders : undefined}
           onSavedAddresses={verifiedNow ? openAddresses : undefined}
         />
-      )
+      );
     }
     return (
       <OrderStatusScreen
@@ -429,16 +481,16 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
         pickupCode={isPickup ? order?.pickup_code : undefined}
         canAddMore={canAddMore && !isPickup}
         onAddMore={() => {
-          goToMenu()
-          setSelectedCategory(null)
-          setSearchQuery('')
+          goToMenu();
+          setSelectedCategory(null);
+          setSearchQuery("");
         }}
         onDone={resetSession}
       />
-    )
+    );
   }
 
-  return null
+  return null;
 }
 
-export default MobileQRLayout
+export default MobileQRLayout;
