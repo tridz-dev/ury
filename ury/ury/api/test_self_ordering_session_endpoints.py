@@ -163,7 +163,7 @@ def _forge_qr_token(profile, table):
 	profile's own secret — used to test the *server-side* branch-membership
 	check independently of `generate_qr_token()`'s own caller-side one."""
 	secret = frappe.db.get_value("URY Self Ordering Profile", profile, "qr_signing_secret")
-	payload = f"{profile}|{table or 'PICKUP'}"
+	payload = f"{profile}|{table or 'PICKUP'}|1"
 	raw = f"{payload}|{_sign(payload, secret)}"
 	return base64.urlsafe_b64encode(raw.encode()).decode().rstrip("=")
 
@@ -211,6 +211,20 @@ class SelfOrderingSessionFixtures(FrappeTestCase):
 		hooks = site_hooks_off()
 		hooks.start()
 		self.addCleanup(hooks.stop)
+		self.addCleanup(self._close_fixture_sessions)
+
+	@classmethod
+	def _close_fixture_sessions(cls):
+		"""Close the sessions a test opened on the fixture tables, so the
+		per-table open-session cap never carries over between tests."""
+		tables = [r["table"] for r in (getattr(cls, "a", None), getattr(cls, "b", None)) if r]
+		if tables:
+			frappe.db.set_value(
+				"URY Ordering Session",
+				{"table": ["in", tables], "status": "Active"},
+				"status", "Closed", update_modified=False,
+			)
+			frappe.db.commit()
 
 	@classmethod
 	def setUpClass(cls):

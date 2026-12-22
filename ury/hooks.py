@@ -283,9 +283,13 @@ doc_events = {
         "on_submit": [
             "ury.ury.hooks.ury_pos_invoice.on_submit",
             "ury.ury.api.ury_feature_flags.maybe_wire_fulfilment_on_submit",
+            "ury.ury.api.self_ordering.close_sessions_for_invoice",
         ],
         "on_update": "ury.ury.hooks.ury_pos_invoice.on_update",
-        "on_cancel": "ury.ury.hooks.ury_pos_invoice.on_trash",
+        "on_cancel": [
+            "ury.ury.hooks.ury_pos_invoice.on_trash",
+            "ury.ury.api.self_ordering.close_sessions_for_invoice",
+        ],
         "on_trash": "ury.ury.hooks.ury_pos_invoice.on_trash",
     },
     "POS Profile": {"validate": "ury.ury.hooks.ury_pos_profile.validate"},
@@ -419,6 +423,7 @@ scheduler_events = {
 # 	],
 	"hourly": [
 		"ury.ury.printing.recovery.reconcile_active_print_jobs",
+		"ury.ury.api.self_ordering.purge_ordering_sessions",
 	],
 # 	"weekly": [
 # 		"ury.tasks.weekly"
