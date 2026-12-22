@@ -54,9 +54,9 @@ class TestQRTokenRoundtrip(unittest.TestCase):
         # table's own branch against the profile's branch (defense-in-depth
         # matching the device-table-assignment path) -- same branch here,
         # so the token is valid.
-        mock_get_value.return_value = "Branch A"
+        mock_get_value.return_value = frappe._dict(branch="Branch A", qr_epoch=1)
 
-        payload = "Profile A|Table 7"
+        payload = "Profile A|Table 7|1"
         signature = _sign(payload, secret)
         raw = f"{payload}|{signature}"
         token = base64.urlsafe_b64encode(raw.encode()).decode().rstrip("=")
@@ -65,7 +65,7 @@ class TestQRTokenRoundtrip(unittest.TestCase):
         self.assertEqual(profile, profile_doc)
         self.assertEqual(table, "Table 7")
         self.assertEqual(source, "QR Table")
-        mock_get_value.assert_called_once_with("URY Table", "Table 7", "branch")
+        mock_get_value.assert_called_once_with("URY Table", "Table 7", ["branch", "qr_epoch"], as_dict=True)
 
     @patch(f"{MOD}.frappe.db.get_value")
     @patch(f"{MOD}.frappe.db.exists")
@@ -85,9 +85,9 @@ class TestQRTokenRoundtrip(unittest.TestCase):
         profile_doc.enable_qr_table_ordering = 1
         profile_doc.branch = "Branch A"
         mock_get_doc.return_value = profile_doc
-        mock_get_value.return_value = "Branch B"  # table belongs to a different branch
+        mock_get_value.return_value = frappe._dict(branch="Branch B", qr_epoch=1)  # table belongs to a different branch
 
-        payload = "Profile A|Table 7"
+        payload = "Profile A|Table 7|1"
         signature = _sign(payload, secret)
         raw = f"{payload}|{signature}"
         token = base64.urlsafe_b64encode(raw.encode()).decode().rstrip("=")
@@ -98,7 +98,7 @@ class TestQRTokenRoundtrip(unittest.TestCase):
     @patch(f"{MOD}._get_profile_secret")
     def test_verify_qr_token_bad_signature_rejected(self, mock_secret):
         mock_secret.return_value = "test-secret"
-        payload = "Profile A|Table 7"
+        payload = "Profile A|Table 7|1"
         raw = f"{payload}|deadbeef"
         token = base64.urlsafe_b64encode(raw.encode()).decode().rstrip("=")
 
@@ -1352,7 +1352,7 @@ class TestQRPickup(unittest.TestCase):
         profile_doc.enable_qr_pickup_ordering = 1
         mock_get_doc.return_value = profile_doc
 
-        payload = "Profile A|PICKUP"
+        payload = "Profile A|PICKUP|1"
         signature = _sign(payload, secret)
         raw = f"{payload}|{signature}"
         token = base64.urlsafe_b64encode(raw.encode()).decode().rstrip("=")
@@ -1460,3 +1460,244 @@ class TestGetPaymentStatus(unittest.TestCase):
         result = get_payment_status("session-token")
         self.assertIsNone(result["status"])
         mock_db_get_value.assert_not_called()
+
+
+def _token(payload, secret):
+    raw = f"{payload}|{_sign(payload, secret)}"
+    return base64.urlsafe_b64encode(raw.encode()).decode().rstrip("=")
+
+
+class TestTableQRHardening(unittest.TestCase):
+    """B05: qr_epoch replay guard, session close, session cap, typed errors."""
+
+    def _profile(self):
+        profile_doc = MagicMock()
+        profile_doc.name = "Profile A"
+        profile_doc.enabled = 1
+        profile_doc.enable_qr_table_ordering = 1
+        profile_doc.branch = "Branch A"
+        return profile_doc
+
+    def test_qr_replay_after_epoch_refused(self):
+        """Mint at epoch 1, rotate to 2: the old printed code is refused with
+        QR_STALE, a code minted after the rotation works."""
+        from ury.ury.api.self_ordering import UryError, _mint_qr_token, rotate_table_qr
+
+        table = {"qr_epoch": 1}
+
+        def get_value(doctype, name, fields, *args, **kwargs):
+            if fields == "qr_epoch":
+                return table["qr_epoch"]
+            return frappe._dict(branch="Branch A", qr_epoch=table["qr_epoch"])
+
+        def set_value(doctype, name, field, value, **kwargs):
+            table[field] = value
+
+        with patch(f"{MOD}._get_profile_secret", return_value="s"), \
+                patch(f"{MOD}.frappe.get_doc", return_value=self._profile()), \
+                patch(f"{MOD}.frappe.has_permission", return_value=True), \
+                patch(f"{MOD}.frappe.db.exists", return_value=True), \
+                patch(f"{MOD}.frappe.db.sql"), \
+                patch(f"{MOD}.frappe.db.get_value", side_effect=get_value), \
+                patch(f"{MOD}.frappe.db.set_value", side_effect=set_value), \
+                patch(f"{MOD}._close_sessions") as close:
+            old = _mint_qr_token("Profile A", "Table 7")
+            self.assertEqual(_verify_qr_token(old)[1], "Table 7")
+
+            result = rotate_table_qr("Table 7", profile="Profile A")
+            self.assertEqual(result["qr_epoch"], 2)
+            close.assert_called_once_with({"table": "Table 7"})
+
+            with self.assertRaises(frappe.PermissionError) as refused:
+                _verify_qr_token(old)
+            self.assertIsInstance(refused.exception, UryError)
+            self.assertEqual(refused.exception.code, "QR_STALE")
+
+            self.assertEqual(_verify_qr_token(result["token"])[1], "Table 7")
+
+    def test_legacy_three_part_token_refused(self):
+        from ury.ury.api.self_ordering import UryError
+        with patch(f"{MOD}._get_profile_secret", return_value="s"):
+            with self.assertRaises(frappe.PermissionError) as refused:
+                _verify_qr_token(_token("Profile A|Table 7", "s"))
+        self.assertIsInstance(refused.exception, UryError)
+        self.assertEqual(refused.exception.code, "QR_INVALID")
+
+    def test_invoice_settle_closes_sessions(self):
+        from ury.ury.api.self_ordering import close_sessions_for_invoice
+        with patch(f"{MOD}._close_sessions") as close:
+            close_sessions_for_invoice(frappe._dict(name="INV-1", restaurant_table="Table 7"))
+        close.assert_any_call({"invoice": "INV-1"})
+        close.assert_any_call({"table": "Table 7", "invoice": ["is", "not set"]})
+
+    def test_close_sessions_sets_closed(self):
+        from ury.ury.api.self_ordering import _close_sessions
+        with patch(f"{MOD}.frappe.get_all", return_value=["S1", "S2"]) as get_all, \
+                patch(f"{MOD}.frappe.db.set_value") as set_value:
+            self.assertEqual(_close_sessions({"invoice": "INV-1"}), ["S1", "S2"])
+        self.assertEqual(get_all.call_args.kwargs["filters"], {"invoice": "INV-1", "status": "Active"})
+        self.assertEqual(set_value.call_args.args[2:4], ("status", "Closed"))
+
+    def test_closed_session_refused_with_session_closed(self):
+        from ury.ury.api.self_ordering import UryError, _resolve_session
+        with patch(f"{MOD}.frappe.db.get_value", side_effect=[None, "Closed"]):
+            with self.assertRaises(frappe.PermissionError) as refused:
+                _resolve_session("raw-token")
+        self.assertIsInstance(refused.exception, UryError)
+        self.assertEqual(refused.exception.code, "SESSION_CLOSED")
+
+    def test_active_session_cap_per_table(self):
+        from ury.ury.api.self_ordering import UryError, _check_table_session_cap
+        now = patch(f"{MOD}.now_datetime", return_value=frappe.utils.get_datetime("2026-12-22 12:00:00"))
+        now.start()
+        self.addCleanup(now.stop)
+        with patch(f"{MOD}.frappe.db.sql") as sql, \
+                patch(f"{MOD}.frappe.db.rollback"), \
+                patch(f"{MOD}.frappe.db.count", return_value=8):
+            with self.assertRaises(frappe.ValidationError) as refused:
+                _check_table_session_cap("Table 7")
+        self.assertIn("for update", sql.call_args.args[0])
+        self.assertIsInstance(refused.exception, UryError)
+        self.assertEqual(refused.exception.code, "SESSION_FULL")
+        with patch(f"{MOD}.frappe.db.sql"), patch(f"{MOD}.frappe.db.count", return_value=7):
+            _check_table_session_cap("Table 7")
+
+    def test_endpoints_are_rate_limited(self):
+        import inspect
+        from ury.ury.api import self_ordering
+        source = inspect.getsource(self_ordering)
+        for name in ("get_ordering_context", "assign_device_table", "request_bill", "create_payment_request"):
+            head = source.split(f"def {name}(")[0].rsplit("@frappe.whitelist", 1)[1]
+            self.assertIn("@rate_limit(", head, name)
+
+    def test_listed_throw_sites_raise_typed_errors(self):
+        """Contract section 5: every listed customer-facing message is raised
+        through _throw(code, ...), never a bare frappe.throw."""
+        import inspect
+        from ury.ury.api import self_ordering
+        source = inspect.getsource(self_ordering)
+        listed = (
+            "Invalid ordering link", "Ordering session expired", "Device not recognized",
+            "Incorrect staff PIN", "Ordering is currently unavailable", "Kiosk ordering is currently unavailable",
+            "Pickup ordering is not enabled", "Table ordering is not enabled", "ordering is not enabled",
+            "Web ordering is not available", "Delivery ordering is not available", "We are receiving a lot",
+            "is not available on this menu", "is not available for item", "Item not found",
+            "No active order for this", "Requesting the bill is not enabled", "Online payment is not enabled",
+            "Payment links are not enabled", "Missing ordering session",
+        )
+        for line in source.splitlines():
+            if "frappe.throw(" in line:
+                for message in listed:
+                    self.assertNotIn(message, line)
+
+
+_real_get_doc = frappe.get_doc
+
+
+class TestTableJoinGuard(unittest.TestCase):
+    """First join onto a running table order needs the table PIN or a staff
+    approval when allow_add_to_running_table is on; wrong PINs lock the
+    table through URY Lockout."""
+
+    TABLE = "Join Guard Test Table"
+
+    @classmethod
+    def setUpClass(cls):
+        frappe.reload_doc("ury", "doctype", "ury_lockout")
+
+    def setUp(self):
+        for target, kwargs in (
+            (f"{MOD}._get_profile_secret", {"return_value": "join-secret"}),
+            (f"{MOD}._running_table_invoice", {"return_value": "POS-INV-RUNNING"}),
+            (f"{MOD}._lock_session", {}),
+        ):
+            patcher = patch(target, **kwargs)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        hooks = site_hooks_off()
+        hooks.start()
+        self.addCleanup(hooks.stop)
+        self.addCleanup(self._clear)
+        self._clear()
+
+    def _clear(self):
+        from ury.ury.doctype.ury_lockout import ury_lockout
+        ury_lockout.clear("Table PIN", self.TABLE)
+        frappe.cache.delete_value("ury_join_request:JOIN-SESSION-1")
+        frappe.db.commit()
+
+    def _session(self):
+        session = MagicMock()
+        session.table = self.TABLE
+        session.invoice = None
+        session.name = "JOIN-SESSION-1"
+        session.ordering_profile = "Profile A"
+        session.order_type = None
+        return session
+
+    def _profile(self):
+        profile = MagicMock()
+        profile.name = "Profile A"
+        profile.enabled = 1
+        profile.allow_add_to_running_table = 1
+        profile.get.return_value = []
+        return profile
+
+    def _get_doc(self, *args, **kwargs):
+        if args and args[0] == "URY Self Ordering Profile":
+            return self._profile()
+        return _real_get_doc(*args, **kwargs)
+
+    def _add(self, table_pin=None):
+        with patch(f"{MOD}._resolve_session", return_value=self._session()), \
+             patch(f"{MOD}.frappe.get_doc", side_effect=self._get_doc), \
+             patch(f"{MOD}.run_call_site", return_value=[]) as call_site:
+            # Past the guard the order is refused for the missing menu.
+            call_site.side_effect = lambda name, *a: (_ for _ in ()).throw(RuntimeError("past guard")) if name == "before_add_items" else []
+            add_customer_items("session-token", [{"item": "Biryani", "qty": 1}], table_pin=table_pin)
+
+    def _pin(self):
+        from ury.ury.api.self_ordering import table_join_pin
+        return table_join_pin("Profile A", "POS-INV-RUNNING")
+
+    def test_join_without_pin_refused(self):
+        with self.assertRaises(frappe.ValidationError) as ctx:
+            self._add()
+        self.assertEqual(ctx.exception.code, "JOIN_APPROVAL_REQUIRED")
+        self.assertEqual(frappe.cache.get_value("ury_join_request:JOIN-SESSION-1"), "pending")
+
+    def test_join_with_table_pin_passes(self):
+        with self.assertRaisesRegex(RuntimeError, "past guard"):
+            self._add(table_pin=self._pin())
+
+    def test_wrong_pins_lock_the_table(self):
+        wrong = "0000" if self._pin() != "0000" else "1111"
+        for _attempt in range(5):
+            with self.assertRaises(frappe.PermissionError) as ctx:
+                self._add(table_pin=wrong)
+            self.assertEqual(ctx.exception.code, "TABLE_PIN_INVALID")
+        with self.assertRaises(frappe.ValidationError) as ctx:
+            self._add(table_pin=self._pin())
+        self.assertEqual(ctx.exception.code, "LOCKED_OUT")
+
+    def test_staff_approval_lets_join(self):
+        frappe.cache.set_value("ury_join_request:JOIN-SESSION-1", "approved", expires_in_sec=60)
+        with self.assertRaisesRegex(RuntimeError, "past guard"):
+            self._add()
+
+    def test_open_policy_keeps_current_behaviour(self):
+        with patch.dict(frappe.conf, {"urysquare_table_join_policy": "Open"}), \
+             self.assertRaisesRegex(RuntimeError, "past guard"):
+            self._add()
+
+    def test_join_pin_changes_per_order(self):
+        from ury.ury.api.self_ordering import table_join_pin
+        self.assertRegex(self._pin(), r"^\d{4}$")
+        self.assertNotEqual(
+            {table_join_pin("Profile A", f"POS-INV-{n}") for n in range(20)}, {self._pin()},
+        )
+
+    def test_unknown_call_site_refused(self):
+        from ury.ury.api.self_ordering import run_call_site
+        with self.assertRaises(ValueError):
+            run_call_site("no_such_site")
