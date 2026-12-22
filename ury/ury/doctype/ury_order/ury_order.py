@@ -1015,7 +1015,9 @@ def _resolve_or_create_pos_invoice(table, invoiceNo, order_type, is_payment, che
         if not invoice_name:
             invoice.naming_series = _resolve_pos_invoice_naming_series(branch)
 
-        menu=get_menu_name(order_type)
+        # The menu (and so the price list) of the invoice's branch: with override_branch a self-order
+        # elevated to a user mapped to several branches must not price from the user's first branch.
+        menu = get_branch_menu(branch, order_type=order_type, cashier=True) if override_branch else get_menu_name(order_type)
 
         if (order_type == "Aggregators" and frappe.db.get_value("Branch", branch, "custom_no_taxes") == 0) or order_type != "Aggregators":
             invoice.taxes_and_charges = get_branch_settings(branch).get("custom_default_tax_template")

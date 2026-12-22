@@ -1808,6 +1808,8 @@ def add_customer_items(session, items, idempotency_key=None, table_pin=None):
 # A KOT is waiting in the kitchen while its order_status is this value; every
 # other status means the kitchen has taken it up.
 KOT_NOT_STARTED = "Ready For Prepare"
+# A ticket held by the pay-before-fire gate (fire_gate.HELD_STATUS) has not reached the kitchen either.
+KOT_UNSTARTED = (KOT_NOT_STARTED, "Awaiting Payment")
 EXECUTION_NOT_STARTED = "QUEUED"
 CANCEL_REASON = "Cancelled by the guest"
 
@@ -1827,7 +1829,7 @@ def _kitchen_started(invoice_name):
         invoice_name, as_dict=True,
     )
     for kot in kots:
-        if kot.order_status != KOT_NOT_STARTED:
+        if kot.order_status not in KOT_UNSTARTED:
             return True
     names = [kot.name for kot in kots]
     if not names:
@@ -1905,9 +1907,12 @@ def cancel_customer_order(session, invoice):
             _order_failed("Self-order cancel failed", _("We could not cancel your order. Please ask our team for help."))
 
         if session.invoice == invoice:
-            session.invoice = None
-            session.last_idempotency_key = None
-            session.save(ignore_permissions=True)
+            # cancel_order's on_cancel hook (close_sessions_for_invoice) has just closed this session in the
+            # database, so the loaded doc is stale (saving it raised TimestampMismatch). Write the fields
+            # directly and keep the session Active with no order, as documented above.
+            frappe.db.set_value("URY Ordering Session", session.name, {
+                "invoice": None, "last_idempotency_key": None, "status": "Active",
+            })
 
     return {"invoice": invoice, "cancelled": True, "already_cancelled": False}
 
