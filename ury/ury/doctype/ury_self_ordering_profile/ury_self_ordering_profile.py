@@ -4,6 +4,8 @@
 import frappe
 from frappe.model.document import Document
 
+from ury.ury.doctype.ury_service_mode.ury_service_mode import plugin_missing
+
 
 class URYSelfOrderingProfile(Document):
     def before_insert(self):
@@ -21,3 +23,21 @@ class URYSelfOrderingProfile(Document):
                     frappe.ValidationError,
                 )
             seen.add(row.order_type)
+        self._validate_service_modes()
+
+    def _validate_service_modes(self):
+        seen = set()
+        for row in self.get("service_modes") or []:
+            if row.service_mode in seen:
+                frappe.throw(
+                    frappe._("Service mode {0} is listed more than once").format(row.service_mode),
+                    frappe.ValidationError,
+                )
+            seen.add(row.service_mode)
+            if row.enabled and plugin_missing(frappe.get_cached_doc("URY Service Mode", row.service_mode)):
+                frappe.throw(
+                    frappe._("SM_MODE_NOT_IMPLEMENTED: service mode {0} has no registered plug-in").format(
+                        row.service_mode
+                    ),
+                    frappe.ValidationError,
+                )
