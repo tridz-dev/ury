@@ -25,13 +25,17 @@ from ury.ury.doctype.ury_service_mode.ury_service_mode import (
 
 MODE_DOCTYPE = "URY Service Mode"
 
-# Session source -> (location, proof). Branch QR ("QR Pickup") is the
-# entrance code (T-SM2): it proves the guest is in the store.
+# Session source -> (location, proof). The branch QR is the entrance code
+# (T-SM2): it proves the guest is in the store, so COUNTER is allowed and
+# PICKUP gets location IN_STORE. Its stored source is still "QR Pickup"
+# until the session doctype option is renamed; guests and staff see the
+# label "QR Branch" (SOURCE_LABELS).
+ENTRANCE_SOURCES = ("QR Branch", "QR Pickup")
 SOURCE_CONTEXT = {
 	"QR Table": ("AT_TABLE", "TABLE_QR"),
 	"Table Tablet": ("AT_TABLE", "TABLE_DEVICE"),
 	"Kiosk": ("IN_STORE", "KIOSK"),
-	"QR Pickup": ("IN_STORE", "ENTRANCE_CODE"),
+	**{source: ("IN_STORE", "ENTRANCE_CODE") for source in ENTRANCE_SOURCES},
 	"Web": ("AWAY", "NONE"),
 }
 # Contract spelling of the session source.
@@ -39,9 +43,12 @@ SOURCE_CODES = {
 	"QR Table": "QR_TABLE",
 	"Table Tablet": "TABLE_TABLET",
 	"Kiosk": "KIOSK",
-	"QR Pickup": "ENTRANCE_CODE",
+	**{source: "ENTRANCE_CODE" for source in ENTRANCE_SOURCES},
 	"Web": "WEB",
 }
+SOURCE_LABELS = {source: "QR Branch" for source in ENTRANCE_SOURCES}
+# Modes an in-store context without a table offers: Eat here / Take away.
+IN_STORE_CHOICES = (("COUNTER", "Eat here"), ("PICKUP", "Take away"))
 TIMINGS = ("ASAP", "SCHEDULED")
 
 # POS Invoice custom fields stamped from the session (the existing
@@ -82,6 +89,31 @@ def get_mode(code):
 def source_context(source):
 	"""(location, proof) a session source establishes."""
 	return SOURCE_CONTEXT.get(source, ("AWAY", "NONE"))
+
+
+def source_label(source):
+	"""Display label of a session source ("QR Pickup" -> "QR Branch")."""
+	return SOURCE_LABELS.get(source, source)
+
+
+def has_in_store_proof(source):
+	"""True when the source proves the guest is in the store (entrance code,
+	kiosk)."""
+	return source_context(source)[0] == "IN_STORE"
+
+
+def in_store_choices(profile, source):
+	"""The Eat here / Take away choice for an in-store source: the enabled
+	modes among COUNTER and PICKUP, each with its mapping at IN_STORE. Empty
+	when the source carries no in-store proof."""
+	if not has_in_store_proof(source):
+		return []
+	enabled = {s["code"] for s in get_effective_modes(profile) if s["enabled"]}
+	return [
+		{"label": label, **service_mode_to_order_type(code, "IN_STORE")}
+		for code, label in IN_STORE_CHOICES
+		if code in enabled
+	]
 
 
 def _effective(profile, code):
