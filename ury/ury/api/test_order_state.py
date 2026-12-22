@@ -63,6 +63,7 @@ class TestOrderState(UnitTestCase):
 		session = frappe._dict(invoice="INV-1", service_mode="TABLE")
 		with patch.object(sm, "_kot_rounds", return_value=rounds), \
 			patch.object(sm, "_field", return_value=None), \
+			patch.object(sm, "now_datetime", return_value=datetime(2026, 12, 22, 12, 15, 0)), \
 			patch.object(frappe.db, "get_value", return_value=frappe._dict(docstatus=0)):
 			out = sm.order_status_extras(session, {})
 		self.assertEqual(out["state"], "preparing")
