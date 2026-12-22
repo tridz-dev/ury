@@ -34,6 +34,18 @@ from ury.ury.api.self_ordering import (
 
 MOD = "ury.ury.api.self_ordering"
 
+# These tests run add_customer_items on MagicMock sessions and a mocked db; the
+# registry re-check of the session mode is covered by test_service_mode_gating.
+_session_mode_check = patch("ury.ury.api.self_ordering_modes.check_session_mode")
+
+
+def setUpModule():
+    _session_mode_check.start()
+
+
+def tearDownModule():
+    _session_mode_check.stop()
+
 
 class TestQRTokenRoundtrip(unittest.TestCase):
     @patch(f"{MOD}.frappe.db.get_value")
