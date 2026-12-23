@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { UryLogo } from "./shared/UryLogo";
 import { useOtpVerification } from "../hooks/useOtpVerification";
 import { useIdleReset } from "../hooks/useIdleReset";
@@ -19,11 +19,13 @@ import { setSessionServiceMode } from "../lib/serviceModes";
 import type { PublicEntry } from "../modes/types";
 import BranchPicker from "./shared/BranchPicker";
 import PortalCheckoutScreen from "./shared/PortalCheckoutScreen";
+import { CheckoutStepper } from "./shared/checkout/CheckoutSections";
 import AccountGate from "./shared/AccountGate";
 import MyOrdersScreen from "./shared/MyOrdersScreen";
 import SavedAddressesScreen from "./shared/SavedAddressesScreen";
 import { buildReorder } from "../lib/reorder";
 import { formatMoney } from "../lib/cartLine";
+import { I18nProvider, useI18n, type Locale } from "../i18n";
 
 interface LayoutProps {
   initialContext?: OrderingContext;
@@ -114,6 +116,9 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
   const openAddresses = accountOtp?.account?.addresses
     ? () => setAccountView("addresses")
     : undefined;
+
+  // Payment chosen at checkout; "counter" hides the online step on the status page.
+  const [payChoice, setPayChoice] = useState<"online" | "counter" | null>(null);
 
   // Local state for category and search filters
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
@@ -419,19 +424,8 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
   // Checkout screen
   if (screen === "checkout") {
     return (
-      <div className="flex h-screen flex-col overflow-y-auto">
-        <header className="flex items-center gap-2 border-b p-4">
-          <button
-            onClick={goToCart}
-            className="rounded-md border px-3 py-2 text-sm font-medium"
-            aria-label="Back to cart"
-          >
-            ← Back to cart
-          </button>
-          <h1 className="flex-1 text-center text-lg font-semibold">Checkout</h1>
-          <span className="w-[92px]" aria-hidden="true" />
-        </header>
-        <div className="flex-1 overflow-y-auto pb-4">
+      <I18nProvider locale={pageLocale()}>
+      <CheckoutFrame onBack={goToCart} portal={isPortal}>
           {isPortal ? (
             <PortalCheckoutScreen
               orderType={
@@ -453,7 +447,14 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
               accountOtp={accountOtp}
               onMyOrders={openOrders}
               onSavedAddresses={openAddresses}
+              session={context?.session}
+              checkout={context?.portal?.checkout}
+              onlineAvailable={paymentOffered(
+                context?.portal?.payment,
+                context?.order_type,
+              )}
               onSubmit={(fields) => {
+                setPayChoice(fields.payment_method ?? null);
                 submitCart(fields).then((success) => {
                   if (success) goToStatusPage();
                 });
@@ -488,8 +489,8 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
               onRequestBill={handleRequestBill}
             />
           )}
-        </div>
-      </div>
+      </CheckoutFrame>
+      </I18nProvider>
     );
   }
 
@@ -520,6 +521,7 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
             context?.portal?.payment &&
             order?.invoice &&
             tracking.stage !== "paid" &&
+            payChoice !== "counter" &&
             paymentOffered(context.portal.payment, order.order_type ?? context.order_type) ? (
               <OnlinePaymentStep
                 config={context.portal.payment}
@@ -551,3 +553,53 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
 }
 
 export default MobileQRLayout;
+
+/** Page language from the document or the browser; Arabic turns the page RTL. */
+function pageLocale(): Locale {
+  const lang =
+    (typeof document !== "undefined" && document.documentElement.lang) ||
+    (typeof navigator !== "undefined" && navigator.language) ||
+    "en";
+  return lang.toLowerCase().startsWith("ar") ? "ar" : "en";
+}
+
+function CheckoutFrame({
+  onBack,
+  portal,
+  children,
+}: {
+  onBack: () => void;
+  portal: boolean;
+  children: ReactNode;
+}) {
+  const { t, dir, locale } = useI18n();
+  return (
+    <div
+      className="flex h-screen flex-col overflow-y-auto bg-muted/30"
+      dir={dir}
+      lang={locale}
+      data-testid="checkout-frame"
+    >
+      <header className="sticky top-[env(safe-area-inset-top,0px)] z-30 space-y-3 border-b bg-background px-4 py-3">
+        <div className="mx-auto flex w-full max-w-2xl items-center gap-2">
+          <button
+            onClick={onBack}
+            className="rounded-md border px-3 py-2 text-sm font-medium"
+            aria-label={t("checkout.back")}
+          >
+            <span aria-hidden="true" className="inline-block rtl:rotate-180">←</span>{" "}
+            {t("checkout.back")}
+          </button>
+          <h1 className="flex-1 text-center font-display text-xl">{t("checkout.title")}</h1>
+          <span className="hidden w-[92px] sm:block" aria-hidden="true" />
+        </div>
+        {portal && (
+          <div className="mx-auto w-full max-w-2xl">
+            <CheckoutStepper />
+          </div>
+        )}
+      </header>
+      <div className="flex-1 pb-4">{children}</div>
+    </div>
+  );
+}
