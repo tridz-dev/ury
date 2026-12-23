@@ -170,3 +170,80 @@ class TestServiceModeGating(IntegrationTestCase):
 		profile = self._profile()
 		self.assertEqual(modes.invoice_profile(frappe._dict(name="POS-NONE", branch=profile.branch)), profile.name)
 		self.assertIsNone(modes.invoice_profile(frappe._dict(name="POS-NONE", branch=None)))
+
+	# -- staff POS / Captain sync_order ---------------------------------------
+
+	def _role(self):
+		name = "SMG Override " + frappe.generate_hash(length=6)
+		frappe.get_doc({"doctype": "Role", "role_name": name, "desk_access": 1}).insert(ignore_permissions=True)
+		return name
+
+	def _staff(self, profile, order_type, table=None, reason=None):
+		return self._code(modes.check_staff_order_mode, profile.branch, order_type, table, reason)
+
+	def test_staff_order_in_enabled_mode_allowed(self):
+		profile = self._profile()
+		self.assertEqual(self._staff(profile, "Dine In", table="T1"), "OK")
+		self.assertEqual(self._staff(profile, "Take Away"), "OK")
+		self.assertEqual(self._staff(profile, "Delivery"), "OK")
+
+	def test_staff_order_in_disabled_mode_refused(self):
+		profile = self._profile()
+		self._disable(profile, "DELIVERY")
+		self.assertEqual(self._staff(profile, "Delivery"), "SM_MODE_DISABLED")
+		self._disable(profile, "PICKUP")
+		self.assertEqual(self._staff(profile, "Take Away"), "SM_MODE_DISABLED")
+
+	def test_staff_dine_in_uses_location(self):
+		profile = self._profile()
+		self._disable(profile, "TABLE")
+		self.assertEqual(self._staff(profile, "Dine In", table="T1"), "SM_MODE_DISABLED")
+		self.assertEqual(self._staff(profile, "Dine In"), "OK")  # COUNTER still on
+
+	def test_staff_order_without_plugin_refused(self):
+		profile = self._profile()
+		with patch.object(plugins, "_registrations", return_value={}):
+			self.assertEqual(self._staff(profile, "Dine In", table="T1"), "SM_MODE_NOT_IMPLEMENTED")
+
+	def test_staff_order_not_governed_passes(self):
+		profile = self._profile()
+		self.assertEqual(self._staff(profile, "Aggregators"), "OK")  # no registry mode maps it
+		self.assertIsNone(modes.check_staff_order_mode(None, "Delivery"))  # no branch, no profile
+
+	def test_staff_override_needs_configured_role_and_reason(self):
+		profile = self._profile()
+		self._disable(profile, "DELIVERY")
+		role = self._role()
+		frappe.get_doc("User", "Administrator").add_roles(role)
+		# No role configured on the profile: no override, even with a reason.
+		self.assertEqual(self._staff(profile, "Delivery", reason="phone order"), "SM_MODE_DISABLED")
+		frappe.db.set_value("URY Self Ordering Profile", profile.name, "staff_mode_override_role", role)
+		self.assertEqual(self._staff(profile, "Delivery"), "SM_MODE_DISABLED")  # reason required
+		override = modes.check_staff_order_mode(profile.branch, "Delivery", None, " phone order ")
+		self.assertEqual((override.role, override.reason, override.modes), (role, "phone order", "DELIVERY"))
+
+	def test_staff_override_refused_without_role(self):
+		profile = self._profile()
+		self._disable(profile, "DELIVERY")
+		role = self._role()
+		frappe.db.set_value("URY Self Ordering Profile", profile.name, "staff_mode_override_role", role)
+		with patch.object(frappe, "get_roles", return_value=["URY Captain"]):
+			self.assertEqual(self._staff(profile, "Delivery", reason="phone order"), "SM_MODE_DISABLED")
+
+	def test_staff_override_logged_on_invoice(self):
+		invoice = frappe._dict(add_comment=lambda *a: calls.append(a))
+		calls = []
+		modes.log_staff_mode_override(invoice, frappe._dict(role="R", order_type="Delivery",
+			modes="DELIVERY", reason="phone order"))
+		self.assertEqual(calls[0][0], "Info")
+		self.assertIn("phone order", calls[0][1])
+		self.assertIn("Delivery", calls[0][1])
+
+	def test_sync_order_calls_gate_for_new_and_changed_orders_only(self):
+		from ury.ury.doctype.ury_order import ury_order
+
+		src = inspect.getsource(inspect.unwrap(ury_order.sync_order))
+		self.assertIn("if not invoice.name or order_type_change:", src)
+		self.assertIn("check_staff_order_mode(", src)
+		self.assertIn("log_staff_mode_override(invoice, mode_override)", src)
+		self.assertIn("mode_override_reason", inspect.signature(inspect.unwrap(ury_order.sync_order)).parameters)

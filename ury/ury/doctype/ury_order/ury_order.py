@@ -2107,7 +2107,8 @@ def sync_order(
     order_type=None,
     aggregator_id=None,
     room=None,
-    merged_tables=None
+    merged_tables=None,
+    mode_override_reason=None,
 ):
 
     user_role = frappe.get_roles()
@@ -2301,6 +2302,19 @@ def sync_order(
             frappe.PermissionError,
         )
 
+    # Service-mode registry gate: a new order, or an order moved to another
+    # order type, is refused when every registry mode for that order type is
+    # disabled for the branch (ORDERING_GATING_AUDIT, staff POS). Items may
+    # still be added to an order already open. A role configured on the
+    # profile may override with a reason; the override is logged on the order.
+    mode_override = None
+    if not invoice.name or order_type_change:
+        from ury.ury.api.self_ordering_modes import check_staff_order_mode
+
+        mode_override = check_staff_order_mode(
+            invoice.branch, invoice.order_type, table or invoice.restaurant_table, mode_override_reason
+        )
+
     customerdoc = frappe.get_doc("Customer", customer)
     invoice.customer_name = customerdoc.customer_name
     invoice.mobile_number = customerdoc.mobile_number
@@ -2456,6 +2470,11 @@ def sync_order(
         invoice.save()
     except Exception as e:
         frappe.throw(f"Error while updating order: {e}")   
+
+    if mode_override:
+        from ury.ury.api.self_ordering_modes import log_staff_mode_override
+
+        log_staff_mode_override(invoice, mode_override)
 
     # kot_execute reads this saved invoice instead of loading it again.
     remember_doc(invoice)

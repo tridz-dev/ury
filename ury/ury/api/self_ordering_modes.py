@@ -147,6 +147,60 @@ def check_mode_enabled(profile, code):
 	return state
 
 
+# Staff POS location: a table order is served at the table, any other
+# in-store order at the counter, a delivery away.
+def _staff_location(order_type, table):
+	if table:
+		return "AT_TABLE"
+	return "AWAY" if order_type == "Delivery" else "IN_STORE"
+
+
+def staff_order_modes(profile, order_type, table=None):
+	"""Effective states of the registry modes a staff POS order of `order_type`
+	maps to at its location. Empty when the registry governs no mode for that
+	order type (e.g. Aggregators): such an order is not gated."""
+	location = _staff_location(order_type, table)
+	codes = [s["code"] for s in get_effective_modes(profile) if s["order_type"] == order_type]
+	# _effective also counts a mode whose plug-in is missing as disabled.
+	states = [state for state in (_effective(profile, code) for code in codes) if state]
+	at_location = [
+		s for s in states
+		if location in _as_list(frappe.get_cached_doc(MODE_DOCTYPE, s["code"]).allowed_locations)
+	]
+	return at_location or states
+
+
+def check_staff_order_mode(branch, order_type, table=None, override_reason=None):
+	"""Gate a staff POS order (sync_order) by the registry.
+
+	Refused (SM_MODE_DISABLED) when the branch's profile has every mode for the
+	order type disabled, unless the user holds the profile's
+	`staff_mode_override_role` and gives `override_reason`. Returns the override
+	record to log on the order, or None when no override was used."""
+	if not (order_type and branch and registry_active()):
+		return None
+	profile = frappe.db.get_value("URY Self Ordering Profile", {"branch": branch}, "name")
+	if not profile:
+		return None
+	states = staff_order_modes(profile, order_type, table)
+	if not states or any(s["enabled"] for s in states):
+		return None
+	codes = ", ".join(s["code"] for s in states)
+	role = frappe.db.get_value("URY Self Ordering Profile", profile, "staff_mode_override_role")
+	reason = (override_reason or "").strip()
+	if role and role in frappe.get_roles() and reason:
+		return frappe._dict(profile=profile, order_type=order_type, modes=codes, role=role, reason=reason)
+	_throw(states[0]["reason"] or "SM_MODE_DISABLED",
+		_("{0} orders are not enabled for this branch ({1})").format(order_type, codes),
+		order_type=order_type, modes=codes, override_role=role or None)
+
+
+def log_staff_mode_override(invoice, override):
+	"""Audit comment on the POS Invoice for an order taken in a disabled mode."""
+	invoice.add_comment("Info", _("Service mode override by {0} ({1}): {2} order while {3} disabled. Reason: {4}").format(
+		frappe.session.user, override.role, override.order_type, override.modes, override.reason))
+
+
 def _overrides(mode, location):
 	overrides = _as_list(mode.overrides) if mode.overrides else {}
 	return (overrides or {}).get(location) or {}

@@ -44,6 +44,7 @@
   "session_idle_timeout_minutes",
   "qr_signing_secret",
   "staff_pin",
+  "staff_mode_override_role",
   "order_limits_section",
   "max_lines_per_order",
   "column_break_order_limits",
@@ -266,6 +267,13 @@
    "no_copy": 1,
    "print_hide": 1,
    "report_hide": 1
+  },
+  {
+   "fieldname": "staff_mode_override_role",
+   "fieldtype": "Link",
+   "options": "Role",
+   "label": "Staff Mode Override Role",
+   "description": "Role allowed to take a staff POS order (sync_order) in a service mode this profile has disabled, with a reason. The override is logged on the order. Empty: no override."
   },
   {
    "fieldname": "order_limits_section",
