@@ -1144,7 +1144,26 @@ def get_customer_menu(session):
         options = _option_item_codes({row.get("item") for row in (menu.get("items") or [])})
     for row in menu.get("items") or []:
         row["option_only"] = 1 if row.get("item") in options else 0
+        row["item_image_variants"] = image_variants(row.get("item_image"))
     return menu
+
+
+IMAGE_VARIANTS_HOOK = "ury_image_variants"
+
+
+def image_variants(url):
+    """Resized copies of a public image as {"w240": url, ...} from the app
+    registered under the `ury_image_variants` hook (last one wins), or None
+    when no app supplies them or none exist yet. Never raises: a missing map
+    only means the client falls back to the original image."""
+    hooks = frappe.get_hooks(IMAGE_VARIANTS_HOOK)
+    if not url or not hooks:
+        return None
+    try:
+        return frappe.get_attr(hooks[-1])(url) or None
+    except Exception:
+        frappe.log_error(title="ury_image_variants hook failed")
+        return None
 
 
 def _option_item_codes(menu_codes):
@@ -1240,6 +1259,7 @@ def get_customer_product(session, item_code):
         "item_name": item.item_name,
         "description": item.description if profile.show_item_descriptions else None,
         "image": item.image if profile.show_item_images else None,
+        "image_variants": image_variants(item.image) if profile.show_item_images else None,
         "variants": variants,
         "addons": addons,
     }
