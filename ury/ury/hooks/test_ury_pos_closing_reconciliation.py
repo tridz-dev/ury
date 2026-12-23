@@ -15,7 +15,7 @@ Pinned here:
      the group and its state named.
   4. Gate OFF -> a complete no-op, asserted by call count: not one query is
      attempted.
-  5. Empty `pos_transactions` (a shift with no sales) -> trivial pass.
+  5. Empty `pos_invoices` (a shift with no sales; Frappe v16 name of v15 `pos_transactions`) -> trivial pass.
   6. An unexpected exception inside the reconciliation -> blocked with a
      manager-readable message, never a raw traceback.
 """
@@ -44,7 +44,7 @@ def _closing(invoices=(), branch="BR-1", company="Co"):
 			"branch": branch,
 			"company": company,
 			"pos_profile": "Profile-1",
-			"pos_transactions": [frappe._dict({"pos_invoice": n}) for n in invoices],
+			"pos_invoices": [frappe._dict({"pos_invoice": n}) for n in invoices],
 		}
 	)
 
