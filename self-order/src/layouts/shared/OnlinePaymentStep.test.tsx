@@ -94,6 +94,15 @@ describe('OnlinePaymentStep (mock provider)', () => {
     expect(await screen.findByTestId('payment-paid')).toHaveTextContent('Paid AED 25.00')
   })
 
+  it('live environment: no mock sheet even when the provider says mock', async () => {
+    render(
+      <OnlinePaymentStep config={{ ...config, environment: 'live' }} session="SESS-1" invoice="ACC-PSINV-1" pollMs={0} maxPolls={0} />,
+    )
+    await click('payment-start')
+    expect(await screen.findByTestId('payment-unavailable')).toBeInTheDocument()
+    expect(screen.queryByTestId('mockpay-sheet')).toBeNull()
+  })
+
   it('fails, then retry pays with a new key', async () => {
     renderStep()
     await click('payment-start')
