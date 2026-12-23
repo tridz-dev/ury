@@ -1,5 +1,6 @@
 import { call } from '@ury/core'
 import { clearVerified } from './otpSession'
+import type { ImageVariants } from './imageConfig'
 
 const M = 'ury.ury.api.self_ordering'
 
@@ -94,6 +95,8 @@ export interface MenuItem {
   special_dish: number
   disabled: number
   item_image: string | null
+  /** Optional width -> URL map of resized variants (additive; absent until the server sends it). */
+  item_image_variants?: ImageVariants
   course: string | null
   course_label: string | null
   /** 1 when the item is only a variant or add-on of another menu item (not a dish of its own). */
@@ -330,6 +333,7 @@ export interface ProductDetail {
   description: string | null
   // Null when the profile's `show_item_images` capability is off.
   image: string | null
+  image_variants?: ImageVariants
   variants: ProductOption[]
   addons: ProductOption[]
 }

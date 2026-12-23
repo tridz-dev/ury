@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import { formatMoney, priceLine, shortOptionName } from '../../lib/cartLine'
 import { getCustomerProduct, type MenuItem, type ProductDetail as ProductDetailData, type ProductOption } from '../../lib/api'
+import { IMAGE_CONFIG } from '../../lib/imageConfig'
+import ResponsiveImg from './ResponsiveImg'
 
 export interface ProductDetailProps {
   /** Session token for the `get_customer_product` lookup. */
@@ -119,7 +121,18 @@ function ProductDetail({ session, itemCode, menuItem, menu = [], currency, onAdd
         </button>
       </div>
 
-      {image && <img src={image} alt={detail.item_name} className="w-full object-cover" />}
+      {image && (
+        <ResponsiveImg
+          src={image}
+          alt={detail.item_name}
+          width={IMAGE_CONFIG.heroWidth}
+          height={IMAGE_CONFIG.heroHeight}
+          sizes={IMAGE_CONFIG.heroSizes}
+          variants={detail.image ? detail.image_variants : menuItem.item_image_variants}
+          priority
+          className="w-full object-cover"
+        />
+      )}
 
       <div className="mx-auto flex w-full max-w-2xl flex-col gap-4 p-6">
         <div>
