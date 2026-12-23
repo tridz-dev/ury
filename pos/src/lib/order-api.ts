@@ -103,6 +103,8 @@ export interface SyncOrderRequest {
   last_modified_time?: string;
   comments?: string | null;
   room?: string;
+  /** Resend after a service-mode refusal (SM_*) by a user holding the profile's override role. */
+  mode_override_reason?: string;
 }
 
 /**

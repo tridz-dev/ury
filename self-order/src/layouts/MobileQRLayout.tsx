@@ -12,6 +12,8 @@ import ProductDetail from "./shared/ProductDetail";
 import CartPage from "./shared/CartPage";
 import CheckoutScreen from "./shared/CheckoutScreen";
 import OrderStatusScreen from "./shared/OrderStatusScreen";
+import OnlinePaymentStep from "./shared/OnlinePaymentStep";
+import { paymentOffered } from "../lib/onlinePayment";
 import RegistryModeSelector from "./shared/RegistryModeSelector";
 import { setSessionServiceMode } from "../lib/serviceModes";
 import type { PublicEntry } from "../modes/types";
@@ -514,6 +516,18 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
           orderType={context?.order_type}
           onMyOrders={verifiedNow ? openOrders : undefined}
           onSavedAddresses={verifiedNow ? openAddresses : undefined}
+          paymentSlot={
+            context?.portal?.payment &&
+            order?.invoice &&
+            tracking.stage !== "paid" &&
+            paymentOffered(context.portal.payment, order.order_type ?? context.order_type) ? (
+              <OnlinePaymentStep
+                config={context.portal.payment}
+                session={context.session}
+                invoice={order.invoice}
+              />
+            ) : undefined
+          }
         />
       );
     }
