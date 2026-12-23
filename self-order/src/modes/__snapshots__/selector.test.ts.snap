@@ -1,0 +1,189 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`level-skip rules (snapshots) > initial view: deliveryDisabled 1`] = `
+{
+  "initial": {
+    "canGoBack": false,
+    "group": "TAKEAWAY",
+    "level": "modes",
+    "modes": [
+      "PICKUP",
+      "DELIVERY:SM_DELIVERY_UNAVAILABLE",
+    ],
+  },
+  "open:DINING": {
+    "canGoBack": false,
+    "group": "TAKEAWAY",
+    "level": "modes",
+    "modes": [
+      "PICKUP",
+      "DELIVERY:SM_DELIVERY_UNAVAILABLE",
+    ],
+  },
+  "open:TAKEAWAY": {
+    "canGoBack": false,
+    "group": "TAKEAWAY",
+    "level": "modes",
+    "modes": [
+      "PICKUP",
+      "DELIVERY:SM_DELIVERY_UNAVAILABLE",
+    ],
+  },
+  "taps": 1,
+}
+`;
+
+exports[`level-skip rules (snapshots) > initial view: home 1`] = `
+{
+  "initial": {
+    "groups": [
+      "DINING",
+      "TAKEAWAY",
+    ],
+    "level": "groups",
+  },
+  "open:DINING": {
+    "canGoBack": true,
+    "group": "DINING",
+    "level": "modes",
+    "modes": [
+      "TABLE:SCAN_TABLE",
+      "COUNTER:SCAN_ENTRANCE",
+    ],
+  },
+  "open:TAKEAWAY": {
+    "canGoBack": true,
+    "group": "TAKEAWAY",
+    "level": "modes",
+    "modes": [
+      "PICKUP",
+      "DELIVERY",
+    ],
+  },
+  "taps": 2,
+}
+`;
+
+exports[`level-skip rules (snapshots) > initial view: homeDiningOneProof 1`] = `
+{
+  "initial": {
+    "groups": [
+      "DINING",
+      "TAKEAWAY",
+    ],
+    "level": "groups",
+  },
+  "open:DINING": {
+    "canGoBack": true,
+    "group": "DINING",
+    "level": "modes",
+    "modes": [
+      "COUNTER:SCAN_ENTRANCE",
+    ],
+  },
+  "open:TAKEAWAY": {
+    "group": "TAKEAWAY",
+    "level": "done",
+    "mode": "PICKUP",
+    "proof": null,
+  },
+  "taps": 2,
+}
+`;
+
+exports[`level-skip rules (snapshots) > initial view: kiosk 1`] = `
+{
+  "initial": {
+    "groups": [
+      "DINING",
+      "TAKEAWAY",
+    ],
+    "level": "groups",
+  },
+  "open:DINING": {
+    "group": "DINING",
+    "level": "done",
+    "mode": "COUNTER",
+    "proof": null,
+  },
+  "open:TAKEAWAY": {
+    "group": "TAKEAWAY",
+    "level": "done",
+    "mode": "PICKUP",
+    "proof": null,
+  },
+  "taps": 1,
+}
+`;
+
+exports[`level-skip rules (snapshots) > initial view: none 1`] = `
+{
+  "initial": {
+    "level": "empty",
+  },
+  "open:DINING": {
+    "level": "empty",
+  },
+  "open:TAKEAWAY": {
+    "level": "empty",
+  },
+  "taps": 1,
+}
+`;
+
+exports[`level-skip rules (snapshots) > initial view: table 1`] = `
+{
+  "initial": {
+    "group": "DINING",
+    "level": "done",
+    "mode": "TABLE",
+    "proof": null,
+  },
+  "open:DINING": {
+    "group": "DINING",
+    "level": "done",
+    "mode": "TABLE",
+    "proof": null,
+  },
+  "open:TAKEAWAY": {
+    "group": "DINING",
+    "level": "done",
+    "mode": "TABLE",
+    "proof": null,
+  },
+  "taps": 0,
+}
+`;
+
+exports[`level-skip rules (snapshots) > initial view: takeawayOnly 1`] = `
+{
+  "initial": {
+    "canGoBack": false,
+    "group": "TAKEAWAY",
+    "level": "modes",
+    "modes": [
+      "PICKUP",
+      "DELIVERY",
+    ],
+  },
+  "open:DINING": {
+    "canGoBack": false,
+    "group": "TAKEAWAY",
+    "level": "modes",
+    "modes": [
+      "PICKUP",
+      "DELIVERY",
+    ],
+  },
+  "open:TAKEAWAY": {
+    "canGoBack": false,
+    "group": "TAKEAWAY",
+    "level": "modes",
+    "modes": [
+      "PICKUP",
+      "DELIVERY",
+    ],
+  },
+  "taps": 1,
+}
+`;

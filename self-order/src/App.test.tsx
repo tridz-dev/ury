@@ -1,5 +1,6 @@
 import { render, screen, waitFor } from "@testing-library/react"
 import { describe, expect, it, vi, beforeEach } from "vitest"
+import type React from "react"
 import App from "./App"
 import type { OrderingContext } from "./lib/api"
 
@@ -19,6 +20,10 @@ vi.mock("./layouts/TabletLayout", () => ({
 
 vi.mock("./layouts/LandscapeKioskLayout", () => ({
   default: () => <div>Landscape Kiosk Layout</div>,
+}))
+
+vi.mock("./layouts/shared/KioskGate", () => ({
+  default: ({ children }: { children: React.ReactNode }) => <div data-testid="kiosk-gate">{children}</div>,
 }))
 
 vi.mock("./layouts/PortraitKioskLayout", () => ({
@@ -125,6 +130,8 @@ describe("App", () => {
     await waitFor(() => {
       expect(screen.getByText("Landscape Kiosk Layout")).toBeInTheDocument()
     })
+    // W01: kiosk layouts start behind the kiosk service-mode / member steps
+    expect(screen.getByTestId("kiosk-gate")).toBeInTheDocument()
   })
 
   it("renders Mobile layout when specified in context", async () => {

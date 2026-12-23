@@ -163,7 +163,7 @@ def _forge_qr_token(profile, table):
 	profile's own secret — used to test the *server-side* branch-membership
 	check independently of `generate_qr_token()`'s own caller-side one."""
 	secret = frappe.db.get_value("URY Self Ordering Profile", profile, "qr_signing_secret")
-	payload = f"{profile}|{table or 'PICKUP'}"
+	payload = f"{profile}|{table or 'PICKUP'}|1"
 	raw = f"{payload}|{_sign(payload, secret)}"
 	return base64.urlsafe_b64encode(raw.encode()).decode().rstrip("=")
 
@@ -211,6 +211,20 @@ class SelfOrderingSessionFixtures(FrappeTestCase):
 		hooks = site_hooks_off()
 		hooks.start()
 		self.addCleanup(hooks.stop)
+		self.addCleanup(self._close_fixture_sessions)
+
+	@classmethod
+	def _close_fixture_sessions(cls):
+		"""Close the sessions a test opened on the fixture tables, so the
+		per-table open-session cap never carries over between tests."""
+		tables = [r["table"] for r in (getattr(cls, "a", None), getattr(cls, "b", None)) if r]
+		if tables:
+			frappe.db.set_value(
+				"URY Ordering Session",
+				{"table": ["in", tables], "status": "Active"},
+				"status", "Closed", update_modified=False,
+			)
+			frappe.db.commit()
 
 	@classmethod
 	def setUpClass(cls):
@@ -1696,6 +1710,16 @@ class TestResolveHook(HookFixtures):
 		with self.hook(lambda *a: {"min_total": 0.01}):
 			out, _kot = self.order(raw)
 		self.assertTrue(out["invoice"])
+
+	def test_zero_minimum_accepts_a_small_cart_in_every_mode(self):
+		"""A minimum configured as 0 (or unset) refuses nothing, whatever the service mode."""
+		for mode in ("Dine In", "Take Away", "Delivery"):
+			for configured in (0, None):
+				with self.subTest(mode=mode, min_total=configured):
+					raw = self.web_session(mode)
+					with self.hook(lambda *a, m=configured: {"min_total": m}):
+						out, _kot = self.order(raw)
+					self.assertTrue(out["invoice"])
 
 	def test_minimum_ignores_the_charge(self):
 		"""The minimum is on the net total, so a fee cannot make up for it."""

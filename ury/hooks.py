@@ -226,6 +226,7 @@ override_doctype_class = {
 	"POS Invoice": "ury.ury.class_overrides.pos_invoice.CustomPOSInvoice",
 	"Sales Invoice": "ury.ury.class_overrides.sales_invoice.CustomSalesInvoice",
 	"Report": "ury.ury.class_overrides.report.CustomReport",
+	"URY KOT": "ury.ury.api.fire_gate.FireGateKOT",
 }
 
 # HUF-optional: seeds/self-heals the "URY Dashboard Assistant" Agent record
@@ -263,6 +264,21 @@ self_ordering_resolve_order = []
 # "portal" key of open_web_session's response. Without one nothing is added.
 self_ordering_context_extras = []
 
+# get_order_status call site (run_call_site "order_status"): T-SM3 order state
+# (state, lifecycle, order_number, eta_seconds, rounds) from the KOT roll-up.
+ury_self_ordering_order_status = ["ury.ury.api.order_state.order_status_extras"]
+
+# Service mode plug-ins (ury.ury.api.service_mode_plugins). A lifecycle id
+# resolves to a function returning its state-machine table
+# {"transitions": {state: [next, ...]}, "roles": {target: [role, ...]}}.
+# Apps add lifecycles here (the last registration of an id wins); a mode whose
+# lifecycle is not registered counts as disabled (SM_MODE_NOT_IMPLEMENTED).
+ury_service_mode_lifecycles = {
+	"sm.table.v1": "ury.ury.api.service_mode_plugins.table_lifecycle",
+	"sm.collect.v1": "ury.ury.api.service_mode_plugins.collect_lifecycle",
+	"sm.delivery.v1": "ury.ury.api.service_mode_plugins.delivery_lifecycle",
+}
+
 doc_events = {
     "WhatsApp Message": {
         "after_insert": "ury.ury.api.chairman_whatsapp.on_incoming",
@@ -283,9 +299,14 @@ doc_events = {
         "on_submit": [
             "ury.ury.hooks.ury_pos_invoice.on_submit",
             "ury.ury.api.ury_feature_flags.maybe_wire_fulfilment_on_submit",
+            "ury.ury.api.self_ordering.close_sessions_for_invoice",
+            "ury.ury.api.fire_gate.on_invoice_submit",
         ],
         "on_update": "ury.ury.hooks.ury_pos_invoice.on_update",
-        "on_cancel": "ury.ury.hooks.ury_pos_invoice.on_trash",
+        "on_cancel": [
+            "ury.ury.hooks.ury_pos_invoice.on_trash",
+            "ury.ury.api.self_ordering.close_sessions_for_invoice",
+        ],
         "on_trash": "ury.ury.hooks.ury_pos_invoice.on_trash",
     },
     "POS Profile": {"validate": "ury.ury.hooks.ury_pos_profile.validate"},
@@ -340,6 +361,8 @@ doc_events = {
         "on_submit": [
             "ury.ury.hooks.ury_pos_closing_entry.submit_stock_correction",
             "ury.ury.hooks.ury_pos_closing_entry.update_branch_avg_times",
+            # T-SM6: waiting COUNTER/PICKUP orders become no_show at shift end.
+            "ury.ury.api.collect_order.mark_no_shows_on_closing",
         ],
         "on_cancel": [
             "ury.ury.hooks.ury_pos_closing_entry.update_branch_avg_times",
@@ -352,6 +375,7 @@ doc_events = {
 		"validate": "ury.ury.api.ury_menu_course_validation.validate_priority",
 	},
     "URY KOT": {
+        "before_insert": "ury.ury.api.fire_gate.hold_kot",
         "on_submit": "ury.ury.api.ury_kot_item_execution_service.seed_kot_item_executions_on_submit",
     },
     "AI Provider": {"on_update": "ury.ury.ai_tools.agent_seeding.on_ai_provider_update"},
@@ -397,6 +421,7 @@ scheduler_events = {
 			"ury.ury.api.reservation_scheduler.process_reservation_no_shows",
 			"ury.ury.printing.print_job_poller.poll_active_print_jobs",
 			"ury.ury.printing.file_store.prune_expired_jobs",
+			"ury.ury.api.fire_gate.auto_cancel_unpaid",
 		],
 		"*/5 * * * *":[
 			"ury.ury.services.food_cost_alerts.notify_high_food_cost"
@@ -419,6 +444,7 @@ scheduler_events = {
 # 	],
 	"hourly": [
 		"ury.ury.printing.recovery.reconcile_active_print_jobs",
+		"ury.ury.api.self_ordering.purge_ordering_sessions",
 	],
 # 	"weekly": [
 # 		"ury.tasks.weekly"

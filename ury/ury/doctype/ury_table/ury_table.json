@@ -25,6 +25,7 @@
   "section_break_mcm3o",
   "is_take_away",
   "disabled",
+  "qr_epoch",
   "active_info_tab",
   "occupied",
   "column_break_280tb",
@@ -89,6 +90,15 @@
    "fieldtype": "Check",
    "in_list_view": 1,
    "label": "Disabled"
+  },
+  {
+   "default": "1",
+   "description": "Bumped by Rotate QR; printed codes with an older epoch stop working.",
+   "fieldname": "qr_epoch",
+   "fieldtype": "Int",
+   "label": "QR Epoch",
+   "non_negative": 1,
+   "read_only": 1
   },
   {
    "fieldname": "active_info_tab",
@@ -157,7 +167,7 @@
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-12-08 10:00:00.000000",
+ "modified": "2026-12-22 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "URY",
  "name": "URY Table",

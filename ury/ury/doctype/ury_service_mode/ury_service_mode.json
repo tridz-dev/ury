@@ -1,0 +1,217 @@
+{
+ "actions": [],
+ "creation": "2026-12-22 00:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "links": [],
+ "modified": "2026-12-22 00:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "URY",
+ "owner": "Administrator",
+ "row_format": "Dynamic",
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "name": "URY Service Mode",
+ "autoname": "field:code",
+ "naming_rule": "By fieldname",
+ "allow_rename": 0,
+ "field_order": [
+  "code",
+  "group",
+  "order_type",
+  "enabled",
+  "sort",
+  "column_break_main",
+  "label_key",
+  "hint_key",
+  "lifecycle",
+  "ui_step",
+  "arrival_signal",
+  "rules_section",
+  "proof",
+  "allowed_locations",
+  "timing",
+  "required_fields",
+  "column_break_rules",
+  "payment_allowed",
+  "fire_before_paid",
+  "notifications",
+  "overrides",
+  "kot_section",
+  "kot_table_takeaway",
+  "kot_banner",
+  "kot_production_unit"
+ ],
+ "fields": [
+  {
+   "fieldname": "code",
+   "fieldtype": "Data",
+   "label": "Code",
+   "reqd": 1,
+   "unique": 1,
+   "in_list_view": 1,
+   "description": "Registry code, e.g. TABLE, PICKUP (A-Z and _, 3-20 chars)"
+  },
+  {
+   "fieldname": "group",
+   "fieldtype": "Select",
+   "label": "Group",
+   "options": "DINING\nTAKEAWAY",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "order_type",
+   "fieldtype": "Select",
+   "label": "Order Type",
+   "options": "Dine In\nTake Away\nDelivery",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "enabled",
+   "fieldtype": "Check",
+   "label": "Enabled in Catalogue",
+   "default": "0",
+   "in_list_view": 1,
+   "description": "Off here wins over every brand or branch setting"
+  },
+  {
+   "fieldname": "sort",
+   "fieldtype": "Int",
+   "label": "Sort",
+   "default": "0"
+  },
+  {
+   "fieldname": "column_break_main",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "label_key",
+   "fieldtype": "Data",
+   "label": "Label Key",
+   "reqd": 1
+  },
+  {
+   "fieldname": "hint_key",
+   "fieldtype": "Data",
+   "label": "Hint Key"
+  },
+  {
+   "fieldname": "lifecycle",
+   "fieldtype": "Data",
+   "label": "Lifecycle Plug-in",
+   "reqd": 1,
+   "description": "Id resolved through the ury_service_mode_lifecycles hook"
+  },
+  {
+   "fieldname": "ui_step",
+   "fieldtype": "Data",
+   "label": "UI Step",
+   "description": "Client step component key; empty means no extra step"
+  },
+  {
+   "fieldname": "arrival_signal",
+   "fieldtype": "Check",
+   "label": "Arrival Signal",
+   "default": "0"
+  },
+  {
+   "fieldname": "rules_section",
+   "fieldtype": "Section Break",
+   "label": "Rules"
+  },
+  {
+   "fieldname": "proof",
+   "fieldtype": "JSON",
+   "label": "Proof"
+  },
+  {
+   "fieldname": "allowed_locations",
+   "fieldtype": "JSON",
+   "label": "Allowed Locations"
+  },
+  {
+   "fieldname": "timing",
+   "fieldtype": "JSON",
+   "label": "Timing"
+  },
+  {
+   "fieldname": "required_fields",
+   "fieldtype": "JSON",
+   "label": "Required Fields"
+  },
+  {
+   "fieldname": "column_break_rules",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "payment_allowed",
+   "fieldtype": "JSON",
+   "label": "Payment Allowed"
+  },
+  {
+   "fieldname": "fire_before_paid",
+   "fieldtype": "Check",
+   "label": "Fire Before Paid",
+   "default": "0"
+  },
+  {
+   "fieldname": "notifications",
+   "fieldtype": "JSON",
+   "label": "Notifications"
+  },
+  {
+   "fieldname": "overrides",
+   "fieldtype": "JSON",
+   "label": "Per-location Overrides"
+  },
+  {
+   "fieldname": "kot_section",
+   "fieldtype": "Section Break",
+   "label": "KOT"
+  },
+  {
+   "fieldname": "kot_table_takeaway",
+   "fieldtype": "Check",
+   "label": "KOT Table Takeaway",
+   "default": "0"
+  },
+  {
+   "fieldname": "kot_banner",
+   "fieldtype": "Data",
+   "label": "KOT Banner"
+  },
+  {
+   "fieldname": "kot_production_unit",
+   "fieldtype": "Data",
+   "label": "KOT Production Unit"
+  }
+ ],
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "read": 1,
+   "write": 1,
+   "export": 1,
+   "report": 1,
+   "role": "System Manager"
+  },
+  {
+   "create": 1,
+   "delete": 1,
+   "read": 1,
+   "write": 1,
+   "report": 1,
+   "role": "URY Manager"
+  },
+  {
+   "read": 1,
+   "report": 1,
+   "role": "Self Ordering Manager"
+  }
+ ],
+ "title_field": "code"
+}

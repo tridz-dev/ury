@@ -77,6 +77,20 @@ class TestURYOrder(FrappeTestCase):
         )
         patcher.start()
         self.addCleanup(patcher.stop)
+        # sync_order() now publishes table-occupancy realtime events, which
+        # read URY Table through frappe.db.get_value. These tests mock that
+        # get_value with order-level return values, so the publisher would
+        # read a string as a row. The publisher has its own tests; keep it
+        # out of these sync_order unit tests.
+        occupancy = patch("ury.ury.doctype.ury_order.ury_order.publish_table_occupancy_updates")
+        occupancy.start()
+        self.addCleanup(occupancy.stop)
+        # The service-mode registry gate on new orders reads URY Service Mode
+        # rows through the same mocked get_value; it is covered by
+        # ury/ury/api/test_service_mode_gating.py, so let every mode through.
+        mode_gate = patch("ury.ury.api.self_ordering_modes.check_staff_order_mode", return_value=None)
+        mode_gate.start()
+        self.addCleanup(mode_gate.stop)
 
     @patch("ury.ury.doctype.ury_order.ury_order.get_order_invoice")
     @patch("ury.ury.doctype.ury_order.ury_order.frappe.has_permission")
@@ -353,6 +367,9 @@ class TestURYOrder(FrappeTestCase):
             role_allowed_for_billing=("URY Manager",),
             remove_items=1,
         )
+        # sync_order stamps invoice.company from the POS Profile before it
+        # reconciles reservations.
+        mock_get_doc.return_value.company = "Company A"
         mock_get_roles.return_value = ["URY Manager"]
         mock_session.user = "manager@example.com"
         mock_has_permission.return_value = True
@@ -400,8 +417,11 @@ class TestURYOrder(FrappeTestCase):
                 "item_name": "Item 1",
                 "qty": 1,
                 "comments": "",
+                "saved_comment": "",
             }],
-            accepted_items=[{"item": "ITEM-1", "qty": 3}],
+            # _align_line_keys carries the previous line's key onto the
+            # matching accepted line, so the reservation follows the line.
+            accepted_items=[{"item": "ITEM-1", "qty": 3, "reservation_line_key": "INVITEM-1"}],
             branch="Test Branch",
             company="Company A",
             actor="manager@example.com",

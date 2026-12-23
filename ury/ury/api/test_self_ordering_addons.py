@@ -97,8 +97,12 @@ class TestSelfOrderOptions(SelfOrderPlacingFixtures):
 		self.assertEqual(invoice.items[0].item_code, self.variant)
 		self.assertEqual(invoice.items[0].rate, VARIANT_RATE)
 
-	def test_client_price_is_ignored(self):
-		out, _ = self.order({"addons": [self.addon], "rate": 1, "price": 1, "addon_prices": {self.addon: 0}})
+	def test_client_price_is_rejected_and_unknown_fields_ignored(self):
+		for field in ("rate", "price", "amount", "unit_price"):
+			with self.assertRaises(frappe.ValidationError, msg=field) as ctx:
+				self.order({"addons": [self.addon], field: 1})
+			self.assertEqual(getattr(ctx.exception, "code", None), "PRICE_FIELD_REJECTED")
+		out, _ = self.order({"addons": [self.addon], "addon_prices": {self.addon: 0}})
 		invoice = frappe.get_doc("POS Invoice", out["invoice"])
 		self.assertEqual(invoice.items[1].rate, ADDON_RATE)
 

@@ -382,6 +382,15 @@ def get_custom_fields():
 
 		"POS Profile": [
 			{
+				# T-SM10 (ury.ury.api.ury_kot_order_number): COUNTER/PICKUP/DELIVERY orders of this
+				# profile carry a collection code the guest shows at hand-over.
+				"fieldname": "custom_require_collection_code",
+				"fieldtype": "Check",
+				"label": "Require Collection Code",
+				"insert_after": "restaurant",
+				"default": "0",
+			},
+			{
 				"fieldname": "restaurant_info",
 				"fieldtype": "Section Break",
 				"label": "Restaurant Info",

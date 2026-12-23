@@ -25,6 +25,9 @@
   "enable_web_ordering",
   "order_types_section",
   "order_types",
+  "service_modes_section",
+  "is_brand_default",
+  "service_modes",
   "product_display_section",
   "enable_product_detail_page",
   "show_item_images",
@@ -41,6 +44,7 @@
   "session_idle_timeout_minutes",
   "qr_signing_secret",
   "staff_pin",
+  "staff_mode_override_role",
   "order_limits_section",
   "max_lines_per_order",
   "column_break_order_limits",
@@ -150,6 +154,25 @@
    "options": "URY Self Ordering Order Type"
   },
   {
+   "fieldname": "service_modes_section",
+   "fieldtype": "Section Break",
+   "label": "Service Modes"
+  },
+  {
+   "fieldname": "is_brand_default",
+   "fieldtype": "Check",
+   "label": "Brand Default",
+   "default": "0",
+   "description": "This profile's service mode rows are the default for every branch profile of the same restaurant"
+  },
+  {
+   "fieldname": "service_modes",
+   "fieldtype": "Table",
+   "label": "Service Modes",
+   "options": "URY Service Mode Setting",
+   "description": "A row here overrides the brand default for this branch"
+  },
+  {
    "fieldname": "product_display_section",
    "fieldtype": "Section Break",
    "label": "Product Display"
@@ -246,6 +269,13 @@
    "report_hide": 1
   },
   {
+   "fieldname": "staff_mode_override_role",
+   "fieldtype": "Link",
+   "options": "Role",
+   "label": "Staff Mode Override Role",
+   "description": "Role allowed to take a staff POS order (sync_order) in a service mode this profile has disabled, with a reason. The override is logged on the order. Empty: no override."
+  },
+  {
    "fieldname": "order_limits_section",
    "fieldtype": "Section Break",
    "label": "Order Limits"
@@ -271,7 +301,7 @@
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-12-21 14:10:00.000000",
+ "modified": "2026-12-22 00:00:00.000000",
  "modified_by": "Administrator",
  "module": "URY",
  "name": "URY Self Ordering Profile",

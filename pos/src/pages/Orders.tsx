@@ -16,6 +16,7 @@ import BillMergeDialog from '../components/BillMergeDialog';
 import OrderActionsMenu from '../components/OrderActionsMenu';
 import SplitGroupPanel from '../components/SplitGroupPanel';
 import MergedBillPanel from '../components/MergedBillPanel';
+import OrderServiceActions from '../components/OrderServiceActions';
 import { printOrder } from '../lib/print';
 import { call } from '@ury/core';
 import { splitBill, cancelOrder, reprintKot } from '../lib/order-api';
@@ -644,6 +645,7 @@ export default function Orders() {
                   </Badge>
                 </div>
               </div>
+              <OrderServiceActions invoice={selectedOrder.name} editable={isOrderEditable(selectedOrder.status)} />
               {((selectedOrder.split_total ?? 0) >= 2 ||
                 isSplitBill(selectedOrder) ||
                 isMergedBill(selectedOrder)) && (
