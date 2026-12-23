@@ -1711,6 +1711,16 @@ class TestResolveHook(HookFixtures):
 			out, _kot = self.order(raw)
 		self.assertTrue(out["invoice"])
 
+	def test_zero_minimum_accepts_a_small_cart_in_every_mode(self):
+		"""A minimum configured as 0 (or unset) refuses nothing, whatever the service mode."""
+		for mode in ("Dine In", "Take Away", "Delivery"):
+			for configured in (0, None):
+				with self.subTest(mode=mode, min_total=configured):
+					raw = self.web_session(mode)
+					with self.hook(lambda *a, m=configured: {"min_total": m}):
+						out, _kot = self.order(raw)
+					self.assertTrue(out["invoice"])
+
 	def test_minimum_ignores_the_charge(self):
 		"""The minimum is on the net total, so a fee cannot make up for it."""
 		raw = self.web_session("Delivery")
