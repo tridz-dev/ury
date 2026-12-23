@@ -195,6 +195,9 @@ def advance_delivery_order(invoice, target=None, rider=None, rider_phone=None, n
 	_lock(invoice)
 	state = current_state(invoice)
 	target = (target or next_state(state) or "").strip().lower()
+	if target and target == state:
+		# A replayed request that names the state the order is already in is a no-op.
+		return delivery_view(invoice)
 	roles = frappe.get_roles()
 	if not target or not service_mode_plugins.can_transition(LIFECYCLE, state, target, roles):
 		_throw("SM_BAD_STATE", _("Order is {0}; it cannot move to {1}").format(state, target or "-"))

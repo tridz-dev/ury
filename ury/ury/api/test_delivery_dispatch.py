@@ -92,6 +92,13 @@ class TestAdvanceDelivery(unittest.TestCase):
 		view = mod.advance_delivery_order("INV-1", target="cancelled")
 		self.assertEqual((view["state"], view["next"], view["can_cancel"]), ("cancelled", None, False))
 
+	def test_replay_with_same_target_is_a_noop(self):
+		mod.advance_delivery_order("INV-1", target="accepted")
+		history = len(self.store["dispatch"]["history"])
+		view = mod.advance_delivery_order("INV-1", target="accepted")
+		self.assertEqual(view["state"], "accepted")
+		self.assertEqual(len(self.store["dispatch"]["history"]), history)
+
 	def test_not_a_delivery_order(self):
 		with self.assertRaises(frappe.ValidationError):
 			mod.advance_delivery_order("PICKUP-1")
