@@ -18,6 +18,7 @@ export interface MenuHomeProps {
   cartLines: CartEntry[]
   cartCount: number
   cartTotal: number
+  priceFinal?: boolean
   currency?: string | null
   title: string
   subtitle?: string | null
@@ -216,6 +217,7 @@ export default function MenuHome(props: MenuHomeProps) {
           <CartPeek
             lines={cartLines}
             total={cartTotal}
+            priceFinal={props.priceFinal}
             currency={currency}
             onIncrement={(line) => onAdd(line.item, { variant: line.variant, addons: line.addons, comment: line.comment })}
             onDecrement={(line) => props.onDecrement(line.key ?? line.item.item)}

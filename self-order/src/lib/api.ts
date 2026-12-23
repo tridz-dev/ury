@@ -56,6 +56,8 @@ export interface PortalExtras {
   currency?: string | null
   /** Optional phone verification; absent when the server does not offer it. */
   otp?: PortalOtp
+  /** GET method with descriptions, facts and real order counts for this session's menu; absent: plain menu. */
+  menu_facts?: string | null
   /** Online payment (payments.v1); absent when it is off or not configured. */
   payment?: PortalPayment | null
   /** Checkout quote and limits (CHECKOUT_SPEC 5.1); absent: menu-price preview only. */

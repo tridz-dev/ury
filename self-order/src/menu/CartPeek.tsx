@@ -7,6 +7,8 @@ export interface CartPeekProps {
   lines: CartEntry[]
   total: number
   currency?: string | null
+  /** The server says nothing is added to these prices. */
+  priceFinal?: boolean
   onIncrement: (line: CartEntry) => void
   onDecrement: (line: CartEntry) => void
   onViewCart: () => void
@@ -14,7 +16,7 @@ export interface CartPeekProps {
 }
 
 /** Quick look at the cart without leaving the menu; the full cart owns checkout. */
-export default function CartPeek({ lines, total, currency, onIncrement, onDecrement, onViewCart, onClose }: CartPeekProps) {
+export default function CartPeek({ lines, total, currency, priceFinal, onIncrement, onDecrement, onViewCart, onClose }: CartPeekProps) {
   const { t } = useI18n()
   return (
     <Sheet label={t('web.menu.cartPeek')} onClose={onClose}>
@@ -50,6 +52,9 @@ export default function CartPeek({ lines, total, currency, onIncrement, onDecrem
               </li>
             ))}
           </ul>
+        )}
+        {lines.length > 0 && priceFinal && (
+          <p className="text-sm text-muted-foreground">{t('ordering.cart.priceFinal')}</p>
         )}
         {lines.length > 0 && (
           <button

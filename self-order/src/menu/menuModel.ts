@@ -12,6 +12,9 @@ export interface MenuItemFacts {
   orders_7d?: number | null
   is_new?: number | boolean | null
   prep_minutes?: number | null
+  /** Share of members who ordered it again within 60 days; the server omits it for small samples. */
+  repeat_rate_60d?: number | null
+  repeat_sample?: number | null
 }
 
 export type FlagshipItem = MenuItem & MenuItemFacts
@@ -38,6 +41,8 @@ export const MENU_CONFIG = {
   /** Above this count the social line rounds down to a "N+" figure. */
   socialRoundFrom: 50,
   socialRoundStep: 10,
+  /** Distinct members needed before a repeat rate is stated. */
+  repeatMinSample: 30,
   uncategorised: '__other__',
 } as const
 
@@ -87,6 +92,12 @@ export function socialLine(item: FlagshipItem): { key: MessageKey; count: number
     return { key: 'ordering.social.orderedWeekPlus', count: Math.floor(n / MENU_CONFIG.socialRoundStep) * MENU_CONFIG.socialRoundStep }
   }
   return { key: 'ordering.social.orderedWeek', count: n }
+}
+
+/** "{n} in 100 ordered it again", or null below the honest sample. */
+export function repeatIn100(item: FlagshipItem): number | null {
+  if ((item.repeat_sample ?? 0) < MENU_CONFIG.repeatMinSample) return null
+  return Math.round((item.repeat_rate_60d ?? 0) * 100) || null
 }
 
 /** Quantity of an item across all its cart lines. */

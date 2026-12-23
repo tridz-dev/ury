@@ -4,7 +4,7 @@ import { IMAGE_CONFIG } from '../lib/imageConfig'
 import { formatMoney } from '../lib/cartLine'
 import { useI18n } from '../i18n'
 import Sheet from './Sheet'
-import { socialLine, type FlagshipItem } from './menuModel'
+import { repeatIn100, socialLine, type FlagshipItem } from './menuModel'
 
 export interface ItemSheetProps {
   item: FlagshipItem
@@ -23,6 +23,7 @@ export default function ItemSheet({ item, currency, showImage, canCustomise, onA
   const [qty, setQty] = useState(1)
   const soldOut = !!item.disabled
   const social = socialLine(item)
+  const repeat = repeatIn100(item)
   return (
     <Sheet label={item.item_name} onClose={onClose}>
       {showImage && item.item_image && (
@@ -44,6 +45,7 @@ export default function ItemSheet({ item, currency, showImage, canCustomise, onA
         {item.description && <p className="text-base text-muted-foreground">{item.description}</p>}
         <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted-foreground">
           {social && <span className="font-medium text-primary">{t(social.key, { count: social.count })}</span>}
+          {repeat !== null && <span>{t('ordering.social.repeatIn100', { n: repeat })}</span>}
           {item.prep_minutes ? <span>{t('ordering.item.prepTime', { min: item.prep_minutes })}</span> : null}
         </div>
         {soldOut ? (

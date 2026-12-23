@@ -27,6 +27,7 @@ import { buildReorder } from "../lib/reorder";
 import { formatMoney } from "../lib/cartLine";
 import { I18nProvider, useI18n, type Locale } from "../i18n";
 import MenuHome from "../menu/MenuHome";
+import { useMenuFacts } from "../menu/useMenuFacts";
 
 interface LayoutProps {
   initialContext?: OrderingContext;
@@ -181,6 +182,7 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
     // My orders, say) reads the status again at once.
     isPortal && screen === "status" && !accountView,
   );
+  const flagship = useMenuFacts(menu, context, pageLocale());
 
   // Handle product card click — check if detail is enabled
   function handleProductClick(itemCode: string) {
@@ -279,7 +281,8 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
         >
           {(title) => (
             <MenuHome
-              menu={menu}
+              menu={flagship.menu}
+              priceFinal={flagship.priceFinal}
               cart={cart}
               cartLines={cartItems}
               cartCount={cartCount}
