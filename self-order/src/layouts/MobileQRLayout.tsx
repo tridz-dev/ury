@@ -4,7 +4,7 @@ import { useOtpVerification } from "../hooks/useOtpVerification";
 import { useIdleReset } from "../hooks/useIdleReset";
 import { useOrderTracking } from "../hooks/useOrderTracking";
 import { useOrderingSession } from "../hooks/useOrderingSession";
-import type { OrderingContext } from "../lib/api";
+import type { CustomerOrder, OrderingContext } from "../lib/api";
 import CategoryTabs from "./shared/CategoryTabs";
 import SearchBar from "./shared/SearchBar";
 import MenuGrid from "./shared/MenuGrid";
@@ -26,6 +26,7 @@ import SavedAddressesScreen from "./shared/SavedAddressesScreen";
 import { buildReorder } from "../lib/reorder";
 import { formatMoney } from "../lib/cartLine";
 import { I18nProvider, useI18n, type Locale } from "../i18n";
+import MenuHome from "../menu/MenuHome";
 
 interface LayoutProps {
   initialContext?: OrderingContext;
@@ -268,6 +269,44 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
   const isPickup = context?.source === "QR Pickup";
 
   // Menu screen: header + category tabs + search bar + product grid
+  if (screen === "menu" && context?.capabilities.flagship_menu !== false) {
+    return (
+      <I18nProvider locale={pageLocale()}>
+        <FlagshipMenuTitle
+          isPickup={isPickup}
+          orderType={context?.order_type}
+          table={context?.table}
+        >
+          {(title) => (
+            <MenuHome
+              menu={menu}
+              cart={cart}
+              cartLines={cartItems}
+              cartCount={cartCount}
+              cartTotal={cartTotal}
+              currency={context?.portal?.currency}
+              title={title}
+              subtitle={isPortal ? context?.branch : null}
+              showImages={context?.capabilities.show_item_images ?? false}
+              detailEnabled={!!context?.capabilities.product_detail_enabled}
+              error={error}
+              orderSoFar={
+                order && order.items.length > 0 ? (
+                  <OrderSoFar order={order} pickup={isPickup} currency={context?.portal?.currency} />
+                ) : null
+              }
+              onAdd={addToCart}
+              onDecrement={decrementCart}
+              onOpenDetail={goToDetail}
+              onViewCart={goToCart}
+              onStartOver={isPortal ? undefined : handleStartOver}
+            />
+          )}
+        </FlagshipMenuTitle>
+      </I18nProvider>
+    );
+  }
+
   if (screen === "menu") {
     return (
       <div className="min-h-screen pb-28">
@@ -553,6 +592,64 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
 }
 
 export default MobileQRLayout;
+
+/** Header title for the flagship menu from the session's mode, in the page language. */
+function FlagshipMenuTitle({
+  isPickup,
+  orderType,
+  table,
+  children,
+}: {
+  isPickup: boolean;
+  orderType?: string | null;
+  table?: string | null;
+  children: (title: string) => ReactNode;
+}) {
+  const { t } = useI18n();
+  const title =
+    isPickup || orderType === "Take Away"
+      ? t("web.menu.pickupLabel")
+      : orderType === "Delivery"
+        ? t("web.menu.deliveryLabel")
+        : table
+          ? t("web.menu.tableLabel", { n: table })
+          : t("web.menu.orderLabel");
+  return <>{children(title)}</>;
+}
+
+function OrderSoFar({
+  order,
+  pickup,
+  currency,
+}: {
+  order: CustomerOrder;
+  pickup: boolean;
+  currency?: string | null;
+}) {
+  const { t } = useI18n();
+  return (
+    <section className="rounded-2xl border p-4">
+      <h2 className="mb-2 text-sm font-medium text-muted-foreground">{t("web.menu.soFar")}</h2>
+      {pickup && order.pickup_code && (
+        <p className="mb-2 rounded-xl bg-muted p-2 text-center text-sm font-semibold">{order.pickup_code}</p>
+      )}
+      <ul className="space-y-1 text-sm">
+        {order.items.map((row, idx) => (
+          <li key={`${row.item_code}-${idx}`} className="flex justify-between gap-2">
+            <span>
+              {row.item_name} × {row.qty}
+            </span>
+            <span className="hp-num">{formatMoney(row.amount, currency)}</span>
+          </li>
+        ))}
+      </ul>
+      <div className="mt-2 flex justify-between border-t pt-2 text-sm font-semibold">
+        <span>{t("web.menu.cartTotal")}</span>
+        <span className="hp-num">{formatMoney(order.grand_total, currency)}</span>
+      </div>
+    </section>
+  );
+}
 
 /** Page language from the document or the browser; Arabic turns the page RTL. */
 function pageLocale(): Locale {

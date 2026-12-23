@@ -15,6 +15,8 @@ export interface OrderingCapabilities {
   payment_link_enabled: boolean
   pay_at_counter_enabled: boolean
   add_to_running_table_enabled: boolean
+  /** Flagship menu home (rails, search sheet, item sheet, cart peek); on unless the server sends false. */
+  flagship_menu?: boolean
 }
 
 export type OrderingLayout = 'Mobile' | 'Tablet' | 'Landscape Kiosk' | 'Portrait Kiosk'

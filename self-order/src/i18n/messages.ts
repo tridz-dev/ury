@@ -304,6 +304,30 @@ const en = {
   "ordering.menu.searchHintV2": "A dish, a craving, or 'under 20'",
   "ordering.closed.preorderSlot": "Order for {time}",
   // FLAGSHIP-COPY-END
+  // FLAGSHIP-WEB-MENU-BEGIN
+  "web.menu.title": "Menu",
+  "web.menu.searchOpen": "Search the menu",
+  "web.menu.searchClose": "Close search",
+  "web.menu.categories": "Menu sections",
+  "web.menu.addOne": "Add {item}",
+  "web.menu.inCart": "{count} in cart",
+  "web.menu.price": "{price}",
+  "web.menu.addCta": "Add · {total}",
+  "web.menu.customise": "Choose options",
+  "web.menu.qtyDown": "One less",
+  "web.menu.qtyUp": "One more",
+  "web.menu.close": "Close",
+  "web.menu.cartPeek": "Your order",
+  "web.menu.cartTotal": "Total",
+  "web.menu.viewCart": "View cart · {total}",
+  "web.menu.startOver": "Start over",
+  "web.menu.changeStore": "Change cafe",
+  "web.menu.tableLabel": "Table {n}",
+  "web.menu.pickupLabel": "Pickup",
+  "web.menu.deliveryLabel": "Delivery",
+  "web.menu.orderLabel": "Order",
+  "web.menu.soFar": "Already with the kitchen",
+  // FLAGSHIP-WEB-MENU-END
 } as const
 
 export type MessageKey = keyof typeof en
@@ -615,6 +639,30 @@ const ar: Record<MessageKey, string> = {
   "ordering.menu.searchHintV2": "طبق، أو مزاج، أو «أقل من 20»",
   "ordering.closed.preorderSlot": "اطلب لـ {time}",
   // FLAGSHIP-COPY-END
+  // FLAGSHIP-WEB-MENU-BEGIN
+  "web.menu.title": "القائمة",
+  "web.menu.searchOpen": "ابحث في القائمة",
+  "web.menu.searchClose": "إغلاق البحث",
+  "web.menu.categories": "أقسام القائمة",
+  "web.menu.addOne": "أضف {item}",
+  "web.menu.inCart": "{count} في السلة",
+  "web.menu.price": "{price}",
+  "web.menu.addCta": "أضف · {total}",
+  "web.menu.customise": "اختر الإضافات",
+  "web.menu.qtyDown": "أنقص واحدًا",
+  "web.menu.qtyUp": "زد واحدًا",
+  "web.menu.close": "إغلاق",
+  "web.menu.cartPeek": "طلبك",
+  "web.menu.cartTotal": "المجموع",
+  "web.menu.viewCart": "عرض السلة · {total}",
+  "web.menu.startOver": "ابدأ من جديد",
+  "web.menu.changeStore": "غيّر المقهى",
+  "web.menu.tableLabel": "طاولة {n}",
+  "web.menu.pickupLabel": "استلام",
+  "web.menu.deliveryLabel": "توصيل",
+  "web.menu.orderLabel": "اطلب",
+  "web.menu.soFar": "وصل إلى المطبخ",
+  // FLAGSHIP-WEB-MENU-END
 }
 
 export const messages: Record<Locale, Record<MessageKey, string>> = { en, ar }
