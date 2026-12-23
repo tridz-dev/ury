@@ -65,7 +65,7 @@ POS_INVOICE_FIELDS = [
 ]
 
 
-def _throw(code, message, **payload):
+def _throw(code, message, /, **payload):
 	from ury.ury.api.self_ordering import ury_error_class
 
 	if payload:
@@ -190,9 +190,13 @@ def check_staff_order_mode(branch, order_type, table=None, override_reason=None)
 	reason = (override_reason or "").strip()
 	if role and role in frappe.get_roles() and reason:
 		return frappe._dict(profile=profile, order_type=order_type, modes=codes, role=role, reason=reason)
-	_throw(states[0]["reason"] or "SM_MODE_DISABLED",
+	error_code = states[0]["reason"] or "SM_MODE_DISABLED"
+	# The POS reads `code` and `can_override` to offer the override-reason
+	# prompt only to a user holding the configured role.
+	_throw(error_code,
 		_("{0} orders are not enabled for this branch ({1})").format(order_type, codes),
-		order_type=order_type, modes=codes, override_role=role or None)
+		code=error_code, order_type=order_type, modes=codes, override_role=role or None,
+		can_override=bool(role and role in frappe.get_roles()), reason_given=bool(reason))
 
 
 def log_staff_mode_override(invoice, override):
