@@ -57,6 +57,7 @@ from frappe.tests.utils import FrappeTestCase
 from frappe.utils import add_to_date, getdate, now_datetime
 
 from ury.ury.api.self_ordering import (
+	WEB_ORDER_TYPES,
 	add_customer_items,
 	_lock_session,
 	_sign,
@@ -1712,8 +1713,11 @@ class TestResolveHook(HookFixtures):
 		self.assertTrue(out["invoice"])
 
 	def test_zero_minimum_accepts_a_small_cart_in_every_mode(self):
-		"""A minimum configured as 0 (or unset) refuses nothing, whatever the service mode."""
-		for mode in ("Dine In", "Take Away", "Delivery"):
+		"""A minimum configured as 0 (or unset) refuses nothing, in every web service mode.
+
+		The web entry only offers WEB_ORDER_TYPES; Dine In is refused there by design
+		(it comes from the table QR), so it is not a web session mode."""
+		for mode in WEB_ORDER_TYPES:
 			for configured in (0, None):
 				with self.subTest(mode=mode, min_total=configured):
 					raw = self.web_session(mode)
