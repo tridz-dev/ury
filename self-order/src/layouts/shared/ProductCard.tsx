@@ -1,5 +1,7 @@
 import type { MenuItem } from '../../lib/api'
 import { formatMoney } from '../../lib/cartLine'
+import { IMAGE_CONFIG } from '../../lib/imageConfig'
+import ResponsiveImg from './ResponsiveImg'
 
 export interface ProductCardProps {
   item: MenuItem
@@ -43,7 +45,15 @@ function ProductCard({
       className={`${cardClassName} ${disabled ? 'opacity-50 cursor-not-allowed' : ''}`}
     >
       {showImage && item.item_image && (
-        <img src={item.item_image} alt={item.item_name} className={imageClassName} />
+        <ResponsiveImg
+          src={item.item_image}
+          alt={item.item_name}
+          width={IMAGE_CONFIG.cardWidth}
+          height={IMAGE_CONFIG.cardHeight}
+          sizes={IMAGE_CONFIG.cardSizes}
+          variants={item.item_image_variants}
+          className={imageClassName}
+        />
       )}
       <div className="flex flex-1 flex-col gap-1 p-3">
         <div className="font-medium">{item.item_name}</div>
