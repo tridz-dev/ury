@@ -152,7 +152,16 @@ def _test_fiscal_year_bounds():
 	from frappe.utils import add_days, add_years, getdate
 
 	today = getdate()
-	month, day = (int(p) for p in (frappe.conf.get("ury_test_fiscal_year_start") or "01-01").split("-"))
+	raw = frappe.conf.get("ury_test_fiscal_year_start") or "01-01"
+	try:
+		month, day = (int(p) for p in str(raw).split("-"))
+		# Validate against a leap year so "02-29" is rejected rather than
+		# failing only in non-leap years.
+		getdate(f"2024-{month:02d}-{day:02d}")
+		if (month, day) == (2, 29):
+			raise ValueError
+	except ValueError:
+		frappe.throw(f'Site config ury_test_fiscal_year_start must be "MM-DD" (not 02-29), got {raw!r}')
 	start = getdate(f"{today.year}-{month:02d}-{day:02d}")
 	if start > today:
 		start = add_years(start, -1)
