@@ -73,10 +73,15 @@ class TestSyncOrderServiceMode(SelfOrderPlacingFixtures):
 		return name
 
 	def _staff(self, *extra_roles):
-		"""A real staff user (Administrator holds every role, so it cannot
-		stand in for a user without the override role)."""
+		"""A real staff user on the fixture branch (URY User row). Administrator
+		holds every role, so it cannot stand in for a user without the override
+		role, and its branch mapping on a shared test site is not ours."""
 		user = make_user(email=f"pos-mode-{frappe.generate_hash(length=6)}@example.com",
 			roles=["System Manager", "URY Manager", *extra_roles])
+		branch = frappe.get_doc("Branch", self.a["branch"])
+		branch.append("user", {"user": user.name})
+		branch.flags.ignore_mandatory = True
+		branch.save(ignore_permissions=True)
 		frappe.set_user(user.name)
 		return user.name
 
@@ -97,6 +102,7 @@ class TestSyncOrderServiceMode(SelfOrderPlacingFixtures):
 
 	def test_disabled_mode_refused_with_payload(self):
 		self._set_table_mode(False)
+		self._staff()
 		code, payload = self._refusal()
 		self.assertEqual(code, "SM_MODE_DISABLED")
 		self.assertEqual(payload["code"], "SM_MODE_DISABLED")
@@ -141,5 +147,6 @@ class TestSyncOrderServiceMode(SelfOrderPlacingFixtures):
 
 	def test_enabled_mode_not_gated(self):
 		self._set_table_mode(True)
+		self._staff()
 		result = self._sync()
 		self.assertTrue(result.get("name") if isinstance(result, dict) else result.name)
