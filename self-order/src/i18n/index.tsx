@@ -10,13 +10,61 @@ export function dirFor(locale: Locale): 'rtl' | 'ltr' {
   return RTL_LOCALES.has(locale) ? 'rtl' : 'ltr'
 }
 
-/** Looks up a key, falls back to English, then to the key; fills `{name}` params. */
+function closeAt(s: string, open: number): number {
+  let depth = 0
+  for (let i = open; i < s.length; i++) {
+    if (s[i] === '{') depth++
+    if (s[i] === '}' && --depth === 0) return i
+  }
+  return -1
+}
+
+function pluralForms(body: string): Record<string, string> {
+  const forms: Record<string, string> = {}
+  let i = 0
+  while (i < body.length) {
+    const open = body.indexOf('{', i)
+    if (open < 0) break
+    const end = closeAt(body, open)
+    if (end < 0) break
+    forms[body.slice(i, open).trim()] = body.slice(open + 1, end)
+    i = end + 1
+  }
+  return forms
+}
+
+/** Fills `{name}` params and resolves `{n, plural, one{..} other{..}}` with the locale's CLDR categories. */
+export function format(locale: Locale, text: string, params: Record<string, string | number> = {}): string {
+  let out = ''
+  let i = 0
+  while (i < text.length) {
+    if (text[i] !== '{') {
+      out += text[i++]
+      continue
+    }
+    const end = closeAt(text, i)
+    if (end < 0) return out + text.slice(i)
+    const inner = text.slice(i + 1, end)
+    const comma = inner.indexOf(',')
+    if (comma > 0 && inner.slice(comma + 1).trimStart().startsWith('plural')) {
+      const n = Number(params[inner.slice(0, comma).trim()] ?? 0)
+      const forms = pluralForms(inner.slice(inner.indexOf(',', comma + 1) + 1))
+      const form = forms[new Intl.PluralRules(locale).select(n)] ?? forms.other ?? ''
+      out += format(locale, form, params)
+    } else {
+      const name = inner.trim()
+      out += name in params ? String(params[name]) : `{${inner}}`
+    }
+    i = end + 1
+  }
+  return out
+}
+
+/** Looks up a key, falls back to English, then to the key; fills `{name}` params and plurals. */
 export function translate(locale: Locale, key: MessageKey, params?: Record<string, string | number>): string {
   const text = messages[locale]?.[key] ?? messages.en[key] ?? key
   if (!params) return text
-  return text.replace(/\{(\w+)\}/g, (match, name: string) =>
-    name in params ? String(params[name]) : match,
-  )
+  return format(locale, text, params)
 }
 
 interface I18nValue {

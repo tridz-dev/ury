@@ -82,6 +82,8 @@ website_route_rules = [
     {"from_route": "/order/<path:app_path>", "to_route": "order"},
     {"from_route": "/ury/order", "to_route": "order"},
     {"from_route": "/ury/order/", "to_route": "order"},
+    # Self-order service worker: more specific than the SPA catch-all below.
+    {"from_route": "/ury/order/sw.js", "to_route": "order-sw.js"},
     {"from_route": "/ury/order/<path:app_path>", "to_route": "order"},
     {"from_route": "/mosaic/<path:app_path>", "to_route": "mosaic"},
     # Staff Serve PWA — must precede the generic /ury/<path> catchall.
@@ -504,7 +506,10 @@ before_request = [
     "ury.ury.api.wa_signature.guard_whatsapp_webhook",
     "ury.ury.api.chairman_link.guard_brief_only_session",
 ]
-after_request = ["ury.ury.controllers.serve_pwa.after_request"]
+after_request = [
+    "ury.ury.controllers.serve_pwa.after_request",
+    "ury.ury.controllers.order_pwa.after_request",
+]
 
 website_redirects = [
     {

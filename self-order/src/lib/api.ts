@@ -1,6 +1,7 @@
 import { call } from '@ury/core'
 import { clearVerified } from './otpSession'
 import type { ImageVariants } from './imageConfig'
+import type { CheckoutConfig } from './checkoutQuote'
 
 const M = 'ury.ury.api.self_ordering'
 
@@ -14,6 +15,8 @@ export interface OrderingCapabilities {
   payment_link_enabled: boolean
   pay_at_counter_enabled: boolean
   add_to_running_table_enabled: boolean
+  /** Flagship menu home (rails, search sheet, item sheet, cart peek); on unless the server sends false. */
+  flagship_menu?: boolean
 }
 
 export type OrderingLayout = 'Mobile' | 'Tablet' | 'Landscape Kiosk' | 'Portrait Kiosk'
@@ -55,6 +58,8 @@ export interface PortalExtras {
   otp?: PortalOtp
   /** Online payment (payments.v1); absent when it is off or not configured. */
   payment?: PortalPayment | null
+  /** Checkout quote and limits (CHECKOUT_SPEC 5.1); absent: menu-price preview only. */
+  checkout?: CheckoutConfig | null
 }
 
 /** Online payment step. Endpoint names come from the server, never from this page. */
@@ -283,6 +288,18 @@ export interface CheckoutFields {
   loyalty_opt_in?: boolean
   /** Proof of a verified phone from the optional OTP step; the server ignores it for any other phone. */
   otp_token?: string
+  /** Order note for the kitchen (length limited by the server's config). */
+  notes?: string
+  /** JSON `{kind, value?}`; the server prices it. */
+  tip?: string
+  /** JSON `{coupon_code?, reward_id?, points?}`; reserved through the RewardsPort at placement. */
+  benefits?: string
+  /** The quote the customer saw; the server rejects with QUOTE_STALE on drift. */
+  quote_id?: string
+  scheduled_for?: string
+  /** Delivery only: leave at the door. */
+  contactless?: 0 | 1
+  payment_method?: 'online' | 'counter'
 }
 
 // `variant` and `addons` are item codes only; the server resolves prices.

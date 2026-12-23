@@ -9,7 +9,14 @@ export default {
   ],
   presets: [preset],
   theme: {
-    extend: {},
+    extend: {
+      colors: {
+        success: { DEFAULT: 'hsl(var(--success))', foreground: 'hsl(var(--success-foreground))' },
+      },
+      fontFamily: {
+        display: ['"DM Serif Display"', 'Georgia', 'serif'],
+      },
+    },
   },
   plugins: [],
 }

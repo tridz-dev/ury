@@ -13,6 +13,7 @@
       window.csrf_token = "{{ csrf_token }}";
       if (!window.frappe) window.frappe = {};
       window.app_name = "{{ app_name }}";
+      window.ury_order_sw = "{{ order_sw }}";
       frappe.boot = JSON.parse({{ boot }});
     </script>
     <script type="module" src="/src/main.tsx"></script>
