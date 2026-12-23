@@ -70,7 +70,7 @@ function OnlinePaymentStep({ config, session, invoice, pollMs = 1500, maxPolls =
       const p = await createPayment(config, session, invoice, keyRef.current)
       setPayment(p)
       if (!isOpen(p)) return settle(p)
-      if (p.provider !== 'mock' || !config.endpoints.mock_checkout) {
+      if (p.provider !== 'mock' || p.environment !== 'test' || !config.endpoints.mock_checkout) {
         setMessage('This payment method is not supported on this page yet. Please pay at the counter.')
         setPhase('unavailable')
         return

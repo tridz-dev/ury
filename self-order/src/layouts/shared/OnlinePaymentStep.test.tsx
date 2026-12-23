@@ -15,7 +15,7 @@ const config: PortalPayment = {
 }
 
 /** Fake server with the payments.v1 state machine. */
-function fakeServer(opts: { available?: boolean; delayed?: boolean } = {}) {
+function fakeServer(opts: { available?: boolean; delayed?: boolean; environment?: string } = {}) {
   let state = 'CREATED'
   let n = 0
   let statusCalls = 0
@@ -25,6 +25,7 @@ function fakeServer(opts: { available?: boolean; delayed?: boolean } = {}) {
     status: state.toLowerCase(),
     state,
     provider: 'mock',
+    environment: opts.environment ?? 'test',
     amount: { amount: '25.00', currency: 'AED' },
     ...(state === 'FAILED' ? { failure_reason: 'card_declined' } : {}),
   })
@@ -133,6 +134,14 @@ describe('OnlinePaymentStep (mock provider)', () => {
     await click('payment-start')
     await click('mockpay-cancel')
     expect(await screen.findByTestId('payment-start')).toHaveTextContent('Pay online')
+    expect(screen.queryByTestId('mockpay-sheet')).toBeNull()
+  })
+
+  it('mock provider outside the test environment shows no mock sheet', async () => {
+    install(fakeServer({ environment: 'live' }))
+    renderStep()
+    await click('payment-start')
+    expect(await screen.findByTestId('payment-unavailable')).toBeInTheDocument()
     expect(screen.queryByTestId('mockpay-sheet')).toBeNull()
   })
 

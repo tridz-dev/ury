@@ -27,6 +27,7 @@ export interface OnlinePayment {
   status: string
   state: PaymentState
   provider: string
+  environment?: string
   amount: { amount: string; currency: string }
   failure_reason?: string
   client_payload?: Record<string, unknown>
