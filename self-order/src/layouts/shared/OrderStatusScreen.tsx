@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import type { CustomerOrder, OrderStatus } from '../../lib/api'
 import { ORDER_STAGES, STAGE_LABELS, type OrderStage } from '../../lib/orderStage'
 import { formatMoney } from '../../lib/cartLine'
@@ -25,6 +26,8 @@ interface OrderStatusScreenProps {
   /** Portal with a verified phone: entry points to the account screens. */
   onMyOrders?: () => void
   onSavedAddresses?: () => void
+  /** Portal only: the online payment step, when the server offers it. */
+  paymentSlot?: ReactNode
 }
 
 /**
@@ -45,6 +48,7 @@ function OrderStatusScreen({
   orderType,
   onMyOrders,
   onSavedAddresses,
+  paymentSlot,
 }: OrderStatusScreenProps) {
   const openRequests = status?.open_requests ?? []
   // Portal (tracked) orders show the currency; table orders keep bare numbers.
@@ -81,6 +85,8 @@ function OrderStatusScreen({
           <div className="mt-1 text-3xl font-bold">{pickupCode ?? order?.invoice}</div>
         </div>
       )}
+
+      {!cancelled && paymentSlot}
 
       {tracking && cancelled && (
         <div

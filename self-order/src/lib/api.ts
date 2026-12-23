@@ -52,6 +52,18 @@ export interface PortalExtras {
   currency?: string | null
   /** Optional phone verification; absent when the server does not offer it. */
   otp?: PortalOtp
+  /** Online payment (payments.v1); absent when it is off or not configured. */
+  payment?: PortalPayment | null
+}
+
+/** Online payment step. Endpoint names come from the server, never from this page. */
+export interface PortalPayment {
+  /** Registered provider name; the page runs only providers it has a launcher for. */
+  provider: string
+  environment: 'test' | 'live'
+  /** URY order types that may pay online (worked out by the server); empty = every order type. */
+  order_types: string[]
+  endpoints: { create: string; status: string; mock_checkout?: string | null }
 }
 
 /** Phone verification step. Endpoint names come from the server, never from this page. */
