@@ -1144,7 +1144,26 @@ def get_customer_menu(session):
         options = _option_item_codes({row.get("item") for row in (menu.get("items") or [])})
     for row in menu.get("items") or []:
         row["option_only"] = 1 if row.get("item") in options else 0
+        row["item_image_variants"] = _image_variants(row.get("item_image"))
     return menu
+
+
+def _image_variants(url):
+    """{"w240": url, ...} of resized copies of a public image, or None.
+
+    URY makes no variants itself: an app that does registers an
+    `image_variants_for` hook (a function url -> map or None); the last one wins.
+    Additive: clients that ignore the field keep using the original image."""
+    if not url:
+        return None
+    hooks = frappe.get_hooks("image_variants_for")
+    if not hooks:
+        return None
+    try:
+        return frappe.get_attr(hooks[-1])(url) or None
+    except Exception:
+        frappe.log_error(title="image_variants_for hook failed")
+        return None
 
 
 def _option_item_codes(menu_codes):
@@ -1240,6 +1259,7 @@ def get_customer_product(session, item_code):
         "item_name": item.item_name,
         "description": item.description if profile.show_item_descriptions else None,
         "image": item.image if profile.show_item_images else None,
+        "image_variants": _image_variants(item.image) if profile.show_item_images else None,
         "variants": variants,
         "addons": addons,
     }

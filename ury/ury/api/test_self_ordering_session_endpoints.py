@@ -671,8 +671,22 @@ class TestGetCustomerMenu(SelfOrderingSessionFixtures):
 		row = next(r for r in get_customer_menu(raw)["items"] if r["item"] == self.a["item"])
 		self.assertEqual(
 			set(row),
-			{"item", "item_name", "rate", "special_dish", "disabled", "item_image", "course", "course_label", "option_only"},
+			{"item", "item_name", "rate", "special_dish", "disabled", "item_image", "course", "course_label", "option_only", "item_image_variants"},
 		)
+
+	def test_menu_rows_carry_image_variants_from_the_hook(self):
+		from unittest.mock import patch
+
+		from ury.ury.api import self_ordering
+
+		raw, _response = self.open_real_session()
+		with patch.object(self_ordering.frappe, "get_hooks", return_value=["ury.ury.api.test_self_ordering_session_endpoints._fake_variants"]):
+			self.assertEqual(self_ordering._image_variants("/files/a.jpg"), {"w240": "/files/_img/x/w240.webp"})
+			self.assertIsNone(self_ordering._image_variants(None))
+		with patch.object(self_ordering.frappe, "get_hooks", return_value=[]):
+			self.assertIsNone(self_ordering._image_variants("/files/a.jpg"))
+		row = next(r for r in get_customer_menu(raw)["items"] if r["item"] == self.a["item"])
+		self.assertIn("item_image_variants", row)
 
 	def test_expired_session_cannot_read_the_menu(self):
 		raw, _doc = self.insert_session_at_state(status="Active", expires_in_minutes=-1)
@@ -1958,3 +1972,7 @@ class TestContextExtrasHook(HookFixtures):
 			self.assertIn(self.GENERIC, str(ctx.exception))
 			self.assertNotIn("secret internals", str(ctx.exception))
 			log_error.assert_called_once()
+
+
+def _fake_variants(url):
+	return {"w240": "/files/_img/x/w240.webp"}
