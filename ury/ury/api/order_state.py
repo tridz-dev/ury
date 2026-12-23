@@ -45,6 +45,14 @@ LIFECYCLES = {
 	},
 }
 
+# Forward path staff walk with "advance"; side exits (cancel, failed, no_show) are not on it.
+MAIN_PATH = {
+	TABLE: ("placed", "accepted", "preparing", "ready", "served", "closed"),
+	COLLECT: ("placed", "accepted", "preparing", "ready", "called", "collected", "closed"),
+	DELIVERY: ("placed", "accepted", "preparing", "ready", "out_for_delivery", "delivered", "closed"),
+}
+EARLY = ("placed", "accepted", "preparing", "ready")
+
 TERMINAL = {"closed", "rejected", "no_show", "delivery_failed", "refunded"}
 
 MODE_LIFECYCLE = {"TABLE": TABLE, "COUNTER": COLLECT, "PICKUP": COLLECT, "DELIVERY": DELIVERY}
@@ -93,15 +101,26 @@ def derive_state(lifecycle, docstatus=0, item_states=(), fulfilment_state=None):
 	"""Current order state for one lifecycle.
 
 	``fulfilment_state`` (set by staff/rider flows) wins when it is a state of
-	this lifecycle; otherwise the invoice and the KOT roll-up decide.
+	this lifecycle; otherwise the invoice and the KOT roll-up decide. An early
+	fulfilment state (accepted, preparing, ready: a staff "advance" ahead of the
+	kitchen screen) wins only while the kitchen roll-up is behind it.
 	"""
 	valid = states(lifecycle)
 	if docstatus == 2:
 		return "refunded" if fulfilment_state == "refunded" else "cancelled"
-	if fulfilment_state in valid and fulfilment_state not in ("placed", "accepted", "preparing", "ready"):
+	if fulfilment_state in valid and fulfilment_state not in EARLY:
 		return fulfilment_state
 	if docstatus == 1:
 		return "closed"
+	derived = _kitchen_state(lifecycle, item_states)
+	if fulfilment_state in EARLY and fulfilment_state in valid:
+		path = MAIN_PATH[lifecycle]
+		if derived in path and path.index(fulfilment_state) > path.index(derived):
+			return _after_ready(lifecycle) if fulfilment_state == "ready" else fulfilment_state
+	return derived
+
+
+def _kitchen_state(lifecycle, item_states):
 	kitchen = kot_rollup(list(item_states))
 	if kitchen is None:
 		return "placed"
