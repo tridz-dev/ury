@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { call } from '@ury/core';
+import { memberIdentifyMethod } from '../lib/member-lookup';
 
-/** Member found by `urysquare.api.v1.member.identify` (identity.v1 P1). */
+/** Member found by the installed app's identify method (see lib/member-lookup.ts). */
 export interface AttachedMember {
   member_ref: string;
   tier?: string | null;
@@ -29,7 +30,9 @@ function errorText(err: unknown): string {
 
 /** Identify a member by scanned card code or phone; with `order`, the order is handed off to the member's app. */
 export async function attachMember(by: AttachBy, order?: string): Promise<AttachedMember> {
-  const res = (await call.post('urysquare.api.v1.member.identify', { ...by, ...(order ? { order } : {}) })) as {
+  const method = memberIdentifyMethod();
+  if (!method) throw new Error('Member lookup is not available');
+  const res = (await call.post(method, { ...by, ...(order ? { order } : {}) })) as {
     message?: AttachedMember & { error?: unknown };
     error?: unknown;
   };

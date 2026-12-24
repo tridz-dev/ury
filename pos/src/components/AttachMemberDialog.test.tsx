@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { call } from '@ury/core';
 import AttachMemberDialog, { attachMember } from './AttachMemberDialog';
 
@@ -50,13 +50,29 @@ describe('AttachMemberDialog', () => {
 });
 
 describe('attachMember', () => {
-  it('calls member.identify and returns the member', async () => {
+  const provide = (identify?: unknown) => vi.stubGlobal('frappe', { boot: { ury_member_lookup: { identify } } });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.mocked(call.post).mockReset();
+  });
+
+  it('calls nothing when no app provides a lookup', async () => {
+    for (const identify of [undefined, '', '../../evil', 7]) {
+      provide(identify);
+      await expect(attachMember({ card_token: 'tok' })).rejects.toThrow('not available');
+    }
+    expect(call.post).not.toHaveBeenCalled();
+  });
+
+  it('calls the method the app provides and returns the member', async () => {
+    provide('member_app.api.identify');
     vi.mocked(call.post).mockResolvedValue({ message: member });
     await expect(attachMember({ card_token: 'tok' }, 'INV-1')).resolves.toEqual(member);
-    expect(call.post).toHaveBeenCalledWith('urysquare.api.v1.member.identify', { card_token: 'tok', order: 'INV-1' });
+    expect(call.post).toHaveBeenCalledWith('member_app.api.identify', { card_token: 'tok', order: 'INV-1' });
   });
 
   it('throws an error envelope', async () => {
+    provide('member_app.api.identify');
     vi.mocked(call.post).mockResolvedValue({ error: { code: 'NOT_FOUND' } });
     await expect(attachMember({ phone: '0501234' })).rejects.toEqual({ error: { code: 'NOT_FOUND' } });
   });
