@@ -46,6 +46,7 @@ from ury.ury.api.ury_order_reservation_service import reconcile_order_reservatio
 from ury.ury.api.ury_stock_policy import get_branch_stock_policy
 from ury.ury.api.table_occupancy import publish_table_occupancy_update
 from ury.ury.utils.branch_settings import get_branch_menu, order_type_menus_on, separate_menus_on
+from ury.ury.utils.isolated import run_isolated, self_ordering_in_use
 
 SESSION_TOKEN_BYTES_HASH_LEN = 64  # frappe.generate_hash(length=..)
 MAX_ITEMS_PER_REQUEST = 50
@@ -847,7 +848,13 @@ def _close_sessions(filters):
 def close_sessions_for_invoice(doc, method=None):
     """POS Invoice on_submit / on_cancel: the order is settled or cancelled,
     so its sessions end, as do order-less sessions on the same table. The
-    next scan opens a fresh session on a free table."""
+    next scan opens a fresh session on a free table. Never stops the bill: a
+    session left open by a failure lapses on its own."""
+    if self_ordering_in_use():
+        run_isolated("Self ordering: sessions of a bill not closed", _close_invoice_sessions, doc)
+
+
+def _close_invoice_sessions(doc):
     _close_sessions({"invoice": doc.name})
     if doc.get("restaurant_table"):
         _close_sessions({"table": doc.restaurant_table, "invoice": ["is", "not set"]})

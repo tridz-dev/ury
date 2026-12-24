@@ -427,6 +427,7 @@ scheduler_events = {
 			"ury.ury.printing.print_job_poller.poll_active_print_jobs",
 			"ury.ury.printing.file_store.prune_expired_jobs",
 			"ury.ury.api.fire_gate.auto_cancel_unpaid",
+			"ury.ury.api.fire_gate.release_paid_held",
 		],
 		"*/5 * * * *":[
 			"ury.ury.services.food_cost_alerts.notify_high_food_cost"

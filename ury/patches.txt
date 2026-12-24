@@ -63,3 +63,4 @@ ury.patches.v16_0.add_service_mode_fields
 ury.patches.v16_0.init_table_qr_epoch
 ury.patches.v16_0.add_collection_code_field
 ury.patches.v16_0.keep_existing_self_ordering_behaviour
+ury.patches.v16_0.add_daily_order_numbers_field

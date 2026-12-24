@@ -86,6 +86,9 @@ class TestNoShowHook(unittest.TestCase):
 		self.assertIn(f"{MODULE}.mark_no_shows_on_closing", hooks.doc_events["POS Closing Entry"]["on_submit"])
 
 	def test_closing_marks_no_shows(self):
-		with patch(f"{MODULE}.mark_no_shows") as mark:
+		with patch(f"{MODULE}.self_ordering_in_use", return_value=True), \
+			patch(f"{MODULE}._open_collect_invoices", return_value=["A"]) as waiting, \
+			patch(f"{MODULE}._mark_no_show") as mark:
 			mod.mark_no_shows_on_closing(frappe._dict(pos_profile="P1", posting_date="2026-12-22"))
-		mark.assert_called_once_with("P1", "2026-12-22")
+		waiting.assert_called_once_with("P1", "2026-12-22")
+		mark.assert_called_once_with("A")
