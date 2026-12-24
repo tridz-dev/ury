@@ -137,10 +137,11 @@ class TestAddCustomerItemsAppendOnly(unittest.TestCase):
         patcher = patch(f"{MOD}.get_branch_stock_policy", return_value=StockPolicy(True, False, False))
         patcher.start()
         self.addCleanup(patcher.stop)
-        # The row lock needs a real session row; these tests mock the session.
-        lock = patch(f"{MOD}._lock_session")
-        lock.start()
-        self.addCleanup(lock.stop)
+        # The locks need a real session row; these tests mock the session.
+        for name in ("_lock_session", "_order_lock"):
+            lock = patch(f"{MOD}.{name}")
+            lock.start()
+            self.addCleanup(lock.stop)
         # The occupancy push reads the table through the mocked db and builds
         # a dict from a string; it is a realtime side effect, not under test.
         hooks = site_hooks_off()
@@ -879,7 +880,7 @@ class TestAddCustomerItemsAppendOnly(unittest.TestCase):
             profile.get.return_value = []  # no Order Types rows: the defaults
             mock_get_doc.return_value = profile
 
-            mock_get_all.return_value = [MagicMock(name="POS-INV-EXISTING")]
+            mock_get_all.return_value = [frappe._dict(name="POS-INV-EXISTING", restaurant_table="Table 7")]
 
             with self.assertRaises(frappe.ValidationError):
                 add_customer_items("session-token", [{"item": "Biryani", "qty": 1}])
@@ -1397,9 +1398,10 @@ class TestQRPickup(unittest.TestCase):
         mock_resolve_menu, mock_resolve_invoice, mock_price_items, mock_kot,
     ):
         mock_db_exists.return_value = True
-        lock = patch(f"{MOD}._lock_session")  # needs a real session row
-        lock.start()
-        self.addCleanup(lock.stop)
+        for name in ("_lock_session", "_order_lock"):  # need a real session row
+            lock = patch(f"{MOD}.{name}")
+            lock.start()
+            self.addCleanup(lock.stop)
 
         session = MagicMock()
         session.table = None

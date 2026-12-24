@@ -1119,6 +1119,19 @@ except Exception as e:
 """
 
 
+# Holds the lock of one session until it is told to stop.
+_LOCK_WORKER = """
+import sys
+import frappe
+from ury.ury.api.self_ordering import _lock_session
+frappe.init(site=sys.argv[1], sites_path=sys.argv[2])
+frappe.connect()
+_lock_session(sys.argv[3])
+print("LOCKED", flush=True)
+sys.stdin.readline()
+"""
+
+
 class SelfOrderPlacingFixtures(SelfOrderingSessionFixtures):
 	"""Adds an open POS shift for restaurant A and a place() helper that
 	orders its dish."""
@@ -1243,6 +1256,24 @@ class TestAddCustomerItemsConcurrency(SelfOrderPlacingFixtures):
 		raw, _ctx = self.open_real_session(table=False)
 		self.assertEqual(_lock_session(raw), self.session_doc(raw).name)
 
+	def test_one_guests_lock_does_not_hold_up_another_guest(self):
+		first, second = self.open_real_session(table=False)[0], self.open_real_session(table=False)[0]
+		env = dict(os.environ, PYTHONPATH=os.pathsep.join(sys.path))
+		worker = subprocess.Popen(
+			[sys.executable, "-c", _LOCK_WORKER, frappe.local.site, frappe.local.sites_path, first],
+			stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env,
+		)
+		try:
+			self.assertEqual(worker.stdout.readline().strip(), "LOCKED")
+			frappe.db.sql("set session innodb_lock_wait_timeout = 2")
+			self.assertEqual(_lock_session(second), self.session_doc(second).name)
+			with self.assertRaises(frappe.QueryTimeoutError):
+				_lock_session(first)
+		finally:
+			frappe.db.rollback()
+			frappe.db.sql("set session innodb_lock_wait_timeout = default")
+			worker.communicate("done\n", timeout=60)
+
 	def test_same_key_with_different_items_is_refused(self):
 		raw, _ctx = self.open_real_session(table=False)
 		self.place(raw, key="tap-1")
@@ -1295,6 +1326,123 @@ class TestAddCustomerItemsConcurrency(SelfOrderPlacingFixtures):
 # ---------------------------------------------------------------------------
 # get_customer_order_status
 # ---------------------------------------------------------------------------
+
+# One sender on a table, in its own process and connection. The pause after the
+# open-invoice lookup makes the two sends overlap every time.
+_TABLE_WORKER = """
+import json, sys, time
+from unittest.mock import patch
+import frappe
+from ury.ury.api import self_ordering
+from ury.ury.api.test_self_ordering_session_endpoints import site_hooks_off
+from ury.ury.doctype.ury_order import ury_order
+
+site, sites_path, who, args = sys.argv[1:5]
+args = json.loads(args)
+frappe.init(site=site, sites_path=sites_path)
+frappe.connect()
+frappe.set_user("Administrator" if who == "staff" else "Guest")
+if args.get("no_snapshot_isolation"):
+	frappe.db.sql("set session innodb_snapshot_isolation = OFF")
+frappe.db.get_value("System Settings", "System Settings", "time_zone")
+real = ury_order._resolve_or_create_pos_invoice
+
+def slow_lookup(*a, **kw):
+	found = real(*a, **kw)
+	time.sleep(2)
+	return found
+
+print("READY", flush=True)
+sys.stdin.readline()
+try:
+	with patch.object(ury_order, "_resolve_or_create_pos_invoice", slow_lookup), patch.object(
+		self_ordering, "_resolve_or_create_pos_invoice", slow_lookup
+	), patch.object(ury_order, "kot_execute"), patch.object(self_ordering, "kot_execute"), patch.object(
+		ury_order, "getBranch", lambda: args["branch"]
+	), patch.object(ury_order, "_require_open_cashier_session"), site_hooks_off():
+		line = [{"item": args["item"], "item_name": args["item"], "qty": 1}]
+		if who == "staff":
+			out = ury_order.sync_order(
+				items=line, cashier="Administrator", owner="Administrator", mode_of_payment=args["mode"],
+				customer=args["customer"], no_of_pax=2, last_invoice=None, waiter="Administrator",
+				pos_profile=args["pos_profile"], table=args["table"], order_type="Dine In",
+			)
+			result = {"invoice": out.get("name"), "status": out.get("status")}
+		else:
+			line = [{"item": args["item"], "qty": 1}]
+			result = {"invoice": self_ordering.add_customer_items(args["session"], line)["invoice"]}
+	frappe.db.commit()
+except Exception as e:
+	frappe.db.rollback()
+	result = {"error": type(e).__name__ + ": " + str(e)}
+print("RESULT " + json.dumps(result))
+"""
+
+
+class TestGuestsAndStaffOnOneTable(SelfOrderPlacingFixtures):
+	def setUp(self):
+		super().setUp()
+		self.clear_table()
+		self.addCleanup(self.clear_table)
+
+	def clear_table(self):
+		frappe.db.rollback()
+		for name in self.open_invoices():
+			frappe.delete_doc("POS Invoice", name, force=True, ignore_permissions=True)
+		frappe.db.set_value("URY Table", self.a["table"], {"occupied": 0, "latest_invoice_time": None})
+		frappe.db.commit()
+
+	def open_invoices(self):
+		return frappe.get_all("POS Invoice", {"restaurant_table": self.a["table"], "docstatus": 0}, pluck="name")
+
+	def send_together(self, *senders, **extra):
+		"""Run the senders ("staff" or a guest's session token) at one moment."""
+		frappe.db.commit()
+		env = dict(os.environ, PYTHONPATH=os.pathsep.join(sys.path))
+		procs = []
+		for sender in senders:
+			args = dict(self.a, mode=self.mode_of_payment, session=sender, **extra)
+			procs.append(subprocess.Popen(
+				[sys.executable, "-c", _TABLE_WORKER, frappe.local.site, frappe.local.sites_path,
+				 "staff" if sender == "staff" else "guest", json.dumps(args)],
+				stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env,
+			))
+		for proc in procs:
+			self.assertEqual(proc.stdout.readline().strip(), "READY")
+		for proc in procs:
+			proc.stdin.write("go\n")
+			proc.stdin.flush()
+		results = []
+		for proc in procs:
+			out, err = proc.communicate(timeout=180)
+			lines = [line for line in out.splitlines() if line.startswith("RESULT ")]
+			self.assertTrue(lines, f"worker gave no result: {err[-2000:]}")
+			results.append(json.loads(lines[-1][len("RESULT "):]))
+		frappe.db.commit()
+		return results
+
+	def assert_one_order(self, results):
+		self.assertEqual(len(self.open_invoices()), 1, results)
+		self.assertTrue(any(r.get("invoice") for r in results), results)
+		for result in results:
+			if "error" in result:
+				# The later guest is told about the running order, never a database error.
+				self.assertRegex(result["error"], "already has an order in progress|Enter the table code", results)
+
+	def test_guest_and_staff_create_one_invoice(self):
+		for isolation_off in (False, True):
+			with self.subTest(no_snapshot_isolation=isolation_off):
+				self.clear_table()
+				raw = self.open_real_session()[0]
+				self.assert_one_order(self.send_together(raw, "staff", no_snapshot_isolation=isolation_off))
+
+	def test_two_guests_create_one_invoice(self):
+		for isolation_off in (False, True):
+			with self.subTest(no_snapshot_isolation=isolation_off):
+				self.clear_table()
+				first, second = self.open_real_session()[0], self.open_real_session()[0]
+				self.assert_one_order(self.send_together(first, second, no_snapshot_isolation=isolation_off))
+
 
 class TestGetCustomerOrderStatus(SelfOrderPlacingFixtures):
 	def status_as_guest(self, raw):

@@ -234,6 +234,23 @@ class TestCancelCustomerOrder(SelfOrderPlacingFixtures):
 			worker.communicate(timeout=60)
 		self.assertEqual(frappe.db.get_value("POS Invoice", invoice, "docstatus"), 0)
 
+	def test_an_action_on_another_orders_ticket_does_not_hold_up_the_cancel(self):
+		_other_raw, other = self.placed()
+		raw, invoice = self.placed()
+		other_kot = self.make_kot(other)
+		self.make_kot(invoice)
+		env = dict(os.environ, PYTHONPATH=os.pathsep.join(sys.path))
+		worker = subprocess.Popen(
+			[sys.executable, "-c", _KITCHEN_WORKER, frappe.local.site, frappe.local.sites_path, other_kot, "6"],
+			stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env,
+		)
+		try:
+			self.assertEqual(worker.stdout.readline().strip(), "LOCKED")
+			self.assertTrue(self.cancel(raw, invoice)["cancelled"])
+			self.assertIsNone(worker.poll(), "the cancel must not wait for the other order's ticket")
+		finally:
+			worker.communicate(timeout=60)
+
 	def test_race_cancel_first_then_kitchen_finds_the_ticket_cancelled(self):
 		raw, invoice = self.placed()
 		kot = self.make_kot(invoice)
