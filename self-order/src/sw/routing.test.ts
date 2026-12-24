@@ -25,7 +25,7 @@ describe('chooseStrategy', () => {
   })
 
   it('never caches member, auth or unknown API calls', () => {
-    expect(get('/api/method/urysquare.api.member.profile')).toBe('network')
+    expect(get('/api/method/member_app.api.member.profile')).toBe('network')
     expect(get('/api/method/login')).toBe('network')
     expect(get('/api/v1/member/feedback')).toBe('network')
     expect(get('/api/resource/Item')).toBe('network')
@@ -51,7 +51,7 @@ describe('chooseStrategy', () => {
   })
 
   it('does not cache unhashed files or originals', () => {
-    expect(get('/files/urysq-menu-seekh_kebab.jpg')).toBe('network')
+    expect(get('/files/menu-seekh_kebab.jpg')).toBe('network')
     expect(get('/private/files/_img/ab76a936ec231766/w480.webp')).toBe('network')
     expect(get('/assets/ury/order/ury-logo.svg')).toBe('network')
     expect(get('/ury/order/sw.js')).toBe('network')
@@ -95,14 +95,14 @@ describe('isCacheable', () => {
 
 describe('registration', () => {
   it('registers only in production on the canonical route', () => {
-    expect(swAction({ prod: true, flag: undefined, path: '/ury/order/t/1', supported: true })).toBe('register')
-    expect(swAction({ prod: false, flag: undefined, path: '/ury/order/t/1', supported: true })).toBe('none')
-    expect(swAction({ prod: true, flag: undefined, path: '/order/t/1', supported: true })).toBe('none')
-    expect(swAction({ prod: true, flag: undefined, path: '/ury/order', supported: false })).toBe('none')
+    expect(swAction({ enabled: true, prod: true, flag: undefined, path: '/ury/order/t/1', supported: true })).toBe('register')
+    expect(swAction({ enabled: true, prod: false, flag: undefined, path: '/ury/order/t/1', supported: true })).toBe('none')
+    expect(swAction({ enabled: true, prod: true, flag: undefined, path: '/order/t/1', supported: true })).toBe('none')
+    expect(swAction({ enabled: true, prod: true, flag: undefined, path: '/ury/order', supported: false })).toBe('none')
   })
 
   it('kill switch unregisters instead', async () => {
-    expect(swAction({ prod: true, flag: 'off', path: '/ury/order', supported: true })).toBe('unregister')
+    expect(swAction({ enabled: true, prod: true, flag: 'off', path: '/ury/order', supported: true })).toBe('unregister')
     const unregister = vi.fn().mockResolvedValue(true)
     const other = vi.fn()
     const sw = {
@@ -112,14 +112,26 @@ describe('registration', () => {
         { scope: `${O}/ury/serve/`, unregister: other },
       ]),
     } as unknown as ServiceWorkerContainer
-    await setupOrderServiceWorker({ prod: true, flag: 'off', path: '/ury/order', sw })
+    await setupOrderServiceWorker({ enabled: true, prod: true, flag: 'off', path: '/ury/order', sw })
     expect(unregister).toHaveBeenCalled()
     expect(other).not.toHaveBeenCalled()
     expect(sw.register).not.toHaveBeenCalled()
   })
 
+  it('is off unless enabled, and off removes a worker registered earlier', async () => {
+    const unregister = vi.fn().mockResolvedValue(true)
+    const sw = {
+      register: vi.fn(),
+      getRegistrations: vi.fn().mockResolvedValue([{ scope: `${O}/ury/order/`, unregister }]),
+    } as unknown as ServiceWorkerContainer
+    const env = { enabled: false, prod: true, flag: 'on', path: '/ury/order/t/1', sw }
+    await expect(setupOrderServiceWorker(env)).resolves.toBe('unregister')
+    expect(unregister).toHaveBeenCalledTimes(1)
+    expect(sw.register).not.toHaveBeenCalled()
+  })
+
   it('a failing register does not throw', async () => {
     const sw = { register: vi.fn().mockRejectedValue(new Error('x')) } as unknown as ServiceWorkerContainer
-    await expect(setupOrderServiceWorker({ prod: true, flag: undefined, path: '/ury/order/', sw })).resolves.toBe('register')
+    await expect(setupOrderServiceWorker({ enabled: true, prod: true, flag: undefined, path: '/ury/order/', sw })).resolves.toBe('register')
   })
 })

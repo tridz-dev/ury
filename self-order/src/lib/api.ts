@@ -17,6 +17,8 @@ export interface OrderingCapabilities {
   add_to_running_table_enabled: boolean
   /** Flagship menu home (rails, search sheet, item sheet, cart peek); on unless the server sends false. */
   flagship_menu?: boolean
+  /** Keep the menu and images on the guest's device with a service worker; off unless the server sends true. */
+  offline_menu_enabled?: boolean
 }
 
 export type OrderingLayout = 'Mobile' | 'Tablet' | 'Landscape Kiosk' | 'Portrait Kiosk'
@@ -40,10 +42,21 @@ export interface OrderingContext {
   /** Per-profile idle timeout (defaults to 30 server-side) — used to configure
    * idle-reset timers instead of hardcoding a value. */
   session_idle_timeout_minutes: number
-  /** Portal sessions only, from the server's context extras hook. */
+  /** From the server's context extras hook; absent when no app registers one. */
   portal?: PortalExtras
 }
 
+/**
+ * What an installed app may add to the ordering context, through the
+ * `self_ordering_context_extras` hook (ury/hooks.py):
+ * `extras(session, profile) -> dict | None`, sent here as given.
+ *
+ * Phone verification, account pages, menu facts, online payment, the checkout
+ * quote and member lookup are not part of URY. Each one shows only when the
+ * hook names the methods that serve it: `otp`, `otp.account`, `menu_facts`,
+ * `payment.endpoints`, `checkout.endpoints`, `member`. Names are dotted
+ * whitelisted methods, without `/api/method/`. There are no default names.
+ */
 export interface PortalExtras {
   /** Delivery areas the checkout offers in a select; free text when empty or
    * absent. `name` is sent back as `area`; `fee` is what the order will charge. */
@@ -62,6 +75,22 @@ export interface PortalExtras {
   payment?: PortalPayment | null
   /** Checkout quote and limits (CHECKOUT_SPEC 5.1); absent: menu-price preview only. */
   checkout?: CheckoutConfig | null
+  /** Member lookup on a kiosk; absent: the kiosk has no member step. */
+  member?: MemberLookup | null
+}
+
+/**
+ * Member lookup. Both methods are POST and are called with the enrolled device's
+ * `X-Device-Id` and `X-Device-Credential` headers. An error is `{error: {code, message}}`.
+ */
+export interface MemberLookup {
+  /** Gets `{phone, otp}`, `{card_token}` or `{phone_token}`; returns `{member_ref, display_name, tier?, phone_masked?}`. */
+  identify: string
+  /** Gets `{phone}` and sends a code; absent: no lookup by phone. */
+  otp_request?: string | null
+  /** Text before the token in a member card QR and in a "my phone" QR; both absent: no lookup by QR. */
+  card_qr_prefix?: string | null
+  phone_qr_prefix?: string | null
 }
 
 /** Online payment step. Endpoint names come from the server, never from this page. */

@@ -8,9 +8,9 @@ const config: PortalPayment = {
   environment: 'test',
   order_types: [],
   endpoints: {
-    create: 'urysquare.api.v1.payment.create',
-    status: 'urysquare.api.v1.payment.status',
-    mock_checkout: 'urysquare.api.v1.payment.mock_checkout',
+    create: 'pay_app.payment.create',
+    status: 'pay_app.payment.status',
+    mock_checkout: 'pay_app.payment.mock_checkout',
   },
 }
 

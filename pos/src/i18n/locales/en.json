@@ -820,5 +820,13 @@
     "ask_manager": "Choose another order type, or ask a manager to turn this service mode on.",
     "ok": "OK",
     "override_failed": "Could not send the order with the override."
+  },
+  "release_held": {
+    "action": "Send to kitchen",
+    "title": "Send to kitchen before payment",
+    "body": "This order is waiting for payment. The kitchen starts on it as soon as you confirm, and it is no longer cancelled for being unpaid.",
+    "not_a_payment": "This does not record a payment. The bill stays open: take the payment as usual.",
+    "sending": "Sending...",
+    "failed": "Could not send the order to the kitchen."
   }
 }

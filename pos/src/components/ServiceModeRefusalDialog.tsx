@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Ban } from 'lucide-react';
 import { Button } from '@ury/ui';
 import { t } from '../i18n';
@@ -21,6 +21,8 @@ const ServiceModeRefusalDialog = ({ refusal, onOverride, onClose }: ServiceModeR
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Set synchronously: `busy` lags a fast second tap, which would resend the order.
+  const sending = useRef(false);
 
   useEffect(() => {
     setReason('');
@@ -32,7 +34,8 @@ const ServiceModeRefusalDialog = ({ refusal, onOverride, onClose }: ServiceModeR
 
   const submit = async () => {
     const trimmed = reason.trim();
-    if (!trimmed) return;
+    if (!trimmed || sending.current) return;
+    sending.current = true;
     setBusy(true);
     setError(null);
     try {
@@ -40,6 +43,7 @@ const ServiceModeRefusalDialog = ({ refusal, onOverride, onClose }: ServiceModeR
     } catch (err) {
       setError(err instanceof Error ? err.message : t('service_mode_refusal.override_failed'));
     } finally {
+      sending.current = false;
       setBusy(false);
     }
   };

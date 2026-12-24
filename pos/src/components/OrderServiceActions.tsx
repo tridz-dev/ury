@@ -4,6 +4,9 @@ import ModeBadge from './ModeBadge';
 import ChangeServiceModeDialog, { ALLOWED_TARGETS } from './ChangeServiceModeDialog';
 import CollectOrderDialog from './CollectOrderDialog';
 import AttachMemberDialog from './AttachMemberDialog';
+import ReleaseHeldOrderDialog from './ReleaseHeldOrderDialog';
+import { memberIdentifyMethod } from '../lib/member-lookup';
+import { t } from '../i18n';
 
 /** Service-mode fields of one POS Invoice (set by the self-ordering registry). */
 export interface OrderServiceInfo {
@@ -11,6 +14,9 @@ export interface OrderServiceInfo {
   custom_ury_order_number?: string | null;
   custom_mode_fields?: string | Record<string, unknown> | null;
   restaurant_table?: string | null;
+  custom_ordering_session?: string | null;
+  /** The kitchen has not got this order yet: its tickets wait for payment. */
+  awaiting_payment?: boolean;
 }
 
 const COLLECT_MODES = ['COUNTER', 'PICKUP'];
@@ -20,9 +26,25 @@ export async function fetchOrderServiceInfo(invoice: string): Promise<OrderServi
   const res = (await call.get('frappe.client.get_value', {
     doctype: 'POS Invoice',
     filters: invoice,
-    fieldname: JSON.stringify(['custom_service_mode', 'custom_ury_order_number', 'custom_mode_fields', 'restaurant_table']),
+    fieldname: JSON.stringify(['custom_service_mode', 'custom_ury_order_number', 'custom_mode_fields', 'restaurant_table', 'custom_ordering_session']),
   })) as { message?: OrderServiceInfo };
-  return res?.message || {};
+  const info = res?.message || {};
+  // Only orders from a guest ordering session are ever held.
+  return info.custom_ordering_session ? { ...info, awaiting_payment: await isAwaitingPayment(invoice) } : info;
+}
+
+async function isAwaitingPayment(invoice: string): Promise<boolean> {
+  try {
+    const res = (await call.get('frappe.client.get_list', {
+      doctype: 'URY KOT',
+      filters: JSON.stringify({ invoice, docstatus: 1, order_status: 'Awaiting Payment' }),
+      fields: JSON.stringify(['name']),
+      limit_page_length: 1,
+    })) as { message?: unknown[] };
+    return Boolean(res?.message?.length);
+  } catch {
+    return false;
+  }
 }
 
 function modeFields(raw: OrderServiceInfo['custom_mode_fields']): Record<string, unknown> {
@@ -43,11 +65,11 @@ interface OrderServiceActionsProps {
   onChanged?: () => void;
 }
 
-/** Mode badge plus the staff actions on an open order: Change mode (SM11), Collect (SM06), Attach member (W02). */
+/** Mode badge plus the staff actions on an open order: Change mode (SM11), Collect (SM06), Send to kitchen (held for payment), Attach member (W02, only with a member lookup app). */
 const OrderServiceActions = ({ invoice, editable, load = fetchOrderServiceInfo, onChanged }: OrderServiceActionsProps) => {
   const [info, setInfo] = useState<OrderServiceInfo | null>(null);
   const [changed, setChanged] = useState(false);
-  const [dialog, setDialog] = useState<'mode' | 'collect' | 'member' | null>(null);
+  const [dialog, setDialog] = useState<'mode' | 'collect' | 'release' | 'member' | null>(null);
 
   const refresh = useCallback(() => {
     load(invoice).then(setInfo).catch(() => setInfo(null));
@@ -60,11 +82,13 @@ const OrderServiceActions = ({ invoice, editable, load = fetchOrderServiceInfo, 
   }, [refresh]);
 
   const mode = (info?.custom_service_mode || '').toUpperCase();
-  if (!mode) return null;
+  const canRelease = editable && Boolean(info?.awaiting_payment);
+  if (!mode && !canRelease) return null;
   const fields = modeFields(info?.custom_mode_fields);
   const state = String(fields.fulfilment_state || '');
   const canChange = editable && (ALLOWED_TARGETS[mode] || []).length > 0;
   const canCollect = COLLECT_MODES.includes(mode) && Boolean(fields.collection_code) && !DONE_STATES.includes(state);
+  const canAttach = editable && Boolean(mode) && Boolean(memberIdentifyMethod());
   const done = () => {
     setDialog(null);
     refresh();
@@ -74,11 +98,12 @@ const OrderServiceActions = ({ invoice, editable, load = fetchOrderServiceInfo, 
 
   return (
     <div className="mt-2 flex flex-wrap items-center gap-2" data-testid="order-service-actions">
-      <ModeBadge mode={mode} changed={changed} />
+      {mode && <ModeBadge mode={mode} changed={changed} />}
       {state && <span className="text-xs text-gray-500" data-testid="fulfilment-state">{state.replace(/_/g, ' ')}</span>}
       {canChange && <button type="button" className={btn} onClick={() => setDialog('mode')}>Change mode</button>}
       {canCollect && <button type="button" className={btn} onClick={() => setDialog('collect')}>Collect</button>}
-      {editable && <button type="button" className={btn} onClick={() => setDialog('member')}>Attach member</button>}
+      {canRelease && <button type="button" className={btn} onClick={() => setDialog('release')}>{t('release_held.action')}</button>}
+      {canAttach && <button type="button" className={btn} onClick={() => setDialog('member')}>Attach member</button>}
       <ChangeServiceModeDialog
         open={dialog === 'mode'}
         invoice={invoice}
@@ -96,6 +121,13 @@ const OrderServiceActions = ({ invoice, editable, load = fetchOrderServiceInfo, 
         orderNumber={info?.custom_ury_order_number}
         onClose={() => setDialog(null)}
         onCollected={done}
+      />
+      <ReleaseHeldOrderDialog
+        open={dialog === 'release'}
+        invoice={invoice}
+        orderNumber={info?.custom_ury_order_number}
+        onClose={() => setDialog(null)}
+        onReleased={done}
       />
       <AttachMemberDialog open={dialog === 'member'} order={invoice} onClose={() => setDialog(null)} onAttached={done} />
     </div>

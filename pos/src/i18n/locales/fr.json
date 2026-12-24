@@ -628,5 +628,13 @@
     "ask_manager": "Choisissez un autre type de commande ou demandez à un responsable d'activer ce mode de service.",
     "ok": "OK",
     "override_failed": "Impossible d'envoyer la commande avec la dérogation."
+  },
+  "release_held": {
+    "action": "Envoyer en cuisine",
+    "title": "Envoyer en cuisine avant paiement",
+    "body": "Cette commande attend le paiement. La cuisine commence dès que vous confirmez et la commande n'est plus annulée pour non-paiement.",
+    "not_a_payment": "Aucun paiement n'est enregistré. L'addition reste ouverte : encaissez comme d'habitude.",
+    "sending": "Envoi...",
+    "failed": "Impossible d'envoyer la commande en cuisine."
   }
 }

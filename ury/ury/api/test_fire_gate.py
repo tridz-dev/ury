@@ -56,18 +56,47 @@ class TestFireGate(UnitTestCase):
 		self.assertEqual(doc.kotDisplayRealtime.call_count, 2)
 
 	def test_mark_paid_records_and_releases(self):
-		inv = MagicMock(docstatus=0)
-		with patch.object(frappe, "get_doc", return_value=inv), \
-			patch.object(frappe, "has_permission", return_value=True), \
-			patch.object(fg, "is_paid", return_value=False), \
-			patch.object(fg, "release", return_value=["K1"]):
-			out = fg.mark_paid("INV-1")
+		out, inv, release = self._mark_paid(held=["K1"])
 		inv.add_comment.assert_called_once_with("Info", fg.MARK_PAID_MARKER)
 		self.assertEqual(out["fired"], ["K1"])
+		# Only the gate opens: the bill itself is neither saved nor submitted.
+		inv.save.assert_not_called()
+		inv.submit.assert_not_called()
+		release.assert_called_once_with("INV-1")
 
-		with patch.object(frappe, "get_doc", return_value=inv), \
-			patch.object(frappe, "has_permission", return_value=False):
-			self.assertRaises(frappe.PermissionError, fg.mark_paid, "INV-1")
+	def _mark_paid(self, held=(), paid=False, docstatus=0, permitted=True):
+		"""Run mark_paid on a stubbed invoice; an exception carries the stubs' state in self.inv/self.release."""
+		self.inv = MagicMock()
+		with patch.object(frappe, "has_permission", return_value=permitted) as perm, \
+			patch.object(frappe, "get_doc", return_value=self.inv), \
+			patch.object(frappe.db, "commit"), \
+			patch.object(frappe.db, "get_value", return_value=docstatus) as get_value, \
+			patch.object(fg, "is_paid", return_value=paid), \
+			patch.object(fg, "held_kots", return_value=list(held)), \
+			patch.object(fg, "release", return_value=list(held)) as self.release:
+			out = fg.mark_paid("INV-1")
+		perm.assert_called_once_with("POS Invoice", "write", doc="INV-1")
+		get_value.assert_called_once_with("POS Invoice", "INV-1", "docstatus", for_update=True)
+		return out, self.inv, self.release
+
+	def test_mark_paid_refusals(self):
+		for case, error in (
+			({"held": ["K1"], "permitted": False}, frappe.PermissionError),
+			({"held": ["K1"], "docstatus": 2}, frappe.ValidationError),
+			({"held": []}, frappe.ValidationError),
+		):
+			with self.subTest(case):
+				self.assertRaises(error, self._mark_paid, **case)
+				self.inv.add_comment.assert_not_called()
+				self.release.assert_not_called()
+
+	def test_mark_paid_twice_marks_and_fires_once(self):
+		out, inv, _release = self._mark_paid(held=[], paid=True)
+		inv.add_comment.assert_not_called()
+		self.assertEqual(out["fired"], [])
+
+	def test_mark_paid_is_post_only(self):
+		self.assertEqual(frappe.allowed_http_methods_for_whitelisted_func[fg.mark_paid], ["POST"])
 
 	def test_auto_cancel_cancels_stale_orders(self):
 		with patch.object(fg, "stale_unpaid_invoices", return_value=["A"]), \

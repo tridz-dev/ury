@@ -22,7 +22,8 @@ type Step = 'welcome' | 'type' | 'tent' | 'member'
 type MemberMode = 'choose' | 'phone' | 'otp' | 'qr'
 
 export interface KioskFlowProps {
-  api: KioskMemberApi
+  /** Member lookup of an installed app; null: the member step is left out. */
+  api: KioskMemberApi | null
   onStart: (start: KioskStart) => void
   /** Called when idle reset fires so the host can clear cart/session. */
   onReset?: () => void
@@ -62,7 +63,14 @@ function KioskSteps({
   function choose(next: KioskServiceMode) {
     setMode(next)
     setTent(null)
-    setStep(next === 'COUNTER' ? 'tent' : 'member')
+    if (next === 'COUNTER') setStep('tent')
+    else afterTent(next, null)
+  }
+
+  /** Ask for the member or, without a lookup, start the order. */
+  function afterTent(chosen: KioskServiceMode, value: string | null) {
+    if (api) setStep('member')
+    else onStart({ service_mode: chosen, mode_fields: kioskModeFields(chosen, value), member: null })
   }
 
   function begin() {
@@ -123,11 +131,11 @@ function KioskSteps({
           onBack={back}
           onDone={(value) => {
             setTent(value)
-            setStep('member')
+            if (mode) afterTent(mode, value)
           }}
         />
       )}
-      {step === 'member' && (
+      {step === 'member' && api && (
         <MemberStep api={api} onBack={() => (mode === 'COUNTER' ? setStep('tent') : back())} onDone={finish} />
       )}
     </div>
@@ -262,6 +270,7 @@ function MemberStep({ api, onBack, onDone }: {
 
   async function sendCode(event: FormEvent) {
     event.preventDefault()
+    if (!api.requestOtp) return
     const value = normalisePhone(phone)
     if (!value) return setError('kiosk.member.phone_invalid')
     setBusy(true)
@@ -279,7 +288,7 @@ function MemberStep({ api, onBack, onDone }: {
 
   function submitScan(event: FormEvent) {
     event.preventDefault()
-    const request = parseMemberQr(scan)
+    const request = parseMemberQr(scan, api.qr ?? {})
     if (!request) {
       setScan('')
       return setError('kiosk.member.qr_invalid')
@@ -307,8 +316,8 @@ function MemberStep({ api, onBack, onDone }: {
       {busy && <p role="status">{t('kiosk.busy')}</p>}
       {mode === 'choose' && (
         <div className="flex flex-wrap gap-4 justify-center">
-          <BigButton onClick={() => setMode('phone')}>{t('kiosk.member.phone')}</BigButton>
-          <BigButton onClick={() => setMode('qr')}>{t('kiosk.member.qr')}</BigButton>
+          {api.requestOtp && <BigButton onClick={() => setMode('phone')}>{t('kiosk.member.phone')}</BigButton>}
+          {api.qr && <BigButton onClick={() => setMode('qr')}>{t('kiosk.member.qr')}</BigButton>}
         </div>
       )}
       {mode === 'phone' && (

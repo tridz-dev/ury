@@ -635,5 +635,13 @@
     "ask_manager": "Elige otro tipo de pedido o pide a un gerente que active este modo de servicio.",
     "ok": "Aceptar",
     "override_failed": "No se pudo enviar el pedido con la excepción."
+  },
+  "release_held": {
+    "action": "Enviar a cocina",
+    "title": "Enviar a cocina antes del pago",
+    "body": "Este pedido está pendiente de pago. La cocina empieza en cuanto confirmes y el pedido ya no se cancela por falta de pago.",
+    "not_a_payment": "Esto no registra ningún pago. La cuenta sigue abierta: cobra como siempre.",
+    "sending": "Enviando...",
+    "failed": "No se pudo enviar el pedido a cocina."
   }
 }

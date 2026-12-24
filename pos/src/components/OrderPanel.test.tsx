@@ -1,6 +1,14 @@
-import { render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import OrderPanel from "./OrderPanel";
+import { syncOrder } from "../lib/order-api";
+
+/** A refusal this user may override, as sync_order sends it. */
+const REFUSED = {
+  httpStatus: 417,
+  exception: "ValidationError",
+  error_payload: { code: "SM_MODE_DISABLED", can_override: true },
+};
 
 const h = vi.hoisted(() => ({
   state: {} as { activeOrders: any[]; orderId: string | null; profileFlag: number },
@@ -39,9 +47,7 @@ vi.mock("../store/pos-store", () => ({
 }));
 
 vi.mock("../store/root-store", () => ({
-  useRootStore: () => ({
-    user: { name: "user1" },
-  }),
+  useRootStore: (selector: any) => selector({ user: { name: "user1" } }),
 }));
 
 vi.mock("../lib/order-api", () => ({
@@ -56,7 +62,8 @@ vi.mock("@ury/ui", () => ({
   showToast: { success: vi.fn(), error: vi.fn() },
 }));
 
-vi.mock("@ury/core", () => ({
+vi.mock("@ury/core", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@ury/core")>()),
   formatCurrency: () => "amount",
 }));
 
@@ -104,6 +111,34 @@ describe("OrderPanel", () => {
   it("displays pax counter", () => {
     render(<OrderPanel />);
     expect(screen.getByText("cart.pax")).toBeInTheDocument();
+  });
+
+  it("resends a refused order once, with a request id, on a double press of the override", async () => {
+    h.state.activeOrders = [{ uniqueId: "u1", id: "ITEM-1", item: "ITEM-1", name: "Americano", price: 12, quantity: 1 }];
+    let answer: (value: unknown) => void = () => undefined;
+    vi.mocked(syncOrder)
+      .mockReset()
+      .mockRejectedValueOnce(REFUSED)
+      .mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }) as never);
+    render(<OrderPanel />);
+    fireEvent.click(screen.getByText("cart.add_new_order"));
+    const reason = await screen.findByLabelText("service_mode_refusal.reason_label");
+    await act(async () => undefined); // the dialog clears the reason in an effect when it opens
+    fireEvent.change(reason, { target: { value: "VIP" } });
+
+    const send = screen.getByText("service_mode_refusal.override_send");
+    act(() => {
+      send.click();
+      send.click();
+    });
+    expect(syncOrder).toHaveBeenCalledTimes(2); // the refused send and one resend
+    const [[first], [resend]] = vi.mocked(syncOrder).mock.calls;
+    expect(resend.mode_override_reason).toBe("VIP");
+    expect(resend.request_id).toEqual(expect.any(String));
+    expect(resend.request_id).not.toBe(first.request_id);
+
+    await act(async () => answer({ message: {} }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
   describe("KOT status badge", () => {

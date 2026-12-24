@@ -136,16 +136,31 @@ def on_invoice_submit(doc, method=None):
 	release(doc.name)
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def mark_paid(invoice):
-	"""Staff "mark paid" (cash at the counter): record it and fire held tickets."""
-	doc = frappe.get_doc("POS Invoice", invoice)
-	if not frappe.has_permission("POS Invoice", "write", doc=doc):
-		frappe.throw(_("Not permitted to mark this order paid"), frappe.PermissionError)
-	if doc.docstatus == 2:
+	"""Staff send a held order to the kitchen before its bill is settled.
+
+	This opens the pay-before-fire gate only. It adds a marker comment (who and
+	when) to the invoice and fires the held tickets; ``paid`` in the result means
+	"counts as paid for the gate". No payment is recorded: the invoice stays a
+	draft with its payments and outstanding amount unchanged, nothing is posted
+	to the ledger, and the bill must still be settled at the till.
+
+	Needs write permission on the invoice. An order with no held ticket is
+	refused, except one already marked or paid: pressing twice fires nothing more.
+	"""
+	if not frappe.has_permission("POS Invoice", "write", doc=invoice):
+		frappe.throw(_("Not permitted to send this order to the kitchen"), frappe.PermissionError)
+	# Nothing is written yet. Ending the transaction gives the reads after the row
+	# lock a fresh snapshot, so a second press sees what the first one released.
+	frappe.db.commit()
+	if frappe.db.get_value("POS Invoice", invoice, "docstatus", for_update=True) == 2:
 		frappe.throw(_("This order is cancelled"), frappe.ValidationError)
-	if not is_paid(invoice):
-		doc.add_comment("Info", MARK_PAID_MARKER)
+	paid = is_paid(invoice)
+	if not paid:
+		if not held_kots(invoice):
+			frappe.throw(_("This order is not waiting for payment"), frappe.ValidationError)
+		frappe.get_doc("POS Invoice", invoice).add_comment("Info", MARK_PAID_MARKER)
 	return {"invoice": invoice, "paid": True, "fired": release(invoice)}
 
 

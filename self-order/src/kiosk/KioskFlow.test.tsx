@@ -10,12 +10,12 @@ function makeApi(overrides: Partial<KioskMemberApi> = {}): KioskMemberApi {
   return {
     requestOtp: vi.fn().mockResolvedValue(undefined),
     identify: vi.fn().mockResolvedValue(aisha),
+    qr: { card: 'acme:card:', phone: 'acme:phone:' },
     ...overrides,
   }
 }
 
-function setup(props: Partial<Parameters<typeof KioskFlow>[0]> = {}) {
-  const api = props.api ?? makeApi()
+function setup({ api = makeApi(), ...props }: { api?: KioskMemberApi } & Partial<Omit<Parameters<typeof KioskFlow>[0], 'api'>> = {}) {
   const onStart = vi.fn()
   const onReset = vi.fn()
   const user = userEvent.setup()
@@ -76,6 +76,29 @@ describe('KioskFlow', () => {
     expect(onStart).toHaveBeenCalledWith({ service_mode: 'PICKUP', mode_fields: { location: 'IN_STORE', timing: 'ASAP' }, member: aisha })
   })
 
+  it('without a member lookup, starts the order with no member step', async () => {
+    const onStart = vi.fn()
+    const user = userEvent.setup()
+    render(<KioskFlow api={null} onStart={onStart} />)
+    await user.click(screen.getByRole('button', { name: 'Tap to start your order' }))
+    await user.click(screen.getByRole('button', { name: 'Eat here' }))
+    await user.type(screen.getByLabelText('Tent number'), '14')
+    await user.click(screen.getByRole('button', { name: 'Continue' }))
+    expect(onStart).toHaveBeenCalledWith({ service_mode: 'COUNTER', mode_fields: { table_tent: '14' }, member: null })
+    await user.click(screen.getByRole('button', { name: 'Back' }))
+    await user.click(screen.getByRole('button', { name: 'Take away' }))
+    expect(onStart).toHaveBeenLastCalledWith({ service_mode: 'PICKUP', mode_fields: { location: 'IN_STORE', timing: 'ASAP' }, member: null })
+    expect(screen.queryByRole('heading', { name: 'Are you a member?' })).not.toBeInTheDocument()
+  })
+
+  it('offers only the lookups the app provides', async () => {
+    const { user } = setup({ api: { identify: vi.fn(), qr: { card: 'acme:card:' } } })
+    await user.click(screen.getByRole('button', { name: 'Tap to start your order' }))
+    await user.click(screen.getByRole('button', { name: 'Take away' }))
+    expect(screen.getByRole('button', { name: 'Scan My phone QR' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Use my phone number' })).not.toBeInTheDocument()
+  })
+
   it('rejects an invalid phone without calling the API', async () => {
     const { user, api } = setup()
     await user.click(screen.getByRole('button', { name: 'Tap to start your order' }))
@@ -92,7 +115,7 @@ describe('KioskFlow', () => {
     await user.click(screen.getByRole('button', { name: 'Tap to start your order' }))
     await user.click(screen.getByRole('button', { name: 'Take away' }))
     await user.click(screen.getByRole('button', { name: 'Scan My phone QR' }))
-    await user.type(screen.getByLabelText('Scanned code'), 'usq1:order:phone:tok_abcdefgh{Enter}')
+    await user.type(screen.getByLabelText('Scanned code'), 'acme:phone:tok_abcdefgh{Enter}')
     expect(api.identify).toHaveBeenCalledWith({ phone_token: 'tok_abcdefgh' })
     expect(await screen.findByRole('heading', { name: 'Hello Aisha K.' })).toBeInTheDocument()
   })
@@ -106,7 +129,7 @@ describe('KioskFlow', () => {
     await user.type(screen.getByLabelText('Scanned code'), 'https://example.com{Enter}')
     expect(screen.getByRole('alert')).toHaveTextContent('This QR is not a member code')
     expect(api.identify).not.toHaveBeenCalled()
-    await user.type(screen.getByLabelText('Scanned code'), 'usq1:loyalty:card:ct_abcdefgh{Enter}')
+    await user.type(screen.getByLabelText('Scanned code'), 'acme:card:ct_abcdefgh{Enter}')
     expect(await screen.findByText('Too many tries. Please continue without.')).toBeInTheDocument()
   })
 
