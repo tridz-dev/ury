@@ -41,6 +41,29 @@ def ensure_role_permissions():
 	frappe.db.commit()
 
 
+def ensure_ordering_setup():
+	"""Records and fields the ordering patches create.
+
+	Frappe marks an app's patches as done on a new site without running them
+	(see ensure_role_permissions), so a new site gets the service modes, the
+	POS Invoice and POS Profile fields and the `Web` order source here. The
+	patch bodies are idempotent and keep existing rows.
+	"""
+	from ury.patches.v3_55 import add_web_order_source
+	from ury.patches.v16_0 import (
+		add_collection_code_field,
+		add_service_mode_fields,
+		init_table_qr_epoch,
+		seed_service_modes,
+	)
+
+	add_web_order_source.execute()
+	seed_service_modes.execute()
+	add_service_mode_fields.execute()
+	init_table_qr_epoch.execute()
+	add_collection_code_field.execute()
+
+
 def set_pos_invoice_type():
 	"""URY's POS creates POS Invoices. ERPNext v16 added POS Settings
 	invoice_type, defaulting to "Sales Invoice" on new sites, which makes
@@ -68,6 +91,7 @@ def after_install():
     # permission baseline is exactly the failure mode this function exists to
     # prevent, so it must fail loudly rather than leave the site half-set-up.
     ensure_role_permissions()
+    ensure_ordering_setup()
 
 
 def before_tests():
