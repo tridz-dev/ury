@@ -55,7 +55,7 @@ class TestSyncOrderServiceMode(SelfOrderPlacingFixtures):
 		frappe.db.set_value("POS Invoice", {"restaurant_table": self.a["table"], "docstatus": 0},
 			"restaurant_table", None, update_modified=False)
 
-	def _set_table_mode(self, enabled, role=None):
+	def _set_table_mode(self, enabled, role=None, enforce=1):
 		doc = frappe.get_doc("URY Self Ordering Profile", self.a["profile"])
 		row = next((r for r in doc.service_modes if r.service_mode == "TABLE"), None)
 		if row:
@@ -63,6 +63,7 @@ class TestSyncOrderServiceMode(SelfOrderPlacingFixtures):
 		else:
 			doc.append("service_modes", {"service_mode": "TABLE", "enabled": int(enabled)})
 		doc.staff_mode_override_role = role
+		doc.enforce_service_modes_for_staff = enforce
 		doc.flags.ignore_links = True
 		doc.save(ignore_permissions=True)
 		frappe.clear_cache()
@@ -144,6 +145,12 @@ class TestSyncOrderServiceMode(SelfOrderPlacingFixtures):
 		self.assertFalse(payload["can_override"])
 		self.assertTrue(payload["reason_given"])
 		self.assertFalse(frappe.db.exists("POS Invoice", {"restaurant_table": self.a["table"], "docstatus": 0}))
+
+	def test_disabled_mode_allowed_when_staff_gate_is_off(self):
+		self._set_table_mode(False, enforce=0)
+		self._staff()
+		result = self._sync()
+		self.assertTrue(result.get("name") if isinstance(result, dict) else result.name)
 
 	def test_enabled_mode_not_gated(self):
 		self._set_table_mode(True)

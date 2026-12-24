@@ -69,16 +69,15 @@ CLIENT_PRICE_FIELDS = frozenset({
     "discount_percentage", "discount_amount", "total",
 })
 LAST_ACTIVITY_WRITE_INTERVAL_SECONDS = 60
-# Table QR hardening. Limits are per window of RATE_LIMIT_WINDOW_SECONDS and
-# can be overridden per key in the `urysquare_rate_limits` site config dict.
+# Request limits per window of RATE_LIMIT_WINDOW_SECONDS. They only protect the
+# server; each can be overridden in the `ury_self_ordering_rate_limits` site
+# config dict.
 RATE_LIMIT_WINDOW_SECONDS = 60
 DEFAULT_LIMITS = {
     "context_open_per_minute": 30,
     "assign_device_table_per_minute": 5,
     "table_request_per_minute": 6,
     "payment_per_minute": 10,
-    "max_open_sessions_per_table": 8,
-    "session_retention_days": 30,
 }
 PICKUP_QR_EPOCH = 1
 
@@ -113,7 +112,7 @@ def _throw(code, message, base=frappe.ValidationError):
 
 
 def _limit(name):
-    overrides = frappe.conf.get("urysquare_rate_limits") or {}
+    overrides = frappe.conf.get("ury_self_ordering_rate_limits") or {}
     return cint(overrides.get(name)) or DEFAULT_LIMITS[name]
 
 
@@ -638,20 +637,17 @@ def run_call_site(name, *args):
 # ---------------------------------------------------------------------------
 
 # When `allow_add_to_running_table` is on, a guest whose session is not yet
-# on the table's open order must prove they sit at the table before adding
-# to it: the 4-digit table PIN that guests already on the order see, or a
-# staff approval. Policy comes from site config `urysquare_table_join_policy`:
-# "PIN" (default: table PIN or staff), "Staff Approval" (staff only) or
-# "Open" (no check, the behaviour before the guard).
-JOIN_POLICIES = {"PIN": ["table_pin", "staff"], "Staff Approval": ["staff"], "Open": []}
-DEFAULT_JOIN_POLICY = "PIN"
+# on the table's open order can be asked to prove they sit at the table before
+# adding to it: the 4-digit table PIN that guests already on the order see, or a
+# staff approval. The profile's `table_join_policy` decides: "Open" (default,
+# no check), "Table PIN" (table PIN or staff) or "Staff Approval" (staff only).
+JOIN_POLICIES = {"Open": [], "Table PIN": ["table_pin", "staff"], "Staff Approval": ["staff"]}
 LOCKOUT_SCOPE_TABLE_PIN = "Table PIN"
 JOIN_REQUEST_TTL_SECONDS = 15 * 60
 
 
-def _join_methods():
-    policy = frappe.conf.get("urysquare_table_join_policy") or DEFAULT_JOIN_POLICY
-    return JOIN_POLICIES.get(policy, JOIN_POLICIES[DEFAULT_JOIN_POLICY])
+def _join_methods(profile):
+    return JOIN_POLICIES[profile.table_join_policy or "Open"]
 
 
 def _running_table_invoice(table):
@@ -680,7 +676,7 @@ def _check_table_join(session, profile, invoice_name, table_pin):
     table (URY Lockout), not the caller's IP."""
     from ury.ury.doctype.ury_lockout import ury_lockout
 
-    methods = _join_methods()
+    methods = _join_methods(profile)
     if not methods:
         return
     if frappe.cache.get_value(_join_request_key(session.name)) == "approved":
@@ -766,7 +762,7 @@ def _open_session(profile, source, table, device=None, order_type=None, service_
         _throw("SM_MODE_DISABLED", _("{0} ordering is not enabled").format(_(order_type)))
 
     if table:
-        _check_table_session_cap(table)
+        _check_table_session_cap(profile, table)
 
     with _elevated():
         session = frappe.get_doc({
@@ -803,17 +799,20 @@ def _open_session(profile, source, table, device=None, order_type=None, service_
     return raw_session_token, session
 
 
-def _check_table_session_cap(table):
+def _check_table_session_cap(profile, table):
     """Refuse a new session when `table` already has its cap of live (Active,
-    not yet expired) sessions. The URY Table row is locked first so two
-    concurrent scans cannot both pass the count; the lock is released by the
-    commit in `_open_session`."""
+    not yet expired) sessions; 0 on the profile means no cap. The URY Table
+    row is locked first so two concurrent scans cannot both pass the count;
+    the lock is released by the commit in `_open_session`."""
+    cap = cint(profile.max_open_sessions_per_table)
+    if not cap:
+        return
     frappe.db.sql("select name from `tabURY Table` where name = %s for update", table)
     live = frappe.db.count(
         "URY Ordering Session",
         {"table": table, "status": "Active", "expires_at": [">", now_datetime()]},
     )
-    if live >= _limit("max_open_sessions_per_table"):
+    if live >= cap:
         frappe.db.rollback()
         _throw("SESSION_FULL", _("Too many devices are ordering at this table. Please ask staff."))
 
@@ -841,19 +840,24 @@ def close_sessions_for_invoice(doc, method=None):
 
 def purge_ordering_sessions():
     """Hourly: expire lapsed Active sessions, then delete Expired/Closed
-    sessions older than `session_retention_days` that carry no invoice."""
+    sessions without an invoice that are older than their profile's
+    `session_retention_days` (0 keeps them)."""
     now = now_datetime()
     frappe.db.set_value(
         "URY Ordering Session",
         {"status": "Active", "expires_at": ["<", now]},
         "status", "Expired", update_modified=True,
     )
-    cutoff = add_to_date(now, days=-_limit("session_retention_days"))
-    frappe.db.delete("URY Ordering Session", {
-        "status": ["in", ["Expired", "Closed"]],
-        "modified": ["<", cutoff],
-        "invoice": ["is", "not set"],
-    })
+    for profile in frappe.get_all(
+        "URY Self Ordering Profile", filters={"session_retention_days": [">", 0]},
+        fields=["name", "session_retention_days"],
+    ):
+        frappe.db.delete("URY Ordering Session", {
+            "ordering_profile": profile.name,
+            "status": ["in", ["Expired", "Closed"]],
+            "modified": ["<", add_to_date(now, days=-profile.session_retention_days)],
+            "invoice": ["is", "not set"],
+        })
     frappe.db.commit()
 
 
