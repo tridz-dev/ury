@@ -374,13 +374,16 @@ def set_session_service_mode(session, service_mode, mode_fields=None, timing=Non
 		_throw("SM_LOCATION_UNPROVEN", _("The order type of a table order cannot be changed"))
 	if values["order_type"] not in so._enabled_order_types(profile):
 		_throw("SM_MODE_DISABLED", _("{0} ordering is not enabled").format(_(values["order_type"])))
-	if values["order_type"] == "Delivery" and not so._delivery_available():
+	if values["order_type"] == "Delivery" and not so._delivery_available(profile):
 		_throw("SM_MODE_DISABLED", _("Delivery ordering is not available"))
 	invoice = None
 	if doc.invoice:
 		invoice = frappe.get_doc("POS Invoice", doc.invoice)
 		if invoice.docstatus != 0:
 			_throw("SM_MODE_DISABLED", _("The service mode cannot change after the order is closed"))
+	from ury.ury.ordering import policy
+
+	policy.check_mode_change(profile, doc, values, invoice)
 	with so._elevated():
 		doc.update(values)
 		doc.save(ignore_permissions=True)

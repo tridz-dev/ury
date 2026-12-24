@@ -62,13 +62,13 @@ def _resolve_profile(branch):
 	return frappe.get_doc("URY Self Ordering Profile", enabled[0])
 
 
-def _delivery_available():
+def _delivery_available(profile):
 	from ury.ury.api.self_ordering import _delivery_available as available
 
-	return available()
+	return available(profile)
 
 
-def _public_entry(mode, state, location, proofs):
+def _public_entry(profile, mode, state, location, proofs):
 	"""Guest-safe projection (ServiceMode.json#/$defs/PublicEntry) with overrides for `location` applied."""
 	override = (_list(mode.overrides) or {}).get(location) or {} if location else {}
 	entry = {
@@ -92,7 +92,7 @@ def _public_entry(mode, state, location, proofs):
 		entry["available"] = False
 		entry["reason"] = "SM_LOCATION_UNPROVEN"
 		entry["proof_step"] = next((PROOF_STEPS[p] for p in _list(mode.proof) if p in PROOF_STEPS), None)
-	elif mode.code == "DELIVERY" and not _delivery_available():
+	elif mode.code == "DELIVERY" and not _delivery_available(profile):
 		entry["available"] = False
 		entry["reason"] = "SM_DELIVERY_UNAVAILABLE"
 	return entry
@@ -108,7 +108,7 @@ def build_service_modes(profile, source=None):
 		mode = frappe.get_cached_doc("URY Service Mode", state["code"])
 		if location and location not in _list(mode.allowed_locations):
 			continue
-		by_group[state["group"]].append(_public_entry(mode, state, location, proofs))
+		by_group[state["group"]].append(_public_entry(profile, mode, state, location, proofs))
 	groups = [
 		{"code": code, "label_key": label, "modes": sorted(by_group[code], key=lambda m: (m["sort"], m["code"]))}
 		for code, label in GROUPS

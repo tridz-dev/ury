@@ -28,6 +28,13 @@
   "service_modes_section",
   "is_brand_default",
   "service_modes",
+  "order_rules_section",
+  "apply_order_rules",
+  "column_break_order_rules",
+  "delivery_fee",
+  "delivery_fee_account",
+  "delivery_areas_section",
+  "delivery_areas",
   "product_display_section",
   "enable_product_detail_page",
   "show_item_images",
@@ -173,6 +180,52 @@
    "description": "A row here overrides the brand default for this branch"
   },
   {
+   "fieldname": "order_rules_section",
+   "fieldtype": "Section Break",
+   "label": "Delivery and Minimum Order"
+  },
+  {
+   "default": "0",
+   "description": "Use the delivery settings below and the Minimum Order of each service mode row. Delivery also needs the Delivery order type enabled above. Has no effect while an installed app supplies its own ordering rules.",
+   "fieldname": "apply_order_rules",
+   "fieldtype": "Check",
+   "label": "Apply Order Rules"
+  },
+  {
+   "fieldname": "column_break_order_rules",
+   "fieldtype": "Column Break"
+  },
+  {
+   "depends_on": "apply_order_rules",
+   "description": "Charged on each delivery order. 0 means free delivery.",
+   "fieldname": "delivery_fee",
+   "fieldtype": "Currency",
+   "label": "Delivery Fee",
+   "non_negative": 1
+  },
+  {
+   "depends_on": "apply_order_rules",
+   "description": "Account the fee is booked to. Use one that the POS Profile's tax template does not use.",
+   "fieldname": "delivery_fee_account",
+   "fieldtype": "Link",
+   "label": "Delivery Fee Account",
+   "link_filters": "[[\"Account\",\"is_group\",\"=\",0]]",
+   "options": "Account"
+  },
+  {
+   "depends_on": "apply_order_rules",
+   "fieldname": "delivery_areas_section",
+   "fieldtype": "Section Break",
+   "label": "Delivery Areas"
+  },
+  {
+   "description": "Leave empty to deliver anywhere for the delivery fee. When set, guests must choose one of the enabled areas.",
+   "fieldname": "delivery_areas",
+   "fieldtype": "Table",
+   "label": "Delivery Areas",
+   "options": "URY Delivery Area"
+  },
+  {
    "fieldname": "product_display_section",
    "fieldtype": "Section Break",
    "label": "Product Display"
@@ -301,7 +354,7 @@
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-12-22 00:00:00.000000",
+ "modified": "2026-12-24 00:00:00.000000",
  "modified_by": "Administrator",
  "module": "URY",
  "name": "URY Self Ordering Profile",

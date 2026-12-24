@@ -24,6 +24,9 @@ class URYSelfOrderingProfile(Document):
                 )
             seen.add(row.order_type)
         self._validate_service_modes()
+        from ury.ury.ordering import policy
+
+        policy.validate_profile(self)
 
     def _validate_service_modes(self):
         seen = set()
