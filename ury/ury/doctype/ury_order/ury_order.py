@@ -4,6 +4,8 @@
 import json
 
 import functools
+import hashlib
+from contextlib import contextmanager
 
 import frappe
 from frappe import _
@@ -481,47 +483,8 @@ def release_tables_after_print(invoice):
 
 
 def _has_open_pos_invoices_for_cluster(tables):
-
-    if not tables:
-        return False
-
-    for table in tables:
-
-        invoices = frappe.get_all(
-            "POS Invoice",
-            filters={
-                "docstatus": 0,
-                "restaurant_table": table,
-            },
-            fields=[
-                "name",
-                "invoice_printed",
-            ],
-        )
-
-        for inv in invoices:
-            if inv.invoice_printed == 0:
-                return True
-
-
-        merged = frappe.get_all(
-            "POS Invoice",
-            filters={
-                "docstatus": 0,
-                "custom_merged_tables": ["like", f"%{table}%"],
-            },
-            fields=[
-                "name",
-                "invoice_printed",
-            ],
-        )
-
-        for inv in merged:
-
-            if inv.invoice_printed == 0:
-                return True
-
-    return False
+    """True when an open, unprinted order holds any of `tables` (matched exactly)."""
+    return any(_invoices_holding_table(table, unprinted_only=True) for table in tables or [])
 
 
 @frappe.whitelist()
@@ -1546,15 +1509,7 @@ def get_table_order_context(table):
 
     # Resolve the active order the same way get_order_invoice does: a draft,
     # not-yet-printed POS Invoice on this table or a table merged into it.
-    invoices = frappe.get_all(
-        "POS Invoice",
-        filters={"docstatus": 0, "invoice_printed": 0},
-        or_filters={
-            "restaurant_table": table,
-            "custom_merged_tables": ["like", f"%{table}%"],
-        },
-        limit=1,
-    )
+    invoices = _invoices_holding_table(table, unprinted_only=True)
     invoice_name = invoices[0].name if invoices else None
 
     order = None
@@ -2104,9 +2059,171 @@ def _with_request_memos(fn):
     return wrapper
 
 
+# How long a send waits for another send on the same table/order to finish.
+SYNC_ORDER_LOCK_TIMEOUT = 15
+# A request id replays its first result this long (covers a retry after a lost response).
+SYNC_REQUEST_REPLAY_TTL = 300
+# A table-less order with the same content from the same user replays within this window.
+SYNC_DUPLICATE_WINDOW = 10
+
+
+def _sync_order_lock_name(table, invoice, order_type):
+    """Name the lock that serialises sends touching the same table or order.
+
+    A table order locks on the table, so two sends for one table never both
+    pass the "no open invoice here" check. An edit of a table-less order locks
+    on the invoice; a new table-less order locks per user and order type.
+    """
+    if table:
+        scope = f"table:{table}"
+    elif invoice:
+        scope = f"invoice:{invoice}"
+    else:
+        scope = f"user:{frappe.session.user}:{order_type or ''}"
+    return "sync_order_" + hashlib.sha1(scope.encode()).hexdigest()[:20]
+
+
+@contextmanager
+def _serialized_order_sync(lock_name):
+    """Hold the lock for one send and read fresh data once it is held.
+
+    The wait ends only after the earlier send has committed, so the open-invoice
+    lookup inside sees the invoice that send created. The commit on entry ends
+    the transaction opened by the request so its next read is a new snapshot.
+    """
+    from frappe.utils.file_lock import LockTimeoutError
+    from frappe.utils.synchronization import filelock
+
+    try:
+        with filelock(lock_name, timeout=SYNC_ORDER_LOCK_TIMEOUT):
+            if not frappe.flags.in_test:
+                frappe.db.commit()
+            yield
+    except LockTimeoutError:
+        frappe.throw(
+            _(
+                "Another update for this order is still in progress. Wait a moment and check "
+                "the order list before sending again."
+            ),
+            title=_("Order Busy"),
+        )
+
+
+def _request_replay_key(request_id):
+    return f"ury_sync_order_request:{frappe.local.site}:{frappe.session.user}:{request_id}"
+
+
+def _duplicate_window_key(items, customer, order_type):
+    content = json.dumps(
+        [frappe.session.user, order_type, customer, items], sort_keys=True, default=str
+    )
+    digest = hashlib.sha1(content.encode()).hexdigest()
+    return f"ury_sync_order_content:{frappe.local.site}:{digest}"
+
+
+def _recorded_invoice(key, open_only):
+    """Return the invoice an earlier send recorded under `key`, if it still exists."""
+    name = frappe.cache.get_value(key)
+    if not name:
+        return None
+    filters = {"name": name}
+    if open_only:
+        filters["docstatus"] = 0
+    if not frappe.db.exists("POS Invoice", filters):
+        return None
+    return frappe.get_doc("POS Invoice", name)
+
+
+def _record_invoice(key, result, ttl):
+    name = result.get("name") if isinstance(result, dict) else None
+    if name:
+        frappe.cache.set_value(key, name, expires_in_sec=ttl)
+
+
 @frappe.whitelist()
 @_with_request_memos
 def sync_order(
+    items,
+    cashier,
+    owner,
+    mode_of_payment,
+    customer,
+    no_of_pax,
+    last_invoice,
+    waiter,
+    pos_profile,
+    last_modified_time=None,
+    table=None,
+    invoice=None,
+    comments=None,
+    order_type=None,
+    aggregator_id=None,
+    room=None,
+    merged_tables=None,
+    request_id=None,
+    mode_override_reason=None,
+):
+    """Create or update an order, once per request.
+
+    Sends for the same table (or order) run one at a time, so a double tap or a
+    send that overlaps a slow earlier one cannot create a second invoice. A
+    request that carries a `request_id` already handled returns that result
+    instead of running again, which makes a retry after a lost response safe.
+    """
+    if request_id is not None and (not isinstance(request_id, str) or len(request_id) > 64):
+        frappe.throw(_("Invalid request id."), title=_("Invalid Order Request"))
+
+    lock_name = _sync_order_lock_name(table, invoice, order_type)
+
+    with _serialized_order_sync(lock_name):
+        replay_key = _request_replay_key(request_id) if request_id else None
+        if replay_key:
+            earlier = _recorded_invoice(replay_key, open_only=False)
+            if earlier:
+                return earlier.as_dict()
+
+        # Older clients send no request id; for them, an identical new table-less
+        # order inside a few seconds is the same tap, not a second customer.
+        window_key = None
+        if not request_id and not table and not invoice:
+            window_key = _duplicate_window_key(items, customer, order_type)
+            earlier = _recorded_invoice(window_key, open_only=True)
+            if earlier:
+                return earlier.as_dict()
+
+        result = _sync_order(
+            items,
+            cashier,
+            owner,
+            mode_of_payment,
+            customer,
+            no_of_pax,
+            last_invoice,
+            waiter,
+            pos_profile,
+            last_modified_time=last_modified_time,
+            table=table,
+            invoice=invoice,
+            comments=comments,
+            order_type=order_type,
+            aggregator_id=aggregator_id,
+            room=room,
+            merged_tables=merged_tables,
+            mode_override_reason=mode_override_reason,
+        )
+
+        if replay_key:
+            _record_invoice(replay_key, result, SYNC_REQUEST_REPLAY_TTL)
+        if window_key:
+            _record_invoice(window_key, result, SYNC_DUPLICATE_WINDOW)
+
+        # Publish the invoice before the lock is released so the next send sees it.
+        if not frappe.flags.in_test:
+            frappe.db.commit()
+        return result
+
+
+def _sync_order(
     items,
     cashier,
     owner,
@@ -2697,10 +2814,12 @@ def table_transfer(table, newTable, invoice):
         new_table.name,
         {"occupied": 1, "latest_invoice_time": pos_invoice.creation},
     )
-    frappe.db.set_value(
-        "URY Table",
-        current_table.name,
-        {"occupied": 0, "latest_invoice_time": None},
+    # The old table stays occupied when another open order is still on it, e.g.
+    # a printed bill moved away after new guests ordered on the same table.
+    release_tables_without_open_order(
+        [current_table.name],
+        exclude_invoices=[pos_invoice.name],
+        fields=TABLE_OCCUPANCY_RELEASE_FIELDS,
     )
 
     pos_invoice.restaurant_table = new_table.name
@@ -2905,8 +3024,16 @@ def cancel_order(invoice_id, reason):
     # commit=False: the release must roll back with the rest of the cancellation
     # if a later step (KOT cancel, submit, cancel) throws; otherwise the table
     # shows free while the order is still open. The request commits on success.
+    # Skipped when another open order still holds one of these tables (e.g. new
+    # guests ordered after this bill was printed): they stay occupied and merged.
     if pos_invoice.restaurant_table:
-        release_merge_cluster_tables(pos_invoice.restaurant_table, commit=False)
+        tables = _get_table_group(pos_invoice.restaurant_table, pos_invoice.custom_merged_tables)
+        held = any(
+            _invoices_holding_table(table, exclude=[pos_invoice.name], unprinted_only=True)
+            for table in tables
+        )
+        if not held:
+            release_merge_cluster_tables(tables, commit=False)
 
     # KOT cancellation is part of the order-cancellation transaction. If it
     # fails, stop immediately so the invoice is not cancelled while the KOT
@@ -2953,6 +3080,9 @@ def cancel_order(invoice_id, reason):
     if pos_invoice.docstatus == 2:
         frappe.throw(_("Invoice {0} is already cancelled.").format(invoice_id))
 
+    # A merged pair link each other, which would block cancelling a paid one.
+    _detach_merged_bill(pos_invoice)
+
     # Draft invoice: submit first so it can follow standard document lifecycle cancellation.
     # The submit is only a step towards docstatus=2, not a settlement, so the
     # print-before-submit rule (validate_invoice_print) must not apply: a table
@@ -2960,11 +3090,54 @@ def cancel_order(invoice_id, reason):
     if pos_invoice.docstatus == 0:
         pos_invoice.flags.ignore_mandatory = True
         pos_invoice.flags.ury_cancel_order = True
+        _fill_full_payment(pos_invoice)
         pos_invoice.submit()
 
     # Cancel through standard document workflow so on_cancel hooks run and docstatus=2 is set
     pos_invoice.cancel()
     pos_invoice.db_set("cancel_reason", reason)
+
+def _detach_merged_bill(invoice):
+    """Unlink a merged pair so cancelling one bill leaves the other on its own."""
+    partner_name = invoice.custom_merged_pos_invoice
+    if not partner_name:
+        return
+
+    partner = frappe.get_doc("POS Invoice", partner_name)
+    if partner.docstatus == 1:
+        partner.db_set({"custom_merged_pos_invoice": None, "custom_merged_total": 0})
+    elif partner.docstatus == 0:
+        partner.custom_merged_pos_invoice = None
+        partner.custom_merged_total = 0
+        partner.set("custom_merged_pos_invoice_details", [])
+        partner.flags.ignore_version = True
+        partner.save(ignore_permissions=True)
+
+    # A draft is about to be submitted; unlink it too so the other bill is not submitted with it.
+    if invoice.docstatus == 0:
+        invoice.custom_merged_pos_invoice = None
+        invoice.custom_merged_total = 0
+        invoice.set("custom_merged_pos_invoice_details", [])
+
+
+def _fill_full_payment(invoice):
+    """Record the invoice total as paid, so the submit before cancellation passes payment checks."""
+    total = flt(invoice.rounded_total or invoice.grand_total)
+    if invoice.redeem_loyalty_points:
+        total -= flt(invoice.loyalty_amount)
+
+    if invoice.payments:
+        payment = invoice.payments[0]
+    else:
+        modes = frappe.get_cached_doc("POS Profile", invoice.pos_profile).payments
+        default = next((row for row in modes if row.default), modes[0])
+        payment = invoice.append("payments", {"mode_of_payment": default.mode_of_payment})
+
+    payment.amount = total
+    invoice.set("payments", [payment])
+    invoice.change_amount = 0
+    invoice.write_off_amount = 0
+
 
 # Roles permitted to authorize an additional discount when settling an order.
 DISCOUNT_ALLOWED_ROLES = frozenset(
@@ -3207,6 +3380,10 @@ def submit_order_invoice(invoice):
     if doc.docstatus == 1:
         return {"name": doc.name, "status": "Submitted"}
 
+    if doc.custom_merged_pos_invoice:
+        # make_invoice already split payments across both merged bills when the draft was saved; skip re-sync on submit.
+        doc.flags.ignore_payment_sync = True
+
     _submit_and_release_tables(doc)
     return {"name": doc.name, "status": "Submitted"}
         
@@ -3214,6 +3391,14 @@ def submit_order_invoice(invoice):
 
 # Cancel KOT Doc Creation
 def cancel_kot(invoice_id):
+
+    # An invoice that never reached the kitchen (return, desk-entered invoice,
+    # profile without a KOT series) has nothing to cancel there.
+    if not frappe.db.exists(
+        "URY KOT",
+        {"invoice": invoice_id, "type": ("in", ("New Order", "Order Modified"))},
+    ):
+        return
 
     pos_invoice = frappe.get_doc("POS Invoice", invoice_id)
     pos_profile_id = pos_invoice.pos_profile

@@ -656,18 +656,11 @@ def _join_methods():
 
 def _running_table_invoice(table):
     """Name of the table's open (draft, unprinted) POS Invoice, or None."""
+    from ury.ury.doctype.ury_order.ury_order import _invoices_holding_table
+
     with _elevated():
-        rows = frappe.get_all(
-            "POS Invoice",
-            filters={"docstatus": 0, "invoice_printed": 0},
-            or_filters={
-                "restaurant_table": table,
-                "custom_merged_tables": ["like", f"%{table}%"],
-            },
-            pluck="name",
-            limit=1,
-        )
-    return rows[0] if rows else None
+        rows = _invoices_holding_table(table, unprinted_only=True)
+    return rows[0].name if rows else None
 
 
 def table_join_pin(profile_name, invoice_name):

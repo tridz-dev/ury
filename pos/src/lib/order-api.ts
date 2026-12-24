@@ -107,6 +107,11 @@ export interface SyncOrderRequest {
   room?: string;
   /** Resend after a service-mode refusal (SM_*) by a user holding the profile's override role. */
   mode_override_reason?: string;
+  /**
+   * One id per send. The server returns the first result for a repeated id, so a
+   * retry after a lost response does not create a second invoice.
+   */
+  request_id?: string;
 }
 
 /**
