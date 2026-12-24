@@ -4,7 +4,7 @@
  "doctype": "DocType",
  "engine": "InnoDB",
  "links": [],
- "modified": "2026-12-22 00:00:00.000000",
+ "modified": "2026-12-24 00:00:00.000000",
  "modified_by": "Administrator",
  "module": "URY",
  "owner": "Administrator",
@@ -21,7 +21,8 @@
   "enabled",
   "sort",
   "payment_allowed",
-  "fire_before_paid"
+  "fire_before_paid",
+  "minimum_order"
  ],
  "fields": [
   {
@@ -58,6 +59,14 @@
    "label": "Fire Before Paid Override",
    "options": "\nYes\nNo",
    "in_list_view": 1
+  },
+  {
+   "fieldname": "minimum_order",
+   "fieldtype": "Currency",
+   "label": "Minimum Order",
+   "non_negative": 1,
+   "in_list_view": 1,
+   "description": "Lowest net total accepted for this mode while Apply Order Rules is on. 0 means no minimum."
   }
  ],
  "permissions": []

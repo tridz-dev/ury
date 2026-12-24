@@ -346,11 +346,13 @@ def _enabled_order_types(profile):
     return tuple(row.order_type for row in rows if row.enabled)
 
 
-def _delivery_available():
-    """Delivery needs a fee, a minimum and an address that only an app can
-    supply, so it is offered only while some app registers the
-    `self_ordering_resolve_order` hook."""
-    return bool(frappe.get_hooks("self_ordering_resolve_order"))
+def _delivery_available(profile=None):
+    """Delivery needs a fee, a minimum and an address, so it is offered only
+    while some app registers the `self_ordering_resolve_order` hook or
+    `profile` has the built-in order rules on (ury.ury.ordering.policy)."""
+    from ury.ury.ordering import policy
+
+    return bool(frappe.get_hooks("self_ordering_resolve_order")) or policy.offers_delivery(profile)
 
 
 def _session_order_type(session):
@@ -404,9 +406,15 @@ def _resolve_order_types():
     return tuple(sorted(set(types))) or RESOLVE_ORDER_TYPES
 
 
-def _resolve_hook_fn():
+def _resolve_hook_fn(profile):
+    """The last registered hook, else the built-in rules when `profile` has
+    them on. Never both, so a fee is not charged twice."""
+    from ury.ury.ordering import policy
+
     hooks = frappe.get_hooks(RESOLVE_HOOK)
-    return frappe.get_attr(hooks[-1]) if hooks else None
+    if hooks:
+        return frappe.get_attr(hooks[-1])
+    return policy.resolve if policy.rules_on(profile) else None
 
 
 def _is_number(value):
@@ -514,7 +522,7 @@ def _run_resolve_hook(session, profile, payload, stage):
     error. A ValidationError or PermissionError it raises reaches the customer
     as it is; any other failure is logged and the customer only sees that
     ordering is unavailable. Returns the checked result, or None."""
-    fn = _resolve_hook_fn()
+    fn = _resolve_hook_fn(profile)
     if not fn:
         return None
     try:
@@ -543,15 +551,20 @@ def _context_extras(session, profile):
     registered wins) for extra, customer-safe context for a portal (Web)
     session. It is called as `extras(session, profile)` and returns a dict
     (or None for nothing). The dict is JSON-serialised as given into the
-    `portal` key of the ordering context. Without a hook nothing is added.
+    `portal` key of the ordering context. Without a hook the built-in order
+    rules add what they will charge, when `profile` has them on; else nothing
+    is added.
     A failing hook is logged and the customer only sees that ordering is
     unavailable."""
+    from ury.ury.ordering import policy
+
     hooks = frappe.get_hooks(EXTRAS_HOOK)
-    if not hooks:
+    if not hooks and not policy.rules_on(profile):
         return None
     try:
         with _elevated():
-            extras = frappe.get_attr(hooks[-1])(session, profile)
+            fn = frappe.get_attr(hooks[-1]) if hooks else policy.context_extras
+            extras = fn(session, profile)
         if extras is None:
             return None
         if not isinstance(extras, dict):
@@ -1077,7 +1090,8 @@ def open_web_session(profile_or_branch, mode):
     minute). The limit is keyed on the profile the target resolves to, so the
     branch name and the profile name of one profile share a counter. Delivery
     is refused unless an app registers a `self_ordering_resolve_order` hook
-    (see `_delivery_available`), which is also asked, with stage "open", and
+    or the profile has the built-in order rules on (see
+    `_delivery_available`). The hook is also asked, with stage "open", and
     may refuse the session or set its order type.
 
     The session is a fresh random token like any other session; the
@@ -1109,7 +1123,7 @@ def _open_web_session(profile_or_branch, mode):
         frappe.throw(_("Invalid order type"), frappe.ValidationError)
 
     profile = _resolve_web_profile(profile_or_branch)
-    if mode == "Delivery" and not _delivery_available():
+    if mode == "Delivery" and not _delivery_available(profile):
         _throw("SM_MODE_DISABLED", _("Delivery ordering is not available"))
 
     resolved = _run_resolve_hook(None, profile, _resolve_payload(), "open")
@@ -1171,9 +1185,8 @@ def get_web_branches():
     """Branches a guest can order from on the web, for the portal landing page
     (a link with no branch). Only enabled profiles with "Enable Web Ordering"
     are listed, each with the web order types it accepts; Delivery only while
-    an app supplies it (see `_delivery_available`). Returns branch names and
+    it is supplied for the profile (see `_delivery_available`). Returns branch names and
     order types only, nothing else of the profile."""
-    delivery = _delivery_available()
     branches = {}
     with _elevated():
         for name in frappe.get_all(
@@ -1184,7 +1197,7 @@ def get_web_branches():
                 continue
             modes = [
                 t for t in _enabled_order_types(profile)
-                if t in WEB_ORDER_TYPES and (t != "Delivery" or delivery)
+                if t in WEB_ORDER_TYPES and (t != "Delivery" or _delivery_available(profile))
             ]
             if modes:
                 branches[profile.branch] = {"branch": profile.branch, "order_types": modes}
@@ -1602,7 +1615,7 @@ def add_customer_items(session, items, idempotency_key=None, table_pin=None):
     # The profile may have changed since the session opened.
     if order_type not in _enabled_order_types(profile):
         _throw("SM_MODE_DISABLED", _("{0} ordering is not enabled").format(_(order_type)))
-    if order_type == "Delivery" and not _delivery_available():
+    if order_type == "Delivery" and not _delivery_available(profile):
         _throw("SM_MODE_DISABLED", _("Delivery ordering is not available"))
     from ury.ury.api import self_ordering_modes as modes
 

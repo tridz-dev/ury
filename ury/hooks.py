@@ -255,7 +255,9 @@ before_migrate = ["ury.ury.workflow.ury_sales_plan.install.before_migrate"]
 # Self ordering (ury.ury.api.self_ordering). An app may register one function
 # to shape web and QR orders: resolve(session, profile, payload, stage) -> dict | None.
 # stage is "open" (open_web_session) or "order" (add_customer_items). The last
-# registered hook wins. Without one, Delivery orders are refused.
+# registered hook wins. Without one, the built-in rules in
+# ury.ury.ordering.policy apply to profiles that switch them on ("Apply Order
+# Rules"); on any other profile Delivery orders are refused.
 # Result keys: customer, order_type ("Take Away" | "Delivery"), charges
 # ([{account_head, amount, description}]) and min_total; other keys are errors.
 self_ordering_resolve_order = []
