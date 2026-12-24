@@ -207,6 +207,16 @@ class TestOrderTypePricing(OrderTypeMenuFixtures):
 		self.assertEqual(invoice.net_total, TAKE_AWAY + 11)
 		self.assertEqual([r.rate for r in self.order(raw).items], [TAKE_AWAY, 11, TAKE_AWAY])
 
+	def test_mode_switch_keeps_a_price_staff_set_by_hand(self):
+		self.seed_modes()
+		raw = self.session("Kiosk", "Dine In")
+		invoice = self.order(raw, addons=[self.addon])
+		invoice.items[0].rate = 100
+		invoice.save(ignore_permissions=True)
+		frappe.db.commit()
+		modes.set_session_service_mode(raw, "PICKUP", mode_fields={"phone": "+971500000001", "name": "Ann"})
+		self.assertEqual([r.rate for r in invoice.reload().items], [100, 11])
+
 	def test_mode_switch_is_refused_when_a_placed_item_is_not_on_the_new_menu(self):
 		self.seed_modes()
 		raw = self.session("Kiosk", "Dine In")

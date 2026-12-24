@@ -18,6 +18,8 @@ export interface POSInvoiceItem {
    */
   reservation_line_key?: string | null;
   rate: number;
+  price_list_rate?: number;
+  pricing_rules?: string | null;
   amount: number;
   discount_percentage: number;
   discount_amount: number;

@@ -68,6 +68,13 @@ def order_type_menus_on(branch):
 	return bool(branch and cint(frappe.db.get_value("Branch", branch, "custom_order_type_wise_menu")))
 
 
+def separate_menus_on(branch):
+	"""True when an order on ``branch`` may be priced from a menu other than the default one."""
+	return order_type_menus_on(branch) or bool(
+		branch and cint(frappe.db.get_value("Branch", branch, "custom_room_wise_menu"))
+	)
+
+
 def get_branch_menu(branch, room=None, order_type=None, cashier=False):
 	"""Resolve the URY Menu for ``branch``.
 

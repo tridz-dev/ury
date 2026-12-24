@@ -39,6 +39,7 @@ from ury.ury.doctype.ury_order.ury_order import (
     _ensure_invoice_reservation_ref,
     cancel_order,
     price_items_for_invoice,
+    price_set_by_hand,
 )
 from ury.ury.api.ury_kot_generate import kot_execute
 from ury.ury.api.ury_order_reservation_service import reconcile_order_reservations
@@ -384,7 +385,8 @@ def reprice_draft(invoice, order_type):
     """Price the lines of a draft order from the menu of its new `order_type`.
 
     Does nothing unless the branch has "Order Type Wise Menu" on and the type
-    has another price list. Refused when that menu lacks an ordered item."""
+    has another price list. Refused when that menu lacks an ordered item. A
+    price staff set by hand is kept."""
     if not order_type_menus_on(invoice.branch):
         return
     menu = get_branch_menu(invoice.branch, order_type=order_type, cashier=True)
@@ -397,8 +399,10 @@ def reprice_draft(invoice, order_type):
             _throw("ITEM_UNAVAILABLE", _("{0} is not available for {1}").format(row.item_name, _(order_type)))
     lines = [{"item": row.item_code, "item_name": row.item_name, "qty": row.qty} for row in invoice.items]
     priced = price_items_for_invoice(lines, price_list, invoice.pos_profile, invoice.branch, menu)
+    prices = ("rate", "price_list_rate", "base_price_list_rate")
     for row, line in zip(invoice.items, priced):
-        row.update({key: line[key] for key in ("rate", "price_list_rate", "base_price_list_rate", "custom_course") if key in line})
+        fields = ("custom_course",) if price_set_by_hand(row) else ("custom_course", *prices)
+        row.update({key: line[key] for key in fields if key in line})
     invoice.selling_price_list = price_list
 
 
