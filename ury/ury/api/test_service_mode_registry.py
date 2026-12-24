@@ -1,7 +1,7 @@
 # Copyright (c) 2026, Tridz Technologies Pvt. Ltd. and contributors
 # See license.txt
 
-"""Service mode registry (T-SM16): catalogue save rules, seed, effective-state precedence."""
+"""Service mode registry: catalogue save rules, seed, effective-state precedence."""
 
 import frappe
 from frappe.tests import IntegrationTestCase

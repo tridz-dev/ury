@@ -2,7 +2,7 @@
 # See license.txt
 
 """Every route that creates an order or changes its mode goes through the
-service-mode registry check (ORDERING_GATING_AUDIT)."""
+service-mode registry check."""
 
 import inspect
 from unittest.mock import patch

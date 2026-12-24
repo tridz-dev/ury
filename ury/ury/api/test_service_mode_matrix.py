@@ -1,7 +1,7 @@
 # Copyright (c) 2026, Tridz Technologies Pvt. Ltd. and contributors
 # See license.txt
 
-"""Service-mode test matrix (T-SM13): refusal codes, proof matrix, precedence,
+"""Service-mode test matrix: refusal codes, proof matrix, precedence,
 catalogue validation, kiosk filtering, registry mapping and state transitions."""
 
 import json

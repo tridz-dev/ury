@@ -101,7 +101,8 @@ class TestFireGate(UnitTestCase):
 	def test_auto_cancel_cancels_stale_orders(self):
 		with patch.object(fg, "stale_unpaid_invoices", return_value=["A"]), \
 			patch("ury.ury.doctype.ury_order.ury_order.cancel_order") as cancel, \
-			patch.object(frappe.db, "commit"):
+			patch.object(fg, "is_paid", return_value=False), patch.object(fg, "held_kots", return_value=["K1"]), \
+			patch.object(frappe.db, "get_value", return_value=0), patch.object(frappe.db, "commit"):
 			self.assertEqual(fg.auto_cancel_unpaid(), ["A"])
 		cancel.assert_called_once_with("A", fg.AUTO_CANCEL_REASON)
 

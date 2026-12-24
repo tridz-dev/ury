@@ -269,7 +269,7 @@ self_ordering_context_extras = []
 # Member lookup an app offers to kiosks; see _kiosk_extras in self_ordering.py.
 self_ordering_member_lookup = {}
 
-# get_order_status call site (run_call_site "order_status"): T-SM3 order state
+# get_order_status call site (run_call_site "order_status"): order state
 # (state, lifecycle, order_number, eta_seconds, rounds) from the KOT roll-up.
 ury_self_ordering_order_status = ["ury.ury.api.order_state.order_status_extras"]
 
@@ -366,7 +366,7 @@ doc_events = {
         "on_submit": [
             "ury.ury.hooks.ury_pos_closing_entry.submit_stock_correction",
             "ury.ury.hooks.ury_pos_closing_entry.update_branch_avg_times",
-            # T-SM6: waiting COUNTER/PICKUP orders become no_show at shift end.
+            # waiting COUNTER/PICKUP orders become no_show at shift end.
             "ury.ury.api.collect_order.mark_no_shows_on_closing",
         ],
         "on_cancel": [

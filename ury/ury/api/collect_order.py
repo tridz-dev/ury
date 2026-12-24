@@ -1,11 +1,11 @@
-"""Collect action for COUNTER / PICKUP orders (T-SM6).
+"""Collect action for COUNTER / PICKUP orders.
 
 Staff hand an order over against its 4-digit collection code (from the app or
 the receipt), never against the board number alone. A matching code moves the
 order called -> collected; a wrong code is refused and logged as a Comment on
 the invoice. Codes are opt-in per POS Profile ("Require Collection Code"); an
 order without one is not handed over here. At shift end, orders still waiting
-(called, or ready but never called) become no_show (owner decision SM-6: no
+(called, or ready but never called) become no_show (no
 refund if paid).
 
 The fulfilment state is written to the POS Invoice ``fulfilment_state`` field

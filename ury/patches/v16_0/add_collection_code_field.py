@@ -1,4 +1,4 @@
-"""T-SM10: POS Profile "Require Collection Code" (custom_require_collection_code),
+"""POS Profile "Require Collection Code" (custom_require_collection_code),
 read by ury.ury.api.ury_kot_order_number. New installs get it from
 after_install; existing sites get it here."""
 

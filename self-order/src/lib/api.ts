@@ -73,7 +73,7 @@ export interface PortalExtras {
   menu_facts?: string | null
   /** Online payment (payments.v1); absent when it is off or not configured. */
   payment?: PortalPayment | null
-  /** Checkout quote and limits (CHECKOUT_SPEC 5.1); absent: menu-price preview only. */
+  /** Checkout quote and limits; absent: menu-price preview only. */
   checkout?: CheckoutConfig | null
   /** Member lookup on a kiosk; absent: the kiosk has no member step. */
   member?: MemberLookup | null

@@ -10,6 +10,7 @@ from ury.ury.api.self_ordering_modes import ensure_pos_invoice_fields
 from ury.ury.api.test_self_ordering_session_endpoints import SelfOrderPlacingFixtures, resolve_hooks
 from ury.ury.utils import isolated
 
+CLOSE_SESSIONS = "ury.ury.api.self_ordering.close_invoice_sessions"
 KOT_PRINT = "ury.ury.printing.kot_print_jobs.queue_kot_print"
 
 
@@ -54,20 +55,60 @@ class TestBillHooks(HookFixtures):
 	def test_submit_closes_the_session_and_fires_the_ticket(self):
 		raw, doc = self.bill()
 		kot = self.held_ticket(doc.name)
-		with patch(KOT_PRINT) as printed:
+		with patch(KOT_PRINT) as printed, patch.object(self_ordering.frappe, "enqueue") as enqueue:
 			doc.submit()
 		self.assertEqual(self.ticket_status(kot), fire_gate.RELEASED_STATUS)
 		printed.assert_called_once_with(kot)
+		job = next(c for c in enqueue.call_args_list if c.args == (CLOSE_SESSIONS,)).kwargs
+		self.assertTrue(job.pop("enqueue_after_commit"))
+		job.pop("queue")
+		self.assertEqual(self.session_doc(raw).status, "Active")
+		self_ordering.close_invoice_sessions(**job)
 		self.assertEqual(self.session_doc(raw).status, "Closed")
+
+	def test_guest_writing_to_the_session_does_not_undo_the_bill(self):
+		"""The guest's request commits after the cashier's transaction began."""
+		raw, doc = self.bill()
+		doc.reload()  # fixes the snapshot of the cashier's transaction
+		guest = frappe.db.get_connection()
+		try:
+			with guest.cursor() as cursor:
+				cursor.execute("update `tabURY Ordering Session` set last_activity = now(6) where name = %s",
+					(self.session_doc(raw).name,))
+			guest.commit()
+		finally:
+			guest.close()
+		with patch(KOT_PRINT):
+			doc.submit()
+		frappe.db.commit()
+		self.assertEqual(frappe.db.get_value("POS Invoice", doc.name, "docstatus"), 1)
+
+	def test_a_guest_who_cancels_keeps_the_session(self):
+		raw, doc = self.bill()
+		session = self.session_doc(raw).name
+		self_ordering.close_invoice_sessions(doc.name, keep_session=session)
+		self.assertEqual(self.session_doc(raw).status, "Active")
+
+	def test_auto_cancel_leaves_a_bill_settled_meanwhile(self):
+		_raw, doc = self.bill()
+		self.held_ticket(doc.name)
+		with patch.object(fire_gate, "stale_unpaid_invoices", return_value=[doc.name]), patch(KOT_PRINT):
+			doc.submit()
+			self.assertEqual(fire_gate.auto_cancel_unpaid(), [])
+		self.assertEqual(frappe.db.get_value("POS Invoice", doc.name, "docstatus"), 1)
+
+	def test_auto_cancel_leaves_an_order_staff_sent_to_the_kitchen(self):
+		_raw, doc = self.bill()
+		self.held_ticket(doc.name)
+		with patch.object(fire_gate, "stale_unpaid_invoices", return_value=[doc.name]), patch(KOT_PRINT):
+			fire_gate.mark_paid(doc.name)
+			self.assertEqual(fire_gate.auto_cancel_unpaid(), [])
+		self.assertEqual(frappe.db.get_value("POS Invoice", doc.name, "docstatus"), 0)
 
 	def test_failures_do_not_stop_the_bill_and_the_ticket_is_retried(self):
 		raw, doc = self.bill()
 		kot = self.held_ticket(doc.name)
 		set_value = frappe.db.set_value
-
-		def half_done(filters):
-			set_value("POS Invoice", doc.name, "remarks", "half done")
-			frappe.throw("sessions broke")
 
 		def broken(doctype, name, field, *args, **kwargs):
 			set_value(doctype, name, field, *args, **kwargs)
@@ -76,19 +117,16 @@ class TestBillHooks(HookFixtures):
 
 		before = self.logged(fire_gate.RELEASE_FAILED)
 		frappe.clear_messages()
-		with patch.object(self_ordering, "_close_sessions", half_done), \
-			patch.object(frappe.db, "set_value", broken), patch(KOT_PRINT) as printed:
+		with patch.object(frappe.db, "set_value", broken), patch(KOT_PRINT) as printed:
 			doc.submit()
 		frappe.db.commit()
 
 		self.assertEqual(frappe.db.get_value("POS Invoice", doc.name, "docstatus"), 1)
-		self.assertNotEqual(frappe.db.get_value("POS Invoice", doc.name, "remarks"), "half done")
 		self.assertEqual(self.ticket_status(kot), fire_gate.HELD_STATUS)
 		printed.assert_not_called()  # or it would print twice after the retry
 		self.assertEqual(self.logged(fire_gate.RELEASE_FAILED), before + 1)
 		shown = " ".join(str(m) for m in frappe.local.message_log)
 		self.assertIn("kitchen ticket", shown)
-		self.assertNotIn("sessions broke", shown)
 
 		with patch(KOT_PRINT) as printed:
 			self.assertIn(kot, fire_gate.release_paid_held())

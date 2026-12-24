@@ -1,5 +1,5 @@
 /**
- * Customer-facing counter/collection board model (T-SM5).
+ * Customer-facing counter/collection board model.
  *
  * The board shows COUNTER and PICKUP (sm.collect.v1) orders by order number only,
  * never the collection code. States come from the SM03 state machine:

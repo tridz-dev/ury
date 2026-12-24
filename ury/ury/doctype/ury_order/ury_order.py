@@ -2437,7 +2437,7 @@ def _sync_order(
 
     # Service-mode registry gate: a new order, or an order moved to another
     # order type, is refused when every registry mode for that order type is
-    # disabled for the branch (ORDERING_GATING_AUDIT, staff POS). Items may
+    # disabled for the branch (staff POS). Items may
     # still be added to an order already open. A role configured on the
     # profile may override with a reason; the override is logged on the order.
     mode_override = None

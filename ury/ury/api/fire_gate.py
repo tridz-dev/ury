@@ -1,7 +1,7 @@
 # Copyright (c) 2026, Tridz Technologies Pvt. Ltd. and contributors
 # For license information, please see license.txt
 
-"""Pay-before-fire gate (T-SM15).
+"""Pay-before-fire gate.
 
 A service mode with ``fire_before_paid = false`` (COUNTER, PICKUP by default) sends
 nothing to the kitchen until the order is paid or staff "mark paid":
@@ -263,6 +263,12 @@ def auto_cancel_unpaid():
 	cancelled = []
 	for invoice in stale_unpaid_invoices():
 		try:
+			# Paid, billed or released since the list was read? The new
+			# transaction starts with the row lock, so these reads are current.
+			frappe.db.commit()
+			docstatus = frappe.db.get_value("POS Invoice", invoice, "docstatus", for_update=True)
+			if docstatus != 0 or is_paid(invoice) or not held_kots(invoice):
+				continue
 			cancel_order(invoice, AUTO_CANCEL_REASON)
 			frappe.db.commit()
 			cancelled.append(invoice)

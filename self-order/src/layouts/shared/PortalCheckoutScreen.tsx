@@ -91,7 +91,7 @@ export function validateCheckout(
 }
 
 /**
- * Web checkout, same sections and order as the native one (CHECKOUT_SPEC 4):
+ * Web checkout, same sections and order as the native one:
  * how and when, deliver to, your details, offers and rewards, tip, notes,
  * payment, summary, legal line and a sticky place bar. Sections that need
  * the server quote hide while the quote endpoint is not configured, and

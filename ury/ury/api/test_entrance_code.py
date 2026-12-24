@@ -1,7 +1,7 @@
 # Copyright (c) 2026, Tridz Technologies Pvt. Ltd. and contributors
 # See license.txt
 
-"""Entrance code (branch QR) gives in-store proof (T-SM2)."""
+"""Entrance code (branch QR) gives in-store proof."""
 
 import frappe
 from frappe.tests import IntegrationTestCase

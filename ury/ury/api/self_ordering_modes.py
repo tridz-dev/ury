@@ -1,7 +1,7 @@
 # Copyright (c) 2026, Tridz Technologies Pvt. Ltd. and contributors
 # For license information, please see license.txt
 
-"""Service modes on ordering sessions and POS Invoices (T-SM1).
+"""Service modes on ordering sessions and POS Invoices.
 
 The `URY Service Mode` registry is the source of truth: a mode code maps to
 its ERPNext order type, packaging and KOT take-away flag here, never through a
@@ -26,7 +26,7 @@ from ury.ury.doctype.ury_service_mode.ury_service_mode import (
 MODE_DOCTYPE = "URY Service Mode"
 
 # Session source -> (location, proof). The branch QR is the entrance code
-# (T-SM2): it proves the guest is in the store, so COUNTER is allowed and
+#: it proves the guest is in the store, so COUNTER is allowed and
 # PICKUP gets location IN_STORE. Its stored source is still "QR Pickup"
 # until the session doctype option is renamed; guests and staff see the
 # label "QR Branch" (SOURCE_LABELS).

@@ -1,4 +1,4 @@
-"""Tests for collect_order (T-SM6). Database access is mocked."""
+"""Tests for collect_order. Database access is mocked."""
 
 import json
 import unittest

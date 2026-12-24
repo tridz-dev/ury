@@ -1,4 +1,4 @@
-"""Service mode fields (T-SM1): reload URY Ordering Session (service_mode,
+"""Service mode fields: reload URY Ordering Session (service_mode,
 service_location, timing, mode_fields) and add the matching POS Invoice
 custom fields."""
 

@@ -50,7 +50,7 @@ from ury.ury.api.ury_order_reservation_service import reconcile_order_reservatio
 from ury.ury.api.ury_stock_policy import get_branch_stock_policy
 from ury.ury.api.table_occupancy import publish_table_occupancy_update
 from ury.ury.utils.branch_settings import get_branch_menu, order_type_menus_on, separate_menus_on
-from ury.ury.utils.isolated import run_isolated, self_ordering_in_use
+from ury.ury.utils.isolated import self_ordering_in_use
 
 SESSION_TOKEN_BYTES_HASH_LEN = 64  # frappe.generate_hash(length=..)
 MAX_ITEMS_PER_REQUEST = 50
@@ -248,19 +248,24 @@ def rotate_table_qr(table, profile=None):
     return result
 
 
+def _read_qr_payload(payload):
+    """(profile, table, epoch) of a signed payload. Codes printed before
+    epochs existed hold `profile|table`: that is epoch 1, so they work until
+    the table's code is replaced. Names may contain "|", so a payload is read
+    as the newer form only when that names a real profile."""
+    parts = payload.rsplit("|", 2)
+    if len(parts) == 3 and parts[2].isdigit() and frappe.db.exists("URY Self Ordering Profile", parts[0]):
+        return parts[0], parts[1], cint(parts[2])
+    profile, table = payload.rsplit("|", 1)
+    return profile, table, 1
+
+
 def _verify_qr_token(token):
     try:
         padded = token + "=" * (-len(token) % 4)
         raw = base64.urlsafe_b64decode(padded.encode()).decode()
-        parts = raw.rsplit("|", 3)
-        if len(parts) == 3:
-            # Printed before codes carried an epoch: `profile|table`, which is
-            # epoch 1, so it works until the table's code is replaced.
-            profile, table, signature = parts
-            epoch, payload = 1, f"{profile}|{table}"
-        else:
-            profile, table, epoch, signature = parts
-            payload = f"{profile}|{table}|{epoch}"
+        payload, signature = raw.rsplit("|", 1)
+        profile, table, epoch = _read_qr_payload(payload)
     except Exception:
         _throw("QR_INVALID", _("Invalid ordering link"), frappe.PermissionError)
 
@@ -858,16 +863,34 @@ def _close_sessions(filters):
 def close_sessions_for_invoice(doc, method=None):
     """POS Invoice on_submit / on_cancel: the order is settled or cancelled,
     so its sessions end, as do order-less sessions on the same table. The
-    next scan opens a fresh session on a free table. Never stops the bill: a
-    session left open by a failure lapses on its own."""
+    next scan opens a fresh session on a free table.
+
+    Done in a background job once the bill is saved. Guests write to their
+    session at any moment, and a clash on that row inside the cashier's
+    transaction would undo the bill. A session the job misses lapses on its
+    own."""
     if self_ordering_in_use():
-        run_isolated("Self ordering: sessions of a bill not closed", _close_invoice_sessions, doc)
+        frappe.enqueue(
+            "ury.ury.api.self_ordering.close_invoice_sessions",
+            queue="short",
+            enqueue_after_commit=True,
+            invoice=doc.name,
+            table=doc.get("restaurant_table"),
+            opened_before=now_datetime(),
+            keep_session=frappe.flags.ordering_session_kept,
+        )
 
 
-def _close_invoice_sessions(doc):
-    _close_sessions({"invoice": doc.name})
-    if doc.get("restaurant_table"):
-        _close_sessions({"table": doc.restaurant_table, "invoice": ["is", "not set"]})
+def close_invoice_sessions(invoice, table=None, opened_before=None, keep_session=None):
+    """`keep_session` is the session of a guest who cancelled their own order:
+    it stays open so they can order again."""
+    others = {"name": ["!=", keep_session]} if keep_session else {}
+    _close_sessions({**others, "invoice": invoice})
+    if table:
+        orderless = {**others, "table": table, "invoice": ["is", "not set"]}
+        if opened_before:
+            orderless["creation"] = ["<=", opened_before]
+        _close_sessions(orderless)
 
 
 def purge_ordering_sessions():
@@ -934,9 +957,9 @@ def _lock_session(session_token):
 
 
 def _resolve_session(session_token, read_only=False):
-    """The session of `session_token`. With `read_only`, a session that closed
-    because its order was billed or cancelled still resolves until it
-    expires, so the guest can keep following that order."""
+    """The session of `session_token`. With `read_only`, a closed session whose
+    order is billed or cancelled still resolves until it expires, so the guest
+    can keep following that order."""
     if not session_token:
         _throw("SESSION_EXPIRED", _("Missing ordering session"), frappe.PermissionError)
 
@@ -947,17 +970,19 @@ def _resolve_session(session_token, read_only=False):
         "name",
     )
     if not session_name and read_only:
-        session_name = frappe.db.get_value(
+        closed = frappe.db.get_value(
             "URY Ordering Session",
             {
                 "token_hash": token_hash, "status": "Closed",
                 "invoice": ["is", "set"], "expires_at": [">=", now_datetime()],
             },
-            "name",
+            ["name", "invoice"], as_dict=True,
         )
-        if session_name:
-            with _elevated():
-                return frappe.get_doc("URY Ordering Session", session_name)
+        if closed:
+            bill = frappe.db.get_value("POS Invoice", closed.invoice, ["docstatus", "invoice_printed"], as_dict=True)
+            if bill and (bill.docstatus or bill.invoice_printed):
+                with _elevated():
+                    return frappe.get_doc("URY Ordering Session", closed.name)
     if not session_name:
         _refuse_dead_session(token_hash)
 
@@ -1957,7 +1982,7 @@ def _guest_ticket_rows(session_token, invoice_name):
 
 
 def _lock_session_and_tickets(session_token, invoice_name):
-    """Lock the session, then the invoice's tickets, waiting for a kitchen
+    """Lock the session, the invoice and its tickets, in that order, waiting for a kitchen
     action in progress on one of them. A kitchen action that comes later waits
     until this request has finished, and then finds the tickets cancelled.
 
@@ -1970,6 +1995,9 @@ def _lock_session_and_tickets(session_token, invoice_name):
     if session_token and isinstance(session_token, str) and invoice_name and isinstance(invoice_name, str):
         rows = _guest_ticket_rows(session_token, invoice_name)
     _lock_session(session_token)  # ends the transaction of the reads above
+    if rows:
+        # Billing and the staff release lock the invoice before its tickets too.
+        rows = [("POS Invoice", invoice_name), *rows]
     for doctype, name in rows:
         frappe.db.sql(f"select name from `tab{doctype}` where name = %s for update", name)
 
@@ -2045,17 +2073,17 @@ def cancel_customer_order(session, invoice):
         frappe.get_doc("POS Invoice", invoice).add_comment(
             "Comment", _("Cancelled by the guest from ordering session {0}.").format(session.name),
         )
+        frappe.flags.ordering_session_kept = session.name
         try:
             cancel_order(invoice, CANCEL_REASON)
         except (frappe.ValidationError, frappe.PermissionError):
             raise
         except Exception:
             _order_failed("Self-order cancel failed", _("We could not cancel your order. Please ask our team for help."))
+        finally:
+            frappe.flags.ordering_session_kept = None
 
         if session.invoice == invoice:
-            # cancel_order's on_cancel hook (close_sessions_for_invoice) has just closed this session in the
-            # database, so the loaded doc is stale (saving it raised TimestampMismatch). Write the fields
-            # directly and keep the session Active with no order, as documented above.
             frappe.db.set_value("URY Ordering Session", session.name, {
                 "invoice": None, "last_idempotency_key": None, "status": "Active",
             })

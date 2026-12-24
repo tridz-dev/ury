@@ -1,7 +1,7 @@
 # Copyright (c) 2026, Tridz Technologies Pvt. Ltd. and contributors
 # See license.txt
 
-"""GET modes (T-SM17): location filter, proof steps, overrides, groups ready for level-skipping."""
+"""GET modes: location filter, proof steps, overrides, groups ready for level-skipping."""
 
 from types import SimpleNamespace
 from unittest.mock import patch

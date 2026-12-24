@@ -1,5 +1,5 @@
 """ORD-INT wiring: the get_order_status call site (SM03), the qr_epoch init
-patch (B05) and the collection-code POS Profile field (T-SM10)."""
+patch and the collection-code POS Profile field."""
 
 from unittest.mock import patch
 

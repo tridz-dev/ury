@@ -1,7 +1,7 @@
 # Copyright (c) 2026, Tridz Technologies Pvt. Ltd. and contributors
 # For license information, please see license.txt
 
-"""GET modes (T-SM17): the guest-safe service-mode list of one branch.
+"""GET modes: the guest-safe service-mode list of one branch.
 
 Order of work (ORDERING_SERVICE_MODES.md 9.2, 9.6):
 1. effective registry state per branch (catalogue > branch row > brand default; missing plug-in = off);

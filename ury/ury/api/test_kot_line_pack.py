@@ -1,4 +1,4 @@
-"""Per-line pack flag on KOT items (T-SM4).
+"""Per-line pack flag on KOT items.
 
 A packed line (a boxed dessert at a table) keeps its flag through KOT
 creation, leads its kitchen comment with PACK, and sets the KOT-level

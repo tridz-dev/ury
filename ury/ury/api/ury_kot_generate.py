@@ -85,7 +85,7 @@ PACK_MARK = "PACK"
 
 
 def _line_pack(item):
-    """Per-line pack flag (T-SM4): a boxed line inside any service mode,
+    """Per-line pack flag: a boxed line inside any service mode,
     e.g. a take-away dessert at a table. Accepts bool, 0/1 or "0"/"1"."""
     value = item.get("pack")
     if isinstance(value, str):

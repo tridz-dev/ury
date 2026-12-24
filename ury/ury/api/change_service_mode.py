@@ -1,4 +1,4 @@
-"""Staff service-mode change of an open order (T-SM11, contract `staff.change_service_mode`).
+"""Staff service-mode change of an open order (contract `staff.change_service_mode`).
 
 Guests are locked out of a mode change once the kitchen has started
 (`SM_MODE_LOCKED`); staff in POS/Captain may still move an order between

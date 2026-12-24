@@ -11,7 +11,7 @@ interface CollectOrderDialogProps {
   onCollected: (invoice: string) => void;
 }
 
-/** Hand an order over against its 4-digit collection code (T-SM6). */
+/** Hand an order over against its 4-digit collection code. */
 const CollectOrderDialog = ({ isOpen, invoice, orderNumber, onClose, onCollected }: CollectOrderDialogProps) => {
   const [code, setCode] = useState('');
   const [error, setError] = useState<string | null>(null);

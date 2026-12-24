@@ -1,7 +1,7 @@
 # Copyright (c) 2026, Tridz Technologies Pvt. Ltd. and contributors
 # See license.txt
 
-"""Staff service-mode change (T-SM11)."""
+"""Staff service-mode change."""
 
 from unittest.mock import patch
 

@@ -1489,7 +1489,7 @@ def _token(payload, secret):
 
 
 class TestTableQRHardening(unittest.TestCase):
-    """B05: qr_epoch replay guard, session close, session cap, typed errors."""
+    """qr_epoch replay guard, session close, session cap, typed errors."""
 
     def _profile(self):
         profile_doc = MagicMock()
@@ -1551,15 +1551,17 @@ class TestTableQRHardening(unittest.TestCase):
                 with self.assertRaises(UryError) as refused:
                     _verify_qr_token(forged)
                 self.assertEqual(refused.exception.code, "QR_INVALID")
+            with patch(f"{MOD}.frappe.db.exists", side_effect=lambda doctype, name: name != "A"):
+                self.assertEqual(_verify_qr_token(_token("A|B|7", "s"))[1], "7")
             table["qr_epoch"] = 2
             with self.assertRaises(UryError) as refused:
                 _verify_qr_token(old)
             self.assertEqual(refused.exception.code, "QR_STALE")
 
     def test_invoice_settle_closes_sessions(self):
-        from ury.ury.api.self_ordering import close_sessions_for_invoice
-        with patch(f"{MOD}._close_sessions") as close, patch(f"{MOD}.self_ordering_in_use", return_value=True):
-            close_sessions_for_invoice(frappe._dict(name="INV-1", restaurant_table="Table 7"))
+        from ury.ury.api.self_ordering import close_invoice_sessions
+        with patch(f"{MOD}._close_sessions") as close:
+            close_invoice_sessions("INV-1", "Table 7")
         close.assert_any_call({"invoice": "INV-1"})
         close.assert_any_call({"table": "Table 7", "invoice": ["is", "not set"]})
 

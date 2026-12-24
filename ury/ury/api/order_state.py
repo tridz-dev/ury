@@ -1,4 +1,4 @@
-"""Order state machine per service-mode lifecycle (T-SM3).
+"""Order state machine per service-mode lifecycle.
 
 The guest-facing order state is derived, never stored: it is rolled up from
 the POS Invoice (docstatus, invoice_printed), its KOTs (URY KOT order_status

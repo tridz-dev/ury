@@ -1,6 +1,6 @@
 /**
- * Checkout quote (contract ordering.v1, cart.quote extension; see
- * CHECKOUT_SPEC section 5.1). The server derives every money line: fees,
+ * Checkout quote (contract ordering.v1, cart.quote extension).
+ * The server derives every money line: fees,
  * tax, packaging, tip, discounts, points and savings. This page only sends
  * choices (mode, address, slot, benefits, tip, notes) and shows what comes
  * back. Money is a decimal string from the server, never computed here.

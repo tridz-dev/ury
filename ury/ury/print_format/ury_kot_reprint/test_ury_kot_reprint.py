@@ -1,4 +1,4 @@
-"""T-SM11: the URY KOT Reprint format shows the CHANGED banner of a mode change."""
+"""the URY KOT Reprint format shows the CHANGED banner of a mode change."""
 
 import json
 import os

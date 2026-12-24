@@ -1,4 +1,4 @@
-"""Service mode plug-in points (T-SM18).
+"""Service mode plug-in points.
 
 Adding a mode is a registry row plus one plug-in, with no core edits:
 

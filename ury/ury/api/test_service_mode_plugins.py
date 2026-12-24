@@ -1,4 +1,4 @@
-"""Service mode plug-in points (T-SM18): lifecycle registry, required_fields, template fallback."""
+"""Service mode plug-in points: lifecycle registry, required_fields, template fallback."""
 
 from contextlib import contextmanager
 from unittest.mock import patch

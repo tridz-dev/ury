@@ -1533,6 +1533,9 @@ class TestStatusAfterTheBillIsClosed(SelfOrderPlacingFixtures):
 		self.place(raw)
 		doc = self.session_doc(raw)
 		frappe.db.set_value("URY Ordering Session", doc.name, "status", "Closed")
+		with self.assertRaises(frappe.PermissionError):  # closed by a new QR code, order still open
+			get_order_status(raw)
+		frappe.db.set_value("POS Invoice", doc.invoice, "docstatus", 1)
 		self.assertEqual(get_order_status(raw)["invoice"], doc.invoice)
 		self.assertEqual(get_customer_order_status(raw)["invoice"], doc.invoice)
 		self.assertTrue(get_customer_order(raw)["items"])
