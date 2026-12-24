@@ -248,12 +248,20 @@ def _verify_qr_token(token):
     try:
         padded = token + "=" * (-len(token) % 4)
         raw = base64.urlsafe_b64decode(padded.encode()).decode()
-        profile, table, epoch, signature = raw.rsplit("|", 3)
+        parts = raw.rsplit("|", 3)
+        if len(parts) == 3:
+            # Printed before codes carried an epoch: `profile|table`, which is
+            # epoch 1, so it works until the table's code is replaced.
+            profile, table, signature = parts
+            epoch, payload = 1, f"{profile}|{table}"
+        else:
+            profile, table, epoch, signature = parts
+            payload = f"{profile}|{table}|{epoch}"
     except Exception:
         _throw("QR_INVALID", _("Invalid ordering link"), frappe.PermissionError)
 
     secret = _get_profile_secret(profile)
-    expected = _sign(f"{profile}|{table}|{epoch}", secret)
+    expected = _sign(payload, secret)
     if not hmac.compare_digest(expected, signature):
         _throw("QR_INVALID", _("Invalid ordering link"), frappe.PermissionError)
 
@@ -920,7 +928,10 @@ def _lock_session(session_token):
     return rows[0][0]
 
 
-def _resolve_session(session_token):
+def _resolve_session(session_token, read_only=False):
+    """The session of `session_token`. With `read_only`, a session that closed
+    because its order was billed or cancelled still resolves until it
+    expires, so the guest can keep following that order."""
     if not session_token:
         _throw("SESSION_EXPIRED", _("Missing ordering session"), frappe.PermissionError)
 
@@ -930,6 +941,18 @@ def _resolve_session(session_token):
         {"token_hash": token_hash, "status": "Active"},
         "name",
     )
+    if not session_name and read_only:
+        session_name = frappe.db.get_value(
+            "URY Ordering Session",
+            {
+                "token_hash": token_hash, "status": "Closed",
+                "invoice": ["is", "set"], "expires_at": [">=", now_datetime()],
+            },
+            "name",
+        )
+        if session_name:
+            with _elevated():
+                return frappe.get_doc("URY Ordering Session", session_name)
     if not session_name:
         _refuse_dead_session(token_hash)
 
@@ -1371,7 +1394,7 @@ def _sanitize_invoice_for_customer(invoice, min_total=None, with_charges=False):
 
 @frappe.whitelist(allow_guest=True)
 def get_customer_order(session):
-    session = _resolve_session(session)
+    session = _resolve_session(session, read_only=True)
     if not session.invoice:
         return {"invoice": None, "pickup_code": None, "items": [], "grand_total": 0, "billed": False}
 
@@ -1379,7 +1402,7 @@ def get_customer_order(session):
         invoice = frappe.get_doc("POS Invoice", session.invoice)
 
     order = _sanitize_invoice_for_customer(invoice)
-    if session.table and invoice.docstatus == 0 and not invoice.invoice_printed:
+    if session.status == "Active" and session.table and invoice.docstatus == 0 and not invoice.invoice_printed:
         # Guests already on the order share the code that lets the next
         # guest at the table join it.
         order["join_pin"] = table_join_pin(session.ordering_profile, invoice.name)
@@ -2020,7 +2043,7 @@ def request_bill(session):
 
 @frappe.whitelist(allow_guest=True)
 def get_order_status(session):
-    session = _resolve_session(session)
+    session = _resolve_session(session, read_only=True)
     result = {"session_status": session.status, "invoice": session.invoice}
 
     if session.invoice:

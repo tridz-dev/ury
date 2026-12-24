@@ -86,7 +86,7 @@ def get_customer_order_status(session):
 	"""
 	from ury.ury.api.self_ordering import _resolve_session
 
-	session = _resolve_session(session)
+	session = _resolve_session(session, read_only=True)
 	if not session.invoice:
 		return {"invoice": None, "stage": None, "items": {}}
 

@@ -1534,13 +1534,25 @@ class TestTableQRHardening(unittest.TestCase):
 
             self.assertEqual(_verify_qr_token(result["token"])[1], "Table 7")
 
-    def test_legacy_three_part_token_refused(self):
+    def test_code_printed_before_epochs_works_until_rotated(self):
         from ury.ury.api.self_ordering import UryError
-        with patch(f"{MOD}._get_profile_secret", return_value="s"):
-            with self.assertRaises(frappe.PermissionError) as refused:
-                _verify_qr_token(_token("Profile A|Table 7", "s"))
-        self.assertIsInstance(refused.exception, UryError)
-        self.assertEqual(refused.exception.code, "QR_INVALID")
+        old = _token("Profile A|Table 7", "s")
+        table = {"qr_epoch": 1}
+        with patch(f"{MOD}._get_profile_secret", return_value="s"), \
+                patch(f"{MOD}.frappe.get_doc", return_value=self._profile()), \
+                patch(f"{MOD}.frappe.db.exists", return_value=True), \
+                patch(f"{MOD}.frappe.db.get_value", side_effect=lambda *a, **k: frappe._dict(
+                    branch="Branch A", qr_epoch=table["qr_epoch"])):
+            self.assertEqual(_verify_qr_token(old)[1:], ("Table 7", "QR Table"))
+            self.assertEqual(_verify_qr_token(_token("Profile A|PICKUP", "s"))[1:], (None, "QR Pickup"))
+            for forged in (_token("Profile A|Table 7", "other"), _token("Profile A|Table 7|x", "other")):
+                with self.assertRaises(UryError) as refused:
+                    _verify_qr_token(forged)
+                self.assertEqual(refused.exception.code, "QR_INVALID")
+            table["qr_epoch"] = 2
+            with self.assertRaises(UryError) as refused:
+                _verify_qr_token(old)
+            self.assertEqual(refused.exception.code, "QR_STALE")
 
     def test_invoice_settle_closes_sessions(self):
         from ury.ury.api.self_ordering import close_sessions_for_invoice

@@ -1376,6 +1376,32 @@ class TestGetCustomerOrderStatus(SelfOrderPlacingFixtures):
 # self_ordering_resolve_order hook
 # ---------------------------------------------------------------------------
 
+class TestStatusAfterTheBillIsClosed(SelfOrderPlacingFixtures):
+	"""Billing an order closes its session. The guest can still follow the
+	order until the session expires, but not change it."""
+
+	def test_closed_session_can_be_read_but_not_ordered_on(self):
+		raw, _ctx = self.open_real_session(table=False)
+		self.place(raw)
+		doc = self.session_doc(raw)
+		frappe.db.set_value("URY Ordering Session", doc.name, "status", "Closed")
+		self.assertEqual(get_order_status(raw)["invoice"], doc.invoice)
+		self.assertEqual(get_customer_order_status(raw)["invoice"], doc.invoice)
+		self.assertTrue(get_customer_order(raw)["items"])
+		with self.assertRaisesRegex(frappe.PermissionError, "closed"):
+			self.place(raw)
+
+		frappe.db.set_value("URY Ordering Session", doc.name, "expires_at", "2020-01-01 00:00:00")
+		with self.assertRaises(frappe.PermissionError):
+			get_order_status(raw)
+
+	def test_closed_session_without_an_order_is_refused(self):
+		raw, _ctx = self.open_real_session(table=False)
+		frappe.db.set_value("URY Ordering Session", self.session_doc(raw).name, "status", "Closed")
+		with self.assertRaises(frappe.PermissionError):
+			get_order_status(raw)
+
+
 class HookFixtures(SelfOrderPlacingFixtures):
 	GENERIC = "Ordering is currently unavailable"
 
