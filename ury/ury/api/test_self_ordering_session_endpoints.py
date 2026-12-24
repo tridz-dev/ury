@@ -77,8 +77,8 @@ SELF_ORDER_HOOKS = ("self_ordering_resolve_order", "self_ordering_context_extras
 
 
 def site_hooks_off():
-	"""Hide the self-ordering hooks other installed apps register (the
-	urysquare app's resolver demands a phone number), so the suite means the
+	"""Hide the self-ordering hooks other installed apps register (a
+	resolver may demand a phone number, for example), so the suite means the
 	same on a site with or without them. Tests that want a hook patch
 	frappe.get_hooks again on top of this."""
 	real = frappe.get_hooks
@@ -1908,10 +1908,10 @@ class TestContextExtrasHook(HookFixtures):
 		self.assertNotIn("portal", self.open())
 
 	def test_extras_are_added_under_portal(self):
-		EXTRAS["fn"] = lambda s, p: {"delivery_areas": [{"name": "Marina", "fee": 10}], "currency": "AED"}
+		EXTRAS["fn"] = lambda s, p: {"delivery_areas": [{"name": "Area A", "fee": 10}], "currency": "AED"}
 		with hooks_for("self_ordering_context_extras", "extras_under_test"):
 			ctx = self.open("Delivery")
-		self.assertEqual(ctx["portal"], {"delivery_areas": [{"name": "Marina", "fee": 10}], "currency": "AED"})
+		self.assertEqual(ctx["portal"], {"delivery_areas": [{"name": "Area A", "fee": 10}], "currency": "AED"})
 		session, profile = EXTRAS["calls"][0]
 		self.assertEqual(session.source, "Web")
 		self.assertEqual(session.name, self.session_doc(ctx["session"]).name)

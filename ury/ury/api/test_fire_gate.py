@@ -2,8 +2,10 @@ from unittest.mock import MagicMock, patch
 
 import frappe
 from frappe.tests import UnitTestCase
+from frappe.utils import add_to_date, now_datetime
 
 from ury.ury.api import fire_gate as fg
+from ury.ury.tests.factories import make_branch
 
 
 def _kot(type_="New Order", invoice="INV-1"):
@@ -67,11 +69,7 @@ class TestFireGate(UnitTestCase):
 			patch.object(frappe, "has_permission", return_value=False):
 			self.assertRaises(frappe.PermissionError, fg.mark_paid, "INV-1")
 
-	def test_auto_cancel_only_stale_unpaid(self):
-		with patch.object(frappe, "get_all", return_value=["A", "B", "C"]), \
-			patch.object(frappe.db, "get_value", side_effect=lambda *a, **k: {"A": 0, "B": 0, "C": 1}.get(a[1] if len(a) > 1 else None)), \
-			patch.object(fg, "is_paid", side_effect=lambda n: n == "B"):
-			self.assertEqual(fg.stale_unpaid_invoices(), ["A"])
+	def test_auto_cancel_cancels_stale_orders(self):
 		with patch.object(fg, "stale_unpaid_invoices", return_value=["A"]), \
 			patch("ury.ury.doctype.ury_order.ury_order.cancel_order") as cancel, \
 			patch.object(frappe.db, "commit"):
@@ -91,13 +89,19 @@ class TestFireGateRegistry(IntegrationTestCase):
 			from ury.patches.v16_0 import seed_service_modes
 
 			seed_service_modes.execute()
-		self.profile = frappe.db.get_value("URY Self Ordering Profile", {}, "name")
-		if not self.profile:
-			self.skipTest("no URY Self Ordering Profile on this site")
+		self.addCleanup(frappe.db.rollback)
+		self.profile = self._profile()
 
-	def _session(self, order_type, table=None):
+	def _profile(self, **fields):
+		name = "FG-" + frappe.generate_hash(length=8)
+		doc = frappe.get_doc({"doctype": "URY Self Ordering Profile", "name": name, "profile_name": name,
+			"branch": make_branch().name, "enabled": 1, **fields})
+		doc.insert(ignore_permissions=True, ignore_mandatory=True)
+		return doc.name
+
+	def _session(self, order_type, table=None, profile=None):
 		doc = frappe.get_doc(
-			doctype="URY Ordering Session", ordering_profile=self.profile, source="Web",
+			doctype="URY Ordering Session", ordering_profile=profile or self.profile, source="Web",
 			order_type=order_type, table=table, status="Active",
 			token_hash=frappe.generate_hash(length=32),
 		)
@@ -121,3 +125,47 @@ class TestFireGateRegistry(IntegrationTestCase):
 	def test_table_order_fires(self):
 		table = frappe.db.get_value("URY Table", {}, "name") or "T-FIRE-GATE"
 		self.assertEqual(self._ticket(self._session("Dine In", table)), ("TABLE", None))
+
+	def test_profile_override_fires_at_once(self):
+		profile = self._profile(service_modes=[
+			{"service_mode": "PICKUP", "enabled": 1, "fire_before_paid": "Yes"}])
+		self.assertEqual(self._ticket(self._session("Take Away", profile=profile)), ("PICKUP", None))
+
+	# -- unpaid_order_cancel_minutes -----------------------------------------
+
+	def _held_order(self, profile, minutes_ago, docstatus=0):
+		"""A real invoice of a session of `profile` with a ticket held `minutes_ago`."""
+		invoice = frappe.get_doc(doctype="POS Invoice", name="FG-INV-" + frappe.generate_hash(length=8),
+			docstatus=docstatus, custom_ordering_session=self._session("Take Away", profile=profile))
+		invoice.db_insert()
+		kot = frappe.get_doc(doctype="URY KOT", name="FG-KOT-" + frappe.generate_hash(length=8),
+			docstatus=1, invoice=invoice.name, type="New Order", order_status=fg.HELD_STATUS)
+		kot.db_insert()
+		frappe.db.set_value("URY KOT", kot.name, "creation",
+			add_to_date(now_datetime(), minutes=-minutes_ago), update_modified=False)
+		return invoice.name
+
+	def test_each_profile_sets_its_own_cancel_time(self):
+		short = self._profile(unpaid_order_cancel_minutes=10)
+		long = self._profile(unpaid_order_cancel_minutes=45)
+		due = self._held_order(short, 11)
+		due_long = self._held_order(long, 46)
+		not_due = self._held_order(short, 9)
+		not_due_long = self._held_order(long, 30)
+		submitted = self._held_order(short, 60, docstatus=1)
+		paid = self._held_order(short, 60)
+		frappe.get_doc("POS Invoice", paid).add_comment("Info", fg.MARK_PAID_MARKER)
+
+		stale = fg.stale_unpaid_invoices()
+
+		for invoice in (due, due_long):
+			self.assertIn(invoice, stale)
+		for invoice in (not_due, not_due_long, submitted, paid):
+			self.assertNotIn(invoice, stale)
+
+	def test_zero_minutes_never_cancels(self):
+		never = self._held_order(self._profile(unpaid_order_cancel_minutes=0), 60 * 24 * 30)
+		self.assertNotIn(never, fg.stale_unpaid_invoices())
+		# also when another profile does cancel
+		self._profile(unpaid_order_cancel_minutes=5)
+		self.assertNotIn(never, fg.stale_unpaid_invoices())

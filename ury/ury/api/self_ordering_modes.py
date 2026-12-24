@@ -130,12 +130,18 @@ def check_session_mode(profile, session):
 		check_mode_enabled(profile, session.service_mode)
 
 
-def invoice_profile(doc):
-	"""Self-ordering profile of a POS Invoice: its session's, else its branch's (None when neither)."""
+# Service modes govern staff orders only on an enabled profile that asks for it.
+STAFF_GATE = {"enabled": 1, "enforce_service_modes_for_staff": 1}
+
+
+def staff_gate_profile(doc):
+	"""Profile whose service modes bind staff on a POS Invoice: its session's, else
+	its branch's. None when there is none, or it does not gate staff orders."""
 	name = frappe.db.get_value("URY Ordering Session", {"invoice": doc.name}, "ordering_profile") if doc.get("name") else None
-	if not name and doc.get("branch"):
-		name = frappe.db.get_value("URY Self Ordering Profile", {"branch": doc.branch}, "name")
-	return name
+	if not name and not doc.get("branch"):
+		return None
+	of_order = {"name": name} if name else {"branch": doc.branch}
+	return frappe.db.get_value("URY Self Ordering Profile", {**of_order, **STAFF_GATE}, "name")
 
 
 def check_mode_enabled(profile, code):
@@ -171,7 +177,8 @@ def staff_order_modes(profile, order_type, table=None):
 
 
 def check_staff_order_mode(branch, order_type, table=None, override_reason=None):
-	"""Gate a staff POS order (sync_order) by the registry.
+	"""Gate a staff POS order (sync_order) by the registry. Only an enabled
+	profile with `enforce_service_modes_for_staff` ticked gates staff orders.
 
 	Refused (SM_MODE_DISABLED) when the branch's profile has every mode for the
 	order type disabled, unless the user holds the profile's
@@ -179,7 +186,7 @@ def check_staff_order_mode(branch, order_type, table=None, override_reason=None)
 	record to log on the order, or None when no override was used."""
 	if not (order_type and branch and registry_active()):
 		return None
-	profile = frappe.db.get_value("URY Self Ordering Profile", {"branch": branch}, "name")
+	profile = frappe.db.get_value("URY Self Ordering Profile", {"branch": branch, **STAFF_GATE}, "name")
 	if not profile:
 		return None
 	states = staff_order_modes(profile, order_type, table)

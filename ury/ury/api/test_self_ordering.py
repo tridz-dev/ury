@@ -879,7 +879,7 @@ class TestAddCustomerItemsAppendOnly(unittest.TestCase):
             profile.get.return_value = []  # no Order Types rows: the defaults
             mock_get_doc.return_value = profile
 
-            mock_get_all.return_value = [MagicMock(name="POS-INV-EXISTING")]
+            mock_get_all.return_value = [frappe._dict(name="POS-INV-EXISTING", restaurant_table="Table 7")]
 
             with self.assertRaises(frappe.ValidationError):
                 add_customer_items("session-token", [{"item": "Biryani", "qty": 1}])
@@ -1570,20 +1570,26 @@ class TestTableQRHardening(unittest.TestCase):
         now = patch(f"{MOD}.now_datetime", return_value=frappe.utils.get_datetime("2026-12-22 12:00:00"))
         now.start()
         self.addCleanup(now.stop)
-        # Site config may raise the limits (load-test sites); test the default cap.
-        conf = patch.dict(frappe.conf, {"urysquare_rate_limits": {}})
-        conf.start()
-        self.addCleanup(conf.stop)
+        profile = frappe._dict(max_open_sessions_per_table=8)
         with patch(f"{MOD}.frappe.db.sql") as sql, \
                 patch(f"{MOD}.frappe.db.rollback"), \
                 patch(f"{MOD}.frappe.db.count", return_value=8):
             with self.assertRaises(frappe.ValidationError) as refused:
-                _check_table_session_cap("Table 7")
+                _check_table_session_cap(profile, "Table 7")
         self.assertIn("for update", sql.call_args.args[0])
         self.assertIsInstance(refused.exception, UryError)
         self.assertEqual(refused.exception.code, "SESSION_FULL")
         with patch(f"{MOD}.frappe.db.sql"), patch(f"{MOD}.frappe.db.count", return_value=7):
-            _check_table_session_cap("Table 7")
+            _check_table_session_cap(profile, "Table 7")
+        with patch(f"{MOD}.frappe.db.sql") as sql, patch(f"{MOD}.frappe.db.count", return_value=500):
+            _check_table_session_cap(frappe._dict(max_open_sessions_per_table=0), "Table 7")
+        sql.assert_not_called()
+
+    def test_request_limits_read_the_neutral_config_key(self):
+        from ury.ury.api.self_ordering import DEFAULT_LIMITS, _limit
+        with patch.dict(frappe.conf, {"ury_self_ordering_rate_limits": {"payment_per_minute": 99}}):
+            self.assertEqual(_limit("payment_per_minute"), 99)
+            self.assertEqual(_limit("table_request_per_minute"), DEFAULT_LIMITS["table_request_per_minute"])
 
     def test_endpoints_are_rate_limited(self):
         import inspect
@@ -1619,10 +1625,11 @@ _real_get_doc = frappe.get_doc
 
 class TestTableJoinGuard(unittest.TestCase):
     """First join onto a running table order needs the table PIN or a staff
-    approval when allow_add_to_running_table is on; wrong PINs lock the
-    table through URY Lockout."""
+    approval when the profile's table_join_policy asks for it; wrong PINs lock
+    the table through URY Lockout."""
 
     TABLE = "Join Guard Test Table"
+    policy = "Table PIN"
 
     @classmethod
     def setUpClass(cls):
@@ -1663,6 +1670,7 @@ class TestTableJoinGuard(unittest.TestCase):
         profile.name = "Profile A"
         profile.enabled = 1
         profile.allow_add_to_running_table = 1
+        profile.table_join_policy = self.policy
         profile.get.return_value = []
         return profile
 
@@ -1708,10 +1716,17 @@ class TestTableJoinGuard(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "past guard"):
             self._add()
 
-    def test_open_policy_keeps_current_behaviour(self):
-        with patch.dict(frappe.conf, {"urysquare_table_join_policy": "Open"}), \
-             self.assertRaisesRegex(RuntimeError, "past guard"):
+    def test_joining_is_open_unless_the_profile_asks(self):
+        self.policy = frappe.new_doc("URY Self Ordering Profile").table_join_policy
+        self.assertEqual(self.policy, "Open")
+        with self.assertRaisesRegex(RuntimeError, "past guard"):
             self._add()
+
+    def test_staff_approval_policy_refuses_the_pin(self):
+        self.policy = "Staff Approval"
+        with self.assertRaises(frappe.ValidationError) as ctx:
+            self._add(table_pin=self._pin())
+        self.assertEqual(ctx.exception.code, "JOIN_APPROVAL_REQUIRED")
 
     def test_join_pin_changes_per_order(self):
         from ury.ury.api.self_ordering import table_join_pin

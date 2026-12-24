@@ -42,7 +42,7 @@ class TestServiceModeGating(IntegrationTestCase):
 		frappe.local.response.pop("error_payload", None)
 		frappe.clear_cache()
 
-	def _profile(self, rows=()):
+	def _profile(self, rows=(), **fields):
 		name = "SMG-" + frappe.generate_hash(length=8)
 		doc = frappe.get_doc({
 			"doctype": "URY Self Ordering Profile",
@@ -51,6 +51,8 @@ class TestServiceModeGating(IntegrationTestCase):
 			"branch": make_branch().name,
 			"restaurant": "SMG " + frappe.generate_hash(length=6),
 			"enabled": 1,
+			"enforce_service_modes_for_staff": 1,
+			**fields,
 			"service_modes": [{"service_mode": code, "enabled": int(on)} for code, on in rows],
 		})
 		doc.flags.ignore_links = True
@@ -78,7 +80,7 @@ class TestServiceModeGating(IntegrationTestCase):
 			return "REACHED"
 		return "OK"
 
-	# -- add_customer_items (urysquare api/v1 order.place) ----------------
+	# -- add_customer_items (guest order.place) ----------------
 
 	def _place(self, profile, session):
 		place = inspect.unwrap(so.add_customer_items)
@@ -166,10 +168,10 @@ class TestServiceModeGating(IntegrationTestCase):
 		with patch.object(plugins, "_registrations", return_value={}):
 			self.assertEqual(self._staff_change(profile, "TABLE", table="T1"), "SM_MODE_NOT_IMPLEMENTED")
 
-	def test_invoice_profile_prefers_session(self):
+	def test_staff_gate_profile_prefers_session(self):
 		profile = self._profile()
-		self.assertEqual(modes.invoice_profile(frappe._dict(name="POS-NONE", branch=profile.branch)), profile.name)
-		self.assertIsNone(modes.invoice_profile(frappe._dict(name="POS-NONE", branch=None)))
+		self.assertEqual(modes.staff_gate_profile(frappe._dict(name="POS-NONE", branch=profile.branch)), profile.name)
+		self.assertIsNone(modes.staff_gate_profile(frappe._dict(name="POS-NONE", branch=None)))
 
 	# -- staff POS / Captain sync_order ---------------------------------------
 
@@ -193,6 +195,26 @@ class TestServiceModeGating(IntegrationTestCase):
 		self.assertEqual(self._staff(profile, "Delivery"), "SM_MODE_DISABLED")
 		self._disable(profile, "PICKUP")
 		self.assertEqual(self._staff(profile, "Take Away"), "SM_MODE_DISABLED")
+
+	def test_staff_not_gated_unless_opted_in(self):
+		self.assertFalse(frappe.new_doc("URY Self Ordering Profile").enforce_service_modes_for_staff)
+		profile = self._profile([("DELIVERY", 0)], enforce_service_modes_for_staff=0)
+		self.assertEqual(self._staff(profile, "Delivery"), "OK")
+		profile = self._profile([("PICKUP", 0)], enforce_service_modes_for_staff=0)
+		self.assertEqual(self._staff_change(profile, "PICKUP"), "REACHED")
+
+	def test_disabled_profile_never_gates_staff(self):
+		profile = self._profile([("DELIVERY", 0), ("PICKUP", 0)], enabled=0)
+		self.assertEqual(self._staff(profile, "Delivery"), "OK")
+		self.assertEqual(self._staff_change(profile, "PICKUP"), "REACHED")
+
+	def test_disabled_session_profile_never_gates_staff(self):
+		profile = self._profile([("PICKUP", 0)], enabled=0)
+		session = frappe.get_doc(doctype="URY Ordering Session", ordering_profile=profile.name, source="Web",
+			status="Active", invoice="POS-SMG-SESSION", token_hash=frappe.generate_hash(length=32))
+		session.flags.ignore_links = True
+		session.insert(ignore_permissions=True, ignore_mandatory=True)
+		self.assertIsNone(modes.staff_gate_profile(frappe._dict(name="POS-SMG-SESSION", branch=profile.branch)))
 
 	def test_staff_dine_in_uses_location(self):
 		profile = self._profile()
@@ -242,7 +264,7 @@ class TestServiceModeGating(IntegrationTestCase):
 	def test_sync_order_calls_gate_for_new_and_changed_orders_only(self):
 		from ury.ury.doctype.ury_order import ury_order
 
-		src = inspect.getsource(inspect.unwrap(ury_order.sync_order))
+		src = inspect.getsource(ury_order._sync_order)
 		self.assertIn("if not invoice.name or order_type_change:", src)
 		self.assertIn("check_staff_order_mode(", src)
 		self.assertIn("log_staff_mode_override(invoice, mode_override)", src)

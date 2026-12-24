@@ -12,7 +12,7 @@ nothing to the kitchen until the order is paid or staff "mark paid":
 - ``release`` (invoice submitted, payment, or ``mark_paid``) sets held tickets to
   ``Ready For Prepare`` and prints/displays them;
 - ``auto_cancel_unpaid`` (every minute) cancels orders still held and unpaid
-  after ``UNPAID_CANCEL_MINUTES``.
+  after the profile's ``unpaid_order_cancel_minutes`` (0 = never).
 
 "Paid" = POS Invoice submitted, a paid Payment Request, or a staff mark-paid
 marker comment on the invoice.
@@ -20,14 +20,13 @@ marker comment on the invoice.
 
 import frappe
 from frappe import _
-from frappe.utils import add_to_date, now_datetime
+from frappe.utils import add_to_date, get_datetime, now_datetime
 
 from ury.ury.doctype.ury_kot.ury_kot import URYKOT
 
 HELD_STATUS = "Awaiting Payment"
 RELEASED_STATUS = "Ready For Prepare"
 FIRING_TYPES = ("New Order", "Order Modified")
-UNPAID_CANCEL_MINUTES = 15
 MARK_PAID_MARKER = "fire_gate:marked_paid"
 AUTO_CANCEL_REASON = "Unpaid order auto-cancelled"
 
@@ -150,22 +149,46 @@ def mark_paid(invoice):
 	return {"invoice": invoice, "paid": True, "fired": release(invoice)}
 
 
-def stale_unpaid_invoices(cutoff=None):
-	cutoff = cutoff or add_to_date(now_datetime(), minutes=-UNPAID_CANCEL_MINUTES)
-	invoices = frappe.get_all(
+def _cancel_minutes_by_profile():
+	"""{profile: minutes} of the profiles that cancel unpaid orders."""
+	return dict(frappe.get_all(
+		"URY Self Ordering Profile",
+		filters={"unpaid_order_cancel_minutes": (">", 0)},
+		fields=["name", "unpaid_order_cancel_minutes"],
+		as_list=True,
+	))
+
+
+def stale_unpaid_invoices():
+	"""Unpaid draft invoices with a ticket held longer than their profile allows."""
+	minutes = _cancel_minutes_by_profile()
+	if not minutes:
+		return []
+	now = now_datetime()
+	held_since = {}
+	for kot in frappe.get_all(
 		"URY KOT",
-		filters={"docstatus": 1, "order_status": HELD_STATUS, "creation": ("<", cutoff)},
-		pluck="invoice",
-		distinct=True,
-	)
-	return [
-		inv for inv in invoices
-		if frappe.db.get_value("POS Invoice", inv, "docstatus") == 0 and not is_paid(inv)
-	]
+		filters={
+			"docstatus": 1,
+			"order_status": HELD_STATUS,
+			"creation": ("<", add_to_date(now, minutes=-min(minutes.values()))),
+		},
+		fields=["invoice", "creation"],
+		order_by="creation asc",
+	):
+		held_since.setdefault(kot.invoice, get_datetime(kot.creation))
+	stale = []
+	for invoice, since in held_since.items():
+		limit = minutes.get(_field("URY Ordering Session", _session_of(invoice), "ordering_profile"))
+		if not limit or since >= add_to_date(now, minutes=-limit):
+			continue
+		if frappe.db.get_value("POS Invoice", invoice, "docstatus") == 0 and not is_paid(invoice):
+			stale.append(invoice)
+	return stale
 
 
 def auto_cancel_unpaid():
-	"""Scheduler: cancel orders held unpaid longer than UNPAID_CANCEL_MINUTES."""
+	"""Scheduler: cancel orders held unpaid longer than their profile allows."""
 	from ury.ury.doctype.ury_order.ury_order import cancel_order
 
 	cancelled = []

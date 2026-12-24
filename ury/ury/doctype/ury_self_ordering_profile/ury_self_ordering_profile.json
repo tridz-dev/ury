@@ -22,12 +22,14 @@
   "column_break_ordering_modes",
   "enable_kiosk_ordering",
   "allow_add_to_running_table",
+  "table_join_policy",
   "enable_web_ordering",
   "order_types_section",
   "order_types",
   "service_modes_section",
   "is_brand_default",
   "service_modes",
+  "unpaid_order_cancel_minutes",
   "product_display_section",
   "enable_product_detail_page",
   "show_item_images",
@@ -42,8 +44,11 @@
   "enable_pay_at_counter",
   "session_section",
   "session_idle_timeout_minutes",
+  "max_open_sessions_per_table",
+  "session_retention_days",
   "qr_signing_secret",
   "staff_pin",
+  "enforce_service_modes_for_staff",
   "staff_mode_override_role",
   "order_limits_section",
   "max_lines_per_order",
@@ -135,6 +140,15 @@
    "label": "Allow Add to Running Table"
   },
   {
+   "default": "Open",
+   "depends_on": "allow_add_to_running_table",
+   "description": "What a guest needs before adding to an order another guest or staff started at the same table. Open: nothing. Table PIN: the 4-digit code shown to guests already on the order, or staff approval. Staff Approval: staff approval only.",
+   "fieldname": "table_join_policy",
+   "fieldtype": "Select",
+   "label": "Joining a Running Table Order",
+   "options": "Open\nTable PIN\nStaff Approval"
+  },
+  {
    "default": "0",
    "description": "Allow guests to open an ordering session without a QR code or device (Take Away or Delivery only).",
    "fieldname": "enable_web_ordering",
@@ -171,6 +185,14 @@
    "label": "Service Modes",
    "options": "URY Service Mode Setting",
    "description": "A row here overrides the brand default for this branch"
+  },
+  {
+   "default": "60",
+   "description": "Orders whose service mode is not sent to the kitchen before payment are cancelled after this many minutes unpaid. 0 never cancels.",
+   "fieldname": "unpaid_order_cancel_minutes",
+   "fieldtype": "Int",
+   "label": "Cancel Unpaid Orders After (Minutes)",
+   "non_negative": 1
   },
   {
    "fieldname": "product_display_section",
@@ -250,6 +272,22 @@
    "label": "Session Idle Timeout (Minutes)"
   },
   {
+   "default": "8",
+   "description": "Most guest devices that may have an open ordering session at one table at once. 0 means no limit.",
+   "fieldname": "max_open_sessions_per_table",
+   "fieldtype": "Int",
+   "label": "Max Open Sessions per Table",
+   "non_negative": 1
+  },
+  {
+   "default": "30",
+   "description": "Closed and expired sessions without an order are deleted after this many days. 0 keeps them.",
+   "fieldname": "session_retention_days",
+   "fieldtype": "Int",
+   "label": "Delete Old Sessions After (Days)",
+   "non_negative": 1
+  },
+  {
    "fieldname": "qr_signing_secret",
    "fieldtype": "Data",
    "hidden": 1,
@@ -269,11 +307,19 @@
    "report_hide": 1
   },
   {
+   "default": "0",
+   "description": "Also refuse staff POS orders, and changes of service mode by staff, for service modes turned off here. Off: service modes apply to guest ordering only.",
+   "fieldname": "enforce_service_modes_for_staff",
+   "fieldtype": "Check",
+   "label": "Apply Service Modes to Staff Orders"
+  },
+  {
    "fieldname": "staff_mode_override_role",
    "fieldtype": "Link",
    "options": "Role",
    "label": "Staff Mode Override Role",
-   "description": "Role allowed to take a staff POS order (sync_order) in a service mode this profile has disabled, with a reason. The override is logged on the order. Empty: no override."
+   "description": "Role allowed to take a staff POS order (sync_order) in a service mode this profile has disabled, with a reason. The override is logged on the order. Empty: no override.",
+   "depends_on": "enforce_service_modes_for_staff"
   },
   {
    "fieldname": "order_limits_section",
@@ -301,7 +347,7 @@
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-12-22 00:00:00.000000",
+ "modified": "2026-12-24 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "URY",
  "name": "URY Self Ordering Profile",

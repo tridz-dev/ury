@@ -99,7 +99,7 @@ def reissue(doc):
 def change_service_mode(invoice, service_mode, reason=None):
 	"""Move an open order to another service mode (staff only, reason required)."""
 	from ury.ury.api.self_ordering_modes import (
-		check_mode_enabled, invoice_profile, registry_active, service_mode_to_order_type, stamp_invoice,
+		check_mode_enabled, staff_gate_profile, registry_active, service_mode_to_order_type, stamp_invoice,
 	)
 
 	_check_staff()
@@ -118,7 +118,7 @@ def change_service_mode(invoice, service_mode, reason=None):
 	if target == "TABLE" and not doc.get("restaurant_table"):
 		_throw("SM_FIELD_REQUIRED", _("Assign a table first"), field="table")
 	if registry_active():
-		profile = invoice_profile(doc)
+		profile = staff_gate_profile(doc)
 		if profile:
 			check_mode_enabled(profile, target)
 	location = _target_location(target)
