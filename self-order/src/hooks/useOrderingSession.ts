@@ -19,6 +19,7 @@ import {
   type PaymentRequestResult,
 } from '../lib/api'
 import { getAvailabilityMessage, getItemAvailability } from '../lib/availability'
+import { applyOrderServiceWorker } from '../sw/register'
 import { clearCartLines, loadCartLines, loadOrderExtras, restoreCart, saveCartLines, saveOrderExtras } from '../lib/cartStorage'
 import { buildEntrySearch, MODE_TO_ORDER_TYPE, parseEntry, type PortalMode } from '../lib/entry'
 import { clearIdempotencyKey, getIdempotencyKey } from '../lib/idempotency'
@@ -160,6 +161,12 @@ export function useOrderingSession(initialContext?: OrderingContext) {
     init()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  // Opt-in per ordering profile; off also removes a worker registered earlier.
+  const offlineMenu = context ? context.capabilities?.offline_menu_enabled === true : null
+  useEffect(() => {
+    if (offlineMenu !== null) applyOrderServiceWorker(offlineMenu)
+  }, [offlineMenu])
 
   const isPortal = context ? context.source === 'Web' : needsMode || (!token && !!entry.target)
 
