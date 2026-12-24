@@ -36,6 +36,7 @@
   "column_break_product_display",
   "show_item_descriptions",
   "enable_item_notes",
+  "enable_offline_menu",
   "billing_payment_section",
   "enable_request_bill",
   "enable_customer_payment",
@@ -228,6 +229,13 @@
    "label": "Enable Item Notes"
   },
   {
+   "default": "0",
+   "description": "Keep the guest ordering app and menu on the guest's phone so it opens on a weak connection.",
+   "fieldname": "enable_offline_menu",
+   "fieldtype": "Check",
+   "label": "Keep Menu Available Offline"
+  },
+  {
    "fieldname": "billing_payment_section",
    "fieldtype": "Section Break",
    "label": "Billing & Payment"
@@ -347,7 +355,7 @@
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-12-24 12:00:00.000000",
+ "modified": "2026-12-24 13:00:00.000000",
  "modified_by": "Administrator",
  "module": "URY",
  "name": "URY Self Ordering Profile",

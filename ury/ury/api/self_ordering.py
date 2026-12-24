@@ -563,6 +563,7 @@ def _resolve_hook_failed():
 
 
 EXTRAS_HOOK = "self_ordering_context_extras"
+MEMBER_HOOK = "self_ordering_member_lookup"
 
 
 def _context_extras(session, profile):
@@ -589,6 +590,20 @@ def _context_extras(session, profile):
         raise
     except Exception:
         _resolve_hook_failed()
+
+
+def _kiosk_extras(source):
+    """Member lookup for a kiosk, as declared by an installed app in its hooks.py:
+
+        self_ordering_member_lookup = {"identify": "app.api.identify"}
+
+    Optional keys: `otp_request`, `card_qr_prefix`, `phone_qr_prefix`. The last
+    app wins per key. Without `identify` the kiosk shows no member step."""
+    if source != "Kiosk":
+        return None
+    declared = frappe.get_hooks(MEMBER_HOOK) or {}
+    member = {key: value[-1] if isinstance(value, list) else value for key, value in declared.items()}
+    return {"member": member} if member.get("identify") else None
 
 
 def _apply_charges(invoice, charges):
@@ -973,6 +988,7 @@ def _ordering_context_response(raw_session_token, source, profile, table, layout
             "payment_link_enabled": bool(profile.enable_payment_link),
             "pay_at_counter_enabled": bool(profile.enable_pay_at_counter),
             "add_to_running_table_enabled": bool(profile.allow_add_to_running_table),
+            "offline_menu_enabled": bool(profile.get("enable_offline_menu")),
         },
         # Surfaced so the frontend's idle-reset timer (Phase 3) reads the
         # real per-profile value instead of hardcoding one — same field
@@ -1021,6 +1037,7 @@ def get_ordering_context(token=None, device_id=None, device_credential=None):
 
     return _ordering_context_response(
         raw_session_token, source, profile, table, layout, order_type=session.order_type, session=session,
+        portal=_kiosk_extras(source),
     )
 
 

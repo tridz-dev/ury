@@ -1937,6 +1937,28 @@ class TestContextExtrasHook(HookFixtures):
 			self.open_real_session(table=False)
 		self.assertEqual(EXTRAS["calls"], [])
 
+	def test_kiosk_gets_the_declared_member_lookup_only(self):
+		from ury.ury.api.self_ordering import _kiosk_extras
+
+		declared = {"identify": ["first.identify", "last.identify"], "card_qr_prefix": ["card:"]}
+		with patch("frappe.get_hooks", return_value=declared):
+			self.assertEqual(
+				_kiosk_extras("Kiosk"), {"member": {"identify": "last.identify", "card_qr_prefix": "card:"}}
+			)
+			self.assertIsNone(_kiosk_extras("QR Table"))
+		for nothing in ({}, {"card_qr_prefix": ["card:"]}):
+			with patch("frappe.get_hooks", return_value=nothing):
+				self.assertIsNone(_kiosk_extras("Kiosk"))
+
+	def test_offline_menu_is_off_until_ticked(self):
+		self.assertFalse(self.open()["capabilities"]["offline_menu_enabled"])
+		frappe.db.set_value("URY Self Ordering Profile", self.a["profile"], "enable_offline_menu", 1)
+		self.addCleanup(
+			frappe.db.set_value, "URY Self Ordering Profile", self.a["profile"], "enable_offline_menu", 0
+		)
+		frappe.clear_document_cache("URY Self Ordering Profile", self.a["profile"])
+		self.assertTrue(self.open()["capabilities"]["offline_menu_enabled"])
+
 	def test_refusal_reaches_the_customer(self):
 		def refuse(s, p):
 			frappe.throw("Closed today", frappe.ValidationError)

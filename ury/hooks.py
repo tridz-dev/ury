@@ -266,6 +266,8 @@ self_ordering_resolve_order = []
 # The last registered hook wins; the dict is returned as given under the
 # "portal" key of open_web_session's response. Without one nothing is added.
 self_ordering_context_extras = []
+# Member lookup an app offers to kiosks; see _kiosk_extras in self_ordering.py.
+self_ordering_member_lookup = {}
 
 # get_order_status call site (run_call_site "order_status"): T-SM3 order state
 # (state, lifecycle, order_number, eta_seconds, rounds) from the KOT roll-up.
