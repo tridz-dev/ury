@@ -242,8 +242,10 @@ class TestServiceModeGating(IntegrationTestCase):
 	def test_sync_order_calls_gate_for_new_and_changed_orders_only(self):
 		from ury.ury.doctype.ury_order import ury_order
 
-		src = inspect.getsource(inspect.unwrap(ury_order.sync_order))
+		src = inspect.getsource(ury_order._sync_order)
 		self.assertIn("if not invoice.name or order_type_change:", src)
 		self.assertIn("check_staff_order_mode(", src)
 		self.assertIn("log_staff_mode_override(invoice, mode_override)", src)
-		self.assertIn("mode_override_reason", inspect.signature(inspect.unwrap(ury_order.sync_order)).parameters)
+		send = inspect.unwrap(ury_order.sync_order)
+		self.assertIn("mode_override_reason", inspect.signature(send).parameters)
+		self.assertIn("mode_override_reason=mode_override_reason", inspect.getsource(send))
