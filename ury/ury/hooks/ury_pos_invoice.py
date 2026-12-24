@@ -517,7 +517,7 @@ def validate_price_list(doc, method):
 
     else:
         menu_name = settings.custom_active_menu
-        if settings.custom_order_type_wise_menu:
+        if settings.custom_order_type_wise_menu or settings.custom_room_wise_menu:
             # The menu the lines were priced from: the order type's, or the room's at a table.
             room = (
                 frappe.db.get_value("URY Table", doc.restaurant_table, "restaurant_room")

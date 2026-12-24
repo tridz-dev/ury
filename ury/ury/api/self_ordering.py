@@ -45,7 +45,7 @@ from ury.ury.api.ury_kot_generate import kot_execute
 from ury.ury.api.ury_order_reservation_service import reconcile_order_reservations
 from ury.ury.api.ury_stock_policy import get_branch_stock_policy
 from ury.ury.api.table_occupancy import publish_table_occupancy_update
-from ury.ury.utils.branch_settings import get_branch_menu, order_type_menus_on
+from ury.ury.utils.branch_settings import get_branch_menu, order_type_menus_on, separate_menus_on
 
 SESSION_TOKEN_BYTES_HASH_LEN = 64  # frappe.generate_hash(length=..)
 MAX_ITEMS_PER_REQUEST = 50
@@ -365,19 +365,18 @@ def _session_menu(session, branch):
     """Menu for a customer session, resolved server-side from the session's
     order type.
 
-    With the branch's "Order Type Wise Menu" on, this is the menu
-    `_resolve_or_create_pos_invoice()` prices the order from: the order type's
-    (else the default menu), or the room's at a table. With it off, every
-    order type gets the branch's default menu (`cashier=False` never looks at
-    the order type)."""
+    This is the menu `_resolve_or_create_pos_invoice()` prices the order from:
+    the room's at a table when the branch has "Room Wise Menu" on, the order
+    type's without a table when it has "Order Type Wise Menu" on, else the
+    branch's default menu."""
     with _elevated():
-        by_type = order_type_menus_on(branch)
-        room = frappe.db.get_value("URY Table", session.table, "restaurant_room") if by_type and session.table else None
+        own_menus = separate_menus_on(branch)
+        room = frappe.db.get_value("URY Table", session.table, "restaurant_room") if own_menus and session.table else None
         return resolve_restaurant_menu(
             branch=branch,
             room=room,
             order_type=_session_order_type(session),
-            cashier=by_type,
+            cashier=own_menus,
         )
 
 
@@ -1757,7 +1756,7 @@ def add_customer_items(session, items, idempotency_key=None, table_pin=None):
                 actor=frappe.session.user,
             )
 
-        menu = shown_menu["name"] if by_type else frappe.db.get_value("URY Menu", {"branch": invoice.branch}, "name")
+        menu = shown_menu["name"] if separate_menus_on(profile.branch) else frappe.db.get_value("URY Menu", {"branch": invoice.branch}, "name")
         priced_items = price_items_for_invoice(
             clean_items, invoice.selling_price_list, profile.pos_profile, invoice.branch, menu,
         )

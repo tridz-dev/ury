@@ -44,6 +44,7 @@ class OrderTypeMenuFixtures(SelfOrderPlacingFixtures):
 		a = cls.a
 		cls.addon = make_item(item_code="SelfOrdA-OT-EXTRA", item_name="Extra", is_stock_item=0).name
 		cls.default_only = make_item(item_code="SelfOrdA-OT-SOUP", item_name="Soup", is_stock_item=0).name
+		cls.room_only = make_item(item_code="SelfOrdA-OT-TEA", item_name="Lounge tea", is_stock_item=0).name
 		cls.delivery_only = make_item(item_code="SelfOrdA-OT-BOX", item_name="Family box", is_stock_item=0).name
 		menu = frappe.get_doc("URY Menu", a["menu"])
 		have = {row.item for row in menu.items}
@@ -169,18 +170,26 @@ class TestOrderTypePricing(OrderTypeMenuFixtures):
 					self.assertEqual(invoice.items[0].rate, DEFAULT)
 					self.assertEqual(invoice.selling_price_list, self.price_list(self.a["menu"]))
 
-	def test_a_table_shows_its_room_menu_when_both_switches_are_on(self):
+	def test_a_table_shows_and_is_charged_its_room_menu(self):
 		room = frappe.db.get_value("URY Table", self.a["table"], "restaurant_room")
-		menu = self._menu("SelfOrdA Room Menu", {self.a["item"]: 140})
-		branch = frappe.get_doc("Branch", self.a["branch"])
-		branch.custom_room_wise_menu = 1
-		branch.set("custom_menu_for_room", [{"room": room, "menu": menu}])
-		branch.save(ignore_permissions=True)
+		menu = self._menu("SelfOrdA Room Menu", {self.a["item"]: 140, self.addon: 14, self.room_only: 60})
 		self.addCleanup(lambda: frappe.db.set_value("Branch", self.a["branch"], "custom_room_wise_menu", 0))
-		raw = self.session("QR Table", "Dine In", self.a["table"])
-		self.assertEqual(self.shown(raw), 140)
-		invoice = self.order(raw)
-		self.assertEqual((invoice.items[0].rate, invoice.selling_price_list), (140, self.price_list(menu)))
+		for by_type in (1, 0):
+			with self.subTest(order_type_wise=by_type):
+				branch = frappe.get_doc("Branch", self.a["branch"])
+				branch.custom_room_wise_menu = 1
+				branch.custom_order_type_wise_menu = by_type
+				branch.set("custom_menu_for_room", [{"room": room, "menu": menu}])
+				branch.save(ignore_permissions=True)
+				raw = self.session("QR Table", "Dine In", self.a["table"])
+				self.assertEqual((self.shown(raw), self.shown(raw, self.room_only)), (140, 60))
+				self.assertEqual(so.get_customer_product(raw, self.a["item"])["addons"][0]["rate"], 14)
+				self.order(raw, addons=[self.addon])
+				invoice = self.order(raw, item=self.room_only)
+				self.assertEqual([r.rate for r in invoice.items], [140, 14, 60])
+				self.assertEqual(invoice.selling_price_list, self.price_list(menu))
+				raw = self.session("Web", "Take Away")  # no table, no room
+				self.assertEqual(self.shown(raw), self.order(raw).items[0].rate)
 
 	def test_an_item_off_the_order_type_menu_is_refused(self):
 		raw = self.session("Web", "Delivery")
