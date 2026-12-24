@@ -359,7 +359,8 @@ def ensure_pos_invoice_fields():
 def set_session_service_mode(session, service_mode, mode_fields=None, timing=None):
 	"""Change the service mode of an Active session before its order is
 	submitted. Guest-initiated: the effective registry state, location proof
-	and required fields are checked. A table session keeps Dine In."""
+	and required fields are checked. A table session keeps Dine In. A draft
+	order is repriced when the new order type has its own menu."""
 	from ury.ury.api import self_ordering as so
 
 	name = so._lock_session(session)
@@ -387,6 +388,7 @@ def set_session_service_mode(session, service_mode, mode_fields=None, timing=Non
 		if invoice:
 			if not doc.table:
 				invoice.order_type = values["order_type"]
+				so.reprice_draft(invoice, values["order_type"])
 			stamp_invoice(invoice, doc)
 			invoice.save(ignore_permissions=True)
 	frappe.db.commit()

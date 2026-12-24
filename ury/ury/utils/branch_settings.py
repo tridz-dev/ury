@@ -10,6 +10,7 @@ runtime code reads them through this module; nothing reads URY Restaurant.
 """
 
 import frappe
+from frappe.utils import cint
 
 BRANCH_SETTING_FIELDS = (
 	"company",
@@ -60,6 +61,11 @@ def get_branch_order_type_menu(branch, order_type):
 	if not branch or not order_type:
 		return None
 	return _get_child_menu(branch, "Order Type Menu", ORDER_TYPE_MENU_FIELD, {"order_type": order_type})
+
+
+def order_type_menus_on(branch):
+	"""True when ``branch`` gives order types a menu of their own ("Order Type Wise Menu")."""
+	return bool(branch and cint(frappe.db.get_value("Branch", branch, "custom_order_type_wise_menu")))
 
 
 def get_branch_menu(branch, room=None, order_type=None, cashier=False):

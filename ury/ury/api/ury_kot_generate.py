@@ -49,8 +49,8 @@ def _kot_menu(restaurant_table, pos_invoice):
     """Menu whose courses label the KOT lines.
 
     Table orders use the Menu for Room row of the table's room on its branch.
-    No-table orders (Takeaway/Delivery/Aggregators/QR-pickup) use the active
-    menu of the invoice's own branch, not the acting user's session branch
+    No-table orders (Takeaway/Delivery/Aggregators/QR-pickup) use the order
+    type's menu, else the active menu, of the invoice's own branch, not the acting user's session branch
     (getBranch()), which differs for billing/back-office users operating
     across branches (same bug class as PR #373 bug #1).
     """
@@ -59,7 +59,7 @@ def _kot_menu(restaurant_table, pos_invoice):
         table_branch = frappe.db.get_value("URY Table", restaurant_table, "branch")
         # Room row only, regardless of the room-wise switch (former behaviour).
         return get_branch_room_menu(table_branch, room)
-    return get_branch_menu(pos_invoice.branch)
+    return get_branch_menu(pos_invoice.branch, order_type=pos_invoice.order_type, cashier=True)
 
 
 # Create a list of order items from a list of input items
@@ -548,7 +548,7 @@ def create_cancel_kot_doc(
         # menu (and therefore the wrong course grouping) whenever the
         # cancelling user's session branch differs from the invoice's own
         # branch.
-        menu = get_branch_menu(pos_invoice.branch)
+        menu = get_branch_menu(pos_invoice.branch, order_type=pos_invoice.order_type, cashier=True)
     courses = _menu_courses(menu, [cancelItem["item_code"] for cancelItem in cancel_items])
     for cancelItem in cancel_items:
         course = courses.get(cancelItem["item_code"])

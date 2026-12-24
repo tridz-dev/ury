@@ -205,7 +205,7 @@ class TestAddCustomerItemsAppendOnly(unittest.TestCase):
 
         mock_get_doc.side_effect = get_doc_side_effect
 
-        mock_resolve_menu.return_value = {"items": [{"item": "Biryani"}, {"item": "Sandwich"}]}
+        mock_resolve_menu.return_value = {"name": "Menu A", "items": [{"item": "Biryani"}, {"item": "Sandwich"}]}
 
         existing_row = MagicMock(item_code="Biryani", item_name="Biryani", qty=2)
         invoice = MagicMock()
@@ -306,7 +306,7 @@ class TestAddCustomerItemsAppendOnly(unittest.TestCase):
             return MagicMock()
 
         mock_get_doc.side_effect = get_doc_side_effect
-        mock_resolve_menu.return_value = {"items": [{"item": "Biryani"}, {"item": "Sandwich"}]}
+        mock_resolve_menu.return_value = {"name": "Menu A", "items": [{"item": "Biryani"}, {"item": "Sandwich"}]}
 
         existing_row = MagicMock(item_code="Biryani", item_name="Biryani", qty=2)
         invoice = MagicMock()
@@ -382,7 +382,7 @@ class TestAddCustomerItemsAppendOnly(unittest.TestCase):
             return MagicMock()
 
         mock_get_doc.side_effect = get_doc_side_effect
-        mock_resolve_menu.return_value = {"items": [{"item": "Biryani"}, {"item": "Sandwich"}]}
+        mock_resolve_menu.return_value = {"name": "Menu A", "items": [{"item": "Biryani"}, {"item": "Sandwich"}]}
 
         existing_row = MagicMock(item_code="Biryani", item_name="Biryani", qty=2)
         invoice = MagicMock()
@@ -458,7 +458,7 @@ class TestAddCustomerItemsAppendOnly(unittest.TestCase):
             return MagicMock()
 
         mock_get_doc.side_effect = get_doc_side_effect
-        mock_resolve_menu.return_value = {"items": [{"item": "Biryani"}]}
+        mock_resolve_menu.return_value = {"name": "Menu A", "items": [{"item": "Biryani"}]}
         mock_get_all_patch = patch(f"{MOD}.frappe.get_all", return_value=[])
         mock_get_all_patch.start()
         self.addCleanup(mock_get_all_patch.stop)
@@ -533,7 +533,7 @@ class TestAddCustomerItemsAppendOnly(unittest.TestCase):
             return MagicMock()
 
         mock_get_doc.side_effect = get_doc_side_effect
-        mock_resolve_menu.return_value = {"items": [{"item": "Biryani"}, {"item": "Sandwich"}]}
+        mock_resolve_menu.return_value = {"name": "Menu A", "items": [{"item": "Biryani"}, {"item": "Sandwich"}]}
 
         # Two SEPARATE Biryani rows already on the invoice (from two earlier
         # add_customer_items() calls) -- this is the realistic pre-existing
@@ -624,7 +624,7 @@ class TestAddCustomerItemsAppendOnly(unittest.TestCase):
             return MagicMock()
 
         mock_get_doc.side_effect = get_doc_side_effect
-        mock_resolve_menu.return_value = {"items": [{"item": "Sandwich"}]}
+        mock_resolve_menu.return_value = {"name": "Menu A", "items": [{"item": "Sandwich"}]}
 
         existing_row = MagicMock(item_code="Biryani", item_name="Biryani", qty=2)
         invoice = MagicMock()
@@ -710,7 +710,7 @@ class TestAddCustomerItemsAppendOnly(unittest.TestCase):
             return MagicMock()
 
         mock_get_doc.side_effect = get_doc_side_effect
-        mock_resolve_menu.return_value = {"items": [{"item": "Biryani"}]}
+        mock_resolve_menu.return_value = {"name": "Menu A", "items": [{"item": "Biryani"}]}
 
         invoice = MagicMock()
         invoice.customer = "Walk-in Customer"
@@ -796,7 +796,7 @@ class TestAddCustomerItemsAppendOnly(unittest.TestCase):
             return MagicMock()
 
         mock_get_doc.side_effect = get_doc_side_effect
-        mock_resolve_menu.return_value = {"items": [{"item": "Biryani"}]}
+        mock_resolve_menu.return_value = {"name": "Menu A", "items": [{"item": "Biryani"}]}
 
         invoice = MagicMock()
         invoice.customer = "Walk-in Customer"
@@ -839,7 +839,7 @@ class TestAddCustomerItemsAppendOnly(unittest.TestCase):
             profile.get.return_value = []  # no Order Types rows: the defaults
             profile.branch = "Branch A"
             mock_get_doc.return_value = profile
-            mock_resolve_menu.return_value = {"items": [{"item": "Biryani"}]}
+            mock_resolve_menu.return_value = {"name": "Menu A", "items": [{"item": "Biryani"}]}
 
             with self.assertRaises(frappe.ValidationError):
                 add_customer_items("session-token", [{"item": "Not On Menu", "qty": 1}])
@@ -908,7 +908,7 @@ class TestAddCustomerItemsAppendOnly(unittest.TestCase):
             profile.get.return_value = []  # no Order Types rows: the defaults
             profile.branch = "Branch A"
             mock_get_doc.return_value = profile
-            mock_resolve_menu.return_value = {"items": [{"item": "Biryani"}]}
+            mock_resolve_menu.return_value = {"name": "Menu A", "items": [{"item": "Biryani"}]}
 
             # No exception from the pre-existing-order guard itself; it will
             # fail further down on unmocked invoice-resolution internals,
@@ -1430,7 +1430,7 @@ class TestQRPickup(unittest.TestCase):
             return MagicMock()
 
         mock_get_doc.side_effect = get_doc_side_effect
-        mock_resolve_menu.return_value = {"items": [{"item": "Biryani"}]}
+        mock_resolve_menu.return_value = {"name": "Menu A", "items": [{"item": "Biryani"}]}
 
         invoice = MagicMock()
         invoice.customer = None

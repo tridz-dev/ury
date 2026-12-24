@@ -44,6 +44,7 @@ from ury.ury.api.ury_kot_generate import kot_execute
 from ury.ury.api.ury_order_reservation_service import reconcile_order_reservations
 from ury.ury.api.ury_stock_policy import get_branch_stock_policy
 from ury.ury.api.table_occupancy import publish_table_occupancy_update
+from ury.ury.utils.branch_settings import get_branch_menu, order_type_menus_on
 
 SESSION_TOKEN_BYTES_HASH_LEN = 64  # frappe.generate_hash(length=..)
 MAX_ITEMS_PER_REQUEST = 50
@@ -363,18 +364,42 @@ def _session_menu(session, branch):
     """Menu for a customer session, resolved server-side from the session's
     order type.
 
-    Guests are resolved with `cashier=False`, which never applies the
-    branch's order-type-wise menu, so every order type, Delivery included,
-    gets the branch's default menu, the same one Take Away gets today. When
-    guests should see a separate Delivery menu, pass `cashier=True` here for
-    that type in one place."""
+    With the branch's "Order Type Wise Menu" on, this is the menu
+    `_resolve_or_create_pos_invoice()` prices the order from: the order type's
+    (else the default menu), or the room's at a table. With it off, every
+    order type gets the branch's default menu (`cashier=False` never looks at
+    the order type)."""
     with _elevated():
+        by_type = order_type_menus_on(branch)
+        room = frappe.db.get_value("URY Table", session.table, "restaurant_room") if by_type and session.table else None
         return resolve_restaurant_menu(
             branch=branch,
-            room=None,
+            room=room,
             order_type=_session_order_type(session),
-            cashier=False,
+            cashier=by_type,
         )
+
+
+def reprice_draft(invoice, order_type):
+    """Price the lines of a draft order from the menu of its new `order_type`.
+
+    Does nothing unless the branch has "Order Type Wise Menu" on and the type
+    has another price list. Refused when that menu lacks an ordered item."""
+    if not order_type_menus_on(invoice.branch):
+        return
+    menu = get_branch_menu(invoice.branch, order_type=order_type, cashier=True)
+    price_list = frappe.db.get_value("Price List", {"restaurant_menu": menu, "enabled": 1})
+    if price_list == invoice.selling_price_list:
+        return
+    offered = set(frappe.get_all("URY Menu Item", filters={"parent": menu, "disabled": 0}, pluck="item"))
+    for row in invoice.items:
+        if row.item_code not in offered:
+            _throw("ITEM_UNAVAILABLE", _("{0} is not available for {1}").format(row.item_name, _(order_type)))
+    lines = [{"item": row.item_code, "item_name": row.item_name, "qty": row.qty} for row in invoice.items]
+    priced = price_items_for_invoice(lines, price_list, invoice.pos_profile, invoice.branch, menu)
+    for row, line in zip(invoice.items, priced):
+        row.update({key: line[key] for key in ("rate", "price_list_rate", "base_price_list_rate", "custom_course") if key in line})
+    invoice.selling_price_list = price_list
 
 
 # ---------------------------------------------------------------------------
@@ -1553,7 +1578,8 @@ def add_customer_items(session, items, idempotency_key=None, table_pin=None):
 
     run_call_site("before_add_items", session, profile, items)
 
-    menu_names = {m.get("item") for m in _session_menu(session, profile.branch)["items"]}
+    shown_menu = _session_menu(session, profile.branch)
+    menu_names = {m.get("item") for m in shown_menu["items"]}
 
     clean_items = []
     for raw in items:
@@ -1599,6 +1625,12 @@ def add_customer_items(session, items, idempotency_key=None, table_pin=None):
         if session.table:
             frappe.throw(_("The order type of a table order cannot be changed"), frappe.ValidationError)
         order_type = resolved["order_type"]
+    by_type = order_type_menus_on(profile.branch)
+    if by_type and order_type != _session_order_type(session) and get_branch_menu(
+        profile.branch, order_type=order_type, cashier=True
+    ) != shown_menu["name"]:
+        # The guest saw the prices of the session's order type.
+        _throw("PRICE_CHANGED", _("{0} has its own menu and prices. Please choose {0} and check your order again.").format(_(order_type)))
     # The profile may have changed since the session opened.
     if order_type not in _enabled_order_types(profile):
         _throw("SM_MODE_DISABLED", _("{0} ordering is not enabled").format(_(order_type)))
@@ -1721,7 +1753,7 @@ def add_customer_items(session, items, idempotency_key=None, table_pin=None):
                 actor=frappe.session.user,
             )
 
-        menu = frappe.db.get_value("URY Menu", {"branch": invoice.branch}, "name")
+        menu = shown_menu["name"] if by_type else frappe.db.get_value("URY Menu", {"branch": invoice.branch}, "name")
         priced_items = price_items_for_invoice(
             clean_items, invoice.selling_price_list, profile.pos_profile, invoice.branch, menu,
         )
