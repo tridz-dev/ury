@@ -25,9 +25,9 @@ background job instead:
 - If routing fails in the flush, the `kot` items carry no `printers` and
   `print_order` prints them through `print_pending` (which resolves the
   printers itself) in the same job.
-- The `pos` queue is the only queue used when the bench declares it. The site
-  must run a `pos` worker (`workers.pos` in common_site_config.json); without
-  that entry the job falls back to the `short` queue.
+- The `pos` queue is used when the bench declares it (`workers.pos` in
+  common_site_config.json); such a bench must run a `pos` worker. Without that
+  entry Frappe refuses the queue, so the job goes to `short`, which every bench runs.
 - A rollback discards the queue, so a rolled-back order never prints.
 - If the enqueue itself fails (Redis down), the flush prints inline so a KOT is
   never silently left unprinted.

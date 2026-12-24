@@ -65,6 +65,8 @@ class StaffPricingFixtures(OrderTypeMenuFixtures):
 			customer=self.a["customer"], no_of_pax=2, waiter=frappe.session.user, pos_profile=self.a["pos_profile"],
 			table=table, room=room, order_type=order_type,
 			invoice=old and old.name, last_invoice=old and old.name, last_modified_time=old and str(old.modified),
+			# As the apps do: without it an identical order within seconds replays the first one.
+			request_id=frappe.generate_hash(length=20),
 		)
 		self.assertNotEqual(out.get("status"), "Failure")
 		return frappe.get_doc("POS Invoice", out["name"])
