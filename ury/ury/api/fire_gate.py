@@ -11,6 +11,8 @@ nothing to the kitchen until the order is paid or staff "mark paid":
 - ``FireGateKOT.on_submit`` skips printing and the kitchen display for a held ticket;
 - ``release`` (invoice submitted, payment, or ``mark_paid``) sets held tickets to
   ``Ready For Prepare`` and prints/displays them;
+- ``release_paid_held`` (every minute) fires paid tickets that are still held because
+  releasing them failed when the bill was submitted;
 - ``auto_cancel_unpaid`` (every minute) cancels orders still held and unpaid
   after ``UNPAID_CANCEL_MINUTES``.
 
@@ -23,12 +25,15 @@ from frappe import _
 from frappe.utils import add_to_date, now_datetime
 
 from ury.ury.doctype.ury_kot.ury_kot import URYKOT
+from ury.ury.utils.isolated import run_isolated, self_ordering_in_use
 
 HELD_STATUS = "Awaiting Payment"
 RELEASED_STATUS = "Ready For Prepare"
 FIRING_TYPES = ("New Order", "Order Modified")
 UNPAID_CANCEL_MINUTES = 15
+RELEASE_RETRY_HOURS = 24
 MARK_PAID_MARKER = "fire_gate:marked_paid"
+RELEASE_FAILED = "Fire gate: paid kitchen ticket not released"
 AUTO_CANCEL_REASON = "Unpaid order auto-cancelled"
 
 
@@ -123,18 +128,67 @@ def held_kots(invoice):
 
 def release(invoice):
 	"""Fire every held ticket of ``invoice``; returns their names."""
-	from ury.ury.printing.kot_print_jobs import queue_kot_print
-
 	names = held_kots(invoice)
 	for name in names:
-		frappe.db.set_value("URY KOT", name, "order_status", RELEASED_STATUS)
-		queue_kot_print(name)
-		frappe.get_doc("URY KOT", name).kotDisplayRealtime()
+		_release_kot(name)
 	return names
 
 
+def _release_kot(name):
+	from ury.ury.printing.kot_print_jobs import queue_kot_print
+
+	frappe.db.set_value("URY KOT", name, "order_status", RELEASED_STATUS)
+	# The live update only saves the kitchen screen a refresh: its failure must not hold the food back.
+	run_isolated("Fire gate: kitchen screen not notified", _notify_display, name)
+	# Last, so that a ticket that failed above and stays held is not printed.
+	queue_kot_print(name)
+
+
+def _notify_display(name):
+	frappe.get_doc("URY KOT", name).kotDisplayRealtime()
+
+
 def on_invoice_submit(doc, method=None):
-	release(doc.name)
+	"""POS Invoice on_submit: fire the held tickets of the paid order.
+
+	Never stops the bill. A ticket that could not be fired stays held, the
+	cashier is told, and ``release_paid_held`` tries again every minute."""
+	if not self_ordering_in_use():
+		return
+	fired = []
+	if not run_isolated(RELEASE_FAILED, _release_each, doc.name, fired) or not all(fired):
+		frappe.msgprint(
+			_("The bill is saved, but the kitchen ticket of this order was not sent yet. It is retried every minute. Check with the kitchen."),
+			indicator="orange", alert=True,
+		)
+
+
+def _release_each(invoice, fired):
+	for name in held_kots(invoice):
+		fired.append(run_isolated(RELEASE_FAILED, _release_kot, name))
+
+
+def release_paid_held():
+	"""Scheduler: fire tickets of the last day still held although their order is
+	paid. A ticket that fails again is logged again, so it stays visible."""
+	if not self_ordering_in_use():
+		return []
+	released = []
+	filters = {
+		"docstatus": 1, "order_status": HELD_STATUS,
+		"creation": (">", add_to_date(now_datetime(), hours=-RELEASE_RETRY_HOURS)),
+	}
+	for name in frappe.get_all("URY KOT", filters=filters, pluck="name"):
+		# A new snapshot per ticket: a bill submitted meanwhile has fired its tickets
+		# in the same commit, so paid and still held are never read apart.
+		frappe.db.commit()
+		kot = frappe.db.get_value("URY KOT", name, ["invoice", "order_status"], as_dict=True)
+		if not kot or not is_held(kot) or frappe.db.get_value("POS Invoice", kot.invoice, "docstatus") not in (0, 1):
+			continue
+		if is_paid(kot.invoice) and run_isolated(RELEASE_FAILED, _release_kot, name):
+			released.append(name)
+	frappe.db.commit()
+	return released
 
 
 @frappe.whitelist()

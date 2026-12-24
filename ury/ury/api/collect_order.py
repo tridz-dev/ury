@@ -3,8 +3,10 @@
 Staff hand an order over against its 4-digit collection code (from the app or
 the receipt), never against the board number alone. A matching code moves the
 order called -> collected; a wrong code is refused and logged as a Comment on
-the invoice. At shift end, orders still waiting (called, or ready but never
-called) become no_show (owner decision SM-6: no refund if paid).
+the invoice. Codes are opt-in per POS Profile ("Require Collection Code"); an
+order without one is not handed over here. At shift end, orders still waiting
+(called, or ready but never called) become no_show (owner decision SM-6: no
+refund if paid).
 
 The fulfilment state is written to the POS Invoice ``fulfilment_state`` field
 when the site has it, else into the ``custom_mode_fields`` JSON, which is where
@@ -17,11 +19,13 @@ import frappe
 from frappe import _
 
 from ury.ury.api import order_state
+from ury.ury.utils.isolated import run_isolated, self_ordering_in_use
 
 MODE_FIELDS = "custom_mode_fields"
 STATE_FIELD = "fulfilment_state"
 COLLECTED, NO_SHOW, CALLED = "collected", "no_show", "called"
 WAITING = {"ready", CALLED}
+NO_SHOW_FAILED = "POS closing: waiting order not marked as no-show"
 
 
 def _mode_fields(raw):
@@ -100,14 +104,27 @@ def _open_collect_invoices(pos_profile, posting_date=None):
 def mark_no_shows(pos_profile, posting_date=None):
 	"""Shift end: every waiting COUNTER/PICKUP order becomes no_show."""
 	frappe.has_permission("POS Invoice", "write", throw=True)
-	marked = []
-	for invoice in _open_collect_invoices(pos_profile, posting_date):
-		if _current_state(invoice) in WAITING:
-			_set_fulfilment(invoice, NO_SHOW, _invoice_fields(invoice))
-			marked.append(invoice)
-	return {"no_show": marked}
+	return {"no_show": [
+		invoice for invoice in _open_collect_invoices(pos_profile, posting_date) if _mark_no_show(invoice)
+	]}
+
+
+def _mark_no_show(invoice):
+	if _current_state(invoice) not in WAITING:
+		return False
+	_set_fulfilment(invoice, NO_SHOW, _invoice_fields(invoice))
+	return True
 
 
 def mark_no_shows_on_closing(doc, event=None):
-	"""POS Closing Entry on_submit hook (register in hooks.py by its owner lane)."""
-	mark_no_shows(doc.pos_profile, doc.get("posting_date"))
+	"""POS Closing Entry on_submit hook.
+
+	Part of closing the shift, so it asks for no permission beyond that, and it
+	never stops the closing: an order that fails is logged and left as it was."""
+	if self_ordering_in_use():
+		run_isolated(NO_SHOW_FAILED, _mark_closing_no_shows, doc)
+
+
+def _mark_closing_no_shows(doc):
+	for invoice in _open_collect_invoices(doc.pos_profile, doc.get("posting_date")):
+		run_isolated(NO_SHOW_FAILED, _mark_no_show, invoice)

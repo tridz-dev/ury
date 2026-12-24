@@ -1544,7 +1544,7 @@ class TestTableQRHardening(unittest.TestCase):
 
     def test_invoice_settle_closes_sessions(self):
         from ury.ury.api.self_ordering import close_sessions_for_invoice
-        with patch(f"{MOD}._close_sessions") as close:
+        with patch(f"{MOD}._close_sessions") as close, patch(f"{MOD}.self_ordering_in_use", return_value=True):
             close_sessions_for_invoice(frappe._dict(name="INV-1", restaurant_table="Table 7"))
         close.assert_any_call({"invoice": "INV-1"})
         close.assert_any_call({"table": "Table 7", "invoice": ["is", "not set"]})
