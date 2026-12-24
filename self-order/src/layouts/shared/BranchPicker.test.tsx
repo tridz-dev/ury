@@ -11,23 +11,23 @@ describe('BranchPicker', () => {
 
   it('lists branches and continues with the chosen branch and mode', async () => {
     getWebBranches.mockResolvedValue([
-      { branch: 'Square Central', order_types: ['Take Away'] },
-      { branch: 'Square Marina', order_types: ['Take Away', 'Delivery'] },
+      { branch: 'North Branch', order_types: ['Take Away'] },
+      { branch: 'South Branch', order_types: ['Take Away', 'Delivery'] },
     ])
     const onChoose = vi.fn()
     render(<BranchPicker onChoose={onChoose} />)
-    await userEvent.click(await screen.findByRole('button', { name: 'Square Marina' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'South Branch' }))
     await userEvent.click(screen.getByRole('button', { name: /Delivery/ }))
-    expect(onChoose).toHaveBeenCalledWith('Square Marina', 'delivery')
+    expect(onChoose).toHaveBeenCalledWith('South Branch', 'delivery')
   })
 
   it('offers only the order types a branch accepts, preselecting a single branch', async () => {
-    getWebBranches.mockResolvedValue([{ branch: 'Square Central', order_types: ['Take Away'] }])
+    getWebBranches.mockResolvedValue([{ branch: 'North Branch', order_types: ['Take Away'] }])
     const onChoose = vi.fn()
     render(<BranchPicker onChoose={onChoose} />)
     await userEvent.click(await screen.findByRole('button', { name: /Pickup/ }))
     expect(screen.queryByRole('button', { name: /Delivery/ })).toBeNull()
-    expect(onChoose).toHaveBeenCalledWith('Square Central', 'takeaway')
+    expect(onChoose).toHaveBeenCalledWith('North Branch', 'takeaway')
   })
 
   it('says ordering is unavailable when no branch is open for it', async () => {

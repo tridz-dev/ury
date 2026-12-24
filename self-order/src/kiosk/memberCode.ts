@@ -11,25 +11,32 @@ export interface IdentifiedMember {
   phone_masked?: string
 }
 
-/** Port the kiosk talks to; the host wires it to `member.identify` / OTP endpoints. */
+/** Text before the token in each kind of member QR, as the lookup app defines it. */
+export interface MemberQrPrefixes {
+  card?: string | null
+  phone?: string | null
+}
+
+/** Port the kiosk talks to; the host wires it to the methods of the member lookup app. */
 export interface KioskMemberApi {
-  requestOtp(phone: string): Promise<void>
+  /** Absent: no lookup by phone. */
+  requestOtp?(phone: string): Promise<void>
+  /** Absent: no lookup by QR. */
+  qr?: MemberQrPrefixes
   identify(request: IdentifyRequest): Promise<IdentifiedMember>
 }
 
-const CARD_PREFIX = 'usq1:loyalty:card:'
-const PHONE_PREFIX = 'usq1:order:phone:'
 const TOKEN_RE = /^[A-Za-z0-9._~-]{8,512}$/
 
 /** Parses a scanned QR payload into an identify request, or null when it is not a member code. */
-export function parseMemberQr(raw: string): IdentifyRequest | null {
+export function parseMemberQr(raw: string, { card, phone }: MemberQrPrefixes): IdentifyRequest | null {
   const value = raw.trim()
-  if (value.startsWith(CARD_PREFIX)) {
-    const token = value.slice(CARD_PREFIX.length)
-    return token.startsWith('ct_') && TOKEN_RE.test(token) ? { card_token: token } : null
+  if (card && value.startsWith(card)) {
+    const token = value.slice(card.length)
+    return TOKEN_RE.test(token) ? { card_token: token } : null
   }
-  if (value.startsWith(PHONE_PREFIX)) {
-    const token = value.slice(PHONE_PREFIX.length)
+  if (phone && value.startsWith(phone)) {
+    const token = value.slice(phone.length)
     return TOKEN_RE.test(token) ? { phone_token: token } : null
   }
   return null

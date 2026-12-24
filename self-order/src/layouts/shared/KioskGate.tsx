@@ -8,7 +8,7 @@ import { getServiceModes, modeRows, setSessionServiceMode } from '../../lib/serv
 interface KioskGateProps {
   context: OrderingContext
   children: ReactNode
-  api?: KioskMemberApi
+  api?: KioskMemberApi | null
   loadModes?: typeof getServiceModes
   bindMode?: typeof setSessionServiceMode
   onStart?: (start: KioskStart) => void
@@ -16,7 +16,7 @@ interface KioskGateProps {
 
 /**
  * Kiosk entry (W01): welcome -> Eat here / Take away (from the session's
- * service modes) -> tent -> member, then binds the chosen mode to the device
+ * service modes) -> tent -> member (only when an app provides a lookup), then binds the chosen mode to the device
  * session and shows the menu layout.
  */
 function KioskGate({
@@ -30,7 +30,7 @@ function KioskGate({
   const [modes, setModes] = useState<KioskModeRow[] | null | undefined>(undefined)
   const [started, setStarted] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [memberApi] = useState(() => api ?? kioskMemberApi())
+  const [memberApi] = useState(() => api ?? kioskMemberApi(context.portal?.member))
 
   useEffect(() => {
     let live = true

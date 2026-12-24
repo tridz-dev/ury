@@ -38,6 +38,29 @@ describe('KioskGate', () => {
     expect(await screen.findByText('MENU')).toBeInTheDocument()
   })
 
+  it('has no member step unless the context names a lookup', async () => {
+    const flow = (ctx: OrderingContext) => {
+      const bindMode = vi.fn().mockResolvedValue({})
+      const view = render(
+        <KioskGate context={ctx} loadModes={vi.fn().mockResolvedValue(pickupOnly)} bindMode={bindMode}>
+          <div>MENU</div>
+        </KioskGate>,
+      )
+      return { bindMode, ...view }
+    }
+    const plain = flow(context)
+    fireEvent.click(await screen.findByRole('button', { name: 'Tap to start your order' }))
+    expect(await screen.findByText('MENU')).toBeInTheDocument()
+    expect(plain.bindMode).toHaveBeenCalledTimes(1)
+    plain.unmount()
+
+    const member = { identify: 'member_app.identify', otp_request: 'member_app.send_code' }
+    const provided = flow({ ...context, portal: { member } } as OrderingContext)
+    fireEvent.click(await screen.findByRole('button', { name: 'Tap to start your order' }))
+    expect(await screen.findByRole('button', { name: 'Use my phone number' })).toBeInTheDocument()
+    expect(provided.bindMode).not.toHaveBeenCalled()
+  })
+
   it('stays on the kiosk flow and shows the error when binding fails', async () => {
     const bindMode = vi.fn().mockRejectedValue(new Error('Mode not available'))
     render(

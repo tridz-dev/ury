@@ -2,17 +2,20 @@ import { describe, expect, it } from 'vitest'
 import { normalisePhone, parseMemberQr, parseTent } from './memberCode'
 import { dirFor, messages, translate } from '../i18n'
 
+const PREFIXES = { card: 'acme:card:', phone: 'acme:phone:' }
+
 describe('parseMemberQr', () => {
   it('reads a loyalty card QR', () => {
-    expect(parseMemberQr('usq1:loyalty:card:ct_abc12345')).toEqual({ card_token: 'ct_abc12345' })
+    expect(parseMemberQr('acme:card:ct_abc12345', PREFIXES)).toEqual({ card_token: 'ct_abc12345' })
   })
   it('reads a My phone QR', () => {
-    expect(parseMemberQr(' usq1:order:phone:eyJhbGciOi.x-y_z \n')).toEqual({ phone_token: 'eyJhbGciOi.x-y_z' })
+    expect(parseMemberQr(' acme:phone:eyJhbGciOi.x-y_z \n', PREFIXES)).toEqual({ phone_token: 'eyJhbGciOi.x-y_z' })
   })
   it('rejects other payloads', () => {
-    expect(parseMemberQr('https://evil.example')).toBeNull()
-    expect(parseMemberQr('usq1:loyalty:card:nope1234')).toBeNull()
-    expect(parseMemberQr('usq1:order:phone:a b')).toBeNull()
+    expect(parseMemberQr('https://evil.example', PREFIXES)).toBeNull()
+    expect(parseMemberQr('acme:card:short', PREFIXES)).toBeNull()
+    expect(parseMemberQr('acme:phone:a b', PREFIXES)).toBeNull()
+    expect(parseMemberQr('acme:card:ct_abc12345', { card: '', phone: null })).toBeNull()
   })
 })
 
