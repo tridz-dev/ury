@@ -582,6 +582,7 @@ def _resolve_hook_failed():
 
 EXTRAS_HOOK = "self_ordering_context_extras"
 MEMBER_HOOK = "self_ordering_member_lookup"
+CLOSE_SESSIONS_ATTEMPTS = 3
 
 
 def _context_extras(session, profile):
@@ -867,21 +868,45 @@ def close_sessions_for_invoice(doc, method=None):
 
     Done in a background job once the bill is saved. Guests write to their
     session at any moment, and a clash on that row inside the cashier's
-    transaction would undo the bill. A session the job misses lapses on its
-    own."""
-    if self_ordering_in_use():
-        frappe.enqueue(
-            "ury.ury.api.self_ordering.close_invoice_sessions",
-            queue="short",
-            enqueue_after_commit=True,
-            invoice=doc.name,
-            table=doc.get("restaurant_table"),
-            opened_before=now_datetime(),
-            keep_session=frappe.flags.ordering_session_kept,
-        )
+    transaction would undo the bill. The queue is only touched after the
+    commit, so one that is down or full cannot stop the bill either: the
+    failure is logged, and a settled order refuses further items anyway."""
+    if not self_ordering_in_use():
+        return
+    job = {
+        "invoice": doc.name,
+        "table": doc.get("restaurant_table"),
+        "opened_before": now_datetime(),
+        "keep_session": frappe.flags.ordering_session_kept,
+    }
+
+    def queue_job():
+        messages = len(frappe.local.message_log)
+        try:
+            frappe.enqueue("ury.ury.api.self_ordering.close_invoice_sessions", queue="short", **job)
+        except Exception:
+            del frappe.local.message_log[messages:]  # the bill is saved; nothing for the cashier to do
+            frappe.log_error(title="Self ordering: sessions of a bill not closed")
+            frappe.db.commit()
+
+    frappe.db.after_commit.add(queue_job)
 
 
 def close_invoice_sessions(invoice, table=None, opened_before=None, keep_session=None):
+    """Job: end the sessions of a settled or cancelled bill. Tried again when a
+    guest wrote to one of them at the same moment."""
+    for attempt in range(CLOSE_SESSIONS_ATTEMPTS):
+        try:
+            _close_invoice_sessions(invoice, table, opened_before, keep_session)
+            frappe.db.commit()
+            return
+        except frappe.QueryDeadlockError:
+            frappe.db.rollback()
+            if attempt == CLOSE_SESSIONS_ATTEMPTS - 1:
+                raise
+
+
+def _close_invoice_sessions(invoice, table, opened_before, keep_session):
     """`keep_session` is the session of a guest who cancelled their own order:
     it stays open so they can order again."""
     others = {"name": ["!=", keep_session]} if keep_session else {}
@@ -1657,6 +1682,9 @@ def _add_customer_items(session, items, idempotency_key=None, table_pin=None):
                     frappe.get_doc("POS Invoice", session.invoice), with_charges=True,
                 )
 
+    if session.invoice and cint(frappe.db.get_value("POS Invoice", session.invoice, "docstatus")):
+        # Settled a moment ago; the job that closes the session has not run yet.
+        _throw("SESSION_CLOSED", _("This order is closed. Please rescan the QR code."), frappe.PermissionError)
     if not profile.enabled:
         _throw("ORDERING_UNAVAILABLE", _("Ordering is currently unavailable"))
     if session.invoice and not profile.allow_add_to_running_table:

@@ -25,8 +25,8 @@ from ury.ury.doctype.ury_service_mode.ury_service_mode import (
 
 MODE_DOCTYPE = "URY Service Mode"
 
-# Session source -> (location, proof). The branch QR is the entrance code
-#: it proves the guest is in the store, so COUNTER is allowed and
+# Session source -> (location, proof). The branch QR is the entrance code:
+# it proves the guest is in the store, so COUNTER is allowed and
 # PICKUP gets location IN_STORE. Its stored source is still "QR Pickup"
 # until the session doctype option is renamed; guests and staff see the
 # label "QR Branch" (SOURCE_LABELS).

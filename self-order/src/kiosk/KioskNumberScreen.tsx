@@ -5,7 +5,7 @@ import { kioskText, type KioskServiceMode } from './serviceModes'
 export interface KioskNumberScreenProps {
   /** Branch-daily, channel-prefixed number, e.g. `K12`. */
   orderNo: string
-  /** 4-digit collection code when the profile turns it on (SM-9). */
+  /** 4-digit collection code when the profile turns it on. */
   collectionCode?: string | null
   serviceMode: KioskServiceMode
   tableTent?: string | null

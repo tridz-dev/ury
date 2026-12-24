@@ -10,6 +10,8 @@ from ury.ury.api.self_ordering_modes import ensure_pos_invoice_fields
 from ury.ury.api.test_self_ordering_session_endpoints import SelfOrderPlacingFixtures, resolve_hooks
 from ury.ury.utils import isolated
 
+CANCEL_ORDER = "ury.ury.doctype.ury_order.ury_order.cancel_order"
+CANCEL_KOT = "ury.ury.doctype.ury_order.ury_order.cancel_kot"
 CLOSE_SESSIONS = "ury.ury.api.self_ordering.close_invoice_sessions"
 KOT_PRINT = "ury.ury.printing.kot_print_jobs.queue_kot_print"
 
@@ -57,10 +59,11 @@ class TestBillHooks(HookFixtures):
 		kot = self.held_ticket(doc.name)
 		with patch(KOT_PRINT) as printed, patch.object(self_ordering.frappe, "enqueue") as enqueue:
 			doc.submit()
+			self.assertNotIn((CLOSE_SESSIONS,), [c.args for c in enqueue.call_args_list])
+			frappe.db.commit()
 		self.assertEqual(self.ticket_status(kot), fire_gate.RELEASED_STATUS)
 		printed.assert_called_once_with(kot)
 		job = next(c for c in enqueue.call_args_list if c.args == (CLOSE_SESSIONS,)).kwargs
-		self.assertTrue(job.pop("enqueue_after_commit"))
 		job.pop("queue")
 		self.assertEqual(self.session_doc(raw).status, "Active")
 		self_ordering.close_invoice_sessions(**job)
@@ -83,6 +86,49 @@ class TestBillHooks(HookFixtures):
 		frappe.db.commit()
 		self.assertEqual(frappe.db.get_value("POS Invoice", doc.name, "docstatus"), 1)
 
+	def test_bill_is_saved_when_the_job_queue_is_down(self):
+		_raw, doc = self.bill()
+		title = "Self ordering: sessions of a bill not closed"
+		before = self.logged(title)
+		enqueue = frappe.enqueue
+
+		def down(method, *args, **kwargs):
+			if method == CLOSE_SESSIONS:
+				frappe.throw("Too many queued background jobs")
+			return enqueue(method, *args, **kwargs)
+
+		with patch(KOT_PRINT), patch.object(self_ordering.frappe, "enqueue", down):
+			doc.submit()
+			frappe.db.commit()
+		self.assertEqual(frappe.db.get_value("POS Invoice", doc.name, "docstatus"), 1)
+		self.assertEqual(self.logged(title), before + 1)
+		self.assertNotIn("Too many queued", str(frappe.local.message_log))
+
+	def test_closing_is_tried_again_after_a_clash(self):
+		raw, doc = self.bill()
+		close, calls = self_ordering._close_sessions, []
+
+		def clash_once(filters):
+			calls.append(filters)
+			if len(calls) == 1:
+				raise frappe.QueryDeadlockError("1020")
+			return close(filters)
+
+		with patch.object(self_ordering, "_close_sessions", clash_once):
+			self_ordering.close_invoice_sessions(doc.name)
+		self.assertEqual(self.session_doc(raw).status, "Closed")
+
+	def test_settled_bill_takes_no_more_items_before_its_session_closes(self):
+		raw, doc = self.bill()
+		with patch(KOT_PRINT):
+			doc.submit()
+		frappe.db.commit()
+		self.assertEqual(self.session_doc(raw).status, "Active")
+		bills = frappe.db.count("POS Invoice")
+		with self.assertRaisesRegex(frappe.PermissionError, "closed"):
+			self.place(raw)
+		self.assertEqual(frappe.db.count("POS Invoice"), bills)
+
 	def test_a_guest_who_cancels_keeps_the_session(self):
 		raw, doc = self.bill()
 		session = self.session_doc(raw).name
@@ -92,17 +138,29 @@ class TestBillHooks(HookFixtures):
 	def test_auto_cancel_leaves_a_bill_settled_meanwhile(self):
 		_raw, doc = self.bill()
 		self.held_ticket(doc.name)
-		with patch.object(fire_gate, "stale_unpaid_invoices", return_value=[doc.name]), patch(KOT_PRINT):
+		with patch.object(fire_gate, "stale_unpaid_invoices", return_value=[doc.name]), patch(KOT_PRINT), \
+			patch(CANCEL_ORDER) as cancel:
 			doc.submit()
 			self.assertEqual(fire_gate.auto_cancel_unpaid(), [])
+		cancel.assert_not_called()
 		self.assertEqual(frappe.db.get_value("POS Invoice", doc.name, "docstatus"), 1)
+
+	def test_auto_cancel_cancels_an_order_still_held(self):
+		_raw, doc = self.bill()
+		self.held_ticket(doc.name)
+		# The fixture branch has no kitchen routing, so the cancel ticket is left out.
+		with patch.object(fire_gate, "stale_unpaid_invoices", return_value=[doc.name]), patch(CANCEL_KOT):
+			self.assertEqual(fire_gate.auto_cancel_unpaid(), [doc.name])
+		self.assertEqual(frappe.db.get_value("POS Invoice", doc.name, "docstatus"), 2)
 
 	def test_auto_cancel_leaves_an_order_staff_sent_to_the_kitchen(self):
 		_raw, doc = self.bill()
 		self.held_ticket(doc.name)
-		with patch.object(fire_gate, "stale_unpaid_invoices", return_value=[doc.name]), patch(KOT_PRINT):
+		with patch.object(fire_gate, "stale_unpaid_invoices", return_value=[doc.name]), patch(KOT_PRINT), \
+			patch(CANCEL_ORDER) as cancel:
 			fire_gate.mark_paid(doc.name)
 			self.assertEqual(fire_gate.auto_cancel_unpaid(), [])
+		cancel.assert_not_called()
 		self.assertEqual(frappe.db.get_value("POS Invoice", doc.name, "docstatus"), 0)
 
 	def test_failures_do_not_stop_the_bill_and_the_ticket_is_retried(self):
