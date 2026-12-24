@@ -382,11 +382,11 @@ def get_custom_fields():
 
 		"POS Profile": [
 			{
-				# T-SM10 (ury.ury.api.ury_kot_order_number): COUNTER/PICKUP/DELIVERY orders of this
-				# profile carry a collection code the guest shows at hand-over.
+				# Opt-in, see ury.ury.api.ury_kot_order_number.
 				"fieldname": "custom_require_collection_code",
 				"fieldtype": "Check",
 				"label": "Require Collection Code",
+				"description": "Give every new order of this profile a 4-digit code. Staff enter it to hand over a counter or pickup order.",
 				"insert_after": "restaurant",
 				"default": "0",
 			},
@@ -559,6 +559,14 @@ def get_custom_fields():
 				"fieldtype": "Data",
 				"label": "Aggregator Series Prefix",
 				"insert_after": "custom_invoice_series_prefix",
+			},
+			{
+				"fieldname": "custom_daily_order_numbers",
+				"fieldtype": "Check",
+				"label": "Order Numbers per Branch and Day",
+				"default": "0",
+				"description": "Count orders in one sequence for the whole branch, starting at 1 each day, with a letter for the channel: P12 (POS), K12 (kiosk), A12 (QR and web), G12 (aggregators). When off, orders are counted per POS Opening Entry (12, AGR - 1). Change it before the first order of the day.",
+				"insert_after": "custom_aggregator_series_prefix",
 			},
 			{
 				"fieldname": "custom_active_menu",
