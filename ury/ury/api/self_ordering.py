@@ -649,13 +649,33 @@ def _kiosk_extras(source):
     return {"member": member} if member.get("identify") else None
 
 
+def _load_tax_template(invoice, charges):
+    """Put the rows of the tax template on `invoice` before any charge.
+
+    ERPNext loads the template only while the taxes table is empty, so a charge
+    added first would keep the tax off the bill. The branch's template is used,
+    else the POS Profile's. A draft that holds nothing but these charges gets
+    its missing template rows as well."""
+    if not invoice.taxes_and_charges:
+        invoice.taxes_and_charges = frappe.db.get_value("POS Profile", invoice.pos_profile, "taxes_and_charges")
+    heads = {charge["account_head"] for charge in charges}
+    if all(row.charge_type == "Actual" and row.account_head in heads for row in invoice.get("taxes")):
+        invoice.set("taxes", [])
+        invoice.append_taxes_from_master()
+
+
 def _apply_charges(invoice, charges):
     """Add each charge to the invoice's taxes as an Actual row, replacing the
-    row of the same account head from an earlier order."""
+    Actual row of the same account head from an earlier order."""
     for charge in charges:
         if not frappe.db.exists("Account", charge["account_head"]):
             raise ValueError(f"unknown account {charge['account_head']}")
-        for row in [r for r in invoice.get("taxes") if r.account_head == charge["account_head"]]:
+    _load_tax_template(invoice, charges)
+    for charge in charges:
+        for row in [
+            r for r in invoice.get("taxes")
+            if r.charge_type == "Actual" and r.account_head == charge["account_head"]
+        ]:
             invoice.remove(row)
         invoice.append("taxes", {
             "charge_type": "Actual",
@@ -1975,7 +1995,9 @@ def _add_customer_items(session, items, idempotency_key=None, table_pin=None):
             _resolve_hook_failed()
         if resolved["min_total"] is not None:
             invoice.calculate_taxes_and_totals()
-            if flt(invoice.net_total) < resolved["min_total"]:
+            # `total` is what the menu prices add up to; `net_total` leaves out
+            # tax that those prices include.
+            if flt(invoice.total) < resolved["min_total"]:
                 frappe.throw(
                     _("The minimum order total is {0}").format(resolved["min_total"]),
                     frappe.ValidationError,

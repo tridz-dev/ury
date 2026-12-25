@@ -1872,6 +1872,73 @@ class TestResolveHook(HookFixtures):
 		heads = sorted(t.account_head for t in self.invoice(out).taxes if t.charge_type == "Actual")
 		self.assertEqual(heads, sorted([self.fee_account, self.other_account]))
 
+	# -- tax template ----------------------------------------------------------
+
+	def tax_template(self, included=0):
+		title = f"SelfOrd VAT 5 {'included' if included else 'on top'}"
+		name = frappe.db.get_value("Sales Taxes and Charges Template", {"title": title, "company": self.company})
+		return name or frappe.get_doc({
+			"doctype": "Sales Taxes and Charges Template", "title": title, "company": self.company,
+			"taxes": [{
+				"charge_type": "On Net Total", "account_head": self.other_account, "rate": 5,
+				"description": "VAT", "included_in_print_rate": included,
+			}],
+		}).insert(ignore_permissions=True).name
+
+	def use_tax_template(self, branch=None, pos_profile=None):
+		def apply(on_branch, on_profile):
+			frappe.db.set_value("Branch", self.a["branch"], "custom_default_tax_template", on_branch)
+			frappe.db.set_value("POS Profile", self.a["pos_profile"], "taxes_and_charges", on_profile)
+			frappe.clear_document_cache("POS Profile", self.a["pos_profile"])
+			frappe.db.commit()
+
+		self.addCleanup(apply, None, None)
+		apply(branch, pos_profile)
+
+	def assert_taxed(self, out, vat, total):
+		invoice = self.invoice(out)
+		rows = [t for t in invoice.taxes if t.account_head == self.other_account]
+		self.assertEqual([(t.charge_type, t.tax_amount) for t in rows], [("On Net Total", vat)])
+		self.assertEqual((invoice.grand_total, out["grand_total"]), (total, total))
+
+	def test_tax_stays_on_a_bill_with_charges(self):
+		if not self.other_account:
+			self.skipTest("needs a second income account")
+		vat = self.tax_template()
+		for where in ({"branch": vat}, {"pos_profile": vat}, {"branch": vat, "pos_profile": vat}):
+			for charges, extra in (([], 0), ([self.fee(10)], 10)):
+				with self.subTest(where=sorted(where), charges=extra):
+					self.use_tax_template(**where)
+					raw = self.web_session("Delivery")
+					with self.hook(lambda *a: {"charges": charges}):
+						self.assert_taxed(self.order(raw)[0], 6, 126 + extra)
+						self.assert_taxed(self.order(raw)[0], 12, 252 + extra)
+
+	def test_the_branch_template_wins_over_the_pos_profile(self):
+		if not self.other_account:
+			self.skipTest("needs a second income account")
+		self.use_tax_template(branch=self.tax_template(included=1), pos_profile=self.tax_template())
+		with self.hook(lambda *a: {"charges": [self.fee(10)]}):
+			out, _kot = self.order(self.web_session("Delivery"))
+		self.assert_taxed(out, 5.71, 130)
+
+	def test_a_draft_saved_without_its_tax_gets_it_on_the_next_order(self):
+		if not self.other_account:
+			self.skipTest("needs a second income account")
+		raw = self.web_session("Delivery")
+		with self.hook(lambda *a: {"charges": [self.fee(10)]}):
+			self.order(raw)
+			self.use_tax_template(branch=self.tax_template())
+			self.assert_taxed(self.order(raw)[0], 12, 262)
+
+	def test_included_tax_does_not_count_against_the_minimum(self):
+		if not self.other_account:
+			self.skipTest("needs a second income account")
+		self.use_tax_template(branch=self.tax_template(included=1))
+		with self.hook(lambda *a: {"charges": [self.fee(10)], "min_total": 120}):
+			out, _kot = self.order(self.web_session("Delivery"))
+		self.assertEqual(out["grand_total"], 130)
+
 	# -- minimum total ---------------------------------------------------------
 
 	def test_order_below_the_minimum_is_refused_before_saving(self):
