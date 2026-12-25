@@ -1,3 +1,4 @@
+import type { PortalOtp } from './api'
 import type { VerifiedPhone } from './otpSession'
 
 /**
@@ -9,6 +10,23 @@ import type { VerifiedPhone } from './otpSession'
  */
 export const WA_SESSION_METHOD = '/api/method/urysquare.wa_links.session'
 export const WA_HINT_COOKIE = 'urysquare_wa_hint'
+
+/**
+ * Read-only account endpoints for an order link opened before a branch is chosen (no portal session, so no server-named endpoints
+ * yet). Only the order list: no reorder or cancel until the member picks a branch and the portal names its own endpoints.
+ */
+export const WA_READONLY_OTP: PortalOtp = {
+  enabled: true,
+  request: 'urysquare.otp.request_otp',
+  verify: 'urysquare.otp.verify_otp',
+  account: { orders: 'urysquare.account.list_my_orders' },
+}
+
+/** The order ref of an order or receipt link this page was opened with, while a link session hint exists; else null. */
+export function linkOrderRef(dest: WaDestination | null, cookie?: string): string | null {
+  if (!dest || (dest.kind !== 'order' && dest.kind !== 'receipt')) return null
+  return hasWaHint(cookie) ? dest.ref : null
+}
 
 export type WaDestination =
   | { kind: 'order' | 'receipt' | 'voucher'; ref: string }
@@ -53,7 +71,8 @@ export function loadWaSession(fetcher: typeof fetch = fetch): Promise<VerifiedPh
         const m = ((await res.json()) as { message?: Record<string, unknown> } | null)?.message
         if (!m || m.signed_in !== true || typeof m.phone !== 'string' || typeof m.token !== 'string') return null
         const member = m.member && typeof m.member === 'object' ? (m.member as VerifiedPhone['member']) : null
-        return { phone: m.phone, token: m.token, member, via: 'wa' as const }
+        const name = typeof m.name === 'string' && m.name.trim() ? m.name.trim().slice(0, 60) : null
+        return { phone: m.phone, token: m.token, member, name, via: 'wa' as const }
       })
       .catch(() => null)
   }

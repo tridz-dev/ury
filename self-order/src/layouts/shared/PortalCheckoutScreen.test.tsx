@@ -198,6 +198,16 @@ describe('PortalCheckoutScreen phone verification', () => {
     expect(onSubmit).toHaveBeenCalledWith({ name: 'Sam', phone: '+966551234567', loyalty_opt_in: true, otp_token: 'TOK' })
   })
 
+  it('prefills name and phone from a WhatsApp link session without a member summary', async () => {
+    const v = controller({
+      status: 'verified',
+      verified: { phone: '+966551234567', member: null, name: 'Safwan', via: 'wa' },
+      tokenFor: vi.fn().mockReturnValue('TOK'),
+    })
+    setup({ orderType: 'Take Away', verification: v })
+    expect(screen.getByLabelText('Name')).toHaveValue('Safwan')
+  })
+
   it('blocks submit when the server requires verification and there is none', async () => {
     const v = controller({ required: true })
     const { onSubmit, user } = setup({ orderType: 'Take Away', verification: v })

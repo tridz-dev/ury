@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { UryLogo } from "./shared/UryLogo";
 import { useOtpVerification } from "../hooks/useOtpVerification";
 import { useIdleReset } from "../hooks/useIdleReset";
@@ -23,7 +23,8 @@ import { CheckoutStepper } from "./shared/checkout/CheckoutSections";
 import AccountGate from "./shared/AccountGate";
 import MyOrdersScreen from "./shared/MyOrdersScreen";
 import MemberCardScreen from "./shared/MemberCardScreen";
-import { peekWaDestination, takeWaDestination } from "../lib/waLink";
+import { linkOrderRef, peekWaDestination, takeWaDestination } from "../lib/waLink";
+import LinkOrderScreen from "./shared/LinkOrderScreen";
 import SavedAddressesScreen from "./shared/SavedAddressesScreen";
 import { buildReorder } from "../lib/reorder";
 import { formatMoney } from "../lib/cartLine";
@@ -119,6 +120,14 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
   useEffect(() => {
     peekWaDestination();
   }, []);
+  // An order link opened before a branch or mode is chosen shows that order straight away (read-only): no picker first.
+  const [linkPreview, setLinkPreview] = useState<string | null>(() =>
+    linkOrderRef(peekWaDestination()),
+  );
+  const endLinkPreview = useCallback((taken: boolean) => {
+    if (taken) takeWaDestination();
+    setLinkPreview(null);
+  }, []);
   const accountOtp =
     isPortal && context?.portal?.otp?.enabled && context.portal.otp.account
       ? context.portal.otp
@@ -131,6 +140,7 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
   useEffect(() => {
     if (!accountOtp || !peekWaDestination()) return;
     const dest = takeWaDestination();
+    setLinkPreview(null);
     if (!dest) return;
     if (dest.kind === "order" || dest.kind === "receipt") {
       if (!accountOtp.account?.orders) return;
@@ -230,6 +240,10 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
         Loading menu…
       </div>
     );
+  }
+
+  if (linkPreview && (needsBranch || needsMode)) {
+    return <LinkOrderScreen orderRef={linkPreview} onDone={endLinkPreview} />;
   }
 
   if (needsBranch) {

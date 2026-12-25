@@ -141,7 +141,7 @@ function PortalCheckoutScreen({
   // A one-tap WhatsApp link session (possibly arriving after this screen opened) fills only the fields still empty.
   const linkSession = verification?.enabled && verification.verified?.via === 'wa' ? verification.verified : null
   const linkPhone = linkSession?.phone ?? null
-  const linkName = linkSession?.member?.display_name ?? null
+  const linkName = linkSession?.member?.display_name || linkSession?.name || null
   useEffect(() => {
     if (linkPhone) setPhone((p) => p || linkPhone)
     if (linkName) setName((n) => n || linkName)

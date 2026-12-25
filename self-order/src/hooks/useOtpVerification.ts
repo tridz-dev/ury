@@ -16,7 +16,7 @@ export interface VerificationController {
   error: string | null
   /** Seconds until a new code may be requested; 0 when allowed now. */
   secondsLeft: number
-  verified: { phone: string; member?: MemberSummary | null; via?: 'wa' } | null
+  verified: { phone: string; member?: MemberSummary | null; via?: 'wa'; name?: string | null } | null
   /** A one-tap WhatsApp link session is being read: show neither the signed-out nor the signed-in UI yet. */
   restoring?: boolean
   /** Token for this phone when it is verified now, else null. */

@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const session = vi.fn()
@@ -13,6 +13,8 @@ vi.mock('../lib/account', () => ({
   reorderPayload: vi.fn(),
   listAddresses: vi.fn().mockResolvedValue({ addresses: [] }),
 }))
+vi.mock('./shared/BranchPicker', () => ({ default: () => <div data-testid="branch-picker" /> }))
+vi.mock('./shared/RegistryModeSelector', () => ({ default: () => <div data-testid="mode-picker" /> }))
 vi.mock('@ury/core', () => ({ call: { post: vi.fn() }, parseFrappeError: (_e: unknown, f = '') => f }))
 
 import MobileQRLayout from './MobileQRLayout'
@@ -97,5 +99,55 @@ describe('MobileQRLayout one-tap WhatsApp link destinations', () => {
     land('?order=SC-2')
     render(<MobileQRLayout />)
     expect(await screen.findByTestId('account-verify')).toBeInTheDocument()
+  })
+
+  describe('an order link before a branch is chosen', () => {
+    const json = (body: unknown) => Promise.resolve({ ok: true, json: () => Promise.resolve(body) } as Response)
+    const signedIn = { message: { signed_in: true, phone: '+971550000001', token: 'T.s', scope: 'wa', name: 'Aisha' } }
+    let fetchSpy: ReturnType<typeof vi.fn>
+    beforeEach(() => {
+      session.mockReturnValue({ ...hook(), context: null, isPortal: true, needsBranch: true, chooseBranch: vi.fn() })
+      verification.mockReturnValue(ctrl({ status: 'idle', verified: null, tokenFor: () => null }))
+      fetchSpy = vi.fn(() => json(signedIn))
+      vi.stubGlobal('fetch', fetchSpy)
+      document.cookie = 'urysquare_wa_hint=1; path=/'
+    })
+    afterEach(() => {
+      vi.unstubAllGlobals()
+      document.cookie = 'urysquare_wa_hint=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/'
+    })
+
+    it('?order= skips the branch picker and shows the order read-only', async () => {
+      land('?order=SC-2')
+      render(<MobileQRLayout />)
+      const rows = await screen.findAllByTestId('order-row')
+      expect(rows[0]).toHaveTextContent('SC-2')
+      expect(rows[0]).toHaveAttribute('aria-current', 'true')
+      expect(screen.queryByTestId('branch-picker')).toBeNull()
+      expect(listMyOrders.mock.calls[0][0].account).toEqual({ orders: 'urysquare.account.list_my_orders' })
+      expect(screen.queryByRole('button', { name: /reorder/i })).toBeNull()
+    })
+
+    it('Start an order goes on to the picker and does not reopen the order', async () => {
+      land('?order=SC-2')
+      render(<MobileQRLayout />)
+      await screen.findAllByTestId('order-row')
+      fireEvent.click(screen.getByRole('button', { name: 'Start an order' }))
+      expect(await screen.findByTestId('branch-picker')).toBeInTheDocument()
+    })
+
+    it('without a link session the picker comes first, as before', async () => {
+      fetchSpy.mockImplementation(() => json({ message: { signed_in: false } }))
+      land('?order=SC-2')
+      render(<MobileQRLayout />)
+      expect(await screen.findByTestId('branch-picker')).toBeInTheDocument()
+    })
+
+    it('a points link still goes through the picker (it needs the portal session)', async () => {
+      land('?view=points')
+      render(<MobileQRLayout />)
+      expect(await screen.findByTestId('branch-picker')).toBeInTheDocument()
+      expect(fetchSpy).not.toHaveBeenCalled()
+    })
   })
 })

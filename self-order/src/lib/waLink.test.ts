@@ -1,12 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   hasWaHint,
+  linkOrderRef,
   loadWaSession,
   parseWaDestination,
   peekWaDestination,
   resetWaLinkForTest,
   stripWaDestination,
   takeWaDestination,
+  WA_READONLY_OTP,
   WA_SESSION_METHOD,
 } from './waLink'
 
@@ -81,9 +83,24 @@ describe('loadWaSession', () => {
     )
     const a = await loadWaSession(f as unknown as typeof fetch)
     await loadWaSession(f as unknown as typeof fetch)
-    expect(a).toEqual({ phone: '+971550000001', token: 'T.s', member: { balance: 40 }, via: 'wa' })
+    expect(a).toEqual({ phone: '+971550000001', token: 'T.s', member: { balance: 40 }, name: null, via: 'wa' })
     expect(f).toHaveBeenCalledTimes(1)
     expect(f).toHaveBeenCalledWith(WA_SESSION_METHOD, expect.objectContaining({ credentials: 'same-origin' }))
+  })
+
+  it('carries the display name the session returns (checkout prefill)', async () => {
+    document.cookie = 'urysquare_wa_hint=1; path=/'
+    const f = () => json({ message: { signed_in: true, phone: '+971550000001', token: 'T.s', scope: 'wa', name: '  Safwan ' } })
+    expect((await loadWaSession(f as unknown as typeof fetch))?.name).toBe('Safwan')
+  })
+
+  it('names an order link only while a link session hint exists', () => {
+    expect(linkOrderRef({ kind: 'order', ref: 'SC-1' }, 'urysquare_wa_hint=1')).toBe('SC-1')
+    expect(linkOrderRef({ kind: 'receipt', ref: 'SC-2' }, 'a=b; urysquare_wa_hint=1')).toBe('SC-2')
+    expect(linkOrderRef({ kind: 'order', ref: 'SC-1' }, '')).toBeNull()
+    expect(linkOrderRef({ kind: 'points' }, 'urysquare_wa_hint=1')).toBeNull()
+    expect(linkOrderRef(null, 'urysquare_wa_hint=1')).toBeNull()
+    expect(WA_READONLY_OTP.account).toEqual({ orders: 'urysquare.account.list_my_orders' })  // read-only: no reorder, no cancel
   })
 
   it('is null when signed out, refused or offline', async () => {

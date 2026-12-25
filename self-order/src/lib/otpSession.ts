@@ -14,6 +14,8 @@ export interface VerifiedPhone {
   member?: MemberSummary | null
   /** 'wa': adopted from a one-tap WhatsApp link session rather than typed with a code. */
   via?: 'wa'
+  /** Display name the link session carries (checkout prefill when there is no member summary). */
+  name?: string | null
 }
 
 const PREFIX = 'ury_order_otp:'
