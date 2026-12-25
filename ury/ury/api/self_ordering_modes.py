@@ -339,8 +339,22 @@ def session_mode_context(session):
 	}
 
 
-def stamp_invoice(invoice, session):
-	"""Copy the session's mode onto its POS Invoice (fields present only after the patch)."""
+def _merged_mode_fields(invoice, session, replaced):
+	"""The invoice's mode fields with the session's on top.
+
+	The JSON also holds what others keep on the order (checkout details, the
+	collection code, the fulfilment and dispatch state), so only the session's
+	own keys are written, and only the `replaced` ones are dropped."""
+	from ury.ury.api.ury_kot_order_number import _mode_fields
+
+	fields = {key: value for key, value in _mode_fields(invoice).items() if key not in replaced}
+	fields.update(_mode_fields({"custom_mode_fields": session.get("mode_fields")}))
+	return json.dumps(fields) if fields else None
+
+
+def stamp_invoice(invoice, session, replaced=()):
+	"""Copy the session's mode onto its POS Invoice (fields present only after the patch).
+	`replaced` names the mode fields of an earlier mode of the session."""
 	if not session.get("service_mode"):
 		return
 	meta = frappe.get_meta("POS Invoice")
@@ -348,7 +362,7 @@ def stamp_invoice(invoice, session):
 		"custom_service_mode": session.service_mode,
 		"custom_service_location": session.service_location,
 		"custom_service_timing": session.timing,
-		"custom_mode_fields": session.mode_fields,
+		"custom_mode_fields": _merged_mode_fields(invoice, session, replaced),
 	}
 	for field, value in values.items():
 		if meta.has_field(field):
@@ -389,6 +403,7 @@ def set_session_service_mode(session, service_mode, mode_fields=None, timing=Non
 		invoice = frappe.get_doc("POS Invoice", doc.invoice)
 		if invoice.docstatus != 0:
 			_throw("SM_MODE_DISABLED", _("The service mode cannot change after the order is closed"))
+	earlier_fields = _parse_fields(doc.mode_fields)
 	with so._elevated():
 		doc.update(values)
 		doc.save(ignore_permissions=True)
@@ -396,7 +411,7 @@ def set_session_service_mode(session, service_mode, mode_fields=None, timing=Non
 			if not doc.table:
 				invoice.order_type = values["order_type"]
 				so.reprice_draft(invoice, values["order_type"])
-			stamp_invoice(invoice, doc)
+			stamp_invoice(invoice, doc, replaced=earlier_fields)
 			invoice.save(ignore_permissions=True)
 	frappe.db.commit()
 	return {"order_type": doc.order_type, **session_mode_context(doc)}

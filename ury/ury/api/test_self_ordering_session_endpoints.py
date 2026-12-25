@@ -1977,6 +1977,55 @@ class TestResolveHook(HookFixtures):
 				self.order(raw)
 
 
+class TestModeFieldsStayOnTheOrder(HookFixtures):
+	"""What others store in the invoice's mode fields outlives the guest's next order."""
+
+	STORED = {
+		"collection_code": "0427", "fulfilment_state": "accepted",
+		"dispatch": {"provider": "in_house", "history": [{"state": "accepted"}]},
+		"checkout": {"notes": "ring twice", "contactless": True},
+	}
+
+	def setUp(self):
+		super().setUp()
+		if not frappe.get_meta("POS Invoice").has_field("custom_mode_fields"):
+			self.skipTest("service mode fields not migrated on this site")
+
+	def fields(self, invoice):
+		raw = frappe.db.get_value("POS Invoice", invoice, "custom_mode_fields")
+		return json.loads(raw) if isinstance(raw, str) else raw
+
+	def order_with_stored_details(self):
+		raw = self.web_session()
+		session = self.session_doc(raw)
+		if not session.service_mode:
+			self.skipTest("no service mode catalogue on this site")
+		frappe.db.set_value("URY Ordering Session", session.name, "mode_fields", json.dumps({"phone": "100"}))
+		out, _kot = self.order(raw)
+		self.assertEqual(self.fields(out["invoice"]), {"phone": "100"})
+		frappe.db.set_value(
+			"POS Invoice", out["invoice"], "custom_mode_fields", json.dumps({"phone": "100", **self.STORED}),
+			update_modified=False,
+		)
+		return raw, out["invoice"]
+
+	def test_a_second_order_keeps_the_stored_details(self):
+		raw, invoice = self.order_with_stored_details()
+		out, _kot = self.order(raw)
+		self.assertEqual(out["invoice"], invoice)
+		self.assertEqual(self.fields(invoice), {"phone": "100", **self.STORED})
+
+	def test_a_mode_change_replaces_only_the_sessions_own_fields(self):
+		from ury.ury.api.self_ordering_modes import set_session_service_mode
+
+		raw, invoice = self.order_with_stored_details()
+		mode = self.session_doc(raw).service_mode
+		set_session_service_mode(raw, mode, mode_fields=json.dumps({"phone": "200", "name": "A"}))
+		self.assertEqual(self.fields(invoice), {"phone": "200", "name": "A", **self.STORED})
+		set_session_service_mode(raw, mode, mode_fields=json.dumps({"phone": "200"}))
+		self.assertEqual(self.fields(invoice), {"phone": "200", **self.STORED})
+
+
 class TestOrderCaps(HookFixtures):
 	def set_profile(self, **values):
 		def reset():
