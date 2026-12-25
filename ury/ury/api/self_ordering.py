@@ -2123,6 +2123,16 @@ def _lock_session_and_tickets(session_token, invoice_name):
         frappe.db.sql(f"select name from `tab{doctype}` where name = %s for update", name)
 
 
+def _lock_session_and_invoice(session_token):
+    """Lock the session and its invoice, in that order, before the first plain
+    read, so a call that waited sees what the one ahead of it committed. Guests
+    at one table have their own sessions but share the invoice."""
+    name = _lock_session(session_token)
+    invoice = frappe.db.sql("select invoice from `tabURY Ordering Session` where name = %s for update", name)[0][0]
+    if invoice:
+        frappe.db.sql("select name from `tabPOS Invoice` where name = %s for update", invoice)
+
+
 def _kitchen_started(invoice_name):
     """True when the kitchen has started, printed or served any ticket of the
     invoice."""
@@ -2220,6 +2230,7 @@ def cancel_customer_order(session, invoice):
 @_key_on_session_hash
 @rate_limit(key="_session_hash", limit=lambda: _limit("table_request_per_minute"), seconds=RATE_LIMIT_WINDOW_SECONDS)
 def request_bill(session):
+    _lock_session_and_invoice(session)
     session = _resolve_session(session)
     profile = frappe.get_doc("URY Self Ordering Profile", session.ordering_profile)
 

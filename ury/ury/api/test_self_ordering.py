@@ -933,6 +933,11 @@ class TestAddCustomerItemsAppendOnly(unittest.TestCase):
 
 
 class TestRequestBill(unittest.TestCase):
+    def setUp(self):
+        lock = patch(f"{MOD}._lock_session_and_invoice")  # needs a real session row
+        lock.start()
+        self.addCleanup(lock.stop)
+
     @patch(f"{MOD}.now_datetime")
     @patch(f"{MOD}.frappe.get_doc")
     @patch(f"{MOD}.frappe.db.exists")

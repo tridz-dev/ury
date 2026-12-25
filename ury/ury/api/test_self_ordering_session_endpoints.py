@@ -2026,6 +2026,59 @@ class TestModeFieldsStayOnTheOrder(HookFixtures):
 		self.assertEqual(self.fields(invoice), {"phone": "200", **self.STORED})
 
 
+_BILL_WORKER = """
+import json, sys, time
+import frappe
+from unittest.mock import patch
+site, sites_path, raw, start_at = sys.argv[1:5]
+frappe.init(site=site, sites_path=sites_path)
+frappe.connect()
+frappe.set_user("Guest")
+from ury.ury.api import self_ordering as so
+real = so.frappe.get_doc
+def slow(*args, **kwargs):
+    if args and isinstance(args[0], dict) and args[0].get("doctype") == "URY Service Request":
+        time.sleep(1.5)
+    return real(*args, **kwargs)
+try:
+    time.sleep(max(0, float(start_at) - time.time()))
+    with patch.object(so.frappe, "get_doc", slow):
+        out = so.request_bill(raw)
+    frappe.db.commit()
+except Exception as e:
+    frappe.db.rollback()
+    out = {"error": repr(e)}
+print("RESULT " + json.dumps(out))
+"""
+
+
+class TestParallelBillRequests(SelfOrderPlacingFixtures):
+	def test_two_guests_of_one_order_make_one_request(self):
+		first, second = self.open_real_session()[0], self.open_real_session()[0]
+		invoice = self.place(first)["invoice"]
+		frappe.db.set_value("URY Ordering Session", self.session_doc(second).name, "invoice", invoice)
+		frappe.db.commit()
+		start_at = time.time() + 6
+		env = dict(os.environ, PYTHONPATH=os.pathsep.join(sys.path))
+		procs = [
+			subprocess.Popen(
+				[sys.executable, "-c", _BILL_WORKER, frappe.local.site, frappe.local.sites_path, raw, str(start_at)],
+				stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env,
+			)
+			for raw in (first, second)
+		]
+		results = []
+		for proc in procs:
+			out, err = proc.communicate(timeout=120)
+			lines = [line for line in out.splitlines() if line.startswith("RESULT ")]
+			self.assertTrue(lines, f"worker gave no result: {err[-2000:]}")
+			results.append(json.loads(lines[-1][len("RESULT "):]))
+		frappe.db.commit()  # a fresh snapshot
+		self.assertEqual(sorted(r.get("status", "") for r in results), ["Already Requested", "Requested"], results)
+		self.assertEqual(len({r["request"] for r in results}), 1, results)
+		self.assertEqual(frappe.db.count("URY Service Request", {"invoice": invoice, "request_type": "Bill"}), 1)
+
+
 class TestOrderCaps(HookFixtures):
 	def set_profile(self, **values):
 		def reset():
