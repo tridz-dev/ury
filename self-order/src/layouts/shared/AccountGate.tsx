@@ -43,6 +43,10 @@ function AccountGate({ title, onBack, verification, defaultDialCode, children }:
       <main className="mx-4 mt-4 pb-10">
         {ready ? (
           children(ready)
+        ) : verification.restoring ? (
+          <p className="p-4 text-center text-sm text-muted-foreground" role="status" data-testid="account-restoring">
+            Signing you in…
+          </p>
         ) : (
           <section className="space-y-3 rounded-lg border p-3" data-testid="account-verify">
             <h2 className="text-sm font-medium">Verify your phone</h2>

@@ -15,6 +15,8 @@ interface Props {
   /** Put the payload in the cart; returns what was added and what was not available. */
   onReorder: (payload: ReorderPayload) => ReorderResult
   onViewCart: () => void
+  /** An order a one-tap link opened: shown first and marked. */
+  highlight?: string | null
 }
 
 interface Notice {
@@ -27,7 +29,7 @@ interface Notice {
 
 const when = (s: string) => (s || '').replace('T', ' ').slice(0, 16)
 
-function MyOrdersScreen({ otp, verified, currency, onExpired, onReorder, onViewCart }: Props) {
+function MyOrdersScreen({ otp, verified, currency, onExpired, onReorder, onViewCart, highlight }: Props) {
   const [orders, setOrders] = useState<MyOrder[] | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
@@ -145,11 +147,17 @@ function MyOrdersScreen({ otp, verified, currency, onExpired, onReorder, onViewC
 
   return (
     <ul className="space-y-3" data-testid="orders-list">
-      {orders.map((o) => {
+      {(highlight ? [...orders].sort((a, b) => Number(b.order === highlight) - Number(a.order === highlight)) : orders).map((o) => {
         const cur = o.currency || currency
         const note = notice && notice.order === o.order ? notice : null
+        const marked = !!highlight && o.order === highlight
         return (
-          <li key={o.order} className="space-y-2 rounded-lg border p-3 text-sm" data-testid="order-row">
+          <li
+            key={o.order}
+            className={`space-y-2 rounded-lg border p-3 text-sm${marked ? ' border-primary ring-2 ring-primary/40' : ''}`}
+            data-testid="order-row"
+            aria-current={marked ? 'true' : undefined}
+          >
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
                 <div className="truncate font-semibold" dir="ltr">
