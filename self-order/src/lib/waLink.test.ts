@@ -43,6 +43,22 @@ describe('waLink destinations', () => {
     expect(takeWaDestination()).toEqual({ kind: 'order', ref: 'INV-7' })
     expect(takeWaDestination()).toBeNull()
   })
+
+  it('keeps the destination across the branch picker page reload, then forgets it', () => {
+    window.history.replaceState(null, '', '/ury/order?order=INV-8')
+    expect(peekWaDestination()).toEqual({ kind: 'order', ref: 'INV-8' })
+    resetWaLinkForTest(true) // a full page load: module state gone, sessionStorage kept
+    window.history.replaceState(null, '', '/ury/order?mode=takeaway&branch=B')
+    expect(takeWaDestination()).toEqual({ kind: 'order', ref: 'INV-8' })
+    resetWaLinkForTest(true)
+    expect(peekWaDestination()).toBeNull()
+  })
+
+  it('drops a kept destination older than ten minutes', () => {
+    window.sessionStorage.setItem('urysquare_wa_dest', JSON.stringify({ d: { kind: 'card' }, at: Date.now() - 11 * 60 * 1000 }))
+    expect(peekWaDestination()).toBeNull()
+    expect(window.sessionStorage.getItem('urysquare_wa_dest')).toBeNull()
+  })
 })
 
 describe('loadWaSession', () => {
