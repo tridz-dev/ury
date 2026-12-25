@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { PortalOtp } from '../lib/api'
 import { mapOtpError, requestOtp, verifyOtp } from '../lib/otp'
 import { clearVerified, getVerified, setVerified, tokenExpiry, type MemberSummary } from '../lib/otpSession'
+import { hasWaHint, loadWaSession } from '../lib/waLink'
 
 export type VerifyStatus = 'idle' | 'sending' | 'code' | 'checking' | 'verified' | 'locked' | 'expired'
 
@@ -15,7 +16,9 @@ export interface VerificationController {
   error: string | null
   /** Seconds until a new code may be requested; 0 when allowed now. */
   secondsLeft: number
-  verified: { phone: string; member?: MemberSummary | null } | null
+  verified: { phone: string; member?: MemberSummary | null; via?: 'wa' } | null
+  /** A one-tap WhatsApp link session is being read: show neither the signed-out nor the signed-in UI yet. */
+  restoring?: boolean
   /** Token for this phone when it is verified now, else null. */
   tokenFor: (phone: string | null) => string | null
   sendCode: (phone: string) => Promise<void>
@@ -45,6 +48,7 @@ export function useOtpVerification(
   const [error, setError] = useState<string | null>(null)
   const [resendAt, setResendAt] = useState(0)
   const [now, setNow] = useState(() => Date.now())
+  const [restoring, setRestoring] = useState(() => enabled && !initial && hasWaHint())
   const challenge = useRef<{ id: string; phone: string; attempts: number } | null>(null)
   const busy = useRef(false)
 
@@ -58,6 +62,28 @@ export function useOtpVerification(
     if (!stored) return
     setVerifiedState((prev) => prev ?? stored)
     setStatus((s) => (s === 'idle' ? 'verified' : s))
+  }, [enabled, session])
+
+  // A one-tap WhatsApp link (urysquare /w/<token>) left a limited session: adopt it like a verify_otp result.
+  useEffect(() => {
+    if (!enabled || !session || getVerified(session) || !hasWaHint()) {
+      setRestoring(false)
+      return
+    }
+    let live = true
+    setRestoring(true)
+    loadWaSession().then((v) => {
+      if (!live) return
+      if (v && !getVerified(session)) {
+        setVerified(session, v)
+        setVerifiedState((prev) => prev ?? v)
+        setStatus((s) => (s === 'idle' || s === 'expired' ? 'verified' : s))
+      }
+      setRestoring(false)
+    })
+    return () => {
+      live = false
+    }
   }, [enabled, session])
 
   // Tick only while a countdown is running.
@@ -179,6 +205,7 @@ export function useOtpVerification(
     error,
     secondsLeft,
     verified,
+    restoring,
     tokenFor,
     sendCode,
     submitCode,

@@ -12,6 +12,8 @@ export interface VerifiedPhone {
   token: string
   phone: string
   member?: MemberSummary | null
+  /** 'wa': adopted from a one-tap WhatsApp link session rather than typed with a code. */
+  via?: 'wa'
 }
 
 const PREFIX = 'ury_order_otp:'

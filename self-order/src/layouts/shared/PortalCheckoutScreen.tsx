@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import type { CartEntry } from '../../hooks/useOrderingSession'
 import type { CheckoutFields, PortalOtp } from '../../lib/api'
 import { loadCustomerDetails, saveCustomerDetails } from '../../lib/cartStorage'
@@ -138,6 +138,14 @@ function PortalCheckoutScreen({
   const verifiedPhone = verification?.enabled ? verification.verified?.phone ?? null : null
   const verifiedToken = verifiedPhone ? verification?.tokenFor(verifiedPhone) ?? null : null
   const verifiedNow = verifiedPhone && verifiedToken ? { phone: verifiedPhone, token: verifiedToken } : null
+  // A one-tap WhatsApp link session (possibly arriving after this screen opened) fills only the fields still empty.
+  const linkSession = verification?.enabled && verification.verified?.via === 'wa' ? verification.verified : null
+  const linkPhone = linkSession?.phone ?? null
+  const linkName = linkSession?.member?.display_name ?? null
+  useEffect(() => {
+    if (linkPhone) setPhone((p) => p || linkPhone)
+    if (linkName) setName((n) => n || linkName)
+  }, [linkPhone, linkName])
   const accountOn = !!verifiedNow && !!accountOtp?.account
   const memberIdentified = !!verifiedNow
 

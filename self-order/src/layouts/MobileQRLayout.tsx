@@ -22,6 +22,8 @@ import PortalCheckoutScreen from "./shared/PortalCheckoutScreen";
 import { CheckoutStepper } from "./shared/checkout/CheckoutSections";
 import AccountGate from "./shared/AccountGate";
 import MyOrdersScreen from "./shared/MyOrdersScreen";
+import MemberCardScreen from "./shared/MemberCardScreen";
+import { peekWaDestination, takeWaDestination } from "../lib/waLink";
 import SavedAddressesScreen from "./shared/SavedAddressesScreen";
 import { buildReorder } from "../lib/reorder";
 import { formatMoney } from "../lib/cartLine";
@@ -31,6 +33,14 @@ import MenuHome from "../menu/MenuHome";
 interface LayoutProps {
   initialContext?: OrderingContext;
 }
+
+const ACCOUNT_TITLES = {
+  orders: "My orders",
+  addresses: "Saved addresses",
+  points: "My points",
+  card: "My card",
+  voucher: "My voucher",
+} as const;
 
 function MobileQRLayout({ initialContext }: LayoutProps) {
   const {
@@ -100,9 +110,14 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
   }, [orderError]);
 
   // Account screens (portal only, and only when the server named the endpoints).
-  const [accountView, setAccountView] = useState<"orders" | "addresses" | null>(
-    null,
-  );
+  const [accountView, setAccountView] = useState<
+    "orders" | "addresses" | "points" | "card" | "voucher" | null
+  >(null);
+  // One-tap WhatsApp link destination (?order=, ?receipt=, ?voucher=, ?view=points|card), read before the portal steps.
+  const [linkRef, setLinkRef] = useState<string | null>(null);
+  useEffect(() => {
+    peekWaDestination();
+  }, []);
   const accountOtp =
     isPortal && context?.portal?.otp?.enabled && context.portal.otp.account
       ? context.portal.otp
@@ -111,6 +126,20 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
     accountOtp && verification.status === "verified"
       ? verification.verified
       : null;
+  // Open the link's destination once the portal session (and its account endpoints) exists.
+  useEffect(() => {
+    if (!accountOtp || !peekWaDestination()) return;
+    const dest = takeWaDestination();
+    if (!dest) return;
+    if (dest.kind === "order" || dest.kind === "receipt") {
+      if (!accountOtp.account?.orders) return;
+      setLinkRef(dest.ref);
+      setAccountView("orders");
+    } else {
+      setLinkRef(dest.kind === "voucher" ? dest.ref : null);
+      setAccountView(dest.kind);
+    }
+  }, [accountOtp]);
   const openOrders = accountOtp?.account?.orders
     ? () => setAccountView("orders")
     : undefined;
@@ -228,16 +257,25 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
   if (accountView && accountOtp) {
     return (
       <AccountGate
-        title={accountView === "orders" ? "My orders" : "Saved addresses"}
+        title={ACCOUNT_TITLES[accountView]}
         onBack={() => setAccountView(null)}
         verification={verification}
         defaultDialCode={context?.portal?.default_dial_code}
       >
         {(v) =>
-          accountView === "orders" ? (
+          accountView === "points" || accountView === "card" || accountView === "voucher" ? (
+            <MemberCardScreen
+              verified={v}
+              member={verification.verified?.member}
+              view={accountView}
+              voucher={linkRef}
+              onOrder={() => setAccountView(null)}
+            />
+          ) : accountView === "orders" ? (
             <MyOrdersScreen
               otp={accountOtp}
               verified={v}
+              highlight={linkRef}
               currency={context?.portal?.currency}
               onExpired={verification.expire}
               onReorder={(payload) => {

@@ -37,6 +37,7 @@ function PhoneVerification({ controller: c, phone, purpose = 'order' }: Props) {
   }, [phone])
 
   if (!c.enabled) return null
+  if (c.restoring) return <p className="text-sm text-muted-foreground" role="status" data-testid="otp-restoring">Signing you in…</p>
 
   if (matches && c.status === 'verified') {
     const line = memberLine(c.verified?.member)
