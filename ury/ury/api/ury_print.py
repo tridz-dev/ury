@@ -325,6 +325,7 @@ def get_print_job_status(print_job_id):
 
     try:
         doc = frappe.get_doc("URY Print Job", print_job_id)
+        doc.check_permission("read")
         return {
             "status": "Success",
             "print_job": doc.as_dict(),
@@ -334,6 +335,8 @@ def get_print_job_status(print_job_id):
             "status": "Failure",
             "message": f"Print job {print_job_id} not found",
         }
+    except frappe.PermissionError:
+        raise
     except Exception as e:
         frappe.logger("printing").warning(
             {"event": "get_print_job_status_failed", "print_job_id": print_job_id},

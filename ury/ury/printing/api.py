@@ -16,6 +16,7 @@ def retry_print_job(print_job_id: str, target_printer: str = None) -> dict:
     Retrieves the persisted PDF directly from the URY Print Job record and resubmits it to
     the target printer (or original printer) without re-rendering.
     """
+    frappe.has_permission("URY Print Job", "read", throw=True)
     job = get_job(print_job_id)
     if not job:
         frappe.throw(_("Print Job '{0}' not found.").format(print_job_id), frappe.DoesNotExistError)

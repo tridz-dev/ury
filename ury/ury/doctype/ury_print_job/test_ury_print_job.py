@@ -12,6 +12,7 @@ from frappe.tests.utils import FrappeTestCase
 
 from ury.ury.api.ury_print import get_print_job_status
 from ury.ury.doctype.ury_print_job.ury_print_job import URYPrintJob
+from ury.ury.printing.api import retry_print_job
 from ury.ury.printing.file_store import get_job
 from ury.ury.printing.print_job_monitor import (
     get_due_print_jobs,
@@ -73,7 +74,7 @@ class FakeCache:
         return key
 
 
-class TestURYPrintJob(FrappeTestCase):
+class PrintJobFixtures(FrappeTestCase):
     def setUp(self):
         super().setUp()
         self.jobs_dir = tempfile.mkdtemp(prefix="ury-print-jobs-")
@@ -112,6 +113,8 @@ class TestURYPrintJob(FrappeTestCase):
             "failure_reason": "",
         }
 
+
+class TestURYPrintJob(PrintJobFixtures):
     def test_load_doc_from_file_matches_metadata(self):
         """frappe.get_doc loads a virtual doc backed by the JSON file store."""
         job_id = "PJ-LOAD-001"
@@ -307,3 +310,95 @@ class TestURYPrintJob(FrappeTestCase):
         stop_monitoring_print_job("PJ-DUE-001")
 
         self.assertNotIn("PJ-DUE-001", get_due_print_jobs(now_ts=time.time() + 10))
+
+
+class TestURYPrintJobAccess(PrintJobFixtures):
+    """Who may read print jobs: they name the invoice, the table and the staff user."""
+
+    STAFF_ROLES = ("System Manager", "URY Manager", "URY Cashier", "URY Captain", "Cashier", "Employee")
+
+    def setUp(self):
+        super().setUp()
+        self.job_id = "PJ-ACCESS-001"
+        register_print_job(self._sample_metadata(self.job_id))
+        self.addCleanup(frappe.set_user, "Administrator")
+
+    def _user(self, *roles):
+        user = frappe.get_doc({
+            "doctype": "User",
+            "email": f"pj-{frappe.generate_hash(length=10)}@example.com",
+            "first_name": "Print Job",
+            "send_welcome_email": 0,
+        }).insert(ignore_permissions=True)
+        for role in roles:
+            # Written directly: the user form drops Employee without an employee record.
+            frappe.get_doc({
+                "doctype": "Has Role", "parent": user.name, "parenttype": "User", "parentfield": "roles", "role": role,
+            }).db_insert()
+        frappe.clear_cache(user=user.name)
+        return user.name
+
+    def _assert_refused(self):
+        from frappe.client import get as client_get
+
+        with self.assertRaises(frappe.PermissionError):
+            frappe.get_list("URY Print Job")
+        with self.assertRaises(frappe.PermissionError):
+            frappe.get_doc("URY Print Job", self.job_id).check_permission("read")
+        with self.assertRaises(frappe.PermissionError):
+            client_get("URY Print Job", self.job_id)
+        with self.assertRaises(frappe.PermissionError):
+            get_print_job_status(self.job_id)
+        with self.assertRaises(frappe.PermissionError):
+            retry_print_job(self.job_id)
+
+    def test_a_guest_cannot_read_print_jobs(self):
+        frappe.set_user("Guest")
+        self._assert_refused()
+
+    def test_a_signed_in_customer_cannot_read_print_jobs(self):
+        frappe.set_user(self._user())
+        self._assert_refused()
+
+    def test_staff_roles_still_read_print_jobs(self):
+        for role in self.STAFF_ROLES:
+            if not frappe.db.exists("Role", role):
+                continue
+            with self.subTest(role=role):
+                frappe.set_user("Administrator")
+                frappe.set_user(self._user(role))
+                self.assertIn(self.job_id, [row["name"] for row in frappe.get_list("URY Print Job")])
+                self.assertEqual(get_print_job_status(self.job_id)["status"], "Success")
+
+    def test_a_job_of_a_guest_order_is_still_created_and_updated(self):
+        """Kitchen tickets of a guest's order are printed without any role."""
+        frappe.set_user("Guest")
+        register_print_job(self._sample_metadata("PJ-ACCESS-002"))
+        self.assertEqual(get_job("PJ-ACCESS-002")["status"], SUBMITTED)
+
+    def test_patch_removes_a_guest_row_from_custom_permissions(self):
+        from ury.patches.v16_0 import remove_guest_print_job_access
+
+        def restore():
+            frappe.db.delete("Custom DocPerm", {"parent": "URY Print Job"})
+            frappe.clear_cache(doctype="URY Print Job")
+
+        self.assertFalse(frappe.db.exists("Custom DocPerm", {"parent": "URY Print Job"}))
+        self.addCleanup(restore)
+        for role in ("Guest", "URY Cashier"):
+            frappe.get_doc({
+                "doctype": "Custom DocPerm", "parent": "URY Print Job", "role": role, "permlevel": 0, "read": 1,
+            }).insert(ignore_permissions=True)
+        remove_guest_print_job_access.execute()
+        roles = frappe.get_all("Custom DocPerm", filters={"parent": "URY Print Job"}, pluck="role")
+        self.assertIn("URY Cashier", roles)
+        self.assertNotIn("Guest", roles)
+
+    def test_no_ury_doctype_is_open_to_everyone(self):
+        """Guests use the self-order API, which is bound to their session token."""
+        names = frappe.get_all("DocType", filters={"module": ["like", "URY%"]}, pluck="name")
+        self.assertIn("URY Print Job", names)
+        open_rows = frappe.get_all(
+            "DocPerm", filters={"parent": ["in", names], "role": ["in", ["Guest", "All"]]}, fields=["parent", "role"],
+        )
+        self.assertEqual(open_rows, [])
