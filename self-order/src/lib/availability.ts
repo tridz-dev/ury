@@ -110,6 +110,19 @@ interface CacheEntry {
 
 const cache = new Map<string, CacheEntry>()
 
+// Set once the server refuses the lookup (403, e.g. a guest on the web
+// portal). The check is display-only, so stop asking instead of sending one
+// failing request per menu card on every render and poll tick.
+let lookupDenied = false
+// The first lookup goes alone; the rest wait for it, so a 403 costs one request, not one per card.
+let probe: Promise<unknown> | null = null
+
+/** Test hook: forget a previous 403. */
+export function resetAvailabilityDenied() {
+  lookupDenied = false
+  probe = null
+}
+
 function buildCacheKey(params: GetItemAvailabilityParams): string {
   return [params.item_code, params.branch, params.company, params.department || ''].join('::')
 }
@@ -140,12 +153,23 @@ export async function getItemAvailability(
     }
   }
 
-  const response = await call.get<FrappeResponse<ItemAvailability>>(`${M}.get_item_availability`, {
-    item_code: params.item_code,
-    branch: params.branch,
-    company: params.company,
-    department: params.department,
-  })
+  if (probe) await probe.catch(() => undefined)
+  if (lookupDenied) throw new Error('Availability lookup not permitted')
+  let response: FrappeResponse<ItemAvailability>
+  let request: Promise<FrappeResponse<ItemAvailability>> | null = null
+  try {
+    request = call.get<FrappeResponse<ItemAvailability>>(`${M}.get_item_availability`, {
+      item_code: params.item_code,
+      branch: params.branch,
+      company: params.company,
+      department: params.department,
+    })
+    if (!probe) probe = request
+    response = await request
+  } catch (err) {
+    if ((err as { httpStatus?: number } | null)?.httpStatus === 403) lookupDenied = true
+    throw err
+  }
   const value = response.message
   cache.set(key, { value, expiresAt: Date.now() + CACHE_TTL_MS })
   return value

@@ -615,5 +615,26 @@
     "eta_holds": "En attente",
     "session_ago_mins": "il y a {{m}} min",
     "session_ago_hours": "il y a {{h}} h {{m}} min"
+  },
+  "service_mode_refusal": {
+    "title": "Type de commande indisponible",
+    "modes": "Modes de service désactivés pour cette succursale : {{modes}}",
+    "reason_label": "Motif de la dérogation",
+    "reason_placeholder": "Pourquoi cette commande doit être prise quand même",
+    "override_hint": "Votre rôle peut déroger. Le motif est enregistré sur la commande.",
+    "override_send": "Envoyer avec dérogation",
+    "sending": "Envoi...",
+    "override_denied": "Seul le rôle {{role}} peut déroger. Demandez à un responsable.",
+    "ask_manager": "Choisissez un autre type de commande ou demandez à un responsable d'activer ce mode de service.",
+    "ok": "OK",
+    "override_failed": "Impossible d'envoyer la commande avec la dérogation."
+  },
+  "release_held": {
+    "action": "Envoyer en cuisine",
+    "title": "Envoyer en cuisine avant paiement",
+    "body": "Cette commande attend le paiement. La cuisine commence dès que vous confirmez et la commande n'est plus annulée pour non-paiement.",
+    "not_a_payment": "Aucun paiement n'est enregistré. L'addition reste ouverte : encaissez comme d'habitude.",
+    "sending": "Envoi...",
+    "failed": "Impossible d'envoyer la commande en cuisine."
   }
 }

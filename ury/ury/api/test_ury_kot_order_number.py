@@ -24,6 +24,15 @@ from ury.ury.api.ury_kot_order_number import (
 MODULE = "ury.ury.api.ury_kot_order_number"
 
 
+def setUpModule():
+	"""These tests mock the whole database and cover the default numbering. Reading
+	the settings is covered in test_ury_kot_daily_order_number."""
+	for name in ("_branch", "_set_collection_code"):
+		patcher = patch(f"{MODULE}.{name}", return_value=None)
+		patcher.start()
+		unittest.addModuleCleanup(patcher.stop)
+
+
 class TestSetOrderNumber(unittest.TestCase):
 	"""Test set_order_number function for POS Invoice order numbering."""
 

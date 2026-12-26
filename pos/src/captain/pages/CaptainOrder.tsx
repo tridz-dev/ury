@@ -27,6 +27,8 @@ import CaptainOrderLine from '../components/CaptainOrderLine';
 import CaptainActionsMenu from '../components/CaptainActionsMenu';
 import ProductDialog from '../../components/ProductDialog';
 import CommentDialog from '../../components/CommentDialog';
+import ServiceModeRefusalDialog from '../../components/ServiceModeRefusalDialog';
+import { parseServiceModeRefusal, type ServiceModeRefusal } from '../../lib/service-mode-refusal';
 import TableTransferDialog from '../../components/TableTransferDialog';
 import CaptainTransferDialog from '../../components/CaptainTransferDialog';
 import { CustomerSelect } from '../../components/CustomerSelect';
@@ -105,6 +107,9 @@ export default function CaptainOrder() {
 
   const [mode, setMode] = useState<Mode>('order');
   const [hasSetInitialMode, setHasSetInitialMode] = useState(false);
+  // A service-mode refusal from sync_order and the order to resend on override.
+  const [modeRefusal, setModeRefusal] = useState<ServiceModeRefusal | null>(null);
+  const [refusedOrder, setRefusedOrder] = useState<SyncOrderRequest | null>(null);
   const [editingItemUniqueId, setEditingItemUniqueId] = useState<string | null>(null);
   const [noteEditingLine, setNoteEditingLine] = useState<OrderDeltaLine | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -201,6 +206,7 @@ export default function CaptainOrder() {
   const handleSend = async () => {
     if (!table) return;
     if (!sendGuard.tryAcquire()) return;
+    let orderData: SyncOrderRequest | null = null;
     try {
       if (!posProfile) {
         showToast.error(t('captain.pos_profile_not_found'));
@@ -229,7 +235,7 @@ export default function CaptainOrder() {
 
       setIsSubmitting(true);
 
-      const orderData: SyncOrderRequest = {
+      orderData = {
         items: activeOrders.map((item) => ({
           item: item.id,
           item_name: item.name,
@@ -274,6 +280,12 @@ export default function CaptainOrder() {
       navigate('/order');
     } catch (error) {
       if (isServerAnswer(error)) sendGuard.settle();
+      const refusal = parseServiceModeRefusal(error);
+      if (refusal && orderData) {
+        setRefusedOrder(orderData);
+        setModeRefusal(refusal);
+        return;
+      }
       console.error('Failed to sync order:', error);
       const serverMessages =
         error && typeof error === 'object' && '_server_messages' in error
@@ -296,6 +308,33 @@ export default function CaptainOrder() {
       sendGuard.release();
       setIsSubmitting(false);
     }
+  };
+
+  const closeModeRefusal = () => {
+    setModeRefusal(null);
+    setRefusedOrder(null);
+  };
+
+  // Resend the refused order with the override reason; the server checks the
+  // role again and logs the reason on the POS Invoice.
+  const handleModeOverride = async (reason: string) => {
+    if (!refusedOrder) return;
+    let result;
+    try {
+      const overrideData = { ...refusedOrder, mode_override_reason: reason };
+      result = await syncOrder({ ...overrideData, request_id: sendGuard.requestIdFor(overrideData) });
+      sendGuard.settle();
+    } catch (error) {
+      if (isServerAnswer(error)) sendGuard.settle();
+      throw new Error(parseFrappeError(error) || t('service_mode_refusal.override_failed'));
+    }
+    if (result?.message && typeof result.message === 'object' && 'status' in result.message && result.message.status === 'Failure') {
+      throw new Error(t('captain.send_failed'));
+    }
+    closeModeRefusal();
+    clearTableOrder();
+    showToast.success(refusedOrder.invoice ? 'Order updated.' : 'Order sent to kitchen.');
+    navigate('/order');
   };
 
   // Secondary actions operate on the confirmed/baseline invoice for this
@@ -782,6 +821,12 @@ export default function CaptainOrder() {
           itemToReplace={editingItem}
         />
       )}
+
+      <ServiceModeRefusalDialog
+        refusal={modeRefusal}
+        onOverride={handleModeOverride}
+        onClose={closeModeRefusal}
+      />
 
       <CommentDialog
         isOpen={noteEditingLine !== null}

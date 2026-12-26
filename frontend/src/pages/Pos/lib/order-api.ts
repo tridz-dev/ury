@@ -10,6 +10,8 @@ export interface POSInvoiceItem {
   qty: number;
   comment: string;
   rate: number;
+  price_list_rate?: number;
+  pricing_rules?: string | null;
   amount: number;
   discount_percentage: number;
   discount_amount: number;

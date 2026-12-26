@@ -1,5 +1,6 @@
 import frappe
 from ury.ury.utils.branch_settings import (
+    get_branch_menu,
     get_branch_room_menu,
     get_branch_series_prefix,
     get_branch_settings,
@@ -516,6 +517,13 @@ def validate_price_list(doc, method):
 
     else:
         menu_name = settings.custom_active_menu
+        if settings.custom_order_type_wise_menu or settings.custom_room_wise_menu:
+            # The menu the lines were priced from: the order type's, or the room's at a table.
+            room = (
+                frappe.db.get_value("URY Table", doc.restaurant_table, "restaurant_room")
+                if doc.restaurant_table else None
+            )
+            menu_name = get_branch_menu(branch, room=room, order_type=doc.order_type, cashier=True)
 
         doc.selling_price_list = frappe.db.get_value(
             "Price List", dict(restaurant_menu=menu_name, enabled=1)

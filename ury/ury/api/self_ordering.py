@@ -24,27 +24,101 @@
 
 import base64
 import hashlib
+import functools
 import hmac
 import json
+from contextlib import contextmanager
 
 import frappe
 from frappe import _
-from frappe.utils import add_to_date, now_datetime
+from frappe.rate_limiter import rate_limit
+from frappe.utils import add_to_date, cint, flt, now_datetime, time_diff_in_seconds
 
 from ury.ury_pos.api import resolve_restaurant_menu
 from ury.ury.doctype.ury_order.ury_order import (
     _resolve_or_create_pos_invoice,
     _ensure_invoice_reservation_ref,
+    cancel_order,
     price_items_for_invoice,
+    price_set_by_hand,
+    _invoices_holding_table,
+    _serialized_order_sync,
+    _sync_order_lock_name,
 )
 from ury.ury.api.ury_kot_generate import kot_execute
 from ury.ury.api.ury_order_reservation_service import reconcile_order_reservations
 from ury.ury.api.ury_stock_policy import get_branch_stock_policy
 from ury.ury.api.table_occupancy import publish_table_occupancy_update
+from ury.ury.utils.branch_settings import get_branch_menu, order_type_menus_on, separate_menus_on
+from ury.ury.utils.isolated import self_ordering_in_use
 
 SESSION_TOKEN_BYTES_HASH_LEN = 64  # frappe.generate_hash(length=..)
 MAX_ITEMS_PER_REQUEST = 50
 MAX_COMMENT_LEN = 200
+MAX_QTY_PER_ITEM = 50
+DEFAULT_MAX_LINES_PER_ORDER = 30
+DEFAULT_MAX_OPEN_WEB_ORDERS = 50
+
+# Order types a profile offers when its "Order Types" table is empty: the
+# behaviour before the table existed (Dine In with a table, Take Away without).
+DEFAULT_ORDER_TYPES = ("Dine In", "Take Away")
+# A Web session has no table, so it can only be Take Away or Delivery.
+WEB_ORDER_TYPES = ("Take Away", "Delivery")
+DEFAULT_WEB_SESSION_LIMIT_PER_MINUTE = 10
+DEFAULT_ORDER_LIMIT_PER_MINUTE = 30
+DEFAULT_CANCEL_LIMIT_PER_MINUTE = 5
+MAX_IDEMPOTENCY_KEY_LEN = 140
+# A client line carries ids and quantities only; a price-like field is refused, never read.
+CLIENT_PRICE_FIELDS = frozenset({
+    "rate", "price", "price_list_rate", "base_rate", "net_rate", "unit_price", "amount",
+    "discount_percentage", "discount_amount", "total",
+})
+LAST_ACTIVITY_WRITE_INTERVAL_SECONDS = 60
+# Request limits per window of RATE_LIMIT_WINDOW_SECONDS. They only protect the
+# server; each can be overridden in the `ury_self_ordering_rate_limits` site
+# config dict.
+RATE_LIMIT_WINDOW_SECONDS = 60
+DEFAULT_LIMITS = {
+    "context_open_per_minute": 30,
+    "assign_device_table_per_minute": 5,
+    "table_request_per_minute": 6,
+    "payment_per_minute": 10,
+}
+PICKUP_QR_EPOCH = 1
+
+
+# ---------------------------------------------------------------------------
+# Typed errors
+# ---------------------------------------------------------------------------
+
+class UryError(Exception):
+    """Mixin carrying a stable error `code` (contract section 5) so callers
+    map errors by type and code, never by message text. Raised through
+    `_throw`, which pairs it with the Frappe base class (ValidationError,
+    PermissionError, DoesNotExistError) that sets the HTTP status."""
+
+    code = "INTERNAL"
+
+
+_ury_error_classes = {}
+
+
+def ury_error_class(code, base=frappe.ValidationError):
+    """The UryError subclass for `code` on top of `base`, one class per pair."""
+    cls = _ury_error_classes.get((code, base))
+    if cls is None:
+        cls = type(f"Ury{base.__name__}", (UryError, base), {"code": code})
+        _ury_error_classes[(code, base)] = cls
+    return cls
+
+
+def _throw(code, message, base=frappe.ValidationError):
+    frappe.throw(message, ury_error_class(code, base))
+
+
+def _limit(name):
+    overrides = frappe.conf.get("ury_self_ordering_rate_limits") or {}
+    return cint(overrides.get(name)) or DEFAULT_LIMITS[name]
 
 
 # ---------------------------------------------------------------------------
@@ -53,15 +127,28 @@ MAX_COMMENT_LEN = 200
 
 class _elevated:
     """Context manager: run a narrow block as Administrator, then restore
-    the caller's original (Guest) user. Never widen what happens inside."""
+    the caller's original user and request state. Never widen what happens
+    inside.
+
+    `frappe.set_user()` also overwrites `session.sid`, `session.data` and
+    `form_dict`. Restoring only the user would leave a logged-in caller (for
+    example a Website User ordering from the same browser) with their sid
+    replaced by their user name, so the response would set a wrong `sid`
+    cookie and drop their login. All four are therefore put back on exit."""
 
     def __enter__(self):
         self._previous_user = frappe.session.user
+        self._previous_sid = frappe.session.sid
+        self._previous_data = frappe.session.data
+        self._previous_form_dict = frappe.local.form_dict
         frappe.set_user("Administrator")
         return self
 
     def __exit__(self, exc_type, exc, tb):
         frappe.set_user(self._previous_user)
+        frappe.session.sid = self._previous_sid
+        frappe.session.data = self._previous_data
+        frappe.local.form_dict = self._previous_form_dict
         return False
 
 
@@ -125,45 +212,95 @@ def generate_qr_token(profile, table=None):
         if table_branch != profile_branch:
             frappe.throw(_("Table does not belong to this restaurant"), frappe.ValidationError)
 
+    return _mint_qr_token(profile, table)
+
+
+def _table_qr_epoch(table):
+    return cint(frappe.db.get_value("URY Table", table, "qr_epoch")) or 1
+
+
+def _mint_qr_token(profile, table=None):
+    """Signed `profile|table|epoch`. The epoch is the table's `qr_epoch`, so
+    rotating it (`rotate_table_qr`) makes every earlier printed code stale."""
     secret = _get_profile_secret(profile)
-    payload = f"{profile}|{table or 'PICKUP'}"
+    epoch = _table_qr_epoch(table) if table else PICKUP_QR_EPOCH
+    payload = f"{profile}|{table or 'PICKUP'}|{epoch}"
     signature = _sign(payload, secret)
     raw = f"{payload}|{signature}"
     return base64.urlsafe_b64encode(raw.encode()).decode().rstrip("=")
+
+
+@frappe.whitelist(methods=["POST"])
+def rotate_table_qr(table, profile=None):
+    """Staff-only: invalidate every printed QR code of `table` by bumping its
+    `qr_epoch`, and close the table's Active ordering sessions. Returns the
+    new epoch and, when `profile` is given, the new token to print."""
+    table_doc = frappe.get_doc("URY Table", table)
+    if not frappe.has_permission("URY Table", "write", table_doc):
+        _throw("FORBIDDEN", _("Not permitted"), frappe.PermissionError)
+    frappe.db.sql("select name from `tabURY Table` where name = %s for update", table)
+    epoch = _table_qr_epoch(table) + 1
+    frappe.db.set_value("URY Table", table, "qr_epoch", epoch, update_modified=False)
+    _close_sessions({"table": table})
+    result = {"table": table, "qr_epoch": epoch}
+    if profile:
+        result["token"] = generate_qr_token(profile, table)
+    return result
+
+
+def _read_qr_payload(payload):
+    """(profile, table, epoch) of a signed payload. Codes printed before
+    epochs existed hold `profile|table`: that is epoch 1, so they work until
+    the table's code is replaced. Names may contain "|", so a payload is read
+    as the newer form only when that names a real profile."""
+    parts = payload.rsplit("|", 2)
+    if len(parts) == 3 and parts[2].isdigit() and frappe.db.exists("URY Self Ordering Profile", parts[0]):
+        return parts[0], parts[1], cint(parts[2])
+    profile, table = payload.rsplit("|", 1)
+    return profile, table, 1
 
 
 def _verify_qr_token(token):
     try:
         padded = token + "=" * (-len(token) % 4)
         raw = base64.urlsafe_b64decode(padded.encode()).decode()
-        profile, table, signature = raw.rsplit("|", 2)
+        payload, signature = raw.rsplit("|", 1)
+        profile, table, epoch = _read_qr_payload(payload)
     except Exception:
-        frappe.throw(_("Invalid ordering link"), frappe.PermissionError)
+        _throw("QR_INVALID", _("Invalid ordering link"), frappe.PermissionError)
 
     secret = _get_profile_secret(profile)
-    expected = _sign(f"{profile}|{table}", secret)
+    expected = _sign(payload, secret)
     if not hmac.compare_digest(expected, signature):
-        frappe.throw(_("Invalid ordering link"), frappe.PermissionError)
+        _throw("QR_INVALID", _("Invalid ordering link"), frappe.PermissionError)
 
     profile_doc = frappe.get_doc("URY Self Ordering Profile", profile)
     if not profile_doc.enabled:
-        frappe.throw(_("Ordering is currently unavailable for this restaurant"), frappe.ValidationError)
+        _throw("ORDERING_UNAVAILABLE", _("Ordering is currently unavailable for this restaurant"))
 
     if table == "PICKUP":
+        if cint(epoch) != PICKUP_QR_EPOCH:
+            _throw("QR_INVALID", _("Invalid ordering link"), frappe.PermissionError)
         if not profile_doc.enable_qr_pickup_ordering:
-            frappe.throw(_("Pickup ordering is not enabled"), frappe.ValidationError)
+            _throw("SM_MODE_DISABLED", _("Pickup ordering is not enabled"))
         return profile_doc, None, "QR Pickup"
 
     if not profile_doc.enable_qr_table_ordering:
-        frappe.throw(_("Table ordering is not enabled"), frappe.ValidationError)
+        _throw("SM_MODE_DISABLED", _("Table ordering is not enabled"))
     if not frappe.db.exists("URY Table", table):
         frappe.throw(_("Invalid table"), frappe.ValidationError)
     # Same branch-membership check the device (kiosk/tablet) path enforces
     # in assign_device_table() -- a QR token must not be honored for a table
     # that doesn't belong to the token's own ordering profile's branch.
-    table_branch = frappe.db.get_value("URY Table", table, "branch")
-    if table_branch != profile_doc.branch:
+    table_row = frappe.db.get_value("URY Table", table, ["branch", "qr_epoch"], as_dict=True)
+    if table_row.branch != profile_doc.branch:
         frappe.throw(_("Invalid table"), frappe.ValidationError)
+    if cint(epoch) != (cint(table_row.qr_epoch) or 1):
+        _throw(
+            "QR_STALE",
+            _("This QR code has been replaced. Please scan the code on your table."),
+            frappe.PermissionError,
+        )
     return profile_doc, table, "QR Table"
 
 
@@ -199,12 +336,12 @@ def _resolve_device(device_id, credential):
         "name",
     )
     if not device_name:
-        frappe.throw(_("Device not recognized"), frappe.PermissionError)
+        _throw("DEVICE_UNKNOWN", _("Device not recognized"), frappe.PermissionError)
 
     device = frappe.get_doc("URY Ordering Device", device_name)
     profile = frappe.get_doc("URY Self Ordering Profile", device.ordering_profile)
     if not profile.enabled or not profile.enable_kiosk_ordering:
-        frappe.throw(_("Kiosk ordering is currently unavailable"), frappe.ValidationError)
+        _throw("ORDERING_UNAVAILABLE", _("Kiosk ordering is currently unavailable"))
 
     table = device.fixed_table if device.table_mode == "Fixed" else None
     source = "Table Tablet" if device.device_type == "Table Tablet" else "Kiosk"
@@ -216,19 +353,455 @@ def _resolve_device(device_id, credential):
 
 
 # ---------------------------------------------------------------------------
+# Order types
+# ---------------------------------------------------------------------------
+
+def _enabled_order_types(profile):
+    """Order types `profile` accepts: the enabled rows of its "Order Types"
+    table, or DEFAULT_ORDER_TYPES when the table is empty."""
+    rows = profile.get("order_types") or []
+    if not rows:
+        return DEFAULT_ORDER_TYPES
+    return tuple(row.order_type for row in rows if row.enabled)
+
+
+def _delivery_available():
+    """Delivery needs a fee, a minimum and an address that only an app can
+    supply, so it is offered only while some app registers the
+    `self_ordering_resolve_order` hook."""
+    return bool(frappe.get_hooks("self_ordering_resolve_order"))
+
+
+def _session_order_type(session):
+    """Order type of `session`. Sessions opened before the field existed
+    have none and keep the old rule: Dine In at a table, Take Away without."""
+    return session.order_type or ("Dine In" if session.table else "Take Away")
+
+
+def _session_menu(session, branch):
+    """Menu for a customer session, resolved server-side from the session's
+    order type.
+
+    This is the menu `_resolve_or_create_pos_invoice()` prices the order from:
+    the room's at a table when the branch has "Room Wise Menu" on, the order
+    type's without a table when it has "Order Type Wise Menu" on, else the
+    branch's default menu."""
+    with _elevated():
+        own_menus = separate_menus_on(branch)
+        room = frappe.db.get_value("URY Table", session.table, "restaurant_room") if own_menus and session.table else None
+        return resolve_restaurant_menu(
+            branch=branch,
+            room=room,
+            order_type=_session_order_type(session),
+            cashier=own_menus,
+        )
+
+
+def reprice_draft(invoice, order_type):
+    """Price the lines of a draft order from the menu of its new `order_type`.
+
+    Does nothing unless the branch has "Order Type Wise Menu" on and the type
+    has another price list. Refused when that menu lacks an ordered item. A
+    price staff set by hand is kept."""
+    if not order_type_menus_on(invoice.branch):
+        return
+    menu = get_branch_menu(invoice.branch, order_type=order_type, cashier=True)
+    price_list = frappe.db.get_value("Price List", {"restaurant_menu": menu, "enabled": 1})
+    if price_list == invoice.selling_price_list:
+        return
+    offered = set(frappe.get_all("URY Menu Item", filters={"parent": menu, "disabled": 0}, pluck="item"))
+    for row in invoice.items:
+        if row.item_code not in offered:
+            _throw("ITEM_UNAVAILABLE", _("{0} is not available for {1}").format(row.item_name, _(order_type)))
+    lines = [{"item": row.item_code, "item_name": row.item_name, "qty": row.qty} for row in invoice.items]
+    priced = price_items_for_invoice(lines, price_list, invoice.pos_profile, invoice.branch, menu)
+    prices = ("rate", "price_list_rate", "base_price_list_rate")
+    for row, line in zip(invoice.items, priced):
+        fields = ("custom_course",) if price_set_by_hand(row) else ("custom_course", *prices)
+        row.update({key: line[key] for key in fields if key in line})
+    invoice.selling_price_list = price_list
+
+
+# ---------------------------------------------------------------------------
+# Resolve hook
+# ---------------------------------------------------------------------------
+
+RESOLVE_HOOK = "self_ordering_resolve_order"
+# form_dict entries that are not the customer's own input to the hook.
+RESOLVE_PAYLOAD_EXCLUDED = ("cmd", "session", "items", "idempotency_key")
+RESOLVE_RESULT_KEYS = ("customer", "order_type", "charges", "min_total", "contact", "discounts")
+RESOLVE_CONTACT_KEYS = ("name", "mobile")
+RESOLVE_CHARGE_KEYS = ("account_head", "amount", "description")
+# A loyalty reward reserved for this order: the glue binds the reservation to
+# the invoice and recomputes the amount on submit; the hook's figure is a preview.
+RESOLVE_DISCOUNT_KEYS = ("reservation_id", "label", "amount")
+RESOLVE_ORDER_TYPES = ("Take Away", "Delivery")
+
+
+def _resolve_order_types():
+    """Order types a resolve hook may set: those of the registry's TAKEAWAY
+    modes once the catalogue is seeded, else RESOLVE_ORDER_TYPES."""
+    from ury.ury.api import self_ordering_modes as modes
+
+    if not modes.registry_active():
+        return RESOLVE_ORDER_TYPES
+    types = frappe.get_all("URY Service Mode", {"group": "TAKEAWAY"}, pluck="order_type", distinct=True)
+    return tuple(sorted(set(types))) or RESOLVE_ORDER_TYPES
+
+
+def _resolve_hook_fn():
+    hooks = frappe.get_hooks(RESOLVE_HOOK)
+    return frappe.get_attr(hooks[-1]) if hooks else None
+
+
+def _is_number(value):
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _check_resolve_result(result):
+    """Validate what a resolve hook returned and normalise it. A hook that
+    returns anything else is a bug in that hook, not a customer error."""
+    if result is None:
+        return None
+    if not isinstance(result, dict):
+        raise TypeError("resolve hook must return a dict or None")
+    unknown = set(result) - set(RESOLVE_RESULT_KEYS)
+    if unknown:
+        raise ValueError(f"resolve hook returned unknown keys {sorted(unknown)}")
+
+    customer = result.get("customer")
+    if customer is not None and not (isinstance(customer, str) and customer):
+        raise ValueError("customer must be a customer name or None")
+    order_type = result.get("order_type")
+    allowed_order_types = _resolve_order_types()
+    if order_type is not None and order_type not in allowed_order_types:
+        raise ValueError(f"order_type must be one of {allowed_order_types} or None")
+    min_total = result.get("min_total")
+    if min_total is not None and not _is_number(min_total):
+        raise ValueError("min_total must be a number or None")
+
+    contact = result.get("contact")
+    if contact is not None:
+        if not isinstance(contact, dict) or set(contact) - set(RESOLVE_CONTACT_KEYS):
+            raise ValueError(f"contact must be a dict with the keys {RESOLVE_CONTACT_KEYS} or None")
+        for value in contact.values():
+            if value is not None and not isinstance(value, str):
+                raise ValueError("contact name and mobile must be strings")
+        contact = {key: (contact.get(key) or "").strip()[:140] for key in RESOLVE_CONTACT_KEYS}
+
+    charges = []
+    for charge in result.get("charges") or []:
+        if not isinstance(charge, dict) or set(charge) != set(RESOLVE_CHARGE_KEYS):
+            raise ValueError(f"each charge needs exactly the keys {RESOLVE_CHARGE_KEYS}")
+        if not (isinstance(charge["account_head"], str) and charge["account_head"]):
+            raise ValueError("charge account_head must be an account name")
+        if not _is_number(charge["amount"]):
+            raise ValueError("charge amount must be a number")
+        if not isinstance(charge["description"], str):
+            raise ValueError("charge description must be a string")
+        charges.append({**charge, "amount": float(charge["amount"])})
+
+    discounts = []
+    for discount in result.get("discounts") or []:
+        if not isinstance(discount, dict) or set(discount) != set(RESOLVE_DISCOUNT_KEYS):
+            raise ValueError(f"each discount needs exactly the keys {RESOLVE_DISCOUNT_KEYS}")
+        if not (isinstance(discount["reservation_id"], str) and discount["reservation_id"]):
+            raise ValueError("discount reservation_id must be a reservation id")
+        if not isinstance(discount["label"], str):
+            raise ValueError("discount label must be a string")
+        if not _is_number(discount["amount"]) or discount["amount"] < 0:
+            raise ValueError("discount amount must be a number not below zero")
+        discounts.append({**discount, "label": discount["label"].strip()[:140], "amount": float(discount["amount"])})
+
+    return {
+        "customer": customer,
+        "order_type": order_type,
+        "charges": charges,
+        "min_total": float(min_total) if min_total is not None else None,
+        "contact": contact,
+        "discounts": discounts,
+    }
+
+
+def _resolve_payload():
+    """The customer's request fields for the hook. Read this outside
+    `_elevated()`, which empties form_dict."""
+    return {
+        key: value for key, value in frappe.form_dict.items()
+        if key not in RESOLVE_PAYLOAD_EXCLUDED and not key.startswith("_")
+    }
+
+
+def _run_resolve_hook(session, profile, payload, stage):
+    """Ask the registered `self_ordering_resolve_order` hook (the last one
+    registered wins) about this order. stage is "open" (a web session is being
+    opened, `session` is None), "order" (items are being added) or "cancel"
+    (the guest asked to cancel their order).
+
+    At stage "cancel" the hook is a veto and nothing more: `payload` carries
+    the request's `invoice` (the POS Invoice name) and the order is still
+    open and cancellable. Raise a ValidationError (or PermissionError) to
+    refuse; its message reaches the customer and the order is left as it is.
+    Return None. Anything returned is ignored, so a hook must not create
+    records at this stage. The hook runs after the server has checked that the
+    order belongs to the session and that no kitchen ticket has started, so
+    it never needs to repeat those checks.
+
+    The hook is called as `resolve(session, profile, payload, stage)` where
+    `payload` is the request's form_dict without cmd, session, items and
+    idempotency_key. It returns None (no opinion) or a dict with the optional
+    keys customer, order_type (Take Away or Delivery), charges (a list of
+    {account_head, amount, description}), min_total and contact ({name,
+    mobile}: the contact details the customer typed, kept on the invoice's
+    contact fields only, never on a Customer) and discounts (a list of
+    {reservation_id, label, amount}: loyalty rewards reserved for the
+    order); any other key is an
+    error. A ValidationError or PermissionError it raises reaches the customer
+    as it is; any other failure is logged and the customer only sees that
+    ordering is unavailable. Returns the checked result, or None."""
+    fn = _resolve_hook_fn()
+    if not fn:
+        return None
+    try:
+        return _check_resolve_result(fn(session, profile, payload, stage))
+    except (frappe.ValidationError, frappe.PermissionError):
+        raise
+    except Exception:
+        _resolve_hook_failed()
+
+
+def _resolve_hook_failed():
+    """Log the exception being handled and tell the customer only that
+    ordering is unavailable. The request is rolled back by the throw, which
+    would take the log with it, so roll back, log and commit first."""
+    frappe.db.rollback()
+    frappe.log_error(title="Self ordering resolve hook failed")
+    frappe.db.commit()
+    _throw("ORDERING_UNAVAILABLE", _("Ordering is currently unavailable"))
+
+
+EXTRAS_HOOK = "self_ordering_context_extras"
+MEMBER_HOOK = "self_ordering_member_lookup"
+CLOSE_SESSIONS_ATTEMPTS = 3
+
+
+def _context_extras(session, profile):
+    """Ask the registered `self_ordering_context_extras` hook (the last one
+    registered wins) for extra, customer-safe context for a portal (Web)
+    session. It is called as `extras(session, profile)` and returns a dict
+    (or None for nothing). The dict is JSON-serialised as given into the
+    `portal` key of the ordering context. Without a hook nothing is added.
+    A failing hook is logged and the customer only sees that ordering is
+    unavailable."""
+    hooks = frappe.get_hooks(EXTRAS_HOOK)
+    if not hooks:
+        return None
+    try:
+        with _elevated():
+            extras = frappe.get_attr(hooks[-1])(session, profile)
+        if extras is None:
+            return None
+        if not isinstance(extras, dict):
+            raise TypeError("context extras hook must return a dict or None")
+        frappe.as_json(extras)
+        return extras or None
+    except (frappe.ValidationError, frappe.PermissionError):
+        raise
+    except Exception:
+        _resolve_hook_failed()
+
+
+def _kiosk_extras(source):
+    """Member lookup for a kiosk, as declared by an installed app in its hooks.py:
+
+        self_ordering_member_lookup = {"identify": "app.api.identify"}
+
+    Optional keys: `otp_request`, `card_qr_prefix`, `phone_qr_prefix`. The last
+    app wins per key. Without `identify` the kiosk shows no member step."""
+    if source != "Kiosk":
+        return None
+    declared = frappe.get_hooks(MEMBER_HOOK) or {}
+    member = {key: value[-1] if isinstance(value, list) else value for key, value in declared.items()}
+    return {"member": member} if member.get("identify") else None
+
+
+def _apply_charges(invoice, charges):
+    """Add each charge to the invoice's taxes as an Actual row, replacing the
+    row of the same account head from an earlier order."""
+    for charge in charges:
+        if not frappe.db.exists("Account", charge["account_head"]):
+            raise ValueError(f"unknown account {charge['account_head']}")
+        for row in [r for r in invoice.get("taxes") if r.account_head == charge["account_head"]]:
+            invoice.remove(row)
+        invoice.append("taxes", {
+            "charge_type": "Actual",
+            "account_head": charge["account_head"],
+            "description": charge["description"] or charge["account_head"],
+            "tax_amount": charge["amount"],
+        })
+
+
+# ---------------------------------------------------------------------------
+# Call-site hooks
+# ---------------------------------------------------------------------------
+
+# Extension points so table, remote and device features live in their own
+# modules (self_ordering_{table,remote,device}.py) instead of this file. A
+# module registers a function under the hook `ury_self_ordering_<call site>`
+# in hooks.py; every registered function runs, in order, with the arguments
+# listed. A hook refuses by raising (use `_throw` for a contract code).
+CALL_SITES = {
+    "after_open_session": "(session, profile): a session was just opened",
+    "before_add_items": "(session, profile, items): before an order is checked and placed",
+    "after_add_items": "(session, profile, invoice): the order was saved and sent to the kitchen",
+    "join_approved": "(session, profile, invoice) -> truthy to let a first join through",
+    "order_status": "(session, result) -> dict of extra keys merged into get_order_status",
+}
+
+
+def run_call_site(name, *args):
+    """Run every `ury_self_ordering_<name>` hook and return their results."""
+    if name not in CALL_SITES:
+        raise ValueError(f"unknown call site {name}")
+    return [frappe.get_attr(fn)(*args) for fn in frappe.get_hooks(f"ury_self_ordering_{name}")]
+
+
+# ---------------------------------------------------------------------------
+# First join onto a running table order
+# ---------------------------------------------------------------------------
+
+# When `allow_add_to_running_table` is on, a guest whose session is not yet
+# on the table's open order can be asked to prove they sit at the table before
+# adding to it: the 4-digit table PIN that guests already on the order see, or a
+# staff approval. The profile's `table_join_policy` decides: "Open" (default,
+# no check), "Table PIN" (table PIN or staff) or "Staff Approval" (staff only).
+JOIN_POLICIES = {"Open": [], "Table PIN": ["table_pin", "staff"], "Staff Approval": ["staff"]}
+LOCKOUT_SCOPE_TABLE_PIN = "Table PIN"
+JOIN_REQUEST_TTL_SECONDS = 15 * 60
+
+
+def _join_methods(profile):
+    return JOIN_POLICIES[profile.table_join_policy or "Open"]
+
+
+def _running_table_invoice(table):
+    """Name of the table's open (draft, unprinted) POS Invoice, or None."""
+    with _elevated():
+        rows = _invoices_holding_table(table, unprinted_only=True)
+    return rows[0].name if rows else None
+
+
+def table_join_pin(profile_name, invoice_name):
+    """The join PIN of a running order: derived from the profile's signing
+    secret and the invoice, so nothing is stored and it ends with the order."""
+    digest = hmac.new(_get_profile_secret(profile_name).encode(), f"join:{invoice_name}".encode(), hashlib.sha256)
+    return f"{int(digest.hexdigest(), 16) % 10000:04d}"
+
+
+def _join_request_key(session_name):
+    return f"ury_join_request:{session_name}"
+
+
+def _check_table_join(session, profile, invoice_name, table_pin):
+    """Refuse a first join onto `invoice_name` unless the guest gives the
+    table PIN or staff approved this session. Wrong PINs count against the
+    table (URY Lockout), not the caller's IP."""
+    from ury.ury.doctype.ury_lockout import ury_lockout
+
+    methods = _join_methods(profile)
+    if not methods:
+        return
+    if frappe.cache.get_value(_join_request_key(session.name)) == "approved":
+        return
+    if any(run_call_site("join_approved", session, profile, invoice_name)):
+        return
+
+    if table_pin and "table_pin" in methods:
+        with _elevated():
+            until = ury_lockout.locked_until(LOCKOUT_SCOPE_TABLE_PIN, session.table)
+        if until:
+            frappe.local.response["retry_after"] = cint(time_diff_in_seconds(until, now_datetime()))
+            _throw("LOCKED_OUT", _("Too many wrong codes. Please ask staff for help."))
+        if hmac.compare_digest(str(table_pin), table_join_pin(profile.name, invoice_name)):
+            return
+        with _elevated():
+            ury_lockout.register_failure(LOCKOUT_SCOPE_TABLE_PIN, session.table)
+        # The refusal rolls the request back; keep the failure count.
+        frappe.db.commit()
+        _throw("TABLE_PIN_INVALID", _("That table code is not right"), frappe.PermissionError)
+
+    if "staff" in methods and frappe.cache.get_value(_join_request_key(session.name)) != "denied":
+        frappe.cache.set_value(_join_request_key(session.name), "pending", expires_in_sec=JOIN_REQUEST_TTL_SECONDS)
+    frappe.local.response["error_details"] = {"methods": methods, "join_request": session.name}
+    _throw("JOIN_APPROVAL_REQUIRED", _("Enter the table code shown to your table, or ask staff to let you join."))
+
+
+@frappe.whitelist(allow_guest=True)
+def get_join_status(session):
+    """Guest poll of a pending join: pending, approved, denied or expired."""
+    session = _resolve_session(session)
+    return {"join_request": session.name, "status": frappe.cache.get_value(_join_request_key(session.name)) or "expired"}
+
+
+@frappe.whitelist(methods=["POST"])
+def approve_join(join_request, approve=1):
+    """Staff-only: grant or deny a pending first join (the guest's session)."""
+    table = frappe.db.get_value("URY Ordering Session", join_request, "table")
+    if not table:
+        _throw("NOT_FOUND", _("Join request not found"), frappe.DoesNotExistError)
+    if not frappe.has_permission("URY Table", "write", table):
+        _throw("FORBIDDEN", _("Not permitted"), frappe.PermissionError)
+    key = _join_request_key(join_request)
+    if frappe.cache.get_value(key) not in ("pending", "approved", "denied"):
+        _throw("NOT_FOUND", _("Join request expired"), frappe.DoesNotExistError)
+    status = "approved" if cint(approve) else "denied"
+    frappe.cache.set_value(key, status, expires_in_sec=JOIN_REQUEST_TTL_SECONDS)
+    if status == "approved":
+        from ury.ury.doctype.ury_lockout import ury_lockout
+        ury_lockout.clear(LOCKOUT_SCOPE_TABLE_PIN, table)
+    return {"join_request": join_request, "status": status}
+
+
+@frappe.whitelist(methods=["POST"])
+def unlock_table_join(table):
+    """Staff-only: lift a table PIN lockout."""
+    if not frappe.has_permission("URY Table", "write", table):
+        _throw("FORBIDDEN", _("Not permitted"), frappe.PermissionError)
+    from ury.ury.doctype.ury_lockout import ury_lockout
+    ury_lockout.clear(LOCKOUT_SCOPE_TABLE_PIN, table)
+    return {"table": table, "unlocked": True}
+
+
+# ---------------------------------------------------------------------------
 # Ordering session lifecycle
 # ---------------------------------------------------------------------------
 
-def _open_session(profile, source, table, device=None):
+def _open_session(profile, source, table, device=None, order_type=None, service_mode=None):
+    """Open a session. The service mode comes from the registry: the one asked
+    for, or the first enabled mode for the order type at the source's location
+    (TABLE at a table, COUNTER/PICKUP in store, PICKUP/DELIVERY away)."""
+    from ury.ury.api import self_ordering_modes as modes
+
     raw_session_token = frappe.generate_hash(length=SESSION_TOKEN_BYTES_HASH_LEN)
     token_hash = hashlib.sha256(raw_session_token.encode()).hexdigest()
     timeout_minutes = profile.session_idle_timeout_minutes or 30
+
+    order_type = order_type or ("Dine In" if table else "Take Away")
+    mode_values = modes.resolve_session_mode(profile, source, service_mode=service_mode, order_type=order_type)
+    if mode_values:
+        order_type = mode_values["order_type"]
+    if order_type not in _enabled_order_types(profile):
+        _throw("SM_MODE_DISABLED", _("{0} ordering is not enabled").format(_(order_type)))
+
+    if table:
+        _check_table_session_cap(profile, table)
 
     with _elevated():
         session = frappe.get_doc({
             "doctype": "URY Ordering Session",
             "ordering_profile": profile.name,
             "source": source,
+            "order_type": order_type,
             "device": device,
             "table": table,
             "token_hash": token_hash,
@@ -236,6 +809,7 @@ def _open_session(profile, source, table, device=None):
             "opened_at": now_datetime(),
             "expires_at": add_to_date(now_datetime(), minutes=timeout_minutes),
             "last_activity": now_datetime(),
+            **(mode_values or {}),
         })
         session.insert(ignore_permissions=True)
         # Explicit commit rather than relying on Frappe's implicit
@@ -253,12 +827,166 @@ def _open_session(profile, source, table, device=None):
         # before the response is, not just eventually consistent.
         frappe.db.commit()
 
+    run_call_site("after_open_session", session, profile)
     return raw_session_token, session
 
 
-def _resolve_session(session_token):
+def _check_table_session_cap(profile, table):
+    """Refuse a new session when `table` already has its cap of live (Active,
+    not yet expired) sessions; 0 on the profile means no cap. The URY Table
+    row is locked first so two concurrent scans cannot both pass the count;
+    the lock is released by the commit in `_open_session`."""
+    cap = cint(profile.max_open_sessions_per_table)
+    if not cap:
+        return
+    frappe.db.sql("select name from `tabURY Table` where name = %s for update", table)
+    live = frappe.db.count(
+        "URY Ordering Session",
+        {"table": table, "status": "Active", "expires_at": [">", now_datetime()]},
+    )
+    if live >= cap:
+        frappe.db.rollback()
+        _throw("SESSION_FULL", _("Too many devices are ordering at this table. Please ask staff."))
+
+
+def _close_sessions(filters):
+    """Set every Active ordering session matching `filters` to Closed."""
+    names = frappe.get_all(
+        "URY Ordering Session", filters={**filters, "status": "Active"}, pluck="name",
+    )
+    if names:
+        frappe.db.set_value(
+            "URY Ordering Session", {"name": ["in", names]}, "status", "Closed", update_modified=True,
+        )
+    return names
+
+
+def close_sessions_for_invoice(doc, method=None):
+    """POS Invoice on_submit / on_cancel: the order is settled or cancelled,
+    so its sessions end, as do order-less sessions on the same table. The
+    next scan opens a fresh session on a free table.
+
+    Done in a background job once the bill is saved. Guests write to their
+    session at any moment, and a clash on that row inside the cashier's
+    transaction would undo the bill. The queue is only touched after the
+    commit, so one that is down or full cannot stop the bill either: the
+    failure is logged, and a settled order refuses further items anyway."""
+    if not self_ordering_in_use():
+        return
+    job = {
+        "invoice": doc.name,
+        "table": doc.get("restaurant_table"),
+        "opened_before": now_datetime(),
+        "keep_session": frappe.flags.ordering_session_kept,
+    }
+
+    def queue_job():
+        messages = len(frappe.local.message_log)
+        try:
+            frappe.enqueue("ury.ury.api.self_ordering.close_invoice_sessions", queue="short", **job)
+        except Exception:
+            del frappe.local.message_log[messages:]  # the bill is saved; nothing for the cashier to do
+            frappe.log_error(title="Self ordering: sessions of a bill not closed")
+            frappe.db.commit()
+
+    frappe.db.after_commit.add(queue_job)
+
+
+def close_invoice_sessions(invoice, table=None, opened_before=None, keep_session=None):
+    """Job: end the sessions of a settled or cancelled bill. Tried again when a
+    guest wrote to one of them at the same moment."""
+    for attempt in range(CLOSE_SESSIONS_ATTEMPTS):
+        try:
+            _close_invoice_sessions(invoice, table, opened_before, keep_session)
+            frappe.db.commit()
+            return
+        except frappe.QueryDeadlockError:
+            frappe.db.rollback()
+            if attempt == CLOSE_SESSIONS_ATTEMPTS - 1:
+                raise
+
+
+def _close_invoice_sessions(invoice, table, opened_before, keep_session):
+    """`keep_session` is the session of a guest who cancelled their own order:
+    it stays open so they can order again."""
+    others = {"name": ["!=", keep_session]} if keep_session else {}
+    _close_sessions({**others, "invoice": invoice})
+    if table:
+        orderless = {**others, "table": table, "invoice": ["is", "not set"]}
+        if opened_before:
+            orderless["creation"] = ["<=", opened_before]
+        _close_sessions(orderless)
+
+
+def purge_ordering_sessions():
+    """Hourly: expire lapsed Active sessions, then delete Expired/Closed
+    sessions without an invoice that are older than their profile's
+    `session_retention_days` (0 keeps them)."""
+    now = now_datetime()
+    frappe.db.set_value(
+        "URY Ordering Session",
+        {"status": "Active", "expires_at": ["<", now]},
+        "status", "Expired", update_modified=True,
+    )
+    for profile in frappe.get_all(
+        "URY Self Ordering Profile", filters={"session_retention_days": [">", 0]},
+        fields=["name", "session_retention_days"],
+    ):
+        frappe.db.delete("URY Ordering Session", {
+            "ordering_profile": profile.name,
+            "status": ["in", ["Expired", "Closed"]],
+            "modified": ["<", add_to_date(now, days=-profile.session_retention_days)],
+            "invoice": ["is", "not set"],
+        })
+    frappe.db.commit()
+
+
+def _refuse_dead_session(token_hash):
+    status = frappe.db.get_value("URY Ordering Session", {"token_hash": token_hash}, "status")
+    if status == "Closed":
+        _throw("SESSION_CLOSED", _("This order is closed. Please rescan the QR code."), frappe.PermissionError)
+    _throw(
+        "SESSION_EXPIRED",
+        _("Ordering session expired or invalid. Please rescan the QR code."),
+        frappe.PermissionError,
+    )
+
+
+def _lock_session(session_token):
+    """Take a row lock on the Active session for `session_token`
+    (SELECT ... FOR UPDATE) so concurrent orders on one session run one after
+    the other until the first commits. Returns the locked row's name and
+    raises PermissionError when there is no Active session for the token.
+
+    MariaDB fixes a transaction's snapshot at its first plain read, and the
+    request may already have read (the site, the user, rate limit settings)
+    before it gets here. A request that then waits on the lock would keep
+    that old snapshot and miss what the request ahead of it committed (the
+    session's invoice). So the transaction is ended first: nothing has been
+    written yet, and the next statement, the locking read, starts a fresh
+    one.
+
+    The row is locked by name: `token_hash` has no index, so a locking search
+    on it would lock every session and make all guests wait for each other."""
     if not session_token:
-        frappe.throw(_("Missing ordering session"), frappe.PermissionError)
+        _throw("SESSION_EXPIRED", _("Missing ordering session"), frappe.PermissionError)
+    token_hash = hashlib.sha256(session_token.encode()).hexdigest()
+    name = frappe.db.get_value("URY Ordering Session", {"token_hash": token_hash}, "name")
+    frappe.db.commit()  # nothing written yet; only gives the lock wait a fresh snapshot
+    rows = name and frappe.db.sql(
+        "select name from `tabURY Ordering Session` where name = %s and status = 'Active' for update", name,
+    )
+    if not rows:
+        _refuse_dead_session(token_hash)
+    return rows[0][0]
+
+
+def _resolve_session(session_token, read_only=False):
+    """The session of `session_token`. With `read_only`, a closed session whose
+    order is billed or cancelled still resolves until it expires, so the guest
+    can keep following that order."""
+    if not session_token:
+        _throw("SESSION_EXPIRED", _("Missing ordering session"), frappe.PermissionError)
 
     token_hash = hashlib.sha256(session_token.encode()).hexdigest()
     session_name = frappe.db.get_value(
@@ -266,24 +994,43 @@ def _resolve_session(session_token):
         {"token_hash": token_hash, "status": "Active"},
         "name",
     )
+    if not session_name and read_only:
+        closed = frappe.db.get_value(
+            "URY Ordering Session",
+            {
+                "token_hash": token_hash, "status": "Closed",
+                "invoice": ["is", "set"], "expires_at": [">=", now_datetime()],
+            },
+            ["name", "invoice"], as_dict=True,
+        )
+        if closed:
+            bill = frappe.db.get_value("POS Invoice", closed.invoice, ["docstatus", "invoice_printed"], as_dict=True)
+            if bill and (bill.docstatus or bill.invoice_printed):
+                with _elevated():
+                    return frappe.get_doc("URY Ordering Session", closed.name)
     if not session_name:
-        frappe.throw(_("Ordering session expired or invalid. Please rescan the QR code."), frappe.PermissionError)
+        _refuse_dead_session(token_hash)
 
     with _elevated():
         session = frappe.get_doc("URY Ordering Session", session_name)
-        if session.expires_at and session.expires_at < now_datetime():
-            session.status = "Expired"
-            session.save(ignore_permissions=True)
-            frappe.throw(_("Ordering session expired. Please rescan the QR code."), frappe.PermissionError)
+        now = now_datetime()
+        if session.expires_at and session.expires_at < now:
+            # Commit before throwing: frappe.throw() rolls the request back,
+            # which would undo the flip and leave the session Active.
+            session.db_set("status", "Expired", commit=True)
+            _throw("SESSION_EXPIRED", _("Ordering session expired. Please rescan the QR code."), frappe.PermissionError)
 
-        session.last_activity = now_datetime()
-        session.expires_at = add_to_date(
-            now_datetime(),
-            minutes=frappe.db.get_value(
-                "URY Self Ordering Profile", session.ordering_profile, "session_idle_timeout_minutes"
-            ) or 30,
-        )
-        session.save(ignore_permissions=True)
+        timeout_minutes = frappe.db.get_value(
+            "URY Self Ordering Profile", session.ordering_profile, "session_idle_timeout_minutes"
+        ) or 30
+        # Status polling calls this many times a minute; writing the row each
+        # time is wasted work. Slide the window at most once per
+        # LAST_ACTIVITY_WRITE_INTERVAL_SECONDS (less for very short timeouts).
+        write_interval = min(LAST_ACTIVITY_WRITE_INTERVAL_SECONDS, timeout_minutes * 30)
+        if not session.last_activity or time_diff_in_seconds(now, session.last_activity) >= write_interval:
+            session.last_activity = now
+            session.expires_at = add_to_date(now, minutes=timeout_minutes)
+            session.save(ignore_permissions=True)
 
     return session
 
@@ -292,11 +1039,13 @@ def _resolve_session(session_token):
 # Bootstrap
 # ---------------------------------------------------------------------------
 
-def _ordering_context_response(raw_session_token, source, profile, table, layout):
+def _ordering_context_response(raw_session_token, source, profile, table, layout, order_type=None, portal=None,
+        session=None):
     """Shared response shape for every bootstrap-style entry point
     (get_ordering_context, assign_device_table) — never raw branch/table
-    names the client didn't already have a right to see."""
-    return {
+    names the client didn't already have a right to see. `portal` is what the
+    context extras hook returned for a Web session; it is added as given."""
+    response = {
         "session": raw_session_token,
         "source": source,
         "branch": profile.branch,
@@ -308,6 +1057,7 @@ def _ordering_context_response(raw_session_token, source, profile, table, layout
         # does (see this file's invoice.company fallback), never guessed client-side.
         "company": frappe.db.get_value("Branch", profile.branch, "company"),
         "table": table,
+        "order_type": order_type or ("Dine In" if table else "Take Away"),
         # "Mobile" for QR sessions (no device involved); otherwise the
         # provisioned URY Ordering Device's configured layout (Tablet /
         # Landscape Kiosk / Portrait Kiosk) — the frontend layout shell
@@ -323,6 +1073,7 @@ def _ordering_context_response(raw_session_token, source, profile, table, layout
             "payment_link_enabled": bool(profile.enable_payment_link),
             "pay_at_counter_enabled": bool(profile.enable_pay_at_counter),
             "add_to_running_table_enabled": bool(profile.allow_add_to_running_table),
+            "offline_menu_enabled": bool(profile.get("enable_offline_menu")),
         },
         # Surfaced so the frontend's idle-reset timer (Phase 3) reads the
         # real per-profile value instead of hardcoding one — same field
@@ -330,9 +1081,28 @@ def _ordering_context_response(raw_session_token, source, profile, table, layout
         # expire the session itself, so the two can't drift.
         "session_idle_timeout_minutes": profile.session_idle_timeout_minutes or 30,
     }
+    if session is not None:
+        from ury.ury.api import self_ordering_modes as modes
+
+        response.update(modes.session_mode_context(session))
+    if portal:
+        response["portal"] = portal
+    return response
+
+
+def _key_on_device(fn):
+    """Put the device id in form_dict for rate_limit() to key on; always
+    overwritten, so a client cannot choose its own counter."""
+    @functools.wraps(fn)
+    def wrapper(*args, **kwargs):
+        device_id = kwargs.get("device_id") or (args[0] if args else None) or frappe.form_dict.get("device_id")
+        frappe.form_dict["_device_key"] = str(device_id or "")
+        return fn(*args, **kwargs)
+    return wrapper
 
 
 @frappe.whitelist(allow_guest=True)
+@rate_limit(limit=lambda: _limit("context_open_per_minute"), seconds=RATE_LIMIT_WINDOW_SECONDS)
 def get_ordering_context(token=None, device_id=None, device_credential=None):
     """Entry point for every customer-facing surface. Resolves a QR token
     or a device credential into a fresh ordering session and returns only
@@ -350,10 +1120,18 @@ def get_ordering_context(token=None, device_id=None, device_credential=None):
 
     raw_session_token, session = _open_session(profile, source, table, device_name)
 
-    return _ordering_context_response(raw_session_token, source, profile, table, layout)
+    return _ordering_context_response(
+        raw_session_token, source, profile, table, layout, order_type=session.order_type, session=session,
+        portal=_kiosk_extras(source),
+    )
 
 
 @frappe.whitelist(allow_guest=True)
+@_key_on_device
+@rate_limit(
+    key="_device_key", ip_based=False,
+    limit=lambda: _limit("assign_device_table_per_minute"), seconds=RATE_LIMIT_WINDOW_SECONDS,
+)
 def assign_device_table(device_id, device_credential, staff_pin, table):
     """Bind a shared/portable tablet (`table_mode = "Selectable"`) to a
     table for the duration of a session. Used by `PortableTabletAssignment`
@@ -378,7 +1156,7 @@ def assign_device_table(device_id, device_credential, staff_pin, table):
     # file for the same "don't over-engineer" bar). hmac.compare_digest
     # avoids trivial short-circuit timing leaks at negligible cost.
     if not configured_pin or not hmac.compare_digest(str(configured_pin), str(staff_pin or "")):
-        frappe.throw(_("Incorrect staff PIN"), frappe.PermissionError)
+        _throw("STAFF_PIN_INVALID", _("Incorrect staff PIN"), frappe.PermissionError)
 
     if not frappe.db.exists("URY Table", table):
         frappe.throw(_("Invalid table"), frappe.ValidationError)
@@ -388,7 +1166,88 @@ def assign_device_table(device_id, device_credential, staff_pin, table):
 
     raw_session_token, session = _open_session(profile, source, table, device_name)
 
-    return _ordering_context_response(raw_session_token, source, profile, table, layout)
+    return _ordering_context_response(
+        raw_session_token, source, profile, table, layout, order_type=session.order_type, session=session,
+    )
+
+
+def _web_session_limit():
+    return cint(frappe.conf.get("ury_web_session_rate_limit")) or DEFAULT_WEB_SESSION_LIMIT_PER_MINUTE
+
+
+def _resolve_web_profile(profile_or_branch):
+    """The enabled, web-ordering profile named `profile_or_branch` or, when
+    no profile has that name, the one for the branch of that name. A branch
+    with several such profiles is ambiguous and refused."""
+    filters = {"enabled": 1, "enable_web_ordering": 1}
+    names = []
+    if profile_or_branch:
+        names = frappe.get_all(
+            "URY Self Ordering Profile", filters={**filters, "name": profile_or_branch}, pluck="name",
+        ) or frappe.get_all(
+            "URY Self Ordering Profile", filters={**filters, "branch": profile_or_branch}, pluck="name", limit=2,
+        )
+    if len(names) != 1:
+        _throw("SM_MODE_DISABLED", _("Web ordering is not available"))
+    name = names[0]
+    return frappe.get_doc("URY Self Ordering Profile", name)
+
+
+@frappe.whitelist(allow_guest=True)
+def open_web_session(profile_or_branch, mode):
+    """Open an ordering session for a guest on the web, with no QR code or
+    device. `mode` is the order type, Take Away or Delivery.
+
+    Only profiles with "Enable Web Ordering" accept it, the order type must be
+    enabled on the profile, and calls are rate limited per client IP and
+    profile (`ury_web_session_rate_limit` in site config, default 10 a
+    minute). The limit is keyed on the profile the target resolves to, so the
+    branch name and the profile name of one profile share a counter. Delivery
+    is refused unless an app registers a `self_ordering_resolve_order` hook
+    (see `_delivery_available`), which is also asked, with stage "open", and
+    may refuse the session or set its order type.
+
+    The session is a fresh random token like any other session; the
+    profile's QR signing secret is never involved, so a QR link cannot be
+    turned into a web link or the other way round."""
+    try:
+        resolved = _resolve_web_profile(profile_or_branch).name
+    except frappe.ValidationError:
+        resolved = ""  # counted per IP only; the call below refuses it
+    # rate_limit() keys on a form_dict entry; always overwrite it so a client
+    # cannot choose its own counter.
+    frappe.form_dict["_web_profile"] = resolved
+    return _open_web_session(profile_or_branch, mode)
+
+
+@rate_limit(key="_web_profile", limit=_web_session_limit, seconds=60)
+def _open_web_session(profile_or_branch, mode):
+    from ury.ury.api import self_ordering_modes as modes
+
+    service_mode = None
+    if mode not in WEB_ORDER_TYPES and modes.registry_active():
+        # A registry code (PICKUP, DELIVERY, ...): unknown, disabled and
+        # unprovable codes are refused below with their SM_* code.
+        service_mode = modes.get_mode(mode).code
+        mode = modes.service_mode_to_order_type(service_mode)["order_type"]
+    if mode not in WEB_ORDER_TYPES:
+        if service_mode:
+            _throw("SM_LOCATION_UNPROVEN", _("{0} is not available from here").format(service_mode))
+        frappe.throw(_("Invalid order type"), frappe.ValidationError)
+
+    profile = _resolve_web_profile(profile_or_branch)
+    if mode == "Delivery" and not _delivery_available():
+        _throw("SM_MODE_DISABLED", _("Delivery ordering is not available"))
+
+    resolved = _run_resolve_hook(None, profile, _resolve_payload(), "open")
+    if resolved and resolved["order_type"] and resolved["order_type"] != mode:
+        mode, service_mode = resolved["order_type"], None
+    raw_session_token, session = _open_session(profile, "Web", None, order_type=mode, service_mode=service_mode)
+
+    return _ordering_context_response(
+        raw_session_token, "Web", profile, None, "Mobile", order_type=session.order_type,
+        portal=_context_extras(session, profile), session=session,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -398,19 +1257,65 @@ def assign_device_table(device_id, device_credential, staff_pin, table):
 @frappe.whitelist(allow_guest=True)
 def get_customer_menu(session):
     session = _resolve_session(session)
-    order_type = "Dine In" if session.table else "Take Away"
-
-    with _elevated():
-        menu = resolve_restaurant_menu(
-            branch=frappe.db.get_value("URY Self Ordering Profile", session.ordering_profile, "branch"),
-            room=None,
-            order_type=order_type,
-            cashier=False,
-        )
+    menu = _session_menu(
+        session, frappe.db.get_value("URY Self Ordering Profile", session.ordering_profile, "branch"),
+    )
 
     # resolve_restaurant_menu() already returns a sanitized item list
     # (item/item_name/rate/course/image) — no raw Item doc fields leak here.
+    # Items configured as a variant or add-on of another item on this menu are
+    # flagged `option_only`: they stay in the list (the cart prices them and
+    # add_customer_items checks them against the menu) but are not dishes of
+    # their own in the menu grid.
+    with _elevated():
+        options = _option_item_codes({row.get("item") for row in (menu.get("items") or [])})
+    for row in menu.get("items") or []:
+        row["option_only"] = 1 if row.get("item") in options else 0
     return menu
+
+
+def _option_item_codes(menu_codes):
+    """Item codes that are a variant ("POS Item Variants") or an add-on
+    ("Item Add On") of another item in `menu_codes`."""
+    codes = set()
+    if not menu_codes:
+        return codes
+    for child_doctype in ("POS Item Variants", "Item Add On"):
+        if not frappe.db.exists("DocType", child_doctype):
+            continue
+        for row in frappe.get_all(
+            child_doctype,
+            filters={"parenttype": "Item", "parent": ["in", list(menu_codes)]},
+            fields=["parent", "item"],
+        ):
+            if row.item and row.item != row.parent:
+                codes.add(row.item)
+    return codes
+
+
+@frappe.whitelist(allow_guest=True)
+def get_web_branches():
+    """Branches a guest can order from on the web, for the portal landing page
+    (a link with no branch). Only enabled profiles with "Enable Web Ordering"
+    are listed, each with the web order types it accepts; Delivery only while
+    an app supplies it (see `_delivery_available`). Returns branch names and
+    order types only, nothing else of the profile."""
+    delivery = _delivery_available()
+    branches = {}
+    with _elevated():
+        for name in frappe.get_all(
+            "URY Self Ordering Profile", filters={"enabled": 1, "enable_web_ordering": 1}, pluck="name", order_by="branch asc",
+        ):
+            profile = frappe.get_doc("URY Self Ordering Profile", name)
+            if not profile.branch or profile.branch in branches:
+                continue
+            modes = [
+                t for t in _enabled_order_types(profile)
+                if t in WEB_ORDER_TYPES and (t != "Delivery" or delivery)
+            ]
+            if modes:
+                branches[profile.branch] = {"branch": profile.branch, "order_types": modes}
+    return list(branches.values())
 
 
 @frappe.whitelist(allow_guest=True)
@@ -427,16 +1332,15 @@ def get_customer_product(session, item_code):
         # doc linked to that menu via restaurant_menu). No client input
         # involved — same server-side resolution path, just done ahead of an
         # invoice existing yet.
-        order_type = "Dine In" if session.table else "Take Away"
         branch = frappe.db.get_value("URY Self Ordering Profile", session.ordering_profile, "branch")
-        menu = resolve_restaurant_menu(branch=branch, room=None, order_type=order_type, cashier=False)
+        menu = _session_menu(session, branch)
 
         # U12: a guest session must only be able to fetch metadata for an
         # Item that's actually on its active menu -- not any arbitrary Item
         # in the system.
         menu_item_codes = {row.get("item") for row in (menu.get("items") or [])}
         if item_code not in menu_item_codes:
-            frappe.throw(_("Item not found"), frappe.DoesNotExistError)
+            _throw("NOT_FOUND", _("Item not found"), frappe.DoesNotExistError)
 
         item = frappe.db.get_value(
             "Item", item_code,
@@ -444,7 +1348,7 @@ def get_customer_product(session, item_code):
             as_dict=True,
         )
         if not item:
-            frappe.throw(_("Item not found"), frappe.DoesNotExistError)
+            _throw("NOT_FOUND", _("Item not found"), frappe.DoesNotExistError)
 
         price_list = frappe.db.get_value(
             "Price List", {"restaurant_menu": menu["name"], "enabled": 1}, "name"
@@ -501,8 +1405,19 @@ def _linked_item_options(child_doctype, parent_item_code, invoice_price_list):
 # Current order / append-only mutation
 # ---------------------------------------------------------------------------
 
-def _sanitize_invoice_for_customer(invoice):
-    return {
+def _charges_from_invoice(invoice):
+    """The Actual charge rows on `invoice`, as {description, amount}."""
+    return [
+        {"description": row.description, "amount": row.tax_amount}
+        for row in invoice.get("taxes") if row.charge_type == "Actual"
+    ]
+
+
+def _sanitize_invoice_for_customer(invoice, min_total=None, with_charges=False):
+    """Customer-safe view of `invoice`. With `with_charges` (the order call)
+    it also carries the server-side extras charges and min_total, so a client
+    can show them without working them out itself."""
+    response = {
         "invoice": invoice.name,
         "table": invoice.restaurant_table,
         "order_type": invoice.order_type,
@@ -524,35 +1439,254 @@ def _sanitize_invoice_for_customer(invoice):
         "grand_total": invoice.grand_total,
         "billed": bool(invoice.invoice_printed),
     }
+    if with_charges:
+        charges = _charges_from_invoice(invoice)
+        response["charges"] = charges
+        response["charges_total"] = sum(c["amount"] for c in charges)
+        response["min_total"] = min_total
+    return response
 
 
 @frappe.whitelist(allow_guest=True)
 def get_customer_order(session):
-    session = _resolve_session(session)
+    session = _resolve_session(session, read_only=True)
     if not session.invoice:
         return {"invoice": None, "pickup_code": None, "items": [], "grand_total": 0, "billed": False}
 
     with _elevated():
         invoice = frappe.get_doc("POS Invoice", session.invoice)
 
-    return _sanitize_invoice_for_customer(invoice)
+    order = _sanitize_invoice_for_customer(invoice)
+    if session.status == "Active" and session.table and invoice.docstatus == 0 and not invoice.invoice_printed:
+        # Guests already on the order share the code that lets the next
+        # guest at the table join it.
+        order["join_pin"] = table_join_pin(session.ordering_profile, invoice.name)
+    return order
+
+
+def _order_failed(title, message):
+    """Log the exception being handled and tell the customer only `message`,
+    never the cause. The throw rolls the request back, which would take the
+    log with it, so roll back, log and commit first."""
+    frappe.db.rollback()
+    frappe.log_error(title=title)
+    frappe.db.commit()
+    frappe.throw(message, frappe.ValidationError)
+
+
+def _whole_qty(value):
+    """The quantity as an int when it is a whole number from 1 to
+    MAX_QTY_PER_ITEM (an int, a whole float or a digit string), else None."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, str):
+        value = value.strip()
+        if not value.isdigit():
+            return None
+        value = int(value)
+    elif isinstance(value, float):
+        if not value.is_integer():
+            return None
+        value = int(value)
+    if not isinstance(value, int) or not 1 <= value <= MAX_QTY_PER_ITEM:
+        return None
+    return value
+
+
+def _max_lines(profile):
+    return cint(profile.get("max_lines_per_order")) or DEFAULT_MAX_LINES_PER_ORDER
+
+
+def _check_open_web_orders(profile, session):
+    """A Web session about to place its first order is refused while the
+    profile already has its cap of open (draft) Web invoices, so anonymous
+    sessions cannot fill the till with drafts."""
+    if session.invoice or session.source != "Web":
+        return
+    cap = cint(profile.get("max_open_web_orders")) or DEFAULT_MAX_OPEN_WEB_ORDERS
+    open_orders = frappe.db.count("POS Invoice", {
+        "docstatus": 0, "custom_order_source": "Web", "pos_profile": profile.pos_profile,
+    })
+    if open_orders >= cap:
+        _throw(
+            "BRANCH_BUSY",
+            _("We are receiving a lot of online orders right now. Please try again in a few minutes, or order at the counter."),
+        )
+
+
+def _allowed_options(child_doctype, item_code):
+    """Item codes configured on `item_code` in the child table `child_doctype`."""
+    if not frappe.db.exists("DocType", child_doctype):
+        return []
+    return [
+        row.item for row in frappe.get_all(
+            child_doctype, filters={"parenttype": "Item", "parent": item_code}, fields=["item"],
+        ) if row.item
+    ]
+
+
+def _line_options(raw, item_code, menu_names):
+    """Validated (variant, add-ons) of one order line, as item codes.
+
+    The selection is ids only. A variant must be one of the item's variants and
+    an add-on one of its add-ons, each present on the session's menu. At most
+    one variant; each add-on at most once, and no more add-ons than the item
+    offers. Any client price field is never read."""
+    variant = raw.get("variant") or None
+    addons = raw.get("addons") or []
+    if variant is None and not addons:
+        return None, []
+
+    if variant is not None:
+        if not isinstance(variant, str) or variant not in _allowed_options("POS Item Variants", item_code):
+            _throw("OPTION_INVALID", _("Variant {0} is not available for item {1}").format(variant, item_code))
+        if variant not in menu_names:
+            _throw("ITEM_UNAVAILABLE", _("Item {0} is not available on this menu").format(variant))
+
+    if not isinstance(addons, list) or any(not isinstance(a, str) for a in addons):
+        frappe.throw(_("Invalid add-ons for item {0}").format(item_code), frappe.ValidationError)
+    allowed = _allowed_options("Item Add On", item_code)
+    if len(set(addons)) != len(addons) or len(addons) > len(allowed):
+        frappe.throw(_("Invalid add-ons for item {0}").format(item_code), frappe.ValidationError)
+    for addon in addons:
+        if addon not in allowed:
+            _throw("OPTION_INVALID", _("Add-on {0} is not available for item {1}").format(addon, item_code))
+        if addon not in menu_names:
+            _throw("ITEM_UNAVAILABLE", _("Item {0} is not available on this menu").format(addon))
+    return variant, addons
+
+
+def _order_limit():
+    return cint(frappe.conf.get("ury_self_order_rate_limit")) or DEFAULT_ORDER_LIMIT_PER_MINUTE
+
+
+def _key_on_session_hash(fn):
+    """Put a hash of the session token in form_dict for rate_limit() to key
+    on, so the raw token never ends up in a cache key. Always overwritten, so
+    a client cannot choose its own counter."""
+    @functools.wraps(fn)
+    def wrapper(*args, **kwargs):
+        token = kwargs.get("session") or (args[0] if args else None) or frappe.form_dict.get("session")
+        frappe.form_dict["_session_hash"] = (
+            hashlib.sha256(token.encode()).hexdigest()[:32] if isinstance(token, str) and token else ""
+        )
+        return fn(*args, **kwargs)
+    return wrapper
+
+
+def _idempotency_fingerprint(key, items):
+    """`<sha256 of key>:<sha256 of key and the canonical items>`: the first
+    half says which key was used, the second which order it was used for."""
+    canonical = json.dumps(items, sort_keys=True, separators=(",", ":"), default=str)
+    return (
+        f"{hashlib.sha256(key.encode()).hexdigest()}:"
+        f"{hashlib.sha256((key + chr(0) + canonical).encode()).hexdigest()}"
+    )
 
 
 @frappe.whitelist(allow_guest=True)
-def add_customer_items(session, items):
+@_key_on_session_hash
+@rate_limit(key="_session_hash", limit=_order_limit, seconds=60)
+def add_customer_items(session, items, idempotency_key=None, table_pin=None):
+    """Place or extend the guest's order (see `_add_customer_items`), one send
+    per table at a time, staff sends included."""
+    with _order_lock(session):
+        return _add_customer_items(session, items, idempotency_key=idempotency_key, table_pin=table_pin)
+
+
+@contextmanager
+def _order_lock(session_token):
+    """Hold the lock staff sends (`sync_order`) take for the session's table,
+    or for its running order without a table, and commit before releasing it.
+
+    The session's row lock only orders calls of one session. Without this lock
+    a guest and staff, or two guests, could both find the table free and each
+    create an invoice. A first order without a table has nothing to share."""
+    row = None
+    if session_token and isinstance(session_token, str):
+        row = frappe.db.get_value(
+            "URY Ordering Session",
+            {"token_hash": hashlib.sha256(session_token.encode()).hexdigest(), "status": "Active"},
+            ["table", "invoice"], as_dict=True,
+        )
+    if not row or not (row.table or row.invoice):
+        yield
+        return
+    with _serialized_order_sync(_sync_order_lock_name(row.table, row.invoice, None)):
+        yield
+        # Publish the invoice before the lock is released so the next send sees it.
+        if not frappe.flags.in_test:
+            frappe.db.commit()
+
+
+def _add_customer_items(session, items, idempotency_key=None, table_pin=None):
     """Append-only customer order mutation. `items` is a list of
     {"item": <item_code>, "qty": <number>, "comment": <optional str>} —
-    same shape sync_order()/price_items_for_invoice() already expect.
+    same shape sync_order()/price_items_for_invoice() already expect. A row may
+    also carry `variant` (an item code from the item's variants) and `addons`
+    (item codes from its add-ons), ids only: the variant replaces the item on
+    the invoice line and each add-on becomes its own line with the row's
+    quantity, as the staff POS does. Both are checked against the item and the
+    menu and priced from the price list; any client price is ignored.
+
+    Calls on one session run one at a time (row lock on the session), so a
+    double tap cannot create two invoices. A client may also send an
+    `idempotency_key` (at most 140 characters, longer ones are refused).
+    Only the last key of a session is remembered, together with a hash of the
+    items it was sent with: repeating that key with the same items returns
+    the order again without adding items, repeating it with different items
+    is refused, and a key older than the last one is treated as new.
+
+    Calls are rate limited per client IP and session
+    (`ury_self_order_rate_limit` in site config, default 30 a minute, on by
+    default). The client IP is `frappe.local.request_ip`, which behind a
+    proxy is the proxy's address unless the proxy passes X-Forwarded-For
+    through, in which case all customers behind one proxy share one limit.
+
+    The response is the customer view of the invoice plus `charges`
+    ([{description, amount}], the invoice's Actual charges, e.g. a delivery
+    fee), `charges_total` and `min_total` (what the resolve hook asked for on
+    this call, else None), all worked out server-side.
 
     Never trusts client-supplied price/tax/discount/warehouse/cost-center —
     price_items_for_invoice() re-derives price server-side from Item Price,
     exactly as it does for staff orders.
     """
+    _lock_session(session)
     session = _resolve_session(session)
     profile = frappe.get_doc("URY Self Ordering Profile", session.ordering_profile)
 
+    idempotency_key = idempotency_key or None
+    if idempotency_key is not None and (
+        not isinstance(idempotency_key, str) or len(idempotency_key) > MAX_IDEMPOTENCY_KEY_LEN
+    ):
+        frappe.throw(_("Invalid idempotency key"), frappe.ValidationError)
+
+    if isinstance(items, str):
+        try:
+            items = json.loads(items)
+        except ValueError:
+            frappe.throw(_("No items provided"), frappe.ValidationError)
+
+    fingerprint = None
+    if idempotency_key:
+        fingerprint = _idempotency_fingerprint(idempotency_key, items)
+        last = session.last_idempotency_key or ""
+        if session.invoice and last.split(":")[0] == fingerprint.split(":")[0]:
+            if last != fingerprint:
+                frappe.throw(_("This idempotency key was already used for a different order"), frappe.ValidationError)
+            with _elevated():
+                # The minimum is not stored with the order, so a repeat does
+                # not report it.
+                return _sanitize_invoice_for_customer(
+                    frappe.get_doc("POS Invoice", session.invoice), with_charges=True,
+                )
+
+    if session.invoice and cint(frappe.db.get_value("POS Invoice", session.invoice, "docstatus")):
+        # Settled a moment ago; the job that closes the session has not run yet.
+        _throw("SESSION_CLOSED", _("This order is closed. Please rescan the QR code."), frappe.PermissionError)
     if not profile.enabled:
-        frappe.throw(_("Ordering is currently unavailable"), frappe.ValidationError)
+        _throw("ORDERING_UNAVAILABLE", _("Ordering is currently unavailable"))
     if session.invoice and not profile.allow_add_to_running_table:
         frappe.throw(_("Adding further items to this order is not allowed"), frappe.ValidationError)
 
@@ -562,53 +1696,86 @@ def add_customer_items(session, items):
     # session. Without this check, allow_add_to_running_table=False could
     # be silently bypassed by a customer's first request attaching to (and
     # mutating pos_profile/order_source on) an order they didn't start.
-    if session.table and not session.invoice and not profile.allow_add_to_running_table:
-        from ury.ury.doctype.ury_order.ury_order import _invoices_holding_table
-
-        with _elevated():
-            existing_invoice = _invoices_holding_table(session.table, unprinted_only=True)
-        if existing_invoice:
+    if session.table and not session.invoice:
+        existing_invoice = _running_table_invoice(session.table)
+        if existing_invoice and not profile.allow_add_to_running_table:
             frappe.throw(
                 _("This table already has an order in progress. Please ask staff for assistance."),
                 frappe.ValidationError,
             )
+        if existing_invoice:
+            _check_table_join(session, profile, existing_invoice, table_pin)
 
-    if isinstance(items, str):
-        items = json.loads(items)
+    # The items are checked before the resolve hook runs: a hook may create
+    # records (a Customer), which an empty or invalid order must not leave behind.
     if not items or not isinstance(items, list):
         frappe.throw(_("No items provided"), frappe.ValidationError)
     if len(items) > MAX_ITEMS_PER_REQUEST:
         frappe.throw(_("Too many items in a single request"), frappe.ValidationError)
 
-    with _elevated():
-        menu_names = {
-            m.get("item")
-            for m in resolve_restaurant_menu(
-                branch=profile.branch,
-                room=None,
-                order_type="Dine In" if session.table else "Take Away",
-                cashier=False,
-            )["items"]
-        }
+    run_call_site("before_add_items", session, profile, items)
+
+    shown_menu = _session_menu(session, profile.branch)
+    menu_names = {m.get("item") for m in shown_menu["items"]}
 
     clean_items = []
     for raw in items:
+        if not isinstance(raw, dict):
+            frappe.throw(_("No items provided"), frappe.ValidationError)
+        if CLIENT_PRICE_FIELDS.intersection(raw):
+            _throw("PRICE_FIELD_REJECTED", _("Prices are set by the restaurant; remove {0} from the order line").format(
+                ", ".join(sorted(CLIENT_PRICE_FIELDS.intersection(raw)))))
         item_code = raw.get("item")
         qty = raw.get("qty")
         comment = (raw.get("comment") or "")[:MAX_COMMENT_LEN]
 
         if not item_code or item_code not in menu_names:
-            frappe.throw(_("Item {0} is not available on this menu").format(item_code), frappe.ValidationError)
-        try:
-            qty = float(qty)
-        except (TypeError, ValueError):
-            qty = 0
-        if qty <= 0:
-            frappe.throw(_("Invalid quantity for item {0}").format(item_code), frappe.ValidationError)
+            _throw("ITEM_UNAVAILABLE", _("Item {0} is not available on this menu").format(item_code))
+        qty = _whole_qty(qty)
+        if qty is None:
+            frappe.throw(
+                _("Invalid quantity for item {0}: use a whole number from 1 to {1}").format(item_code, MAX_QTY_PER_ITEM),
+                frappe.ValidationError,
+            )
 
-        clean_items.append({"item": item_code, "item_name": item_code, "qty": qty, "comment": comment})
+        # Variant and add-ons arrive as item codes only. They become lines the
+        # same way the staff POS sends them: the variant replaces the item, and
+        # each add-on is its own line with the same quantity. Prices come from
+        # the price list like any other line; nothing price-like is read here.
+        variant, addons = _line_options(raw, item_code, menu_names)
+        clean_items.append({"item": variant or item_code, "item_name": variant or item_code, "qty": qty, "comment": comment})
+        for addon in addons:
+            clean_items.append({"item": addon, "item_name": addon, "qty": qty, "comment": ""})
 
-    order_type = "Dine In" if session.table else "Take Away"
+    if len(clean_items) > _max_lines(profile):
+        frappe.throw(_("Too many items in one order"), frappe.ValidationError)
+    _check_open_web_orders(profile, session)
+
+    payload = _resolve_payload()
+    with _elevated():
+        resolved = _run_resolve_hook(session, profile, payload, "order") or {
+            "customer": None, "order_type": None, "charges": [], "min_total": None, "contact": None,
+        }
+
+    order_type = _session_order_type(session)
+    if resolved["order_type"]:
+        if session.table:
+            frappe.throw(_("The order type of a table order cannot be changed"), frappe.ValidationError)
+        order_type = resolved["order_type"]
+    by_type = order_type_menus_on(profile.branch)
+    if by_type and order_type != _session_order_type(session) and get_branch_menu(
+        profile.branch, order_type=order_type, cashier=True
+    ) != shown_menu["name"]:
+        # The guest saw the prices of the session's order type.
+        _throw("PRICE_CHANGED", _("{0} has its own menu and prices. Please choose {0} and check your order again.").format(_(order_type)))
+    # The profile may have changed since the session opened.
+    if order_type not in _enabled_order_types(profile):
+        _throw("SM_MODE_DISABLED", _("{0} ordering is not enabled").format(_(order_type)))
+    if order_type == "Delivery" and not _delivery_available():
+        _throw("SM_MODE_DISABLED", _("Delivery ordering is not available"))
+    from ury.ury.api import self_ordering_modes as modes
+
+    modes.check_session_mode(profile, session)
 
     with _elevated():
         _ensure_admin_branch_mapping(profile.branch)
@@ -639,14 +1806,32 @@ def add_customer_items(session, items):
         # branch leaves it untouched, expecting the caller to set it
         # (sync_order() does `if order_type: invoice.order_type =
         # order_type` itself). Confirmed live: a pickup order's invoice had
-        # an empty order_type instead of "Take Away" before this.
+        # an empty order_type instead of "Take Away" before this. A Web
+        # session's Delivery type is carried the same way.
         if not session.table:
             invoice.order_type = order_type
+        from ury.ury.api import self_ordering_modes as modes
 
+        modes.stamp_invoice(invoice, session)
+
+        if not invoice.customer and resolved["customer"]:
+            try:
+                if not frappe.db.exists("Customer", resolved["customer"]):
+                    raise ValueError(f"unknown customer {resolved['customer']}")
+            except ValueError:
+                _resolve_hook_failed()
+            invoice.customer = resolved["customer"]
         if not invoice.customer:
             if not profile.default_customer:
                 frappe.throw(_("Self ordering profile has no default customer configured"), frappe.ValidationError)
             invoice.customer = profile.default_customer
+
+        if resolved["contact"]:
+            invoice.contact_display = resolved["contact"]["name"] or invoice.contact_display
+            invoice.contact_mobile = resolved["contact"]["mobile"] or invoice.contact_mobile
+
+        if len(invoice.items) + len(clean_items) > _max_lines(profile):
+            frappe.throw(_("Too many items in one order"), frappe.ValidationError)
 
         invoice.pos_profile = profile.pos_profile
         invoice.custom_order_source = session.source
@@ -705,12 +1890,25 @@ def add_customer_items(session, items):
                 actor=frappe.session.user,
             )
 
-        menu = frappe.db.get_value("URY Menu", {"branch": invoice.branch}, "name")
+        menu = shown_menu["name"] if separate_menus_on(profile.branch) else frappe.db.get_value("URY Menu", {"branch": invoice.branch}, "name")
         priced_items = price_items_for_invoice(
             clean_items, invoice.selling_price_list, profile.pos_profile, invoice.branch, menu,
         )
         for item_dict in priced_items:
             invoice.append("items", item_dict)
+
+        # Charges go on the invoice only, never on the KOT (built from items).
+        try:
+            _apply_charges(invoice, resolved["charges"])
+        except ValueError:
+            _resolve_hook_failed()
+        if resolved["min_total"] is not None:
+            invoice.calculate_taxes_and_totals()
+            if flt(invoice.net_total) < resolved["min_total"]:
+                frappe.throw(
+                    _("The minimum order total is {0}").format(resolved["min_total"]),
+                    frappe.ValidationError,
+                )
 
         if invoice.invoice_created == 0:
             posprofile = frappe.get_doc("POS Profile", profile.pos_profile)
@@ -722,11 +1920,15 @@ def add_customer_items(session, items):
 
         try:
             invoice.save(ignore_permissions=True)
-        except Exception as e:
-            frappe.throw(_("Error while placing order: {0}").format(e))
+        except (frappe.ValidationError, frappe.PermissionError):
+            raise
+        except Exception:
+            _order_failed("Self-order placement failed", _("We could not place your order. Please try again or ask our team for help."))
 
-        if not session.invoice:
+        if not session.invoice or idempotency_key:
             session.invoice = invoice.name
+            if fingerprint:
+                session.last_idempotency_key = fingerprint
             session.save(ignore_permissions=True)
 
         if invoice.invoice_printed == 0 and invoice.restaurant_table:
@@ -756,17 +1958,165 @@ def add_customer_items(session, items):
                 for code in qty_by_item
             ]
             kot_execute(invoice.name, invoice.customer, invoice.restaurant_table, current_items_for_kot, past_item, None)
-        except Exception as e:
+        except (frappe.ValidationError, frappe.PermissionError):
+            raise
+        except Exception:
             # Same class of bug as sa-post-373-review-fixes Blocker 2 in
             # sync_order(): swallowing this exception let a QR self-order be
             # fully accepted (invoice saved, customer sees confirmation)
             # while the kitchen silently never received one or more items.
             # Log for diagnostics, then re-raise so the whole confirm
             # request -- including the invoice.save() above -- rolls back.
-            frappe.log_error(f"Self-order KOT creation failed: {e}", "KOT Error")
-            frappe.throw(_("Failed to create kitchen order ticket(s) for this order: {0}").format(str(e)))
+            _order_failed("KOT Error", _("We could not send your order to the kitchen. Please try again or ask our team for help."))
 
-    return _sanitize_invoice_for_customer(invoice)
+    run_call_site("after_add_items", session, profile, invoice)
+    return _sanitize_invoice_for_customer(invoice, min_total=resolved["min_total"], with_charges=True)
+
+
+# ---------------------------------------------------------------------------
+# Cancel
+# ---------------------------------------------------------------------------
+
+# A KOT is waiting in the kitchen while its order_status is this value; every
+# other status means the kitchen has taken it up.
+KOT_NOT_STARTED = "Ready For Prepare"
+# A ticket held by the pay-before-fire gate (fire_gate.HELD_STATUS) has not reached the kitchen either.
+KOT_UNSTARTED = (KOT_NOT_STARTED, "Awaiting Payment")
+EXECUTION_NOT_STARTED = "QUEUED"
+KOT_EXECUTION_DOCTYPES = ("URY KOT Execution", "URY KOT Item Execution")
+CANCEL_REASON = "Cancelled by the guest"
+
+
+def _cancel_limit():
+    return cint(frappe.conf.get("ury_self_order_cancel_rate_limit")) or DEFAULT_CANCEL_LIMIT_PER_MINUTE
+
+
+def _guest_ticket_rows(session_token, invoice_name):
+    """[(doctype, name)] of the kitchen tickets of the invoice and their
+    execution rows; empty when the invoice is not an order of this session."""
+    kots = frappe.db.sql(
+        "select kot.name from `tabURY KOT` kot "
+        "join `tabPOS Invoice` invoice on invoice.name = kot.invoice "
+        "join `tabURY Ordering Session` session on session.name = invoice.custom_ordering_session "
+        "where kot.invoice = %s and kot.docstatus = 1 and kot.type in ('New Order', 'Order Modified') "
+        "and session.token_hash = %s order by kot.name",
+        (invoice_name, hashlib.sha256(session_token.encode()).hexdigest()), pluck=True,
+    )
+    rows = [("URY KOT", name) for name in kots]
+    for doctype in KOT_EXECUTION_DOCTYPES if kots else ():
+        names = frappe.get_all(doctype, filters={"kot": ["in", kots]}, pluck="name", order_by="name")
+        rows += [(doctype, name) for name in names]
+    return rows
+
+
+def _lock_session_and_tickets(session_token, invoice_name):
+    """Lock the session, the invoice and its tickets, in that order, waiting for a kitchen
+    action in progress on one of them. A kitchen action that comes later waits
+    until this request has finished, and then finds the tickets cancelled.
+
+    The locks come before the transaction's first plain read. That read fixes
+    its snapshot, and MariaDB refuses (error 1020) to lock a row that changed
+    after the snapshot. Every later read here sees what the kitchen committed.
+    Rows are locked one by one by name: `invoice` and `kot` have no index, so a
+    locking search on them would lock the tickets of every order."""
+    rows = []
+    if session_token and isinstance(session_token, str) and invoice_name and isinstance(invoice_name, str):
+        rows = _guest_ticket_rows(session_token, invoice_name)
+    _lock_session(session_token)  # ends the transaction of the reads above
+    if rows:
+        # Billing and the staff release lock the invoice before its tickets too.
+        rows = [("POS Invoice", invoice_name), *rows]
+    for doctype, name in rows:
+        frappe.db.sql(f"select name from `tab{doctype}` where name = %s for update", name)
+
+
+def _kitchen_started(invoice_name):
+    """True when the kitchen has started, printed or served any ticket of the
+    invoice."""
+    kots = frappe.get_all(
+        "URY KOT",
+        filters={"invoice": invoice_name, "docstatus": 1, "type": ["in", ["New Order", "Order Modified"]]},
+        fields=["name", "order_status"],
+    )
+    if any(kot.order_status not in KOT_UNSTARTED for kot in kots):
+        return True
+    names = [kot.name for kot in kots]
+    return bool(names) and any(
+        frappe.db.exists(doctype, {"kot": ["in", names], "state": ["!=", EXECUTION_NOT_STARTED]})
+        for doctype in KOT_EXECUTION_DOCTYPES
+    )
+
+
+@frappe.whitelist(allow_guest=True)
+@_key_on_session_hash
+@rate_limit(key="_session_hash", limit=_cancel_limit, seconds=60)
+def cancel_customer_order(session, invoice):
+    """Cancel the guest's own order, while the kitchen has not touched it.
+
+    `invoice` must be an order placed by this session. It is refused once the
+    bill is printed or the invoice is submitted, and once any kitchen ticket
+    of it has been started, made ready, served or printed; a cancel that races
+    the kitchen's first action on a ticket takes the ticket's row lock first
+    or finds it started, never both. The cancellation is the staff one
+    (`cancel_order`): the kitchen gets a cancellation ticket, the table is
+    freed, stock reservations are released and the draft is cancelled with its
+    reason. A comment on the invoice records who asked and when.
+
+    Repeating the call for an invoice this session already cancelled returns
+    the same answer. Calls are rate limited per client IP and session
+    (`ury_self_order_cancel_rate_limit`, default 5 a minute). A registered
+    `self_ordering_resolve_order` hook is asked at stage "cancel" first and
+    can refuse (see `_run_resolve_hook`).
+
+    Returns {"invoice", "cancelled": True, "already_cancelled": bool}. The
+    session is left Active with no order, so the guest can order again."""
+    _lock_session_and_tickets(session, invoice)
+    session = _resolve_session(session)
+    profile = frappe.get_doc("URY Self Ordering Profile", session.ordering_profile)
+    if not isinstance(invoice, str) or not invoice:
+        frappe.throw(_("Missing order"), frappe.ValidationError)
+    payload = _resolve_payload()
+
+    with _elevated():
+        row = frappe.db.get_value(
+            "POS Invoice", invoice,
+            ["docstatus", "invoice_printed", "custom_ordering_session"], as_dict=True,
+        )
+        # Not found and not yours look the same, so names cannot be probed.
+        if not row or row.custom_ordering_session != session.name:
+            frappe.throw(_("This order does not belong to your session"), frappe.PermissionError)
+        if row.docstatus == 2:
+            return {"invoice": invoice, "cancelled": True, "already_cancelled": True}
+        if row.docstatus != 0 or row.invoice_printed:
+            frappe.throw(_("This order has been billed and can no longer be cancelled here"), frappe.ValidationError)
+        if _kitchen_started(invoice):
+            frappe.throw(
+                _("The kitchen has already started on this order. Please ask our team for help."),
+                frappe.ValidationError,
+            )
+
+        payload["invoice"] = invoice
+        _run_resolve_hook(session, profile, payload, "cancel")
+
+        frappe.get_doc("POS Invoice", invoice).add_comment(
+            "Comment", _("Cancelled by the guest from ordering session {0}.").format(session.name),
+        )
+        frappe.flags.ordering_session_kept = session.name
+        try:
+            cancel_order(invoice, CANCEL_REASON)
+        except (frappe.ValidationError, frappe.PermissionError):
+            raise
+        except Exception:
+            _order_failed("Self-order cancel failed", _("We could not cancel your order. Please ask our team for help."))
+        finally:
+            frappe.flags.ordering_session_kept = None
+
+        if session.invoice == invoice:
+            frappe.db.set_value("URY Ordering Session", session.name, {
+                "invoice": None, "last_idempotency_key": None, "status": "Active",
+            })
+
+    return {"invoice": invoice, "cancelled": True, "already_cancelled": False}
 
 
 # ---------------------------------------------------------------------------
@@ -774,14 +2124,16 @@ def add_customer_items(session, items):
 # ---------------------------------------------------------------------------
 
 @frappe.whitelist(allow_guest=True)
+@_key_on_session_hash
+@rate_limit(key="_session_hash", limit=lambda: _limit("table_request_per_minute"), seconds=RATE_LIMIT_WINDOW_SECONDS)
 def request_bill(session):
     session = _resolve_session(session)
     profile = frappe.get_doc("URY Self Ordering Profile", session.ordering_profile)
 
     if not profile.enable_request_bill:
-        frappe.throw(_("Requesting the bill is not enabled"), frappe.ValidationError)
+        _throw("FEATURE_DISABLED", _("Requesting the bill is not enabled"))
     if not session.table or not session.invoice:
-        frappe.throw(_("No active order for this table"), frappe.ValidationError)
+        _throw("NO_ACTIVE_ORDER", _("No active order for this table"))
 
     with _elevated():
         existing = frappe.db.exists(
@@ -811,7 +2163,7 @@ def request_bill(session):
 
 @frappe.whitelist(allow_guest=True)
 def get_order_status(session):
-    session = _resolve_session(session)
+    session = _resolve_session(session, read_only=True)
     result = {"session_status": session.status, "invoice": session.invoice}
 
     if session.invoice:
@@ -826,8 +2178,14 @@ def get_order_status(session):
             )
         result["billed"] = bool(invoice_fields and invoice_fields.invoice_printed)
         result["submitted"] = bool(invoice_fields and invoice_fields.docstatus == 1)
+        # A cancelled order (by the guest, a verified member or staff) is final.
+        result["cancelled"] = bool(invoice_fields and invoice_fields.docstatus == 2)
         result["open_requests"] = open_requests
 
+    for extras in run_call_site("order_status", session, result):
+        if extras:
+            # Extras add keys; they never overwrite the core status fields.
+            result.update({k: v for k, v in extras.items() if k not in result})
     return result
 
 
@@ -853,14 +2211,16 @@ def get_order_status(session):
 # ---------------------------------------------------------------------------
 
 @frappe.whitelist(allow_guest=True)
+@_key_on_session_hash
+@rate_limit(key="_session_hash", limit=lambda: _limit("payment_per_minute"), seconds=RATE_LIMIT_WINDOW_SECONDS)
 def create_payment_request(session):
     session = _resolve_session(session)
     profile = frappe.get_doc("URY Self Ordering Profile", session.ordering_profile)
 
     if not (profile.enable_customer_payment or profile.enable_payment_link):
-        frappe.throw(_("Online payment is not enabled"), frappe.ValidationError)
+        _throw("FEATURE_DISABLED", _("Online payment is not enabled"))
     if not session.invoice:
-        frappe.throw(_("No active order for this session"), frappe.ValidationError)
+        _throw("NO_ACTIVE_ORDER", _("No active order for this session"))
 
     with _elevated():
         from erpnext.accounts.doctype.payment_request.payment_request import make_payment_request
@@ -987,7 +2347,7 @@ def share_payment_link(session, recipient):
     session = _resolve_session(session)
     profile = frappe.get_doc("URY Self Ordering Profile", session.ordering_profile)
     if not profile.enable_payment_link:
-        frappe.throw(_("Payment links are not enabled"), frappe.ValidationError)
+        _throw("FEATURE_DISABLED", _("Payment links are not enabled"))
     if not recipient or not isinstance(recipient, str):
         frappe.throw(_("A valid recipient is required"), frappe.ValidationError)
 

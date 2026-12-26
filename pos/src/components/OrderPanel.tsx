@@ -10,7 +10,9 @@ import CommentDialog from './CommentDialog';
 import { Button, Badge } from '@ury/ui';
 import { getOrderKotStatus, type KotItemState } from '../lib/kot-status-api';
 import { Spinner } from '@ury/ui';
-import { syncOrder } from '../lib/order-api';
+import { syncOrder, type SyncOrderRequest } from '../lib/order-api';
+import { parseServiceModeRefusal, type ServiceModeRefusal } from '../lib/service-mode-refusal';
+import ServiceModeRefusalDialog from './ServiceModeRefusalDialog';
 import { useRootStore } from '../store/root-store';
 import type { RootState } from '../store/root-store';
 import { showToast } from '@ury/ui';
@@ -57,6 +59,9 @@ const OrderPanel = () => {
   // Taken synchronously at the top of the send handler; `isSubmitting` lags a fast second tap.
   const [sendGuard] = useState(createSendGuard);
   const [showCommentDialog, setShowCommentDialog] = useState(false);
+  // A service-mode refusal from sync_order and the order to resend on override.
+  const [modeRefusal, setModeRefusal] = useState<ServiceModeRefusal | null>(null);
+  const [refusedOrder, setRefusedOrder] = useState<SyncOrderRequest | null>(null);
 
   // B04: real-time cart capacity headroom, keyed by item_code. Display-only
   // (see cart-capacity.ts docstring) -- sync_order remains the sole
@@ -116,6 +121,7 @@ const OrderPanel = () => {
 
   const handleSubmit = async () => {
     if (!sendGuard.tryAcquire()) return;
+    let orderData: SyncOrderRequest | null = null;
     try {
       if (!posProfile) {
         throw new Error(t('errors.pos_profile_not_found'));
@@ -145,7 +151,7 @@ const OrderPanel = () => {
       setIsSubmitting(true);
       
       const leftDineIn = isUpdatingOrder && selectedOrderType !== 'Dine In' && selectedOrderType !== originalOrderType;
-      const orderData = {
+      orderData = {
         items: activeOrders.map(item => ({
           item: item.id,
           item_name: item.name,
@@ -193,12 +199,44 @@ const OrderPanel = () => {
       showToast.success(isUpdatingOrder ? t('success.order_updated') : t('success.order_created'));
     } catch (error) {
       if (isServerAnswer(error)) sendGuard.settle();
+      const refusal = parseServiceModeRefusal(error);
+      if (refusal && orderData) {
+        setRefusedOrder(orderData);
+        setModeRefusal(refusal);
+        return;
+      }
       console.error('Failed to sync order:', error);
       showToast.error(parseFrappeError(error, t('errors.failed_process_order')));
     } finally {
       sendGuard.release();
       setIsSubmitting(false);
     }
+  };
+
+  const closeModeRefusal = () => {
+    setModeRefusal(null);
+    setRefusedOrder(null);
+  };
+
+  // Resend the refused order with the override reason; the server checks the
+  // role again and logs the reason on the POS Invoice.
+  const handleModeOverride = async (reason: string) => {
+    if (!refusedOrder) return;
+    let result;
+    try {
+      const overrideData = { ...refusedOrder, mode_override_reason: reason };
+      result = await syncOrder({ ...overrideData, request_id: sendGuard.requestIdFor(overrideData) });
+      sendGuard.settle();
+    } catch (error) {
+      if (isServerAnswer(error)) sendGuard.settle();
+      throw new Error(parseFrappeError(error, t('service_mode_refusal.override_failed')));
+    }
+    if (result?.message && typeof result.message === 'object' && 'status' in result.message && result.message.status === 'Failure') {
+      throw new Error(t('errors.order_sync_failed'));
+    }
+    closeModeRefusal();
+    resetOrderState();
+    showToast.success(refusedOrder.invoice ? t('success.order_updated') : t('success.order_created'));
   };
 
   const MIN_PAX = 1;
@@ -449,6 +487,11 @@ const OrderPanel = () => {
         />
       )}
 
+      <ServiceModeRefusalDialog
+        refusal={modeRefusal}
+        onOverride={handleModeOverride}
+        onClose={closeModeRefusal}
+      />
       <CommentDialog
         isOpen={showCommentDialog}
         onClose={() => setShowCommentDialog(false)}

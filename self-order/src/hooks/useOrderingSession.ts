@@ -1,13 +1,17 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   addItems,
   bootstrap,
+  clearStoredContext,
   createPaymentRequest,
   getCurrentOrder,
   getMenu,
   getStatus,
   getStoredContext,
+  getStoredWebContext,
+  openWebSession,
   requestBill,
+  type CheckoutFields,
   type CustomerOrder,
   type MenuItem,
   type OrderingContext,
@@ -15,28 +19,33 @@ import {
   type PaymentRequestResult,
 } from '../lib/api'
 import { getAvailabilityMessage, getItemAvailability } from '../lib/availability'
-
-// Same keys api.ts uses internally for sessionStorage persistence. api.ts
-// doesn't expose a clear function (only get/store), so resetSession clears
-// them directly here rather than changing api.ts's exported surface.
-const SESSION_KEY = 'ury_order_session'
-const CONTEXT_KEY = 'ury_order_context'
+import { applyOrderServiceWorker } from '../sw/register'
+import { clearCartLines, loadCartLines, loadOrderExtras, restoreCart, saveCartLines, saveOrderExtras } from '../lib/cartStorage'
+import { buildEntrySearch, MODE_TO_ORDER_TYPE, parseEntry, type PortalMode } from '../lib/entry'
+import { clearIdempotencyKey, getIdempotencyKey } from '../lib/idempotency'
+import { nav } from '../lib/nav'
+import { dishesOnly, lineKey, priceLine } from '../lib/cartLine'
+import { mapOrderError, type OrderError } from '../lib/orderErrors'
 
 // `comment`/`variant`/`addons` extend the original `{item, qty}` shape so a
 // cart line can carry the per-item note the backend already accepts
 // (`add_customer_items`'s `items[].comment`, see api.ts's `addItems`) plus
 // the variant/add-on selections a Phase 1 product-detail screen will let
-// customers pick. Only `comment` has a server-side field today — `variant`/
-// `addons` are carried for display/UI purposes in this cart model and are
-// NOT sent to `add_customer_items` (which has no such params); see
-// self_ordering.py's `add_customer_items` docstring for the exact payload
-// shape it accepts.
+// customers pick. `variant` (an item code) and `addons` (item codes) are sent
+// to `add_customer_items` as ids only; the server validates them against the
+// item and prices them from the menu.
 export interface CartEntry {
   item: MenuItem
   qty: number
   comment?: string
   variant?: string
   addons?: string[]
+  /** Derived for display (never stored): unit price with the variant and add-ons. */
+  unitPrice?: number
+  /** Derived for display: short names of the chosen variant and add-ons. */
+  optionNames?: string[]
+  /** Derived: the line's cart key (item, variant and add-ons). */
+  key?: string
 }
 
 type Cart = Record<string, CartEntry>
@@ -48,10 +57,6 @@ type Cart = Record<string, CartEntry>
 // across layout shells that each render a completely different chrome.
 export type Screen = 'menu' | 'detail' | 'cart' | 'checkout' | 'status'
 
-function useQueryToken(): string | null {
-  const params = new URLSearchParams(window.location.search)
-  return params.get('t')
-}
 
 /**
  * Owns all the stateful ordering logic shared across layouts: token
@@ -66,7 +71,17 @@ function useQueryToken(): string | null {
  * directly against the given context, so a device only ever bootstraps once.
  */
 export function useOrderingSession(initialContext?: OrderingContext) {
-  const token = useQueryToken()
+  const [entry] = useState(() => parseEntry(window.location.search))
+  const token = entry.token
+  // Portal mode: a web session opened from a link (no QR token, no device).
+  // Its cart is kept in localStorage and nothing wipes it on idle.
+  const [mode, setMode] = useState<PortalMode | null>(entry.mode)
+  const [needsMode, setNeedsMode] = useState(false)
+  // A link with no ordering code and no branch: the landing page picks one.
+  const [needsBranch, setNeedsBranch] = useState(false)
+  const cartReady = useRef(false)
+  const submitLock = useRef(false)
+  const [orderError, setOrderError] = useState<OrderError | null>(null)
   const [context, setContext] = useState<OrderingContext | null>(null)
   const [menu, setMenu] = useState<MenuItem[]>([])
   const [order, setOrder] = useState<CustomerOrder | null>(null)
@@ -86,17 +101,29 @@ export function useOrderingSession(initialContext?: OrderingContext) {
 
   const loadOrder = useCallback(async (session: string) => {
     const current = await getCurrentOrder(session)
-    setOrder(current)
+    const extras = current.charges_total == null ? loadOrderExtras(session, current.invoice) : null
+    setOrder(extras ? { ...current, charges: extras.charges, charges_total: extras.charges_total, min_total: extras.min_total } : current)
   }, [])
 
-  const init = useCallback(async () => {
+  const init = useCallback(async (modeOverride?: PortalMode | null) => {
     setLoading(true)
+    setNeedsMode(false)
     try {
       let ctx: OrderingContext
+      const portalMode = modeOverride ?? mode
       if (initialContext) {
         ctx = initialContext
       } else if (token) {
         ctx = await bootstrap(token)
+      } else if (entry.target && !portalMode) {
+        // A branch link without a mode: let the customer choose.
+        setNeedsMode(true)
+        setLoading(false)
+        return
+      } else if (entry.target && portalMode) {
+        const orderType = MODE_TO_ORDER_TYPE[portalMode]
+        ctx =
+          getStoredWebContext(entry.target, orderType) ?? (await openWebSession(entry.target, orderType))
       } else {
         const storedContext = getStoredContext()
         if (storedContext) {
@@ -107,27 +134,63 @@ export function useOrderingSession(initialContext?: OrderingContext) {
           // actually expires.
           ctx = storedContext
         } else {
-          setError('This link is missing an ordering code. Please rescan the QR code on your table.')
+          setNeedsBranch(true)
           setLoading(false)
           return
         }
       }
       setContext(ctx)
       const menuResponse = await getMenu(ctx.session)
-      setMenu(menuResponse.items.filter((item) => !item.disabled))
+      const available = menuResponse.items.filter((item) => !item.disabled)
+      setMenu(available)
+      if (ctx.source === 'Web') {
+        setCart(restoreCart(loadCartLines(ctx.session), available))
+        cartReady.current = true
+      }
       await loadOrder(ctx.session)
+      if (ctx.source === 'Web' && entry.view === 'status') setScreen('status')
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load the menu. Please rescan the QR code.')
     } finally {
       setLoading(false)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [initialContext, token])
+  }, [initialContext, token, mode, entry])
 
   useEffect(() => {
     init()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  // Opt-in per ordering profile; off also removes a worker registered earlier.
+  const offlineMenu = context ? context.capabilities?.offline_menu_enabled === true : null
+  useEffect(() => {
+    if (offlineMenu !== null) applyOrderServiceWorker(offlineMenu)
+  }, [offlineMenu])
+
+  const isPortal = context ? context.source === 'Web' : needsMode || (!token && !!entry.target)
+
+  // Keep a portal cart across reloads (localStorage, per session).
+  useEffect(() => {
+    if (!context || context.source !== 'Web' || !cartReady.current) return
+    saveCartLines(
+      context.session,
+      Object.values(cart).map((e) => ({
+        item: e.item.item,
+        qty: e.qty,
+        comment: e.comment,
+        variant: e.variant,
+        addons: e.addons,
+      })),
+    )
+  }, [cart, context])
+
+  /** Pick pickup or delivery on a branch link that came without a mode. */
+  function chooseMode(next: PortalMode) {
+    nav.replaceSearch(buildEntrySearch({ mode: next, target: entry.target }))
+    setMode(next)
+    init(next)
+  }
 
   /**
    * Manual "start a fresh order" action — the MVP alternative to an
@@ -149,8 +212,9 @@ export function useOrderingSession(initialContext?: OrderingContext) {
    * a bug: a QR session's only source of truth is the token in the URL.
    */
   const resetSession = useCallback(() => {
-    sessionStorage.removeItem(SESSION_KEY)
-    sessionStorage.removeItem(CONTEXT_KEY)
+    if (context?.source === 'Web') clearCartLines(context.session)
+    cartReady.current = false
+    clearStoredContext()
     setCart({})
     setOrder(null)
     setOrderStatus(null)
@@ -164,25 +228,37 @@ export function useOrderingSession(initialContext?: OrderingContext) {
     setScreen('menu')
     setDetailItemCode(null)
     init()
-  }, [init])
+  }, [init, context])
 
+  /**
+   * Add one of `item` with these options. Lines are keyed by item, variant and
+   * add-ons, so the same dish with other options is a line of its own.
+   */
   function addToCart(
     item: MenuItem,
     options?: { comment?: string; variant?: string; addons?: string[] },
   ) {
+    const variant = options?.variant || undefined
+    const addons = options?.addons && options.addons.length > 0 ? options.addons : undefined
+    const key = lineKey(item.item, variant, addons)
     setCart((prev) => {
-      const existing = prev[item.item]
+      const existing = prev[key]
       return {
         ...prev,
-        [item.item]: {
+        [key]: {
           item,
           qty: (existing?.qty ?? 0) + 1,
           comment: options?.comment ?? existing?.comment,
-          variant: options?.variant ?? existing?.variant,
-          addons: options?.addons ?? existing?.addons,
+          variant,
+          addons,
         },
       }
     })
+  }
+
+  /** Branch picked on the landing page: continue with the normal portal link. */
+  function chooseBranch(branch: string, next: PortalMode) {
+    nav.load(`${window.location.pathname}${buildEntrySearch({ mode: next, target: branch })}`)
   }
 
   // --- screen navigation -----------------------------------------------
@@ -194,6 +270,11 @@ export function useOrderingSession(initialContext?: OrderingContext) {
   function goToDetail(itemCode: string) {
     setDetailItemCode(itemCode)
     setScreen('detail')
+  }
+
+  /** Replace the cart with these entries (reorder from the account screens). */
+  function fillCart(entries: Cart) {
+    setCart(entries)
   }
 
   function goToCart() {
@@ -223,22 +304,30 @@ export function useOrderingSession(initialContext?: OrderingContext) {
     loadStatus()
   }
 
-  function decrementCart(itemCode: string) {
+  /**
+   * Take one off a cart line. `key` is a line key (see lineKey); an item code
+   * from a menu card takes one off that item's plain line, or its last line.
+   */
+  function decrementCart(key: string) {
     setCart((prev) => {
-      const existing = prev[itemCode]
-      if (!existing) return prev
+      const lineId =
+        key in prev ? key : [...Object.keys(prev)].reverse().find((k) => prev[k].item.item === key)
+      const existing = lineId ? prev[lineId] : undefined
+      if (!lineId || !existing) return prev
       if (existing.qty <= 1) {
         const rest = { ...prev }
-        delete rest[itemCode]
+        delete rest[lineId]
         return rest
       }
-      return { ...prev, [itemCode]: { ...existing, qty: existing.qty - 1 } }
+      return { ...prev, [lineId]: { ...existing, qty: existing.qty - 1 } }
     })
   }
 
-  const cartItems = Object.values(cart)
+  // Dishes for the menu grid; the full list still prices variants and add-ons.
+  const dishes = dishesOnly(menu)
+  const cartItems: CartEntry[] = Object.entries(cart).map(([key, entry]) => ({ ...entry, key, ...priceLine(entry, menu) }))
   const cartCount = cartItems.reduce((sum, entry) => sum + entry.qty, 0)
-  const cartTotal = cartItems.reduce((sum, entry) => sum + entry.qty * entry.item.rate, 0)
+  const cartTotal = cartItems.reduce((sum, entry) => sum + entry.qty * (entry.unitPrice ?? entry.item.rate), 0)
 
   // Returns whether the order actually reached the backend, so callers can
   // gate post-submit navigation (e.g. to the status screen) on real success
@@ -247,10 +336,16 @@ export function useOrderingSession(initialContext?: OrderingContext) {
   // screen to render inline), so a caller doing `submitCart().then(...)`
   // without checking this return value would navigate to "Order confirmed"
   // even when submission failed.
-  async function submitCart(): Promise<boolean> {
+  async function submitCart(fields?: CheckoutFields): Promise<boolean> {
     if (!context || cartItems.length === 0) return false
+    // A ref, not `submitting`: a second tap in the same frame still sees the
+    // old state, but never the old ref.
+    if (submitLock.current) return false
+    submitLock.current = true
+    const portal = context.source === 'Web'
     setSubmitting(true)
     setError(null)
+    setOrderError(null)
     try {
       // Live (skipCache) re-check right before order-confirmation — the
       // display-only availability cache used while browsing the menu
@@ -259,13 +354,17 @@ export function useOrderingSession(initialContext?: OrderingContext) {
       // app (pos frontend, ProductDialog.tsx) against the same
       // getItemAvailability(..., { skipCache: true }) contract documented
       // in lib/availability.ts.
-      if (context.branch && context.company) {
+      // Portal guests cannot call the staff availability endpoint; the order
+      // call itself is the authority for them.
+      if (!portal && context.branch && context.company) {
         for (const entry of cartItems) {
+          // A guest QR session cannot call the staff endpoint either (403):
+          // an unavailable check is not a refusal, the order call decides.
           const availability = await getItemAvailability(
             { item_code: entry.item.item, branch: context.branch, company: context.company },
             { skipCache: true },
-          )
-          if (!availability.sellable) {
+          ).catch(() => null)
+          if (availability && !availability.sellable) {
             setError(`${entry.item.item_name}: ${getAvailabilityMessage(availability.reason_code)}`)
             return false
           }
@@ -276,17 +375,65 @@ export function useOrderingSession(initialContext?: OrderingContext) {
         item: entry.item.item,
         qty: entry.qty,
         comment: entry.comment,
+        // Ids only; the server prices and validates them.
+        ...(entry.variant ? { variant: entry.variant } : {}),
+        ...(entry.addons && entry.addons.length > 0 ? { addons: entry.addons } : {}),
       }))
-      const updated = await addItems(context.session, payload)
+      // Portal checkouts carry an idempotency key: the same cart retried (slow
+      // network, double tap, reload) reuses it, a changed cart gets a new one.
+      const updated = portal
+        ? await addItems(context.session, payload, {
+            idempotencyKey: getIdempotencyKey(context.session, payload),
+            fields,
+          })
+        : await addItems(context.session, payload)
       setOrder(updated)
       setCart({})
+      if (portal) {
+        if (updated.invoice) {
+          saveOrderExtras(context.session, {
+            invoice: updated.invoice,
+            charges: updated.charges,
+            charges_total: updated.charges_total,
+            min_total: updated.min_total,
+          })
+        }
+        clearIdempotencyKey(context.session)
+        clearCartLines(context.session)
+      }
       return true
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not place the order. Please try again.')
+      if (portal) {
+        const mapped = mapOrderError(err)
+        setOrderError(mapped)
+        setError(mapped.message)
+      } else {
+        setError(err instanceof Error ? err.message : 'Could not place the order. Please try again.')
+      }
       return false
     } finally {
+      submitLock.current = false
       setSubmitting(false)
     }
+  }
+
+  /**
+   * "Order again" on the status page: forget the finished session so the page
+   * opens a new one, with a full page load like the status page itself.
+   */
+  function startNewOrder() {
+    if (context?.source === 'Web') clearCartLines(context.session)
+    clearStoredContext()
+    nav.load(`${window.location.pathname}${buildEntrySearch({ mode, target: entry.target })}`)
+  }
+
+  /**
+   * After a portal order: a full page load of the status view (an app web
+   * view needs a real navigation, not a client-side route change). The
+   * session and the placed order survive the load in sessionStorage.
+   */
+  function goToStatusPage() {
+    nav.load(`${window.location.pathname}${buildEntrySearch({ mode, target: entry.target }, 'status')}`)
   }
 
   async function handleRequestBill() {
@@ -320,7 +467,9 @@ export function useOrderingSession(initialContext?: OrderingContext) {
 
   return {
     context,
-    menu,
+    menu: dishes,
+    /** Every menu item, options included, for pricing and reorders. */
+    fullMenu: menu,
     order,
     orderStatus,
     cart,
@@ -336,6 +485,15 @@ export function useOrderingSession(initialContext?: OrderingContext) {
     handleRequestBill,
     payOnline,
     resetSession,
+    isPortal,
+    orderError,
+    goToStatusPage,
+    startNewOrder,
+    needsMode,
+    needsBranch,
+    chooseBranch,
+    entry,
+    chooseMode,
     cartItems,
     cartCount,
     cartTotal,
@@ -346,6 +504,7 @@ export function useOrderingSession(initialContext?: OrderingContext) {
     goToMenu,
     goToDetail,
     goToCart,
+    fillCart,
     goToCheckout,
     goToStatus,
   }

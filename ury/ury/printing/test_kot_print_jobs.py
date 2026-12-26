@@ -8,6 +8,7 @@ import unittest
 from unittest.mock import MagicMock, patch
 
 import frappe
+from frappe.utils.background_jobs import validate_queue
 from rq.timeouts import JobTimeoutException
 
 from ury.ury.doctype.ury_kot import ury_kot
@@ -15,6 +16,12 @@ from ury.ury.printing import kot_print_jobs as jobs
 
 J = "ury.ury.printing.kot_print_jobs"
 S = "ury.ury.printing.service"
+STANDARD_QUEUES = {"short": 300, "default": 300, "long": 1500}
+
+
+def _bench_queues(**extra):
+	"""The queues the bench declares; frappe.enqueue validates against the same function."""
+	return patch("frappe.utils.background_jobs.get_queues_timeout", return_value={**STANDARD_QUEUES, **extra})
 
 
 class _FakeCallbacks:
@@ -51,6 +58,12 @@ class _TransactionCase(unittest.TestCase):
 
 class TestQueueAndFlush(_TransactionCase):
 	PRINTERS = {"KOT-1": [["P-KITCHEN", "Kitchen"], ["P-BAR", "Bar"]], "KOT-2": [["P-KITCHEN", "Kitchen"]]}
+
+	def setUp(self):
+		super().setUp()
+		queues = _bench_queues(pos=300)
+		queues.start()
+		self.addCleanup(queues.stop)
 
 	def _flush(self, printers=None, **patches):
 		with patch(f"{J}.frappe.enqueue") as enqueue, patch(
@@ -95,11 +108,17 @@ class TestQueueAndFlush(_TransactionCase):
 			],
 		)
 
-	def test_pos_queue_even_without_a_pos_worker_configured(self):
+	def test_short_queue_when_the_bench_has_no_pos_queue(self):
+		"""Frappe refuses an undeclared queue, so `pos` would never reach a worker."""
 		jobs.queue_kot_print("KOT-1")
-		with patch(f"{J}.frappe.get_conf", return_value=frappe._dict(workers={})):
+		with _bench_queues():
 			enqueue, _ = self._flush({"KOT-1": [["P-1", "F"]]})
-		self.assertEqual(enqueue.call_args.kwargs["queue"], "pos")
+			with self.assertRaises(frappe.ValidationError):
+				validate_queue("pos")
+			validate_queue(enqueue.call_args.kwargs["queue"])
+		enqueue.assert_called_once()
+		self.assertEqual(enqueue.call_args.kwargs["queue"], "short")
+		self.assertTrue(enqueue.call_args.kwargs["at_front"])
 
 	def test_waiter_slip_only_still_enqueues_one_job(self):
 		jobs.queue_waiter_slip("INV-1", ["KOT-1"], "T1")

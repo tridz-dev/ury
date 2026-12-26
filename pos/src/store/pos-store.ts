@@ -86,6 +86,10 @@ export interface OrderItem extends MenuItem {
    * and must never be sent to that API as the row selector.
    */
   invoiceItemName?: string;
+  /** Rate on the saved invoice; unset on a line not saved yet. */
+  savedPrice?: number;
+  /** Someone changed the rate on the invoice: an order type change keeps it. */
+  priceSetByHand?: boolean;
 }
 
 export interface PaymentMode {
@@ -253,6 +257,8 @@ export const invoiceRowsToCartItems = (rows: POSInvoiceItem[]): OrderItem[] => {
       id: item.item_code,
       name: item.item_name,
       price: item.rate,
+      savedPrice: item.rate,
+      priceSetByHand: !item.pricing_rules && item.rate !== (item.price_list_rate ?? item.rate),
       quantity: item.qty,
       amount: item.amount,
       image: item.image || null,
@@ -287,6 +293,30 @@ export const invoiceRowsToCartItems = (rows: POSInvoiceItem[]): OrderItem[] => {
     } as OrderItem;
   });
 };
+
+/** Number of the newest menu request: an answer to an older one is dropped. */
+let latestMenuRequest = 0;
+
+/**
+ * Prices of the cart after a menu loads for an order being edited. An order
+ * moved to another type is billed from that type's menu, so its lines take
+ * those prices; moved back, they take their saved prices again. A price set
+ * by hand stays, as it does on the server. An item missing from the menu keeps
+ * its price here and is refused on save.
+ */
+const cartPricedFrom = (menuItems: MenuItem[], state: POSState): OrderItem[] => {
+  if (!state.isUpdatingOrder || !state.posProfile?.separate_menus) return state.activeOrders;
+  const moved = state.selectedOrderType !== savedOrderType(state);
+  const prices = new Map(menuItems.map((item) => [item.item, item.price]));
+  return state.activeOrders.map((line) => {
+    const keep = line.priceSetByHand || (!moved && line.savedPrice !== undefined);
+    return { ...line, price: (keep ? line.savedPrice : prices.get(line.item)) ?? line.price };
+  });
+};
+
+/** Order type of the edited invoice as saved. */
+const savedOrderType = ({ tableOrder, orderId, originalOrderType }: POSState) =>
+  tableOrder?.message && tableOrder.message.name === orderId ? tableOrder.message.order_type : originalOrderType;
 
 export const usePOSStore = create<POSStore>((set, get) => ({
   menuItems: [],
@@ -421,11 +451,12 @@ export const usePOSStore = create<POSStore>((set, get) => ({
   },
 
   fetchMenuItems: async () => {
-    const { posProfile, selectedOrderType, isUpdatingOrder, originalOrderType } = get();
+    const { posProfile, selectedOrderType, isUpdatingOrder } = get();
     // An edited invoice whose type changed is priced from the new order type's menu, not the table's room menu.
-    const leftDineIn = isUpdatingOrder && selectedOrderType !== 'Dine In' && selectedOrderType !== originalOrderType;
+    const leftDineIn = isUpdatingOrder && selectedOrderType !== 'Dine In' && selectedOrderType !== savedOrderType(get());
     const selectedRoom = leftDineIn ? null : get().selectedRoom;
     if (!posProfile?.branch) return;
+    const request = ++latestMenuRequest;
 
     try {
       set({ menuLoading: true, error: null });
@@ -446,7 +477,8 @@ export const usePOSStore = create<POSStore>((set, get) => ({
         tax_rate: 0,
       }));
 
-      set({ menuItems });
+      if (request !== latestMenuRequest) return;
+      set({ menuItems, activeOrders: cartPricedFrom(menuItems, get()) });
     } catch (error) {
       set({ error: 'Failed to load menu items' });
       console.error('Error loading menu items:', error);
@@ -456,6 +488,7 @@ export const usePOSStore = create<POSStore>((set, get) => ({
   },
 
   fetchAggregatorMenu: async (aggregator: string) => {
+    const request = ++latestMenuRequest;
     try {
       set({ menuLoading: true, error: null });
       const items = await getAggregatorMenu(aggregator);
@@ -469,7 +502,8 @@ export const usePOSStore = create<POSStore>((set, get) => ({
         category: item.course
       }));
 
-      set({ menuItems, menuLoading: false });
+      if (request !== latestMenuRequest) return;
+      set({ menuItems, activeOrders: cartPricedFrom(menuItems, get()), menuLoading: false });
     } catch (error) {
       set({ error: 'Failed to load aggregator menu', menuLoading: false });
       console.error('Error loading aggregator menu:', error);

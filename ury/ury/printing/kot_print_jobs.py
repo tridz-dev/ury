@@ -25,8 +25,9 @@ background job instead:
 - If routing fails in the flush, the `kot` items carry no `printers` and
   `print_order` prints them through `print_pending` (which resolves the
   printers itself) in the same job.
-- The `pos` queue is the only queue used. The site must run a `pos` worker
-  (`workers.pos` in common_site_config.json).
+- The `pos` queue is used when the bench declares it (`workers.pos` in
+  common_site_config.json); such a bench must run a `pos` worker. Without that
+  entry Frappe refuses the queue, so the job goes to `short`, which every bench runs.
 - A rollback discards the queue, so a rolled-back order never prints.
 - If the enqueue itself fails (Redis down), the flush prints inline so a KOT is
   never silently left unprinted.
@@ -43,6 +44,7 @@ import frappe
 from rq.timeouts import BaseTimeoutException
 
 PRINT_QUEUE = "pos"
+FALLBACK_PRINT_QUEUE = "short"
 # Seconds a job may spend per print (PDF render + CUPS submit take 1-6 s; the rest is
 # headroom for a slow Chromium start). A job gets this per print so one stuck print frees the
 # worker in about a minute instead of the queue default (300 s) plus the 60 s RQ kill delay.
@@ -133,7 +135,7 @@ def _flush():
 	]
 	_enqueue_or_run(
 		ORDER_PRINT_JOB,
-		PRINT_QUEUE,
+		_print_queue(),
 		print_order,
 		_job_timeout(print_count + len(waiter_slips)),
 		items=items,
@@ -143,6 +145,16 @@ def _flush():
 def _job_timeout(print_count):
 	"""RQ timeout for a job that makes `print_count` prints."""
 	return PRINT_TIMEOUT_SECONDS * max(1, print_count)
+
+
+def _print_queue():
+	"""`pos` when the bench declares it (`workers.pos`), else `short`.
+
+	frappe.enqueue rejects a queue that is not configured ("Queue should be one of ...").
+	"""
+	from frappe.utils.background_jobs import get_queues_timeout
+
+	return PRINT_QUEUE if PRINT_QUEUE in get_queues_timeout() else FALLBACK_PRINT_QUEUE
 
 
 def _enqueue_or_run(method, queue, func, timeout, **kwargs):

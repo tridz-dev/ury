@@ -5,7 +5,7 @@ from datetime import date, datetime, timedelta
 from frappe.utils import validate_phone_number
 
 from ury.ury_pos.default_customer import get_default_customer_config
-from ury.ury.utils.branch_settings import get_branch_menu
+from ury.ury.utils.branch_settings import get_branch_menu, separate_menus_on
 
 
 #GetTable  decripted temporarily
@@ -73,16 +73,8 @@ def resolve_restaurant_menu(branch, room=None, order_type=None, cashier=False):
 
 @frappe.whitelist()
 def getRestaurantMenu(pos_profile, room=None, order_type=None):
-    user_role = frappe.get_roles()
-
-    pos_profile = frappe.get_doc("POS Profile", pos_profile)
-
-    cashier = any(
-        role.role in user_role for role in pos_profile.role_allowed_for_billing
-    )
-    branch_name = getBranch()
-
-    return resolve_restaurant_menu(branch_name, room, order_type, cashier)
+    """Menu shown to staff: the one sync_order bills from, whatever the user's roles."""
+    return resolve_restaurant_menu(getBranch(), room, order_type, cashier=True)
 
 @frappe.whitelist()
 def getMenuCourses():
@@ -827,6 +819,7 @@ def getPosProfile():
         "multiple_cashier":multiple_cashier,
         "owner":owner,
         "edit_order_type":edit_order_type,
+        "separate_menus": int(separate_menus_on(branch)),
         "enable_kot_reprint":enable_kot_reprint,
         "custom_invoice_warning_time":invoice_warning_time,
         "enable_payment_without_printing":enable_payment_without_printing,

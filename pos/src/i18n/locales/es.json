@@ -622,5 +622,26 @@
     "eta_holds": "En espera",
     "session_ago_mins": "hace {{m}} min",
     "session_ago_hours": "hace {{h}} h {{m}} min"
+  },
+  "service_mode_refusal": {
+    "title": "Tipo de pedido no disponible",
+    "modes": "Modos de servicio desactivados en esta sucursal: {{modes}}",
+    "reason_label": "Motivo de la excepción",
+    "reason_placeholder": "Por qué hay que tomar este pedido de todos modos",
+    "override_hint": "Tu rol puede hacer una excepción. El motivo se guarda en el pedido.",
+    "override_send": "Enviar con excepción",
+    "sending": "Enviando...",
+    "override_denied": "Solo el rol {{role}} puede hacer una excepción. Pide ayuda a un gerente.",
+    "ask_manager": "Elige otro tipo de pedido o pide a un gerente que active este modo de servicio.",
+    "ok": "Aceptar",
+    "override_failed": "No se pudo enviar el pedido con la excepción."
+  },
+  "release_held": {
+    "action": "Enviar a cocina",
+    "title": "Enviar a cocina antes del pago",
+    "body": "Este pedido está pendiente de pago. La cocina empieza en cuanto confirmes y el pedido ya no se cancela por falta de pago.",
+    "not_a_payment": "Esto no registra ningún pago. La cuenta sigue abierta: cobra como siempre.",
+    "sending": "Enviando...",
+    "failed": "No se pudo enviar el pedido a cocina."
   }
 }

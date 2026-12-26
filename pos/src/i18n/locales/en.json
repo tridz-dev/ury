@@ -807,5 +807,26 @@
     "send": "Send message",
     "open": "Open assistant chat",
     "send_failed": "Sorry, that message didn't go through. Try again in a moment."
+  },
+  "service_mode_refusal": {
+    "title": "Order type not available",
+    "modes": "Service modes off for this branch: {{modes}}",
+    "reason_label": "Override reason",
+    "reason_placeholder": "Why this order must be taken anyway",
+    "override_hint": "Your role may override this. The reason is saved on the order.",
+    "override_send": "Send with override",
+    "sending": "Sending...",
+    "override_denied": "Only the {{role}} role can override this. Ask a manager.",
+    "ask_manager": "Choose another order type, or ask a manager to turn this service mode on.",
+    "ok": "OK",
+    "override_failed": "Could not send the order with the override."
+  },
+  "release_held": {
+    "action": "Send to kitchen",
+    "title": "Send to kitchen before payment",
+    "body": "This order is waiting for payment. The kitchen starts on it as soon as you confirm, and it is no longer cancelled for being unpaid.",
+    "not_a_payment": "This does not record a payment. The bill stays open: take the payment as usual.",
+    "sending": "Sending...",
+    "failed": "Could not send the order to the kitchen."
   }
 }

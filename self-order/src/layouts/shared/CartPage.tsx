@@ -1,12 +1,15 @@
 import type { CartEntry } from '../../hooks/useOrderingSession'
 import type { MenuItem } from '../../lib/api'
+import { formatMoney } from '../../lib/cartLine'
 
 interface CartPageProps {
   cartItems: CartEntry[]
   cartCount: number
   cartTotal: number
   itemNotesEnabled?: boolean
-  onIncrement: (item: MenuItem) => void
+  /** Portal currency shown next to amounts. */
+  currency?: string | null
+  onIncrement: (item: MenuItem, options?: { variant?: string; addons?: string[]; comment?: string }) => void
   onDecrement: (itemCode: string) => void
   onBack: () => void
   onCheckout: () => void
@@ -27,6 +30,7 @@ function CartPage({
   cartCount,
   cartTotal,
   itemNotesEnabled = false,
+  currency,
   onIncrement,
   onDecrement,
   onBack,
@@ -58,21 +62,29 @@ function CartPage({
         ) : (
           <ul className="space-y-3 text-sm">
             {cartItems.map((entry) => (
-              <li key={entry.item.item} className="rounded-lg border p-3">
+              <li key={entry.key ?? entry.item.item} className="rounded-lg border p-3">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="flex-1 font-medium">{entry.item.item_name}</span>
+                  <span className="flex flex-1 flex-col">
+                    <span className="font-medium">{entry.item.item_name}</span>
+                    {entry.optionNames && entry.optionNames.length > 0 && (
+                      <span className="text-xs text-muted-foreground">{entry.optionNames.join(' · ')}</span>
+                    )}
+                    <span className="text-xs text-muted-foreground">
+                      {formatMoney(entry.qty * (entry.unitPrice ?? entry.item.rate), currency)}
+                    </span>
+                  </span>
                   <span className="flex items-center gap-2">
                     <button
-                      onClick={() => onDecrement(entry.item.item)}
-                      className="h-7 w-7 rounded-full border text-sm leading-none"
+                      onClick={() => onDecrement(entry.key ?? entry.item.item)}
+                      className="h-10 w-10 rounded-full border text-base leading-none"
                       aria-label={`Remove one ${entry.item.item_name}`}
                     >
                       −
                     </button>
                     <span className="w-4 text-center">{entry.qty}</span>
                     <button
-                      onClick={() => onIncrement(entry.item)}
-                      className="h-7 w-7 rounded-full border text-sm leading-none"
+                      onClick={() => onIncrement(entry.item, { variant: entry.variant, addons: entry.addons, comment: entry.comment })}
+                      className="h-10 w-10 rounded-full border text-base leading-none"
                       aria-label={`Add one more ${entry.item.item_name}`}
                     >
                       +
@@ -93,7 +105,7 @@ function CartPage({
           <span>
             {cartCount} item{cartCount !== 1 ? 's' : ''}
           </span>
-          <span>{cartTotal}</span>
+          <span>{formatMoney(cartTotal, currency)}</span>
         </div>
         <button
           onClick={onCheckout}

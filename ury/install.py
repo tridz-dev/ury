@@ -41,6 +41,29 @@ def ensure_role_permissions():
 	frappe.db.commit()
 
 
+def ensure_ordering_setup():
+	"""Records and fields the ordering patches create.
+
+	Frappe marks an app's patches as done on a new site without running them
+	(see ensure_role_permissions), so a new site gets the service modes, the
+	POS Invoice and POS Profile fields and the `Web` order source here. The
+	patch bodies are idempotent and keep existing rows.
+	"""
+	from ury.patches.v3_55 import add_web_order_source
+	from ury.patches.v16_0 import (
+		add_collection_code_field,
+		add_service_mode_fields,
+		init_table_qr_epoch,
+		seed_service_modes,
+	)
+
+	add_web_order_source.execute()
+	seed_service_modes.execute()
+	add_service_mode_fields.execute()
+	init_table_qr_epoch.execute()
+	add_collection_code_field.execute()
+
+
 def set_pos_invoice_type():
 	"""URY's POS creates POS Invoices. ERPNext v16 added POS Settings
 	invoice_type, defaulting to "Sales Invoice" on new sites, which makes
@@ -68,6 +91,7 @@ def after_install():
     # permission baseline is exactly the failure mode this function exists to
     # prevent, so it must fail loudly rather than leave the site half-set-up.
     ensure_role_permissions()
+    ensure_ordering_setup()
 
 
 def before_tests():
@@ -100,6 +124,8 @@ def before_tests():
 	except Exception as e:
 		print("frappe install_fixtures failed (expected, see workflow comment):", e)
 
+	fy_start, fy_end = _test_fiscal_year_bounds()
+
 	if not frappe.get_list("Company"):
 		from erpnext.setup.setup_wizard.setup_wizard import setup_complete
 
@@ -110,8 +136,8 @@ def before_tests():
 				"language": "english",
 				"company_name": "_Test Company",
 				"company_abbr": "_TC",
-				"fy_start_date": "2024-01-01",
-				"fy_end_date": "2024-12-31",
+				"fy_start_date": fy_start,
+				"fy_end_date": fy_end,
 				"chart_of_accounts": "Standard",
 				"domain": "Retail",
 				"domains": ["Retail"],
@@ -132,4 +158,70 @@ def before_tests():
 	if frappe.get_list("Company") and not frappe.defaults.get_global_default("company"):
 		frappe.db.set_default("company", frappe.get_list("Company", pluck="name")[0])
 
+	scope_stale_global_fiscal_years()
 	frappe.db.commit()
+
+
+def _test_fiscal_year_bounds():
+	"""Fiscal year the test site is set up with: the one covering today.
+
+	ERPNext's Fiscal Year test records (test_fiscal_year.test_record_generator)
+	create a company-less "_Test Fiscal Year <y>" for every calendar year
+	from 2012 to today+25 EXCEPT the current one, assuming the site's own
+	fiscal year is the current year (erpnext's own before_tests does that).
+	A fixed year here collides with one of those records once the calendar
+	moves on. The start month/day comes from site config
+	`ury_test_fiscal_year_start` ("MM-DD", default "01-01", matching the
+	calendar years ERPNext's records use)."""
+	from frappe.utils import add_days, add_years, getdate
+
+	today = getdate()
+	raw = frappe.conf.get("ury_test_fiscal_year_start") or "01-01"
+	try:
+		month, day = (int(p) for p in str(raw).split("-"))
+		# Validate against a leap year so "02-29" is rejected rather than
+		# failing only in non-leap years.
+		getdate(f"2024-{month:02d}-{day:02d}")
+		if (month, day) == (2, 29):
+			raise ValueError
+	except ValueError:
+		frappe.throw(f'Site config ury_test_fiscal_year_start must be "MM-DD" (not 02-29), got {raw!r}')
+	start = getdate(f"{today.year}-{month:02d}-{day:02d}")
+	if start > today:
+		start = add_years(start, -1)
+	return str(start), str(add_days(add_years(start, 1), -1))
+
+
+def scope_stale_global_fiscal_years():
+	"""Repair sites set up before the fiscal year followed the calendar.
+
+	A company-less Fiscal Year that does not cover today (e.g. the "2024"
+	the wizard made when before_tests pinned 2024) blocks ERPNext's
+	company-less "_Test Fiscal Year <y>" record for that year with an
+	overlap NameError, which aborts every FrappeTestCase module before its
+	first test. Scoping such a year to the default company keeps it valid
+	for that company and lets the test record load (ERPNext only treats
+	two years as overlapping when both are company-less or share a company).
+	"""
+	from frappe.utils import getdate
+
+	company = frappe.defaults.get_global_default("company")
+	if not company:
+		return
+	today = getdate()
+	fy = frappe.qb.DocType("Fiscal Year")
+	fyc = frappe.qb.DocType("Fiscal Year Company")
+	stale = (
+		frappe.qb.from_(fy)
+		.left_join(fyc)
+		.on(fyc.parent == fy.name)
+		.select(fy.name)
+		.where(fyc.name.isnull())
+		.where(fy.name.not_like("\\_Test%"))
+		.where((fy.year_start_date > today) | (fy.year_end_date < today))
+	).run(pluck=True)
+	for name in stale:
+		doc = frappe.get_doc("Fiscal Year", name)
+		doc.append("companies", {"company": company})
+		doc.save(ignore_permissions=True)
+		print(f"Scoped stale company-less Fiscal Year {name} to {company}")

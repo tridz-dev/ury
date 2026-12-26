@@ -22,12 +22,21 @@
   "column_break_ordering_modes",
   "enable_kiosk_ordering",
   "allow_add_to_running_table",
+  "table_join_policy",
+  "enable_web_ordering",
+  "order_types_section",
+  "order_types",
+  "service_modes_section",
+  "is_brand_default",
+  "service_modes",
+  "unpaid_order_cancel_minutes",
   "product_display_section",
   "enable_product_detail_page",
   "show_item_images",
   "column_break_product_display",
   "show_item_descriptions",
   "enable_item_notes",
+  "enable_offline_menu",
   "billing_payment_section",
   "enable_request_bill",
   "enable_customer_payment",
@@ -36,8 +45,16 @@
   "enable_pay_at_counter",
   "session_section",
   "session_idle_timeout_minutes",
+  "max_open_sessions_per_table",
+  "session_retention_days",
   "qr_signing_secret",
-  "staff_pin"
+  "staff_pin",
+  "enforce_service_modes_for_staff",
+  "staff_mode_override_role",
+  "order_limits_section",
+  "max_lines_per_order",
+  "column_break_order_limits",
+  "max_open_web_orders"
  ],
  "fields": [
   {
@@ -124,6 +141,61 @@
    "label": "Allow Add to Running Table"
   },
   {
+   "default": "Open",
+   "depends_on": "allow_add_to_running_table",
+   "description": "What a guest needs before adding to an order another guest or staff started at the same table. Open: nothing. Table PIN: the 4-digit code shown to guests already on the order, or staff approval. Staff Approval: staff approval only.",
+   "fieldname": "table_join_policy",
+   "fieldtype": "Select",
+   "label": "Joining a Running Table Order",
+   "options": "Open\nTable PIN\nStaff Approval"
+  },
+  {
+   "default": "0",
+   "description": "Allow guests to open an ordering session without a QR code or device (Take Away or Delivery only).",
+   "fieldname": "enable_web_ordering",
+   "fieldtype": "Check",
+   "label": "Enable Web Ordering"
+  },
+  {
+   "fieldname": "order_types_section",
+   "fieldtype": "Section Break",
+   "label": "Order Types"
+  },
+  {
+   "description": "Leave empty to keep the default: Dine In for table sessions, Take Away for the rest. When set, only the enabled types can be ordered.",
+   "fieldname": "order_types",
+   "fieldtype": "Table",
+   "label": "Order Types",
+   "options": "URY Self Ordering Order Type"
+  },
+  {
+   "fieldname": "service_modes_section",
+   "fieldtype": "Section Break",
+   "label": "Service Modes"
+  },
+  {
+   "fieldname": "is_brand_default",
+   "fieldtype": "Check",
+   "label": "Brand Default",
+   "default": "0",
+   "description": "This profile's service mode rows are the default for every branch profile of the same restaurant"
+  },
+  {
+   "fieldname": "service_modes",
+   "fieldtype": "Table",
+   "label": "Service Modes",
+   "options": "URY Service Mode Setting",
+   "description": "A row here overrides the brand default for this branch"
+  },
+  {
+   "default": "60",
+   "description": "Orders whose service mode is not sent to the kitchen before payment are cancelled after this many minutes unpaid. 0 never cancels.",
+   "fieldname": "unpaid_order_cancel_minutes",
+   "fieldtype": "Int",
+   "label": "Cancel Unpaid Orders After (Minutes)",
+   "non_negative": 1
+  },
+  {
    "fieldname": "product_display_section",
    "fieldtype": "Section Break",
    "label": "Product Display"
@@ -155,6 +227,13 @@
    "fieldname": "enable_item_notes",
    "fieldtype": "Check",
    "label": "Enable Item Notes"
+  },
+  {
+   "default": "0",
+   "description": "Keep the guest ordering app and menu on the guest's phone so it opens on a weak connection.",
+   "fieldname": "enable_offline_menu",
+   "fieldtype": "Check",
+   "label": "Keep Menu Available Offline"
   },
   {
    "fieldname": "billing_payment_section",
@@ -201,6 +280,22 @@
    "label": "Session Idle Timeout (Minutes)"
   },
   {
+   "default": "8",
+   "description": "Most guest devices that may have an open ordering session at one table at once. 0 means no limit.",
+   "fieldname": "max_open_sessions_per_table",
+   "fieldtype": "Int",
+   "label": "Max Open Sessions per Table",
+   "non_negative": 1
+  },
+  {
+   "default": "30",
+   "description": "Closed and expired sessions without an order are deleted after this many days. 0 keeps them.",
+   "fieldname": "session_retention_days",
+   "fieldtype": "Int",
+   "label": "Delete Old Sessions After (Days)",
+   "non_negative": 1
+  },
+  {
    "fieldname": "qr_signing_secret",
    "fieldtype": "Data",
    "hidden": 1,
@@ -218,11 +313,49 @@
    "no_copy": 1,
    "print_hide": 1,
    "report_hide": 1
+  },
+  {
+   "default": "0",
+   "description": "Also refuse staff POS orders, and changes of service mode by staff, for service modes turned off here. Off: service modes apply to guest ordering only.",
+   "fieldname": "enforce_service_modes_for_staff",
+   "fieldtype": "Check",
+   "label": "Apply Service Modes to Staff Orders"
+  },
+  {
+   "fieldname": "staff_mode_override_role",
+   "fieldtype": "Link",
+   "options": "Role",
+   "label": "Staff Mode Override Role",
+   "description": "Role allowed to take a staff POS order (sync_order) in a service mode this profile has disabled, with a reason. The override is logged on the order. Empty: no override.",
+   "depends_on": "enforce_service_modes_for_staff"
+  },
+  {
+   "fieldname": "order_limits_section",
+   "fieldtype": "Section Break",
+   "label": "Order Limits"
+  },
+  {
+   "fieldname": "max_lines_per_order",
+   "fieldtype": "Int",
+   "label": "Max Lines per Order",
+   "default": "30",
+   "description": "Most item lines one self-order invoice may hold. 0 uses 30."
+  },
+  {
+   "fieldname": "column_break_order_limits",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "max_open_web_orders",
+   "fieldtype": "Int",
+   "label": "Max Open Web Orders",
+   "default": "50",
+   "description": "Most unpaid online (Web) invoices this profile may have at once; new online orders are refused above it. 0 uses 50."
   }
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-12-01 10:00:00.000000",
+ "modified": "2026-12-24 13:00:00.000000",
  "modified_by": "Administrator",
  "module": "URY",
  "name": "URY Self Ordering Profile",

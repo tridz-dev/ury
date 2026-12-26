@@ -9,6 +9,7 @@ const addItemsMock = vi.fn()
 const requestBillMock = vi.fn()
 const createPaymentRequestMock = vi.fn()
 const getStoredContextMock = vi.fn()
+const openWebSessionMock = vi.fn()
 
 vi.mock('../lib/api', () => ({
   bootstrap: (...args: any[]) => bootstrapMock(...args),
@@ -19,6 +20,12 @@ vi.mock('../lib/api', () => ({
   requestBill: (...args: any[]) => requestBillMock(...args),
   createPaymentRequest: (...args: any[]) => createPaymentRequestMock(...args),
   getStoredContext: (...args: any[]) => getStoredContextMock(...args),
+  getStoredWebContext: () => null,
+  openWebSession: (...args: any[]) => openWebSessionMock(...args),
+  clearStoredContext: () => {
+    sessionStorage.removeItem('ury_order_session')
+    sessionStorage.removeItem('ury_order_context')
+  },
 }))
 
 const getItemAvailabilityMock = vi.fn()
@@ -135,13 +142,14 @@ describe('useOrderingSession', () => {
       expect(view.result.current.menu.map((m) => m.item)).toEqual(['A'])
     })
 
-    it('surfaces a friendly error and stops loading when there is no token and no stored context', async () => {
+    it('asks for a branch (landing page) when there is no token, branch or stored context', async () => {
       getStoredContextMock.mockReturnValueOnce(null)
 
       const view = renderHook(() => useOrderingSession())
       await waitFor(() => expect(view.result.current.loading).toBe(false))
 
-      expect(view.result.current.error).toMatch(/rescan the QR code/i)
+      expect(view.result.current.needsBranch).toBe(true)
+      expect(view.result.current.error).toBeNull()
       expect(getMenuMock).not.toHaveBeenCalled()
     })
 
@@ -172,18 +180,45 @@ describe('useOrderingSession', () => {
       expect(view.result.current.cartCount).toBe(1)
     })
 
-    it('increments qty and keeps prior comment/variant/addons when re-adding without options', async () => {
+    it('increments qty on the same item, variant and add-ons and keeps the prior comment', async () => {
       const view = await renderReady()
       const item = buildMenuItem()
 
-      act(() => view.result.current.addToCart(item, { comment: 'no sugar', variant: 'Large' }))
+      act(() => view.result.current.addToCart(item, { comment: 'no sugar', variant: 'Large', addons: ['B', 'A'] }))
+      act(() => view.result.current.addToCart(item, { variant: 'Large', addons: ['A', 'B'] }))
+
+      expect(Object.keys(view.result.current.cart)).toHaveLength(1)
+      expect(Object.values(view.result.current.cart)[0]).toMatchObject({ qty: 2, comment: 'no sugar', variant: 'Large' })
+    })
+
+    it('keeps the same dish with other variants or add-ons on separate lines', async () => {
+      const view = await renderReady()
+      const item = buildMenuItem()
+
+      act(() => view.result.current.addToCart(item, { variant: 'Half' }))
+      act(() => view.result.current.addToCart(item, { variant: 'Family', addons: ['Raita'] }))
       act(() => view.result.current.addToCart(item))
 
-      expect(view.result.current.cart[item.item]).toMatchObject({
-        qty: 2,
-        comment: 'no sugar',
-        variant: 'Large',
-      })
+      const lines = view.result.current.cartItems
+      expect(lines).toHaveLength(3)
+      expect(lines.map((l) => l.variant ?? null)).toEqual(['Half', 'Family', null])
+      expect(view.result.current.cartCount).toBe(3)
+
+      // Removing by line key touches only that line.
+      act(() => view.result.current.decrementCart(lines[1].key!))
+      expect(view.result.current.cartItems.map((l) => l.variant ?? null)).toEqual(['Half', null])
+    })
+
+    it('hides variant and add-on items from the menu but keeps them for pricing', async () => {
+      const dish = buildMenuItem({ item: 'BIRYANI', rate: 30 })
+      const half = buildMenuItem({ item: 'BIRYANI-HALF', rate: 20, option_only: 1 })
+      getMenuMock.mockResolvedValueOnce({ items: [dish, half], modified_time: null, name: 'M' })
+      const view = await renderReady()
+
+      expect(view.result.current.menu.map((m) => m.item)).toEqual(['BIRYANI'])
+      expect(view.result.current.fullMenu.map((m) => m.item)).toEqual(['BIRYANI', 'BIRYANI-HALF'])
+      act(() => view.result.current.addToCart(dish, { variant: 'BIRYANI-HALF' }))
+      expect(view.result.current.cartTotal).toBe(20)
     })
 
     it('computes cartCount and cartTotal across multiple lines', async () => {
@@ -240,6 +275,17 @@ describe('useOrderingSession', () => {
       expect(ok).toBe(false)
       expect(getItemAvailabilityMock).not.toHaveBeenCalled()
       expect(addItemsMock).not.toHaveBeenCalled()
+    })
+
+    it('still places the order when the availability endpoint refuses a guest', async () => {
+      const view = await renderReady({ context: buildContext({ branch: 'Kozhikode', company: 'URY' }) })
+      act(() => view.result.current.addToCart(buildMenuItem({ item: 'COFFEE' })))
+      getItemAvailabilityMock.mockRejectedValue(new Error('403'))
+      addItemsMock.mockResolvedValueOnce(buildOrder({ invoice: 'INV-1' }))
+      let ok: boolean | undefined
+      await act(async () => { ok = await view.result.current.submitCart() })
+      expect(ok).toBe(true)
+      expect(addItemsMock).toHaveBeenCalledTimes(1)
     })
 
     it('re-checks availability with skipCache:true for every cart line before submitting', async () => {

@@ -33,6 +33,15 @@ def get_order_kot_status(invoice):
 	if user_branch and branch and branch != user_branch:
 		frappe.throw(_("Not permitted to view orders outside your active branch"), frappe.PermissionError)
 
+	return _invoice_kot_states(invoice)
+
+
+def _invoice_kot_states(invoice):
+	"""Item states and KOT list for ``invoice``. No permission checks: callers
+	must already have established that the requester may see this invoice.
+
+	KOTs of type Cancelled and Partially cancelled are dropped, so what a
+	Partially cancelled KOT still lists is not reported either."""
 	kots = frappe.get_all(
 		"URY KOT",
 		filters={"invoice": invoice, "type": ["not in", ("Cancelled", "Partially cancelled")]},
@@ -59,3 +68,28 @@ def get_order_kot_status(invoice):
 			if prev is None or _STATE_ORDER.index(state) < _STATE_ORDER.index(prev):
 				items[row.item] = state
 	return {"items": items, "kots": [dict(k) for k in kots]}
+
+
+@frappe.whitelist(allow_guest=True)
+def get_customer_order_status(session):
+	"""Kitchen progress of the invoice of the caller's own ordering session.
+
+	Guest counterpart of ``get_order_kot_status``, which stays staff-only. The
+	invoice is never an argument: it is the one the server stored on the
+	session behind the session token, so another customer's order cannot be
+	asked for. Read-only.
+
+	Returns ``{"invoice", "stage", "items"}``. ``items`` maps item code to
+	QUEUED / IN_PREPARATION / READY / SERVED (see ``get_order_kot_status``);
+	``stage`` is the least advanced of them, or None while the session has no
+	order.
+	"""
+	from ury.ury.api.self_ordering import _resolve_session
+
+	session = _resolve_session(session, read_only=True)
+	if not session.invoice:
+		return {"invoice": None, "stage": None, "items": {}}
+
+	items = _invoice_kot_states(session.invoice)["items"]
+	stage = min(items.values(), key=_STATE_ORDER.index) if items else "QUEUED"
+	return {"invoice": session.invoice, "stage": stage, "items": items}

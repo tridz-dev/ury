@@ -18,6 +18,7 @@ from ury.ury.utils.branch_settings import (
 	get_branch_order_type_menu,
 	get_branch_room_menu,
 	get_branch_settings,
+	separate_menus_on,
 )
 from ury.ury_pos.default_customer import get_default_customer_config, resolve_default_customer
 from ury.ury.api.ury_kot_generate import kot_execute
@@ -978,7 +979,9 @@ def _resolve_or_create_pos_invoice(table, invoiceNo, order_type, is_payment, che
         if not invoice_name:
             invoice.naming_series = _resolve_pos_invoice_naming_series(branch)
 
-        menu=get_menu_name(order_type)
+        # The menu (and so the price list) of the invoice's branch: with override_branch a self-order
+        # elevated to a user mapped to several branches must not price from the user's first branch.
+        menu = get_branch_menu(branch, order_type=order_type, cashier=True) if override_branch else get_menu_name(order_type)
 
         if (order_type == "Aggregators" and frappe.db.get_value("Branch", branch, "custom_no_taxes") == 0) or order_type != "Aggregators":
             invoice.taxes_and_charges = get_branch_settings(branch).get("custom_default_tax_template")
@@ -1328,7 +1331,7 @@ def _require_open_cashier_session(
         frappe.throw(_("POS is closed. Please open a POS entry before taking orders."))
 
 
-def _resolve_menu_for_sync(branch, table=None, room=None, order_type=None):
+def _resolve_menu_for_sync(branch, table=None, order_type=None):
     """Authoritative menu for sync validation (room-wise / order-type-wise)."""
     if not branch or not frappe.db.exists("Branch", branch):
         return None
@@ -1339,13 +1342,8 @@ def _resolve_menu_for_sync(branch, table=None, room=None, order_type=None):
 
     settings = get_branch_settings(branch)
 
-    # Room row, then order-type row, then default. Order type is not
-    # cashier-gated here and is still consulted when the room has no row.
-    if room and settings.custom_room_wise_menu:
-        menu = get_branch_room_menu(branch, room)
-        if menu:
-            return menu
-
+    # An order without a table is billed from its order type's menu, else the
+    # default, even when the client names a room.
     if order_type and settings.custom_order_type_wise_menu:
         menu = get_branch_order_type_menu(branch, order_type)
         if menu:
@@ -1359,16 +1357,18 @@ def _validate_sync_items_against_menu(
     past_item,
     branch,
     table=None,
-    room=None,
     order_type=None,
+    moved=False,
 ):
     """Reject newly added disabled / off-menu lines; keep historic + aggregators.
 
     Aggregator flows price from Aggregator Settings (not restaurant menu).
     Historic item codes already on the invoice may stay even if later disabled
     or removed from the menu so captains can still update notes/qty of sent lines.
+    An order `moved` to an order type with another price list has no historic
+    lines: every line must be on the new menu.
     """
-    historic_codes = {prev["item_code"] for prev in (past_item or []) if prev.get("item_code")}
+    historic_codes = set() if moved else {prev["item_code"] for prev in (past_item or []) if prev.get("item_code")}
     new_codes = []
     for row in items or []:
         code = row.get("item")
@@ -1386,7 +1386,7 @@ def _validate_sync_items_against_menu(
                 )
         return
 
-    menu = _resolve_menu_for_sync(branch, table=table, room=room, order_type=order_type)
+    menu = _resolve_menu_for_sync(branch, table=table, order_type=order_type)
     if not menu:
         frappe.throw(_("Please set an active menu for this restaurant."))
 
@@ -1399,6 +1399,12 @@ def _validate_sync_items_against_menu(
 
     for code in new_codes:
         if code not in allowed:
+            if moved:
+                frappe.throw(
+                    _("{0} is not available for {1}").format(
+                        frappe.db.get_value("Item", code, "item_name") or code, _(order_type)
+                    )
+                )
             frappe.throw(
                 _("Item {0} is not available on the menu.").format(code)
             )
@@ -1950,7 +1956,7 @@ def _resolve_order_type_change(invoice_name, order_type, posprofile):
     existing = frappe.db.get_value(
         "POS Invoice",
         invoice_name,
-        ["order_type", "restaurant_table", "custom_merged_tables"],
+        ["order_type", "restaurant_table", "custom_merged_tables", "selling_price_list"],
         as_dict=True,
     )
     if not existing or not existing.order_type or existing.order_type == order_type:
@@ -1975,7 +1981,19 @@ def _resolve_order_type_change(invoice_name, order_type, posprofile):
         "old": existing.order_type,
         "new": order_type,
         "release": release,
+        "price_list": existing.selling_price_list,
     }
+
+
+MANUAL_PRICE_FIELDS = (
+    "rate", "price_list_rate", "base_price_list_rate", "discount_percentage", "discount_amount",
+    "margin_type", "margin_rate_or_amount",
+)
+
+
+def price_set_by_hand(row):
+    """True when someone changed the rate of this invoice line."""
+    return not row.get("pricing_rules") and flt(row.rate) != flt(row.price_list_rate)
 
 
 def _apply_order_type_change(invoice, change, table):
@@ -2143,6 +2161,7 @@ def sync_order(
     room=None,
     merged_tables=None,
     request_id=None,
+    mode_override_reason=None,
 ):
     """Create or update an order, once per request.
 
@@ -2190,6 +2209,7 @@ def sync_order(
             aggregator_id=aggregator_id,
             room=room,
             merged_tables=merged_tables,
+            mode_override_reason=mode_override_reason,
         )
 
         if replay_key:
@@ -2221,6 +2241,7 @@ def _sync_order(
     aggregator_id=None,
     room=None,
     merged_tables=None,
+    mode_override_reason=None,
 ):
 
     user_role = frappe.get_roles()
@@ -2414,6 +2435,19 @@ def _sync_order(
             frappe.PermissionError,
         )
 
+    # Service-mode registry gate: a new order, or an order moved to another
+    # order type, is refused when every registry mode for that order type is
+    # disabled for the branch (staff POS). Items may
+    # still be added to an order already open. A role configured on the
+    # profile may override with a reason; the override is logged on the order.
+    mode_override = None
+    if not invoice.name or order_type_change:
+        from ury.ury.api.self_ordering_modes import check_staff_order_mode
+
+        mode_override = check_staff_order_mode(
+            invoice.branch, invoice.order_type, table or invoice.restaurant_table, mode_override_reason
+        )
+
     customerdoc = frappe.get_doc("Customer", customer)
     invoice.customer_name = customerdoc.customer_name
     invoice.mobile_number = customerdoc.mobile_number
@@ -2503,6 +2537,15 @@ def _sync_order(
     items = _normalize_current_line_keys(items)
     past_item, items = _align_line_keys(past_item, items)
 
+    # An order moved to another order type takes the prices of its new menu,
+    # except on lines someone priced by hand.
+    repriced = bool(order_type_change) and separate_menus_on(invoice.branch)
+    manual_prices = {
+        prev["reservation_line_key"]: {field: row.get(field) for field in MANUAL_PRICE_FIELDS}
+        for prev, row in zip(past_item, invoice.items)
+        if repriced and prev["reservation_line_key"] and price_set_by_hand(row)
+    }
+
     # Reduction/removal permission: gate any decrease in a previously-sent
     # item's quantity (including full removal) by POS Profile `remove_items`,
     # matching Phase 2's can_reduce_items/can_remove_items derivation. Managers
@@ -2542,11 +2585,11 @@ def _sync_order(
         past_item,
         invoice.branch,
         table=table,
-        room=opening_room or room,
         order_type=effective_order_type,
+        moved=repriced and price_list != order_type_change["price_list"],
     )
 
-    menu = _resolve_menu_for_sync(invoice.branch, table=table or invoice.restaurant_table, room=opening_room or room, order_type=effective_order_type) or frappe.db.get_value("URY Menu", {"branch": invoice.branch}, "name")
+    menu = _resolve_menu_for_sync(invoice.branch, table=table or invoice.restaurant_table, order_type=effective_order_type) or frappe.db.get_value("URY Menu", {"branch": invoice.branch}, "name")
 
     priced_items = price_items_for_invoice(items, price_list, pos_profile, invoice.branch, menu)
 
@@ -2563,12 +2606,18 @@ def _sync_order(
 
     invoice.items = []
     for item_dict in priced_items:
+        item_dict.update(manual_prices.get(item_dict.get("reservation_line_key"), {}))
         invoice.append("items", item_dict)
 
     try:
         invoice.save()
     except Exception as e:
         frappe.throw(f"Error while updating order: {e}")   
+
+    if mode_override:
+        from ury.ury.api.self_ordering_modes import log_staff_mode_override
+
+        log_staff_mode_override(invoice, mode_override)
 
     # kot_execute reads this saved invoice instead of loading it again.
     remember_doc(invoice)

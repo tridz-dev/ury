@@ -329,10 +329,10 @@ describe("ProductDetail", () => {
     )
 
     await waitFor(() => {
-      expect(screen.getByText("Add to cart")).toBeInTheDocument()
+      expect(screen.getByRole("button", { name: /^Add to cart/ })).toBeInTheDocument()
     })
 
-    const addButton = screen.getByText("Add to cart")
+    const addButton = screen.getByRole("button", { name: /^Add to cart/ })
     await userEvent.click(addButton)
 
     expect(onAddToCart).toHaveBeenCalledWith(baseItem, {})
@@ -361,12 +361,31 @@ describe("ProductDetail", () => {
     )
 
     await waitFor(() => {
-      expect(screen.getByText("Add to cart")).toBeInTheDocument()
+      expect(screen.getByRole("button", { name: /^Add to cart/ })).toBeInTheDocument()
     })
 
-    const addButton = screen.getByText("Add to cart")
+    const addButton = screen.getByRole("button", { name: /^Add to cart/ })
     await userEvent.click(addButton)
 
     expect(onBack).toHaveBeenCalled()
+  })
+  it("sends the chosen variant and add-ons as item codes only", async () => {
+    getCustomerProductMock.mockResolvedValue({
+      item_code: "TEST-001",
+      item_name: "Test Pizza",
+      description: null,
+      image: null,
+      variants: [{ item_code: "V1", item_name: "Large", image: null, rate: 10 }],
+      addons: [{ item_code: "A1", item_name: "Extra cheese", image: null, rate: 5 }],
+    })
+    const onAddToCart = vi.fn()
+    render(<ProductDetail session="s" itemCode="TEST-001" menuItem={baseItem} onAddToCart={onAddToCart} onBack={vi.fn()} />)
+    await userEvent.click(await screen.findByText("Large"))
+    await userEvent.click(screen.getByText("Extra cheese"))
+    // The variant replaces the base rate and the add-on is added on top.
+    expect(screen.getByRole("button", { name: /^Add to cart/ })).toHaveTextContent("Add to cart · 15")
+    expect(screen.getByText("Large").closest("button")).toHaveAttribute("aria-pressed", "true")
+    await userEvent.click(screen.getByRole("button", { name: /^Add to cart/ }))
+    expect(onAddToCart).toHaveBeenCalledWith(baseItem, { comment: undefined, variant: "V1", addons: ["A1"] })
   })
 })
