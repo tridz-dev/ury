@@ -35,7 +35,7 @@ const KIOSK_LAYOUTS = new Set<OrderingLayout>(['Landscape Kiosk', 'Portrait Kios
  * token/session bootstrap via useOrderingSession().
  */
 function App() {
-  const { isDevice, deviceContext, resumed, deviceLoading, deviceError, restart } = useDeviceBootstrap()
+  const { isDevice, deviceContext, resumed, deviceLoading, deviceError, restart, renew } = useDeviceBootstrap()
 
   if (isDevice) {
     if (deviceLoading) return starting
@@ -52,13 +52,14 @@ function App() {
     const Layout = LAYOUTS[deviceContext.layout] ?? MobileQRLayout
     const screen = <Layout initialContext={deviceContext} />
     // Kiosk layouts start with the service-mode / member steps (W01), except
-    // to show an order that was sent just before a reload.
+    // to show an order that was sent just before a reload, or when the steps
+    // were done on a session that had to be renewed.
     return (
       // Keyed by session: the next guest gets the welcome steps and an empty
       // cart, with nothing left of the guest before.
       <DeviceRestartContext.Provider key={deviceContext.session} value={restart}>
       <Suspense fallback={starting}>
-        {KIOSK_LAYOUTS.has(deviceContext.layout) && !resumed ? <KioskGate context={deviceContext}>{screen}</KioskGate> : screen}
+        {KIOSK_LAYOUTS.has(deviceContext.layout) && !resumed ? <KioskGate context={deviceContext} renew={renew}>{screen}</KioskGate> : screen}
       </Suspense>
       </DeviceRestartContext.Provider>
     )

@@ -2148,6 +2148,17 @@ class TestModeFieldsStayOnTheOrder(HookFixtures):
 		set_session_service_mode(raw, mode, mode_fields=json.dumps({"phone": "200"}))
 		self.assertEqual(self.fields(invoice), {"phone": "200", **self.STORED})
 
+	def test_an_expired_session_is_refused_before_the_hourly_job_marks_it(self):
+		"""A kiosk that stood quiet: were the mode still accepted, its menu would fail next."""
+		from ury.ury.api.self_ordering_modes import set_session_service_mode
+
+		raw = self.web_session("Take Away")
+		self.session_doc(raw).db_set("expires_at", add_to_date(now_datetime(), minutes=-1))
+		with self.assertRaises(frappe.PermissionError) as refused:
+			set_session_service_mode(raw, "PICKUP", mode_fields=json.dumps({"phone": "200", "name": "A"}))
+		self.assertEqual(refused.exception.code, "SESSION_EXPIRED")
+		self.assertEqual(self.session_doc(raw).status, "Expired")
+
 
 _BILL_WORKER = """
 import json, sys, time
