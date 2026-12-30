@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 import frappe
 
-from ury.ury.hooks.ury_pos_invoice import check_merged_payments, sync_merged_invoice
+from ury.ury.hooks.ury_pos_invoice import before_validate, check_online_payment, sync_merged_invoice
 
 MODULE = "ury.ury.hooks.ury_pos_invoice"
 
@@ -128,10 +128,13 @@ class TestSyncMergedInvoiceOnlinePayment(unittest.TestCase):
 			patch(f"{MODULE}.frappe.get_doc", return_value=target),
 			patch(f"{MODULE}.frappe.db.exists", return_value=True),
 			patch(f"{MODULE}.frappe.db.get_value", return_value=partial),
+			patch(f"{MODULE}.frappe.get_cached_value", side_effect=lambda dt, mode, field: "Cash" if mode == "Cash" else "Bank"),
 			patch("ury.ury.utils.online_payments.frappe.get_hooks", **hooks),
 			patch("ury.ury.utils.online_payments.frappe.get_attr", return_value=lambda refs: {ONLINE: held}),
 		):
-			check_merged_payments(doc)
+			doc.docstatus = 1
+			before_validate(doc, "before_validate")
+			check_online_payment(doc)
 
 	def test_online_payment_does_not_pay_the_other_bill(self):
 		target = _bill("OTHER", 400, [])
@@ -149,6 +152,31 @@ class TestSyncMergedInvoiceOnlinePayment(unittest.TestCase):
 		target = _bill("OTHER", 400, [])
 		self.sync(_bill("A", 600, [("Online", 600, ONLINE)], previous=_bill("A", 600, [])), target)
 		self.assertEqual(target.split, [])
+
+	def fails(self, doc, target, error):
+		with (
+			patch.object(type(target), "submit", side_effect=error),
+			patch(f"{MODULE}.frappe.get_doc", return_value=target),
+			patch(f"{MODULE}.frappe.db.exists", return_value=True),
+			patch(f"{MODULE}.publish_to_branch"),
+			patch(f"{MODULE}.frappe.log_error") as self.log,
+		):
+			sync_merged_invoice(doc)
+
+	def test_both_bills_close_or_none(self):
+		busy = (frappe.TimestampMismatchError, frappe.QueryDeadlockError, frappe.QueryTimeoutError)
+		for error in busy:
+			with self.assertRaises(error):
+				self.fails(_bill("A", 600, [("Cash", 600)], docstatus=1), _bill("OTHER", 400, [("Cash", 400)]), error)
+		online = [("Online", 400, ONLINE)]
+		for rows, other in ((online, []), ([("Cash", 400)], online)):
+			with self.assertRaises(frappe.ValidationError):
+				self.fails(_bill("A", 400, rows, docstatus=1), _bill("OTHER", 400, other), frappe.ValidationError)
+
+	def test_other_failures_do_not_stop_a_bill_without_online_money(self):
+		doc = _bill("A", 600, [("Cash", 600)], docstatus=1)
+		self.fails(doc, _bill("OTHER", 400, [("Cash", 400)]), frappe.ValidationError)
+		self.log.assert_called_once()
 
 	def test_submit_is_refused_while_the_other_bill_is_unpaid(self):
 		for doc, other in (
@@ -168,8 +196,11 @@ class TestSyncMergedInvoiceOnlinePayment(unittest.TestCase):
 	def test_submit_passes_when_both_bills_are_paid(self):
 		doc = _bill("A", 600, [("Online", 600, ONLINE)])
 		self.submit(doc, _bill("OTHER", 400, [("Cash", 400)]), held=600)
-		self.submit(doc, _bill("OTHER", 400, [("Cash", 400)], docstatus=1), held=0)  # already closed
+		self.submit(doc, _bill("OTHER", 400, [("Cash", 0)], docstatus=1), held=600)  # already closed
 		self.submit(doc, _bill("OTHER", 400, []), partial=1)
+		other = _bill("OTHER", 400, [])
+		other.write_off_amount = 400
+		self.submit(doc, other)
 
 	def test_bills_without_an_online_payment_are_not_checked(self):
 		self.submit(_bill("A", 600, [("Cash", 600)]), _bill("OTHER", 400, []))

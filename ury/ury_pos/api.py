@@ -237,11 +237,16 @@ def _fill_payable_totals(invoices):
 
 
 def _fill_paid_online(invoices):
-    """Money already paid online on each bill, with that of the bill merged into it (as in get_payment_totals)."""
+    """Money already paid online on each bill, with that of the bill merged into it (as in get_payment_totals).
+
+    Left out when it could not be checked, so that one bill does not stop the whole list.
+    """
     partner = {inv["name"]: inv.get("custom_merged_pos_invoice") for inv in invoices}
     paid = paid_online_by_invoice({name for pair in partner.items() for name in pair if name})
     for inv in invoices:
-        inv["paid_online"] = flt(paid.get(inv["name"], 0) + paid.get(partner[inv["name"]], 0), 6)
+        pair = [paid.get(inv["name"], 0), paid.get(partner[inv["name"]], 0)]
+        if None not in pair:
+            inv["paid_online"] = flt(sum(pair), 6)
     return invoices
 
 

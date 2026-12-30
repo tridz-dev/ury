@@ -13,7 +13,7 @@ from frappe import _
 from frappe.model.document import Document
 from frappe.utils import add_days, cint, flt, get_datetime, today
 from erpnext.controllers.queries import item_query
-from ury.ury.utils.online_payments import keep_online_rows, online_rows, paid_online
+from ury.ury.utils.online_payments import keep_online_rows, online_rows, paid_online, take_off_refunds
 from ury.ury.utils.totals import amount_due, loyalty_amount, payable_total
 from ury.ury_pos.api import getBranch, getBranchRoom, getRoom, posOpening
 from ury.ury.utils.branch_settings import (
@@ -754,7 +754,8 @@ def split_bill(source_invoice, items_to_move, customer=None):
         if payment_mode and new_invoice.invoice_created == 0:
             new_invoice.append(
                 "payments",
-                dict(mode_of_payment=payment_mode, amount=amount_due(new_invoice)),
+                # Not money: with an amount it would pay for the bill it is later merged with.
+                dict(mode_of_payment=payment_mode, amount=0),
             )
             new_invoice.invoice_created = 1
 
@@ -2761,8 +2762,6 @@ def _sync_order(
             actor=frappe.session.user,
         )
 
-    _keep_merged_online_payment(invoice)
-
     invoice.items = []
     for item_dict in priced_items:
         item_dict.update(manual_prices.get(item_dict.get("reservation_line_key"), {}))
@@ -2824,13 +2823,6 @@ def _sync_order(
     publish_table_occupancy_updates(occupancy_changed_tables)
 
     return _order_reply(invoice, invoice.flags.items_not_sent_to_kitchen)
-
-
-def _keep_merged_online_payment(invoice):
-    """Saving a merged bill copies its payments to the other one. Not when either was paid online."""
-    partner = invoice.get("custom_merged_pos_invoice")
-    if partner and (online_rows(invoice) or online_rows(frappe.get_doc("POS Invoice", partner))):
-        invoice.flags.ignore_payment_sync = True
 
 
 @frappe.whitelist()
@@ -3503,9 +3495,12 @@ def _split_merged_payments(invoice, target, payments):
         if remaining[mode] > 0:
             invoice.append("payments", dict(mode_of_payment=mode, amount=remaining[mode]))
 
-    if not invoice.payments and payments:
-        # ERPNext needs a payment row even when nothing is left for this bill.
-        invoice.append("payments", dict(mode_of_payment=payments[0]["mode_of_payment"], amount=0))
+    # ERPNext needs a payment row on each bill, even when nothing is left to pay on it. With nothing entered at the
+    # till, the mode of the other bill's online payment will do.
+    modes = [d["mode_of_payment"] for d in payments] or [p.mode_of_payment for p in invoice.payments + target.payments]
+    for bill in (invoice, target):
+        if modes and not bill.payments:
+            bill.append("payments", dict(mode_of_payment=modes[0], amount=0))
 
 
 def _check_left_to_collect(bills, payments):
@@ -3557,7 +3552,7 @@ def _check_billing_access(invoice, pos_profile=None):
     """
     if is_administrator():
         return
-    check_permitted_branches([invoice.branch])
+    check_permitted_branches([invoice.branch or frappe.get_cached_value("POS Profile", pos_profile, "branch")])
     roles = frappe.get_roles()
     saved_profile = frappe.db.get_value("POS Invoice", invoice.name, "pos_profile") if invoice.name else None
     for name in {saved_profile, pos_profile} - {None, ""}:
@@ -3778,9 +3773,8 @@ def submit_order_invoice(invoice):
     bills = [doc]
     if doc.custom_merged_pos_invoice:
         bills.append(frappe.get_doc("POS Invoice", doc.custom_merged_pos_invoice))
-    online = [row for bill in bills for row in online_rows(bill)]
-    if flt(sum(flt(row.amount) for row in online) - sum(paid_online(bill) for bill in bills), 6) > 0:
-        frappe.throw(_("The online payment of bill {0} was refunded. Take the payment again.").format(doc.name))
+    for bill in bills:
+        take_off_refunds(bill)
     _check_left_to_collect(
         bills, [row for bill in bills for row in bill.get("payments") or [] if not row.get("reference_no")]
     )

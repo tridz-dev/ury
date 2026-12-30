@@ -221,16 +221,31 @@ def calculate_closing_amount(doc, method):
     if multiple_cashier:  
         sub_pos_closing = frappe.get_all(
             "Sub POS Closing",
+            # Every sub shift of this till that began during this main shift: a sub cashier can only open while the main
+            # shift is open. A POS Profile belongs to one branch, so no other branch's closing is counted.
             filters=[
-                ["posting_date", "<=", doc.posting_date],
-                ["period_start_date", ">=", doc.period_start_date],
+                ["pos_profile", "=", doc.pos_profile],
+                ["period_start_date", "between", [doc.period_start_date, doc.period_end_date]],
                 ["docstatus", "=", 1]
             ],
             fields=["name"] 
         )
         if sub_pos_closing:
             for closing_details in doc.payment_reconciliation:
-                sub_closing_amount = frappe.db.get_value("Sub POS Closing Payment",{"parent":sub_pos_closing[0].name,"mode_of_payment":closing_details.mode_of_payment},"closing_amount") or 0
+                # The POS sends the main cashier's count as `closing_amount`. Keep it in its own field when the entry
+                # is created, because `closing_amount` becomes the total of both cashiers and is worked out on every
+                # save. The Desk form has a field for the count and fills `closing_amount` with the expected amount,
+                # which nobody counted. Its new rows arrive with a temporary name ("new-pos-closing-entry-detail-...").
+                if (
+                    doc.is_new()
+                    and not closing_details.custom_closing_amount
+                    and not (closing_details.get("__temporary_name") or "").startswith("new-")
+                ):
+                    closing_details.custom_closing_amount = closing_details.closing_amount
+                sub_closing_amount = sum(
+                    frappe.db.get_value("Sub POS Closing Payment",{"parent":sub.name,"mode_of_payment":closing_details.mode_of_payment},"closing_amount") or 0
+                    for sub in sub_pos_closing
+                )
                 main_closing_amount = closing_details.custom_closing_amount or 0
                 total_closing_amount = sub_closing_amount + main_closing_amount
                 closing_details.closing_amount = total_closing_amount

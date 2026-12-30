@@ -1,6 +1,7 @@
 """A payment the guest already made online stays on the bill and is never collected again (UB-18)."""
 
 import unittest
+from decimal import Decimal
 from unittest.mock import MagicMock, patch
 
 import frappe
@@ -12,6 +13,7 @@ from ury.ury_pos import api
 
 ONLINE = "urysquare:PAY-1"
 HELD = "demo.held"
+ODD = (None, "", "100", "abc", True, float("nan"), [1])
 
 
 def row(mode, amount, reference=None):
@@ -33,13 +35,19 @@ def rows(doc):
 
 class Case(unittest.TestCase):
 	def setUp(self):
-		self.held = None  # what the payment app reports: {reference: amount still held}
+		self.held = None  # what the payment app reports: {reference: amount still held}, or an error it raises
+		self.log = self.start(patch.object(frappe, "log_error"))
 		self.start(patch.object(frappe, "get_hooks", side_effect=self.hooks))
-		self.start(patch.object(frappe, "get_attr", side_effect=lambda path: lambda references: self.held))
+		self.start(patch.object(frappe, "get_attr", side_effect=lambda path: self.report))
 		self.start(patch.object(frappe, "get_system_settings", return_value=None))
 
 	def hooks(self, key, *args, **kwargs):
 		return [HELD] if key == online_payments.HELD_HOOK and self.held is not None else []
+
+	def report(self, references):
+		if isinstance(self.held, Exception):
+			raise self.held
+		return None if self.held == "nothing" else self.held
 
 	def start(self, patcher):
 		self.addCleanup(patcher.stop)
@@ -70,18 +78,65 @@ class TestPaidOnlineField(Case):
 		other = bill(50.0, name="POS-2", payments=[row("Card", 50.0, "urysquare:PAY-2")])
 		self.assertEqual(self.totals(bill(), other), (234.0, 234.0))
 
-	def test_order_list_rows_use_one_query(self):
-		paid = [frappe._dict(parent="POS-1", reference_no=ONLINE, amount=184.0)]
-		listed = [
+	def test_the_held_amount_stays_within_the_row(self):
+		for held, paid in ((500, 184.0), (-5, 0), (Decimal("100.5"), 100.5)):
+			self.held = {ONLINE: held}
+			self.assertEqual(self.totals(bill()), (184.0, paid))
+
+	def test_an_app_that_knows_nothing_leaves_the_row_as_it_is(self):
+		for self.held in ("nothing", {}):
+			self.assertEqual(self.totals(bill()), (184.0, 184.0))
+		self.log.assert_not_called()
+
+	def test_two_rows_of_one_payment_are_both_counted(self):
+		doc = bill(payments=[row("Card", 100.0, ONLINE), row("Card", 84.0, ONLINE)])
+		self.assertEqual(self.totals(doc), (184.0, 184.0))
+		self.held = {ONLINE: 120}
+		self.assertEqual(self.totals(doc), (184.0, 120.0))
+		online_payments.keep_online_rows(doc)
+		self.assertEqual(rows(doc), [("Card", 100.0, ONLINE), ("Card", 20.0, ONLINE)])
+
+	def test_a_row_without_money_is_not_an_online_payment(self):
+		self.assertEqual(online_payments.online_rows(bill(payments=[row("Card", 0, ONLINE)])), [])
+
+
+class TestOrderLists(Case):
+	def listed(self):
+		paid = [
+			frappe._dict(parent="POS-1", reference_no=ONLINE, amount=184.0),
+			frappe._dict(parent="POS-4", reference_no="urysquare:PAY-4", amount=50.0),
+		]
+		bills = [
 			{"name": "POS-1", "custom_merged_pos_invoice": "POS-2"},
 			{"name": "POS-2", "custom_merged_pos_invoice": "POS-1"},
 			{"name": "POS-3"},
+			{"name": "POS-4"},
 		]
-		with patch.object(frappe, "get_all", return_value=paid) as get_all:
-			api._enrich_split_group_meta(listed)
-		self.assertEqual([r["paid_online"] for r in listed], [184.0, 184.0, 0])
-		get_all.assert_called_once()
-		self.assertEqual(set(get_all.call_args.kwargs["filters"]["parent"][1]), {"POS-1", "POS-2", "POS-3"})
+		with patch.object(frappe, "get_all", return_value=paid) as self.get_all:
+			api._enrich_split_group_meta(bills)
+		return [r.get("paid_online", "left out") for r in bills]
+
+	def test_one_query_for_all_bills(self):
+		self.assertEqual(self.listed(), [184.0, 184.0, 0, 50.0])
+		self.get_all.assert_called_once()
+		filters = self.get_all.call_args.kwargs["filters"]
+		self.assertEqual(set(filters["parent"][1]), {"POS-1", "POS-2", "POS-3", "POS-4"})
+		self.assertEqual((filters["reference_no"], filters["amount"]), (["is", "set"], [">", 0]))
+
+	def test_refunds_are_taken_off(self):
+		self.held = {ONLINE: 100}
+		self.assertEqual(self.listed(), [100.0, 100.0, 0, 50.0])
+
+	def test_the_list_loads_when_the_payment_app_fails(self):
+		for self.held in (RuntimeError("down"), [ONLINE]):
+			self.assertEqual(self.listed(), ["left out", "left out", 0, "left out"])
+		self.assertEqual(self.log.call_count, 2)
+		self.assertTrue(self.log.call_args.kwargs["defer_insert"])
+
+	def test_one_odd_amount_leaves_out_only_that_bill(self):
+		for amount in ODD:
+			self.held = {ONLINE: amount, "urysquare:PAY-4": 20}
+			self.assertEqual(self.listed(), ["left out", "left out", 0, 20.0])
 
 
 class TestTakePayment(Case):
@@ -153,6 +208,16 @@ class TestTakePayment(Case):
 		self.pay(doc, self.cash(84))
 		self.assertEqual(rows(doc), [("Card", 100, ONLINE), ("Cash", 84, None)])
 
+	def test_no_payment_is_taken_while_the_online_amount_is_unknown(self):
+		for held in (RuntimeError("down"), [ONLINE], *({ONLINE: amount} for amount in ODD)):
+			self.held = held
+			self.refused(bill(), self.cash(184), words="Could not check the online payment")
+			self.log.assert_called()
+			self.log.reset_mock()
+			doc = bill(payments=[row("Cash", 0)])  # nothing paid online on this one
+			self.pay(doc, self.cash(184))
+			self.assertEqual(rows(doc), [("Cash", 184, None)])
+
 	def test_a_bill_without_an_online_payment_is_paid_as_before(self):
 		doc = bill(payments=[row("Card", 184.0)])
 		self.pay(doc, [{"mode_of_payment": "Card", "amount": 200}, *self.cash(0)])
@@ -161,10 +226,34 @@ class TestTakePayment(Case):
 	def test_each_merged_bill_keeps_its_own_online_payment(self):
 		doc = bill(204.0)
 		other = bill(50.0, name="POS-2", payments=[row("Card", 40.0, "urysquare:PAY-2")])
+		other.change_amount = other.base_change_amount = 7
 		self.pay(doc, self.cash(30), target=other)
+		self.assertEqual((other.change_amount, other.base_change_amount), (0, 0))
 		self.assertEqual(rows(doc), [("Card", 184.0, ONLINE), ("Cash", 20, None)])
 		self.assertEqual(rows(other), [("Card", 40.0, "urysquare:PAY-2"), ("Cash", 10, None)])
 		self.refused(bill(204.0), [{"mode_of_payment": "Card", "amount": 71}], target=bill(50.0, name="POS-2", payments=[]))
+
+	def test_a_merged_bill_with_nothing_due_gets_a_payment_row_of_0(self):
+		free = lambda **values: bill(0, payments=[], **values)  # noqa: E731
+		zero = [("Cash", 0, None)]
+		doc, other = free(), free(name="POS-2")
+		self.pay(doc, self.cash(0), target=other)
+		self.assertEqual((rows(doc), rows(other)), (zero, zero))
+
+		doc, other = bill(payments=[]), free(name="POS-2")  # only the other bill has nothing due
+		self.pay(doc, self.cash(184), target=other)
+		self.assertEqual((rows(doc), rows(other)), ([("Cash", 184, None)], zero))
+
+		doc, other = free(), bill(name="POS-2")  # paid online: no row is added there
+		self.pay(doc, self.cash(0), target=other)
+		self.assertEqual((rows(doc), rows(other)), (zero, [("Card", 184.0, ONLINE)]))
+
+	def test_nothing_entered_when_one_merged_bill_is_prepaid_and_the_other_is_free(self):
+		for prepaid_first in (True, False):
+			prepaid, free = bill(), bill(0, name="POS-2", payments=[])
+			pair = (prepaid, free) if prepaid_first else (free, prepaid)
+			self.pay(pair[0], [], target=pair[1])
+			self.assertEqual((rows(prepaid), rows(free)), ([("Card", 184.0, ONLINE)], [("Card", 0, None)]))
 
 
 class TestSubmitSavedBill(Case):
@@ -212,6 +301,14 @@ class TestSubmitSavedBill(Case):
 		with self.assertRaisesRegex(frappe.ValidationError, "was refunded"):
 			self.submit(bill())
 
+	def test_a_bill_reduced_after_paying_closes_once_the_rest_is_refunded(self):
+		with self.assertRaisesRegex(frappe.ValidationError, "Refund 24.0"):
+			self.submit(bill(160.0))
+		self.held = {ONLINE: 160}
+		doc = bill(160.0)
+		self.assertTrue(self.submit(doc))
+		self.assertEqual(rows(doc), [("Card", 160.0, ONLINE)])
+
 
 class BillWithItems(FakeDoc):
 	items = [frappe._dict(item_code="A", item_name="A", qty=1, rate=1, amount=1)]
@@ -238,10 +335,3 @@ class TestMergeKeepsPayments(Case):
 		second = BillWithItems(bill(name="POS-2", payments=[row("Cash", 184.0)]))
 		self.assertEqual(self.merge(first, second), "success")
 		self.assertFalse(first.flags.ignore_payment_sync or second.flags.ignore_payment_sync)
-
-	def test_editing_a_merged_order_keeps_the_online_payment_of_the_other_bill(self):
-		for other, kept in ((bill(name="POS-2"), True), (bill(name="POS-2", payments=[row("Cash", 184.0)]), None)):
-			doc = bill(payments=[row("Cash", 184.0)], custom_merged_pos_invoice="POS-2")
-			with patch.object(frappe, "get_doc", return_value=other):
-				ury_order._keep_merged_online_payment(doc)
-			self.assertEqual(doc.flags.ignore_payment_sync, kept)
