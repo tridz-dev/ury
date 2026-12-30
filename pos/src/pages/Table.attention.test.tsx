@@ -57,6 +57,8 @@ vi.mock('../lib/print', () => ({
 
 vi.mock('../lib/invoice-api', () => ({
   resolvePrintFormat: vi.fn(() => 'Thermal'),
+  getPOSInvoices: vi.fn().mockResolvedValue({ invoices: [], hasMore: false }),
+  payableTotal: (order: any) => order.rounded_total || order.grand_total,
 }));
 
 const mockPosStore = {
@@ -87,6 +89,9 @@ vi.mock('@ury/core', () => ({
   canCaptainTransfer: vi.fn(() => false),
   canTableTransfer: vi.fn(() => false),
   isUserRestrictedFromTableOrders: vi.fn(() => false),
+  shouldMaskAmounts: vi.fn(() => false),
+  derivePOSCapabilities: vi.fn(() => ({ canSettlePayment: true })),
+  formatCurrency: (amount: number) => `Rs. ${amount}`,
   subscribeTableOccupancy: vi.fn(() => vi.fn()),
   call: { get: vi.fn() },
 }));
@@ -218,7 +223,7 @@ describe('Table page — attention badge', () => {
     const freshCard = screen.getByText('T-fresh').closest('[role="group"]')!;
     expect(within(freshCard).queryByRole('img', { name: 'Needs attention' })).toBeNull();
 
-    const freeCard = screen.getByText('T-free').closest('[role="button"]')!;
+    const freeCard = screen.getByText('T-free').closest('[role="group"]')!;
     expect(within(freeCard).queryByRole('img', { name: 'Needs attention' })).toBeNull();
   });
 

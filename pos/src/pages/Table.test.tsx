@@ -2,6 +2,9 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import Table from "./Table";
+import { getTableOrder } from "../lib/order-api";
+import { isUserRestrictedFromTableOrders } from "@ury/core";
+import { t } from "../i18n";
 
 const subscribeTableOccupancyMock = vi.hoisted(() => vi.fn());
 
@@ -58,8 +61,11 @@ vi.mock("../lib/print", () => ({
   printOrder: vi.fn().mockResolvedValue(undefined),
 }));
 
+const getPOSInvoicesMock = vi.fn();
 vi.mock("../lib/invoice-api", () => ({
   resolvePrintFormat: vi.fn(() => "Thermal"),
+  getPOSInvoices: (...args: any[]) => getPOSInvoicesMock(...args),
+  payableTotal: (order: any) => order.rounded_total || order.grand_total,
 }));
 
 // Mock stores
@@ -115,6 +121,12 @@ vi.mock("@ury/ui", () => ({
   },
   Card: ({ children }: any) => <div data-testid="card">{children}</div>,
   CardContent: ({ children }: any) => <div>{children}</div>,
+  EmptyState: ({ title, action }: any) => (
+    <div>
+      <p>{title}</p>
+      {action && <button onClick={action.onClick}>{action.label}</button>}
+    </div>
+  ),
 }));
 
 // Mock dialog components
@@ -135,10 +147,25 @@ vi.mock("../components/CaptainTransferDialog", () => ({
 }));
 
 vi.mock("../components/TableCard", () => ({
-  default: ({ table, onNavigate }: any) => (
+  default: ({ table, onNavigate, canOpen, bills = [], noOrder, onPay, hideAmounts }: any) => (
     <div data-testid={`table-${table.name}`} onClick={onNavigate}>
       {table.name}
       <span>{table.occupied === 1 ? "Occupied" : "Available"}</span>
+      {canOpen ? null : <span>cannot open</span>}
+      {noOrder ? <span>no order</span> : null}
+      {hideAmounts ? <span>amounts hidden</span> : null}
+      {onPay &&
+        (bills.length ? bills : table.occupied === 1 && !noOrder ? [undefined] : []).map((bill: any) => (
+          <button
+            key={bill?.name ?? "pay"}
+            onClick={(event) => {
+              event.stopPropagation();
+              onPay(bill);
+            }}
+          >
+            {`pay ${table.name} ${bill ? `${bill.name} ${bill.amount} ${bill.printed}` : ""}`}
+          </button>
+        ))}
     </div>
   ),
   TABLE_STATE_STYLES: {},
@@ -165,6 +192,7 @@ vi.mock("../data/order-types", () => ({
 describe("Table View", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    getPOSInvoicesMock.mockResolvedValue({ invoices: [], hasMore: false });
     subscribeTableOccupancyMock.mockReturnValue(vi.fn());
     getRoomsMock.mockResolvedValue([
       { name: "Main Hall", branch: "Kozhikode" },
@@ -371,5 +399,92 @@ describe("Table View", () => {
     });
     unmount();
     expect(unsubscribe).toHaveBeenCalledOnce();
+  });
+
+  const bill = (name: string, table: string, amount: number, printed: number) => ({
+    name,
+    restaurant_table: table,
+    rounded_total: amount,
+    invoice_printed: printed,
+  });
+  const billsAre = (...invoices: ReturnType<typeof bill>[]) =>
+    getPOSInvoicesMock.mockImplementation(async ({ status }: { status: string }) => ({
+      invoices: invoices.filter((row) => (status === "Draft") === (row.invoice_printed === 1)),
+      hasMore: false,
+    }));
+
+  it("goes from a table to its payment in one tap, printed or not", async () => {
+    billsAre(bill("INV-2", "T2", 105, 0), bill("INV-1", "T1", 40, 1));
+    const user = userEvent.setup();
+    render(<Table />);
+
+    await user.click(await screen.findByText("pay T2 INV-2 105 false"));
+    expect(navigateMock).toHaveBeenLastCalledWith("/orders/INV-2/pay", { state: { from: "/tables" } });
+
+    // A printed bill has released its table, so the table reads as free.
+    await user.click(screen.getByText("pay T1 INV-1 40 true"));
+    expect(navigateMock).toHaveBeenLastCalledWith("/orders/INV-1/pay", { state: { from: "/tables" } });
+    expect(mockPosStore.setSelectedTable).not.toHaveBeenCalled();
+  });
+
+  it("looks the bill up on tap when the order lists fail", async () => {
+    getPOSInvoicesMock.mockRejectedValue(new Error("offline"));
+    vi.mocked(getTableOrder).mockResolvedValue({ message: { name: "INV-9" } } as any);
+    const user = userEvent.setup();
+    render(<Table />);
+
+    await user.click(await screen.findByRole("button", { name: /pay T2/ }));
+
+    expect(navigateMock).toHaveBeenCalledWith("/orders/INV-9/pay", { state: { from: "/tables" } });
+  });
+
+  it("marks an occupied table with no bill, and still opens it", async () => {
+    vi.mocked(getTableOrder).mockResolvedValue({ message: null } as any);
+    const user = userEvent.setup();
+    render(<Table />);
+
+    expect(await screen.findByText("no order")).toBeInTheDocument();
+    await user.click(screen.getByTestId("table-T2"));
+    await waitFor(() => expect(navigateMock).toHaveBeenCalledWith("/register"));
+  });
+
+  it("does not claim a table has no bill when the list is cut short", async () => {
+    getPOSInvoicesMock.mockResolvedValue({ invoices: [], hasMore: true });
+    render(<Table />);
+
+    expect(await screen.findByRole("button", { name: /pay T2/ })).toBeInTheDocument();
+    expect(screen.queryByText("no order")).not.toBeInTheDocument();
+  });
+
+  it("offers no payment to a role that takes none, and no opening to one that takes no table orders", async () => {
+    mockPosStore.posProfile = {
+      ...mockPosStore.posProfile,
+      role_allowed_for_billing: [{ role: "URY Cashier" }],
+    } as any;
+    vi.mocked(isUserRestrictedFromTableOrders).mockReturnValue(true);
+    render(<Table />);
+
+    await screen.findByTestId("table-T2");
+    expect(screen.queryByRole("button", { name: /pay T2/ })).not.toBeInTheDocument();
+    expect(screen.getAllByText("cannot open")).toHaveLength(2);
+    vi.mocked(isUserRestrictedFromTableOrders).mockReturnValue(false);
+    delete (mockPosStore.posProfile as any).role_allowed_for_billing;
+  });
+
+  it.each([
+    ["rooms", getRoomsMock, "tables.failed_to_load_rooms"],
+    ["tables", getTablesMock, "tables.failed_to_load_tables"],
+  ])("offers Retry when %s fail to load, never an empty floor", async (_what, mock, key) => {
+    mock.mockRejectedValueOnce(new Error("offline"));
+    const user = userEvent.setup();
+    render(<Table />);
+
+    expect(await screen.findByText(t(key))).toBeInTheDocument();
+    expect(screen.queryByText(t("tables.no_tables_found"))).not.toBeInTheDocument();
+    expect(screen.queryByText(t("tables.no_rooms_for_branch"))).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: t("common.retry") }));
+
+    expect(await screen.findByTestId("table-T1")).toBeInTheDocument();
   });
 });

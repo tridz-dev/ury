@@ -13,14 +13,16 @@ vi.mock("./TableActionsMenu", () => ({
 }));
 
 vi.mock("../i18n", () => ({
+  getActiveLanguage: () => "en",
   t: (key: string, params?: any) => {
+    if (params?.amount) return `${key} ${params.amount}`;
     if (params?.tables) return `Merged with ${params.tables}`;
     return key;
   },
 }));
 
 vi.mock("@ury/core", () => ({
-  formatInvoiceTime: (time: string) => "10:00 AM",
+  formatCurrency: (amount: number) => `Rs. ${amount}`,
 }));
 
 const mockTable: Table = {
@@ -28,11 +30,21 @@ const mockTable: Table = {
   occupied: 0,
   no_of_seats: 4,
   restaurant_room: "Main Hall",
-  latest_invoice_time: "2024-01-01 10:00:00",
+  latest_invoice_time: "10:00:00",
   table_shape: "Rectangle",
   is_take_away: 0,
   branch: "Main Branch",
   company: "Test Company",
+};
+
+const props = {
+  menuOpen: false,
+  onMenuOpenChange: () => {},
+  onMerge: () => {},
+  onUnmerge: () => {},
+  onNavigate: () => {},
+  onPrint: () => {},
+  isPrinting: false,
 };
 
 describe("TableCard", () => {
@@ -45,14 +57,12 @@ describe("TableCard", () => {
         onMerge={() => {}}
         onUnmerge={() => {}}
         onNavigate={() => {}}
-        onPreview={() => {}}
         onPrint={() => {}}
         isPrinting={false}
       />
     );
 
     expect(screen.getByText("Table-1")).toBeInTheDocument();
-    expect(screen.getByText("Main Hall")).toBeInTheDocument();
     expect(screen.getByText("4")).toBeInTheDocument();
   });
 
@@ -65,7 +75,6 @@ describe("TableCard", () => {
         onMerge={() => {}}
         onUnmerge={() => {}}
         onNavigate={() => {}}
-        onPreview={() => {}}
         onPrint={() => {}}
         isPrinting={false}
       />
@@ -84,7 +93,6 @@ describe("TableCard", () => {
         onMerge={() => {}}
         onUnmerge={() => {}}
         onNavigate={() => {}}
-        onPreview={() => {}}
         onPrint={() => {}}
         isPrinting={false}
       />
@@ -93,42 +101,17 @@ describe("TableCard", () => {
     expect(screen.getByText(/tables.occupied/i)).toBeInTheDocument();
   });
 
-  it("shows preview and print buttons for occupied table", () => {
-    const occupiedTable = { ...mockTable, occupied: 1 };
-    render(
-      <TableCard
-        table={occupiedTable}
-        menuOpen={false}
-        onMenuOpenChange={() => {}}
-        onMerge={() => {}}
-        onUnmerge={() => {}}
-        onNavigate={() => {}}
-        onPreview={() => {}}
-        onPrint={() => {}}
-        isPrinting={false}
-      />
-    );
+  it("shows pay and print buttons for occupied table", () => {
+    render(<TableCard {...props} table={{ ...mockTable, occupied: 1 }} onPay={() => {}} />);
 
-    expect(screen.getByText("pos_ui.preview")).toBeInTheDocument();
-    expect(screen.getByText("pos_ui.print")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "tables.pay" })).toHaveClass("h-11");
+    expect(screen.getByRole("button", { name: "pos_ui.print" })).toHaveClass("h-11");
   });
 
-  it("does not show preview and print buttons for available table", () => {
-    render(
-      <TableCard
-        table={mockTable}
-        menuOpen={false}
-        onMenuOpenChange={() => {}}
-        onMerge={() => {}}
-        onUnmerge={() => {}}
-        onNavigate={() => {}}
-        onPreview={() => {}}
-        onPrint={() => {}}
-        isPrinting={false}
-      />
-    );
+  it("does not show pay and print buttons for available table", () => {
+    render(<TableCard {...props} table={mockTable} onPay={() => {}} />);
 
-    expect(screen.queryByText("pos_ui.preview")).not.toBeInTheDocument();
+    expect(screen.queryByText("tables.pay")).not.toBeInTheDocument();
     expect(screen.queryByText("pos_ui.print")).not.toBeInTheDocument();
   });
 
@@ -142,39 +125,113 @@ describe("TableCard", () => {
         onMerge={() => {}}
         onUnmerge={() => {}}
         onNavigate={handleNavigate}
-        onPreview={() => {}}
         onPrint={() => {}}
         isPrinting={false}
       />
     );
 
-    const cardElement = screen.getByRole("button");
+    const cardElement = screen.getByRole("button", { name: /tables.open_order: Table-1/ });
     await userEvent.click(cardElement);
 
     expect(handleNavigate).toHaveBeenCalledTimes(1);
   });
 
-  it("does not call onNavigate when occupied table is clicked", async () => {
+  it.each([0, 1])("opens a table (occupied %i) from the keyboard", async (occupied) => {
     const handleNavigate = vi.fn();
-    const occupiedTable = { ...mockTable, occupied: 1 };
+    render(<TableCard {...props} table={{ ...mockTable, occupied }} onNavigate={handleNavigate} />);
+
+    await userEvent.tab();
+    expect(screen.getByRole("button", { name: /tables.open_order: Table-1/ })).toHaveFocus();
+    await userEvent.keyboard("{Enter}");
+
+    expect(handleNavigate).toHaveBeenCalledTimes(1);
+  });
+
+  it("is not a button for a role that takes no table orders", () => {
+    render(<TableCard {...props} table={mockTable} canOpen={false} />);
+
+    expect(screen.queryByRole("button", { name: /tables.open_order/ })).not.toBeInTheDocument();
+  });
+
+  it("pays in one tap without also opening the table", async () => {
+    const onPay = vi.fn();
+    const onNavigate = vi.fn();
+    const bill = { name: "INV-1", amount: 105, printed: false, paidOnline: 0 };
+    render(
+      <TableCard {...props} table={{ ...mockTable, occupied: 1 }} bills={[bill]} onPay={onPay} onNavigate={onNavigate} />
+    );
+
+    expect(screen.getByText("Rs. 105")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "tables.pay" }));
+
+    expect(onPay).toHaveBeenCalledWith(bill);
+    expect(onNavigate).not.toHaveBeenCalled();
+  });
+
+  it("says a free table with a printed bill has one, and names each bill's amount when there are two", () => {
     render(
       <TableCard
-        table={occupiedTable}
-        menuOpen={false}
-        onMenuOpenChange={() => {}}
-        onMerge={() => {}}
-        onUnmerge={() => {}}
-        onNavigate={handleNavigate}
-        onPreview={() => {}}
-        onPrint={() => {}}
-        isPrinting={false}
+        {...props}
+        table={mockTable}
+        bills={[
+          { name: "INV-1", amount: 105, printed: true, paidOnline: 0 },
+          { name: "INV-2", amount: 45, printed: true, paidOnline: 0 },
+        ]}
+        onPay={() => {}}
       />
     );
 
-    const cardElement = screen.getByRole("group");
-    await userEvent.click(cardElement);
+    expect(screen.getByText("tables.bill_printed")).toBeInTheDocument();
+    expect(screen.queryByText("tables.available")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "payment.pay_button Rs. 105" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "payment.pay_button Rs. 45" })).toBeInTheDocument();
+  });
 
-    expect(handleNavigate).not.toHaveBeenCalled();
+  it("never says Pay for a bill fully paid online", () => {
+    render(
+      <TableCard
+        {...props}
+        table={mockTable}
+        bills={[{ name: "INV-1", amount: 105, printed: true, paidOnline: 105 }]}
+        onPay={() => {}}
+      />
+    );
+
+    expect(screen.getByRole("button", { name: "paid_online.close_bill" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /pay/i })).not.toBeInTheDocument();
+  });
+
+  it("shows no amounts to a role they are hidden from", () => {
+    render(
+      <TableCard
+        {...props}
+        table={{ ...mockTable, occupied: 1 }}
+        bills={[{ name: "INV-1", amount: 105, printed: false, paidOnline: 0 }]}
+        onPay={() => {}}
+        hideAmounts
+      />
+    );
+
+    expect(screen.queryByText(/105/)).not.toBeInTheDocument();
+  });
+
+  it("explains an occupied table with no order, and offers neither pay nor print", () => {
+    render(<TableCard {...props} table={{ ...mockTable, occupied: 1 }} noOrder onPay={() => {}} />);
+
+    expect(screen.getByText("tables.no_order_hint")).toBeInTheDocument();
+    expect(screen.queryByText("tables.pay")).not.toBeInTheDocument();
+    expect(screen.queryByText("pos_ui.print")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /tables.open_order/ })).toBeInTheDocument();
+  });
+
+  it("tells the states apart by border and icon, not only colour", () => {
+    const { container, rerender } = render(<TableCard {...props} table={mockTable} />);
+    const free = container.firstElementChild!.className;
+    expect(free).toContain("border-dashed");
+
+    rerender(<TableCard {...props} table={{ ...mockTable, occupied: 1 }} />);
+    expect(container.firstElementChild!.className).toContain("border-solid");
+    expect(container.querySelector("svg.lucide-users")).toBeInTheDocument();
   });
 
   it("renders merge group label when provided", () => {
@@ -187,7 +244,6 @@ describe("TableCard", () => {
         onMerge={() => {}}
         onUnmerge={() => {}}
         onNavigate={() => {}}
-        onPreview={() => {}}
         onPrint={() => {}}
         isPrinting={false}
       />
@@ -206,7 +262,6 @@ describe("TableCard", () => {
         onMerge={() => {}}
         onUnmerge={() => {}}
         onNavigate={() => {}}
-        onPreview={() => {}}
         onPrint={() => {}}
         isPrinting={true}
       />
@@ -225,7 +280,6 @@ describe("TableCard", () => {
         onMerge={() => {}}
         onUnmerge={() => {}}
         onNavigate={() => {}}
-        onPreview={() => {}}
         onPrint={() => {}}
         isPrinting={false}
       />
@@ -244,7 +298,6 @@ describe("TableCard", () => {
         onMerge={() => {}}
         onUnmerge={() => {}}
         onNavigate={() => {}}
-        onPreview={() => {}}
         onPrint={() => {}}
         isPrinting={false}
       />
@@ -256,25 +309,7 @@ describe("TableCard", () => {
     expect(nameElement).not.toHaveClass("truncate");
     expect(nameElement).not.toHaveClass("shrink-0");
 
-    const headerRow = nameElement.parentElement!.parentElement!;
+    const headerRow = nameElement.parentElement!;
     expect(headerRow.contains(screen.getByText("tables.occupied"))).toBe(false);
-  });
-
-  it("right-aligns the room value", () => {
-    render(
-      <TableCard
-        table={mockTable}
-        menuOpen={false}
-        onMenuOpenChange={() => {}}
-        onMerge={() => {}}
-        onUnmerge={() => {}}
-        onNavigate={() => {}}
-        onPreview={() => {}}
-        onPrint={() => {}}
-        isPrinting={false}
-      />
-    );
-
-    expect(screen.getByText("Main Hall")).toHaveClass("md:text-end", "break-words");
   });
 });
