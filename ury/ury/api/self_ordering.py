@@ -666,17 +666,16 @@ def _load_tax_template(invoice, charges):
 
 def _apply_charges(invoice, charges):
     """Add each charge to the invoice's taxes as an Actual row, replacing the
-    Actual row of the same account head from an earlier order."""
+    Actual rows of these account heads from an earlier order. Charges of one
+    order may share an account, so all old rows go before the first is added."""
     for charge in charges:
         if not frappe.db.exists("Account", charge["account_head"]):
             raise ValueError(f"unknown account {charge['account_head']}")
     _load_tax_template(invoice, charges)
+    heads = {charge["account_head"] for charge in charges}
+    for row in [r for r in invoice.get("taxes") if r.charge_type == "Actual" and r.account_head in heads]:
+        invoice.remove(row)
     for charge in charges:
-        for row in [
-            r for r in invoice.get("taxes")
-            if r.charge_type == "Actual" and r.account_head == charge["account_head"]
-        ]:
-            invoice.remove(row)
         invoice.append("taxes", {
             "charge_type": "Actual",
             "account_head": charge["account_head"],

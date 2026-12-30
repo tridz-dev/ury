@@ -1862,6 +1862,26 @@ class TestResolveHook(HookFixtures):
 		rows = [t for t in self.invoice(out).taxes if t.account_head == self.fee_account]
 		self.assertEqual([(r.charge_type, r.tax_amount) for r in rows], [("Actual", 45)])
 
+	def test_charges_sharing_an_account_are_all_kept_and_replaced_together(self):
+		raw = self.web_session("Delivery")
+
+		def charges(tip):
+			return {"charges": [
+				self.fee(10),
+				{"account_head": self.fee_account, "amount": 2, "description": "Packaging"},
+				{"account_head": self.fee_account, "amount": tip, "description": "Tip"},
+			]}
+
+		for tip in (5, 7):
+			with self.subTest(tip=tip):
+				with self.hook(lambda *a: charges(tip)):
+					out, _kot = self.order(raw)
+				invoice = self.invoice(out)
+				rows = [(t.description, t.tax_amount) for t in invoice.taxes if t.charge_type == "Actual"]
+				self.assertEqual(rows, [("Delivery fee", 10), ("Packaging", 2), ("Tip", tip)])
+				self.assertEqual(out["charges_total"], 12 + tip)
+				self.assertEqual(invoice.grand_total, invoice.total + 12 + tip)
+
 	def test_charges_with_different_accounts_are_kept_side_by_side(self):
 		if not self.other_account:
 			self.skipTest("needs a second income account")
