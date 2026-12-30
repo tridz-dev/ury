@@ -3,7 +3,7 @@ import type { CustomerOrder, OrderStatus } from '../../lib/api'
 import { ORDER_STAGES, type OrderStage } from '../../lib/orderStage'
 import { formatMoney } from '../../lib/cartLine'
 import type { ReceivedNotice } from '../../hooks/useOrderingSession'
-import { useI18n, type MessageKey } from '../../i18n'
+import { useI18n } from '../../i18n'
 
 interface OrderStatusScreenProps {
   status: OrderStatus | null
@@ -34,17 +34,6 @@ interface OrderStatusScreenProps {
   paymentSlot?: ReactNode
 }
 
-/** Texts for the values the server sends; anything else is shown as it came. */
-const VALUE_TEXTS: Record<string, MessageKey> = {
-  Delivery: 'status.type.delivery',
-  'Take Away': 'status.type.takeAway',
-  'Dine In': 'status.type.dineIn',
-  Bill: 'status.request.bill',
-  Assistance: 'status.request.assistance',
-  Open: 'status.request.open',
-  Acknowledged: 'status.request.acknowledged',
-}
-
 /**
  * Post-submit confirmation/status screen. The stepper stages come from the
  * server (kitchen status plus invoice state); nothing is guessed client-side.
@@ -66,8 +55,7 @@ function OrderStatusScreen({
   onSavedAddresses,
   paymentSlot,
 }: OrderStatusScreenProps) {
-  const { t, dir, locale } = useI18n()
-  const valueText = (value: string) => (value in VALUE_TEXTS ? t(VALUE_TEXTS[value]) : value)
+  const { t, dir, locale, value, message } = useI18n()
   const openRequests = status?.open_requests ?? []
   // Portal (tracked) orders show the currency; table orders keep bare numbers.
   // <bdi>: "25 AED" keeps its order on a right-to-left page.
@@ -160,8 +148,7 @@ function OrderStatusScreen({
           </ol>
           {tracking.error && (
             <p className="mt-3 text-xs text-muted-foreground" role="status">
-              {/* The reason comes in English only. */}
-              {t('status.refreshError')} {locale === 'en' && tracking.error}
+              {t('status.refreshError')} {message(tracking.error)}
             </p>
           )}
           <p className="mt-4 rounded-md bg-muted p-2 text-center text-xs text-muted-foreground" data-testid="points-note">
@@ -175,7 +162,7 @@ function OrderStatusScreen({
           {tracking && (orderType ?? order.order_type) && (
             <div className="flex justify-between text-xs text-muted-foreground" data-testid="status-type">
               <span>{t('status.orderType')}</span>
-              <span>{valueText((orderType ?? order.order_type)!)}</span>
+              <span>{value((orderType ?? order.order_type)!)}</span>
             </div>
           )}
           {tracking && (
@@ -230,8 +217,8 @@ function OrderStatusScreen({
             <ul className="space-y-1">
               {openRequests.map((request) => (
                 <li key={request.name} className="flex justify-between">
-                  <span>{valueText(request.request_type)}</span>
-                  <span className="font-medium">{valueText(request.status)}</span>
+                  <span>{value(request.request_type)}</span>
+                  <span className="font-medium">{value(request.status)}</span>
                 </li>
               ))}
             </ul>

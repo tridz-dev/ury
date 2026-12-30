@@ -248,6 +248,11 @@ function setStoredWebTarget(target: string, mode: string) {
   sessionStorage.setItem(WEB_TARGET_KEY, `${target}|${mode}`)
 }
 
+/** Branch or profile the stored web session was opened for. */
+export function getStoredWebTarget(): string | null {
+  return sessionStorage.getItem(WEB_TARGET_KEY)?.replace(/\|[^|]*$/, '') ?? null
+}
+
 /**
  * The stored web session, if it was opened for this branch/profile and order
  * type. A refresh keeps the same session (and so the same invoice); a changed

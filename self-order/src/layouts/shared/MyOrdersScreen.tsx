@@ -4,6 +4,7 @@ import { cancelMyOrder, listMyOrders, reorderPayload } from '../../lib/account'
 import { mapAccountError } from '../../lib/accountErrors'
 import type { MyOrder, ReorderPayload } from '../../lib/accountTypes'
 import type { ReorderResult } from '../../lib/reorder'
+import { useI18n } from '../../i18n'
 import type { VerifiedAccount } from './AccountGate'
 
 interface Props {
@@ -30,6 +31,7 @@ interface Notice {
 const when = (s: string) => (s || '').replace('T', ' ').slice(0, 16)
 
 function MyOrdersScreen({ otp, verified, currency, onExpired, onReorder, onViewCart, highlight }: Props) {
+  const { t, value, message } = useI18n()
   const [orders, setOrders] = useState<MyOrder[] | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
@@ -54,7 +56,7 @@ function MyOrdersScreen({ otp, verified, currency, onExpired, onReorder, onViewC
       const mapped = mapAccountError(err)
       if (!alive.current) return
       if (mapped.kind === 'auth') onExpired()
-      else setLoadError(mapped.message)
+      else setLoadError(message(mapped.message) ?? t('error.generic'))
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [otp, verified.phone, verified.token])
@@ -74,14 +76,14 @@ function MyOrdersScreen({ otp, verified, currency, onExpired, onReorder, onViewC
         setNotice({
           order: order.order,
           tone: 'error',
-          text: 'None of the items in this order are available right now.',
+          text: t('orders.noneAvailable'),
           unavailable: result.unavailable,
         })
       } else {
         setNotice({
           order: order.order,
           tone: 'ok',
-          text: `Added ${result.added} item${result.added === 1 ? '' : 's'} to your cart.`,
+          text: t('orders.added', { n: result.added }),
           unavailable: result.unavailable,
           viewCart: true,
         })
@@ -89,7 +91,7 @@ function MyOrdersScreen({ otp, verified, currency, onExpired, onReorder, onViewC
     } catch (err) {
       const mapped = mapAccountError(err)
       if (mapped.kind === 'auth') onExpired()
-      else setNotice({ order: order.order, tone: 'error', text: mapped.message })
+      else setNotice({ order: order.order, tone: 'error', text: message(mapped.message) ?? t('error.generic') })
     } finally {
       if (alive.current) setBusy(null)
     }
@@ -102,7 +104,7 @@ function MyOrdersScreen({ otp, verified, currency, onExpired, onReorder, onViewC
     try {
       await cancelMyOrder(otp, verified.phone, verified.token, order.order)
       setConfirming(null)
-      setNotice({ order: order.order, tone: 'ok', text: 'Your order has been cancelled.' })
+      setNotice({ order: order.order, tone: 'ok', text: t('orders.cancelDone') })
       await load()
     } catch (err) {
       const mapped = mapAccountError(err)
@@ -114,8 +116,8 @@ function MyOrdersScreen({ otp, verified, currency, onExpired, onReorder, onViewC
           tone: 'error',
           text:
             mapped.kind === 'refused'
-              ? 'This order can no longer be cancelled online. Please ask our team for help.'
-              : mapped.message,
+              ? t('orders.cancelRefused')
+              : message(mapped.message) ?? t('error.generic'),
         })
         if (mapped.kind === 'refused') await load()
       }
@@ -131,16 +133,16 @@ function MyOrdersScreen({ otp, verified, currency, onExpired, onReorder, onViewC
           {loadError}
         </p>
         <button className="rounded-md border px-3 py-2 font-medium" onClick={load}>
-          Try again
+          {t('ordering.error.retry')}
         </button>
       </div>
     )
   }
-  if (!orders) return <p className="py-8 text-center text-sm text-muted-foreground">Loading your orders…</p>
+  if (!orders) return <p className="py-8 text-center text-sm text-muted-foreground">{t('orders.loading')}</p>
   if (orders.length === 0) {
     return (
       <p className="rounded-lg border p-4 text-center text-sm text-muted-foreground" data-testid="orders-empty">
-        You have no orders yet.
+        {t('orders.empty')}
       </p>
     )
   }
@@ -165,7 +167,7 @@ function MyOrdersScreen({ otp, verified, currency, onExpired, onReorder, onViewC
                 </div>
                 <div className="text-xs text-muted-foreground">
                   <span dir="ltr">{when(o.placed_at)}</span>
-                  {o.order_type ? ` · ${o.order_type}` : ''}
+                  {o.order_type ? ` · ${value(o.order_type)}` : ''}
                 </div>
               </div>
               <span
@@ -173,37 +175,37 @@ function MyOrdersScreen({ otp, verified, currency, onExpired, onReorder, onViewC
                 data-testid="order-status"
                 data-status={o.status}
               >
-                {o.status_label || o.status}
+                {value(o.status, o.status_label || o.status)}
               </span>
             </div>
             <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
               <span data-testid="order-total">
-                {o.total != null ? (cur ? `${o.total} ${cur}` : String(o.total)) : ''}
+                <bdi>{o.total != null ? (cur ? `${o.total} ${cur}` : String(o.total)) : ''}</bdi>
               </span>
               {o.points_earned != null && (
                 <span className="text-xs text-muted-foreground" data-testid="order-points">
-                  +{o.points_earned} points
+                  +{t('orders.points', { n: o.points_earned })}
                 </span>
               )}
             </div>
 
             {confirming === o.order ? (
-              <div className="space-y-2 rounded-md bg-muted p-2" role="group" aria-label="Confirm cancel" data-testid="cancel-confirm">
-                <p className="font-medium">Cancel this order?</p>
+              <div className="space-y-2 rounded-md bg-muted p-2" role="group" aria-label={t('orders.cancelConfirm')} data-testid="cancel-confirm">
+                <p className="font-medium">{t('orders.cancelQuestion')}</p>
                 <div className="flex flex-wrap gap-2">
                   <button
                     className="rounded-md bg-destructive px-3 py-2 font-medium text-destructive-foreground disabled:opacity-50"
                     disabled={busy === o.order}
                     onClick={() => cancel(o)}
                   >
-                    {busy === o.order ? 'Cancelling…' : 'Yes, cancel order'}
+                    {busy === o.order ? t('orders.cancelling') : t('orders.cancelYes')}
                   </button>
                   <button
                     className="rounded-md border px-3 py-2 font-medium"
                     disabled={busy === o.order}
                     onClick={() => setConfirming(null)}
                   >
-                    Keep order
+                    {t('orders.keep')}
                   </button>
                 </div>
               </div>
@@ -215,7 +217,7 @@ function MyOrdersScreen({ otp, verified, currency, onExpired, onReorder, onViewC
                     disabled={!!busy}
                     onClick={() => reorder(o)}
                   >
-                    {busy === o.order ? 'Adding…' : 'Reorder'}
+                    {busy === o.order ? t('orders.adding') : t('orders.reorder')}
                   </button>
                 )}
                 {account?.cancel && o.can_cancel && (
@@ -227,7 +229,7 @@ function MyOrdersScreen({ otp, verified, currency, onExpired, onReorder, onViewC
                       setConfirming(o.order)
                     }}
                   >
-                    Cancel order
+                    {t('orders.cancel')}
                   </button>
                 )}
               </div>
@@ -242,12 +244,12 @@ function MyOrdersScreen({ otp, verified, currency, onExpired, onReorder, onViewC
                 <p>{note.text}</p>
                 {note.unavailable && note.unavailable.length > 0 && (
                   <p className="mt-1" data-testid="reorder-unavailable">
-                    Not available right now: {note.unavailable.join(', ')}
+                    {t('orders.unavailable', { items: note.unavailable.join(', ') })}
                   </p>
                 )}
                 {note.viewCart && (
                   <button className="mt-2 rounded-md bg-primary px-3 py-2 font-medium text-primary-foreground" onClick={onViewCart}>
-                    View cart
+                    {t('orders.viewCart')}
                   </button>
                 )}
               </div>

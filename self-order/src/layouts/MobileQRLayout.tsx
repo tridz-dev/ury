@@ -29,7 +29,7 @@ import SavedAddressesScreen from "./shared/SavedAddressesScreen";
 import { buildReorder } from "../lib/reorder";
 import { formatMoney } from "../lib/cartLine";
 import { loadOrderExtras, saveOrderExtras } from "../lib/cartStorage";
-import { I18nProvider, useI18n, type Locale } from "../i18n";
+import { I18nProvider, translate, useI18n, type Locale } from "../i18n";
 import MenuHome from "../menu/MenuHome";
 import { useMenuFacts } from "../menu/useMenuFacts";
 
@@ -38,11 +38,11 @@ interface LayoutProps {
 }
 
 const ACCOUNT_TITLES = {
-  orders: "My orders",
-  addresses: "Saved addresses",
-  points: "My points",
-  card: "My card",
-  voucher: "My voucher",
+  orders: "checkout.my_orders",
+  addresses: "checkout.saved_addresses",
+  points: "account.points",
+  card: "account.card",
+  voucher: "account.voucher",
 } as const;
 
 function MobileQRLayout({ initialContext }: LayoutProps) {
@@ -248,7 +248,11 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
   }
 
   if (linkPreview && (needsBranch || needsMode)) {
-    return <LinkOrderScreen orderRef={linkPreview} onDone={endLinkPreview} />;
+    return (
+      <I18nProvider locale={pageLocale()}>
+        <LinkOrderScreen orderRef={linkPreview} onDone={endLinkPreview} />
+      </I18nProvider>
+    );
   }
 
   if (needsBranch) {
@@ -277,8 +281,9 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
 
   if (accountView && accountOtp) {
     return (
+      <I18nProvider locale={pageLocale()}>
       <AccountGate
-        title={ACCOUNT_TITLES[accountView]}
+        title={translate(pageLocale(), ACCOUNT_TITLES[accountView])}
         onBack={() => setAccountView(null)}
         verification={verification}
         defaultDialCode={context?.portal?.default_dial_code}
@@ -319,6 +324,7 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
           )
         }
       </AccountGate>
+      </I18nProvider>
     );
   }
 
@@ -505,6 +511,7 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
   // Cart screen
   if (screen === "cart") {
     return (
+      <I18nProvider locale={pageLocale()}>
       <CartPage
         cartItems={cartItems}
         cartCount={cartCount}
@@ -517,6 +524,7 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
         onCheckout={goToCheckout}
         className="flex h-screen flex-col"
       />
+      </I18nProvider>
     );
   }
 

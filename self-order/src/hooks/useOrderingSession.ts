@@ -4,12 +4,12 @@ import {
   bootstrap,
   clearStoredContext,
   createPaymentRequest,
-  findSentOrder,
   getCurrentOrder,
   getMenu,
   getStatus,
   getStoredContext,
   getStoredWebContext,
+  getStoredWebTarget,
   openWebSession,
   requestBill,
   type CheckoutFields,
@@ -32,6 +32,7 @@ import {
   type KeyedLine,
 } from '../lib/idempotency'
 import { nav } from '../lib/nav'
+import { findReceived, sessionWithReceivedOrder } from '../lib/receivedOrder'
 import { dishesOnly, lineKey, priceLine } from '../lib/cartLine'
 import { mapOrderError, statusOf, type OrderError } from '../lib/orderErrors'
 
@@ -67,19 +68,6 @@ export type Screen = 'menu' | 'detail' | 'cart' | 'checkout' | 'status'
 
 /** The status screen shows an order whose reply was lost; `cart-kept`: what was added since is still in the cart. */
 export type ReceivedNotice = 'received' | 'cart-kept'
-
-/** The unanswered order of this session, if the server has it: the order and the lines it was sent with. */
-async function findReceived(session: string): Promise<{ order: CustomerOrder; lines: KeyedLine[] } | null> {
-  const pending = loadPendingOrder(session)
-  if (!pending) return null
-  const sends = [...pending.sends].reverse()
-  for (const [i, lines] of sends.entries()) {
-    const { received, ...order } = await findSentOrder(session, pending.key, lines)
-    if (received === 'same' || (received === 'different' && i === sends.length - 1)) return { order, lines }
-    if (!received) return null
-  }
-  return null
-}
 
 /**
  * Owns all the stateful ordering logic shared across layouts: token
@@ -188,8 +176,16 @@ export function useOrderingSession(initialContext?: OrderingContext) {
         return
       } else if (entry.target && portalMode) {
         const orderType = MODE_TO_ORDER_TYPE[portalMode]
-        ctx =
-          getStoredWebContext(entry.target, orderType) ?? (await openWebSession(entry.target, orderType))
+        const same = getStoredWebContext(entry.target, orderType)
+        // Pickup or delivery (or the branch) was changed after an order had no
+        // answer: if that order arrived, show it instead of starting another.
+        const other = same ? null : await sessionWithReceivedOrder(['Web'])
+        if (other) {
+          const placedMode = other.order_type === MODE_TO_ORDER_TYPE.delivery ? 'delivery' : 'takeaway'
+          setMode(placedMode)
+          nav.replaceSearch(buildEntrySearch({ mode: placedMode, target: getStoredWebTarget() ?? entry.target }))
+        }
+        ctx = same ?? other ?? (await openWebSession(entry.target, orderType))
       } else {
         const storedContext = getStoredContext()
         if (storedContext) {
