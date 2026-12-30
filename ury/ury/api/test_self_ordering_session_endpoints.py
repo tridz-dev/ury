@@ -1974,6 +1974,39 @@ class TestResolveHook(HookFixtures):
 						self.assert_taxed(self.order(raw)[0], 6, 126 + extra)
 						self.assert_taxed(self.order(raw)[0], 12, 252 + extra)
 
+	def test_fees_on_one_account_leave_the_tax_right_in_every_round(self):
+		"""Three fees on one account, sent apart or already added up by the app:
+		each row stays, and the tax and the total are the same either way, also
+		with a discount spread over the fees."""
+		if not self.other_account:
+			self.skipTest("needs a second income account")
+
+		def fees(tip, apart):
+			rows = [("Delivery fee", 10), ("Packaging", 2), ("Tip", tip)]
+			if not apart:
+				rows = [(", ".join(name for name, _ in rows), 12 + tip)]
+			return [{"account_head": self.fee_account, "amount": amount, "description": name} for name, amount in rows]
+
+		for included, taxes in ((0, (6, 12)), (1, (5.71, 11.43))):
+			self.use_tax_template(branch=self.tax_template(included=included))
+			discounted = {}
+			for apart in (True, False):
+				raw = self.web_session("Delivery")
+				for dishes, tip, vat in ((120, 5, taxes[0]), (240, 7, taxes[1])):
+					with self.subTest(included=included, apart=apart, dishes=dishes):
+						charges = fees(tip, apart)
+						with self.hook(lambda *a: {"charges": charges}):
+							out, _kot = self.order(raw)
+						self.assert_taxed(out, vat, dishes + 12 + tip + (0 if included else vat))
+						rows = [(t.description, t.tax_amount) for t in self.invoice(out).taxes if t.charge_type == "Actual"]
+						self.assertEqual(rows, [(c["description"], c["amount"]) for c in charges])
+				invoice = self.invoice(out)
+				invoice.update({"apply_discount_on": "Grand Total", "discount_amount": 20})
+				invoice.save(ignore_permissions=True)
+				vat_row = next(t for t in invoice.taxes if t.account_head == self.other_account)
+				discounted[apart] = (invoice.grand_total, vat_row.tax_amount_after_discount_amount)
+			self.assertEqual(discounted[True], discounted[False])
+
 	def test_the_branch_template_wins_over_the_pos_profile(self):
 		if not self.other_account:
 			self.skipTest("needs a second income account")
