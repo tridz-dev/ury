@@ -1,7 +1,7 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { ComponentProps } from 'react'
+import { useState, type ComponentProps } from 'react'
 
 let tableParam = 'T-101'
 
@@ -103,6 +103,7 @@ const {
     startDelivery: vi.fn(),
     hasUnsentDraft: vi.fn(() => false),
     needsReconcile: false,
+    error: null as string | null,
     setNeedsReconcile: vi.fn((v: boolean) => {
       store.needsReconcile = v
     }),
@@ -191,6 +192,28 @@ const {
   }
 })
 
+/** Like the real pickers: an error thrown by onConfirm is shown in the dialog. */
+function PickerStub({ label, onConfirm }: { label: string; onConfirm: () => void | Promise<void> }) {
+  const [error, setError] = useState('')
+  return (
+    <div>
+      <button
+        type="button"
+        onClick={() => void Promise.resolve(onConfirm()).catch((e: Error) => setError(e.message))}
+      >
+        {label}
+      </button>
+      <p>{error}</p>
+    </div>
+  )
+}
+
+/** A failure stays in the page, as an alert, and is not a toast. */
+async function expectNotice(message: string) {
+  expect(await screen.findByRole('alert')).toHaveTextContent(message)
+  expect(showToastError).not.toHaveBeenCalled()
+}
+
 vi.mock('react-router-dom', () => ({
   useNavigate: () => navigate,
   useParams: () => ({ table: tableParam }),
@@ -212,18 +235,14 @@ vi.mock('@ury/ui', async () => {
       onConfirm?: (table: string) => void | Promise<void>
     }) =>
       props.open ? (
-        <button type="button" onClick={() => void props.onConfirm?.('T-202')}>
-          Confirm table transfer
-        </button>
+        <PickerStub label="Confirm table transfer" onConfirm={() => props.onConfirm?.('T-202')} />
       ) : null,
     UserPickerDialog: (props: {
       open: boolean
       onConfirm?: (user: string) => void | Promise<void>
     }) =>
       props.open ? (
-        <button type="button" onClick={() => void props.onConfirm?.('captain2')}>
-          Confirm captain transfer
-        </button>
+        <PickerStub label="Confirm captain transfer" onConfirm={() => props.onConfirm?.('captain2')} />
       ) : null,
     ConfirmDialog: (props: {
       open: boolean
@@ -503,6 +522,7 @@ function resetFixtures(opts: {
   store.selectedCustomer = opts.customer === undefined ? null : opts.customer
   store.submitting = false
   store.needsReconcile = false
+  store.error = null
   store.selectedOrderType = 'Dine In'
   store.orderComment = ''
   store.hasUnsentDraft = vi.fn(() => false)
@@ -564,38 +584,38 @@ describe('Order page flow', () => {
     resetFixtures()
   })
 
-  it('opens a new table on the menu (Review Order CTA)', () => {
+  it('opens a new table on the menu (View order)', () => {
     resetFixtures({ existingOrder: false, withCart: true })
     render(<OrderPage />)
 
     expect(screen.getByRole('heading', { name: `Table ${tableParam}` })).toBeInTheDocument()
     expect(screen.getByText('New order')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Review Order' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Send Order' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'View order' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Send to kitchen' })).not.toBeInTheDocument()
   })
 
-  it('opens an existing table on review (Update Order CTA)', () => {
+  it('opens an existing table on review (Update order)', () => {
     resetFixtures({ existingOrder: true, withCart: true })
     render(<OrderPage />)
 
-    expect(screen.getByText('Updating order')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Update Order' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Review Order' })).not.toBeInTheDocument()
+    expect(screen.getByText('Open order')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Update order' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'View order' })).not.toBeInTheDocument()
     expect(screen.getAllByPlaceholderText('Search customer').length).toBeGreaterThan(0)
   })
 
-  it('Review Order switches from menu into customer review', async () => {
+  it('View order switches from menu into customer review', async () => {
     const user = userEvent.setup()
     resetFixtures({ existingOrder: false, withCart: true })
     render(<OrderPage />)
 
-    expect(screen.getByRole('button', { name: 'Review Order' })).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'Review Order' }))
+    expect(screen.getByRole('button', { name: 'View order' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'View order' }))
 
-    expect(screen.getByRole('button', { name: 'Send Order' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Review Order' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Send to kitchen' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'View order' })).not.toBeInTheDocument()
     expect(screen.getAllByPlaceholderText('Search customer').length).toBeGreaterThan(0)
-    expect(screen.getAllByText('Pax').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('Guests').length).toBeGreaterThan(0)
   })
 
   it('pins customer and pax outside the mobile cart scroll area', async () => {
@@ -603,23 +623,23 @@ describe('Order page flow', () => {
     resetFixtures({ existingOrder: false, withCart: true })
     render(<OrderPage />)
 
-    // Menu tab: the Review Order CTA lives in the pinned footer.
+    // Menu tab: the View order CTA lives in the pinned footer.
     const menuFooter = screen.getByTestId('order-footer')
-    expect(within(menuFooter).getByRole('button', { name: 'Review Order' })).toBeInTheDocument()
+    expect(within(menuFooter).getByRole('button', { name: 'View order' })).toBeInTheDocument()
     expect(screen.queryByTestId('order-customer-section')).not.toBeInTheDocument()
 
-    await user.click(screen.getByRole('button', { name: 'Review Order' }))
+    await user.click(screen.getByRole('button', { name: 'View order' }))
 
     // Order tab: customer + pax sit in their own band, not in the scrolling cart list.
     const band = screen.getByTestId('order-customer-section')
     const scroll = screen.getByTestId('order-items-scroll')
     expect(within(band).getByPlaceholderText('Search customer')).toBeInTheDocument()
-    expect(within(band).getByText('Pax')).toBeInTheDocument()
+    expect(within(band).getByText('Guests')).toBeInTheDocument()
     expect(within(scroll).queryByPlaceholderText('Search customer')).not.toBeInTheDocument()
-    expect(within(scroll).queryByText('Pax')).not.toBeInTheDocument()
+    expect(within(scroll).queryByText('Guests')).not.toBeInTheDocument()
     expect(band.contains(scroll) || scroll.contains(band)).toBe(false)
     expect(
-      within(screen.getByTestId('order-footer')).getByRole('button', { name: 'Send Order' })
+      within(screen.getByTestId('order-footer')).getByRole('button', { name: 'Send to kitchen' })
     ).toBeInTheDocument()
   })
 
@@ -628,7 +648,7 @@ describe('Order page flow', () => {
     resetFixtures({ existingOrder: false, withCart: true })
     render(<OrderPage />)
 
-    await user.click(screen.getByRole('button', { name: 'Review Order' }))
+    await user.click(screen.getByRole('button', { name: 'View order' }))
 
     // jsdom does not compute stacking, so guard the z-index classes directly.
     // The actions dropdown lives inside the header's stacking context; the header
@@ -648,10 +668,10 @@ describe('Order page flow', () => {
     })
     render(<OrderPage />)
 
-    await user.click(screen.getByRole('button', { name: 'Review Order' }))
-    await user.click(screen.getByRole('button', { name: 'Send Order' }))
+    await user.click(screen.getByRole('button', { name: 'View order' }))
+    await user.click(screen.getByRole('button', { name: 'Send to kitchen' }))
 
-    expect(showToastError).toHaveBeenCalledWith('Select a customer first.')
+    await expectNotice('Choose a customer first.')
     expect(syncOrder).not.toHaveBeenCalled()
   })
 
@@ -665,10 +685,10 @@ describe('Order page flow', () => {
     })
     render(<OrderPage />)
 
-    await user.click(screen.getByRole('button', { name: 'Review Order' }))
-    await user.click(screen.getByRole('button', { name: 'Send Order' }))
+    await user.click(screen.getByRole('button', { name: 'View order' }))
+    await user.click(screen.getByRole('button', { name: 'Send to kitchen' }))
 
-    expect(showToastError).toHaveBeenCalledWith('Enter number of guests.')
+    await expectNotice('Enter the number of guests.')
     expect(syncOrder).not.toHaveBeenCalled()
   })
 
@@ -682,10 +702,10 @@ describe('Order page flow', () => {
     })
     render(<OrderPage />)
 
-    await user.click(screen.getByRole('button', { name: 'Review Order' }))
-    await user.click(screen.getByRole('button', { name: 'Send Order' }))
+    await user.click(screen.getByRole('button', { name: 'View order' }))
+    await user.click(screen.getByRole('button', { name: 'Send to kitchen' }))
 
-    expect(showToastError).toHaveBeenCalledWith('Enter number of guests.')
+    await expectNotice('Enter the number of guests.')
     expect(syncOrder).not.toHaveBeenCalled()
   })
 
@@ -700,9 +720,9 @@ describe('Order page flow', () => {
     syncOrder.mockResolvedValue({ message: { name: 'INV-1', status: 'Draft' } })
     render(<OrderPage />)
 
-    await user.click(screen.getByRole('button', { name: 'Update Order' }))
+    await user.click(screen.getByRole('button', { name: 'Update order' }))
 
-    expect(showToastError).not.toHaveBeenCalledWith('Enter number of guests.')
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     expect(syncOrder).toHaveBeenCalled()
     expect(syncOrder.mock.calls[0][0].no_of_pax).toBe(2)
   })
@@ -721,9 +741,9 @@ describe('Order page flow', () => {
     })
     render(<OrderPage />)
 
-    await user.click(screen.getByRole('button', { name: 'Update Order' }))
+    await user.click(screen.getByRole('button', { name: 'Update order' }))
 
-    expect(showToastWarning).toHaveBeenCalledWith(expect.stringContaining('Not sent to the kitchen: Paneer'), {
+    expect(showToastWarning).toHaveBeenCalledWith(expect.stringContaining('the kitchen did not get: Paneer'), {
       autoClose: false,
     })
     expect(showToastSuccess).not.toHaveBeenCalled()
@@ -750,7 +770,8 @@ describe('Order page flow', () => {
     }
   })
 
-  it('passes remove permission when table context allows remove_items', () => {
+  it('passes remove permission when table context allows remove_items', async () => {
+    const user = userEvent.setup()
     resetFixtures({
       existingOrder: true,
       withCart: true,
@@ -758,6 +779,7 @@ describe('Order page flow', () => {
       removeItems: true,
     })
     render(<OrderPage />)
+    await user.click(screen.getByRole('button', { name: 'Menu' }))
 
     expect(serveMenuCalls.some((c) => c.canReduce === true && c.canRemove === true)).toBe(true)
     for (const menu of screen.getAllByTestId('serve-menu')) {
@@ -776,7 +798,7 @@ describe('Order page flow', () => {
     expect(splitBtn).not.toBeDisabled()
     await user.click(splitBtn)
 
-    expect(showToastError).toHaveBeenCalledWith('Update the order before splitting.')
+    await expectNotice('Update the order first, then split the bill.')
     expect(splitDialogState.open).toBe(false)
     expect(screen.queryByTestId('split-dialog')).not.toBeInTheDocument()
     expect(contextState.refetchContext).not.toHaveBeenCalled()
@@ -803,10 +825,10 @@ describe('Order page flow', () => {
     store.menuItems = [{ id: 'ITEM-1', item: 'ITEM-1', name: 'Soup', disabled: 1 }]
     render(<OrderPage />)
 
-    await user.click(screen.getByRole('button', { name: 'Review Order' }))
-    await user.click(screen.getByRole('button', { name: 'Send Order' }))
+    await user.click(screen.getByRole('button', { name: 'View order' }))
+    await user.click(screen.getByRole('button', { name: 'Send to kitchen' }))
 
-    expect(showToastError).toHaveBeenCalledWith('Soup is unavailable')
+    await expectNotice('Soup is not available.')
     expect(syncOrder).not.toHaveBeenCalled()
   })
 
@@ -822,12 +844,12 @@ describe('Order page flow', () => {
     syncOrder.mockResolvedValue({ message: { name: 'INV-1', status: 'Draft' } })
     render(<OrderPage />)
 
-    await user.click(screen.getByRole('button', { name: 'Update Order' }))
+    await user.click(screen.getByRole('button', { name: 'Update order' }))
 
     await waitFor(() => {
       expect(syncOrder).toHaveBeenCalled()
     })
-    expect(showToastError).not.toHaveBeenCalledWith(expect.stringMatching(/unavailable|not on this menu/))
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
   it('sends comments as empty string when the order note is cleared (T5)', async () => {
@@ -842,7 +864,7 @@ describe('Order page flow', () => {
     syncOrder.mockResolvedValue({ message: { name: 'INV-1', status: 'Draft' } })
     render(<OrderPage />)
 
-    await user.click(screen.getByRole('button', { name: 'Update Order' }))
+    await user.click(screen.getByRole('button', { name: 'Update order' }))
 
     await waitFor(() => {
       expect(syncOrder).toHaveBeenCalled()
@@ -882,7 +904,7 @@ describe('Order page flow', () => {
     syncOrder.mockResolvedValue({ message: { name: 'INV-1', status: 'Draft' } })
     render(<OrderPage />)
 
-    await user.click(screen.getByRole('button', { name: 'Update Order' }))
+    await user.click(screen.getByRole('button', { name: 'Update order' }))
 
     await waitFor(() => {
       expect(syncOrder).toHaveBeenCalled()
@@ -916,7 +938,7 @@ describe('Order page flow', () => {
     await waitFor(() => {
       expect(printOrder).toHaveBeenCalled()
     })
-    expect(showToastSuccess).toHaveBeenCalledWith('Printed')
+    expect(showToastSuccess).toHaveBeenCalledWith('Bill printed')
     expect(navigate).toHaveBeenCalledWith('/')
   })
 
@@ -929,9 +951,9 @@ describe('Order page flow', () => {
     await user.click(screen.getByRole('button', { name: 'Print Bill' }))
 
     await waitFor(() => {
-      expect(showToastSuccess).toHaveBeenCalledWith('Bill sent to printer')
+      expect(showToastSuccess).toHaveBeenCalledWith('Bill sent to the printer')
     })
-    expect(showToastSuccess).not.toHaveBeenCalledWith('Printed')
+    expect(showToastSuccess).not.toHaveBeenCalledWith('Bill printed')
   })
 
   it('refreshes the open order quietly when its network bill print ends', async () => {
@@ -991,15 +1013,13 @@ describe('Order page flow', () => {
     getCaptainContext.mockResolvedValue({ opening_state: { pos_open: false } })
     render(<OrderPage />)
 
-    await user.click(screen.getByRole('button', { name: 'Review Order' }))
-    await user.click(screen.getByRole('button', { name: 'Send Order' }))
+    await user.click(screen.getByRole('button', { name: 'View order' }))
+    await user.click(screen.getByRole('button', { name: 'Send to kitchen' }))
 
     await waitFor(() => {
       expect(getCaptainContext).toHaveBeenCalled()
     })
-    expect(showToastError).toHaveBeenCalledWith(
-      'POS is closed. Ask a cashier or manager to open it.'
-    )
+    await expectNotice('The POS is closed. Ask a cashier or manager to open it.')
     expect(syncOrder).not.toHaveBeenCalled()
   })
 
@@ -1014,8 +1034,8 @@ describe('Order page flow', () => {
     syncOrder.mockResolvedValue({ message: { name: 'INV-1', status: 'Draft' } })
     render(<OrderPage />)
 
-    await user.click(screen.getByRole('button', { name: 'Review Order' }))
-    await user.click(screen.getByRole('button', { name: 'Send Order' }))
+    await user.click(screen.getByRole('button', { name: 'View order' }))
+    await user.click(screen.getByRole('button', { name: 'Send to kitchen' }))
 
     await waitFor(() => {
       expect(syncOrder).toHaveBeenCalled()
@@ -1035,13 +1055,13 @@ describe('Order page flow', () => {
     })
     render(<OrderPage />)
 
-    await user.click(screen.getByRole('button', { name: 'Review Order' }))
-    await user.click(screen.getByRole('button', { name: 'Send Order' }))
+    await user.click(screen.getByRole('button', { name: 'View order' }))
+    await user.click(screen.getByRole('button', { name: 'Send to kitchen' }))
 
     await waitFor(() => {
       expect(contextState.refreshContext).toHaveBeenCalled()
     })
-    expect(showToastError).toHaveBeenCalledWith('This order is no longer yours to edit.')
+    await expectNotice('This order is no longer yours to change.')
     expect(syncOrder).not.toHaveBeenCalled()
   })
 
@@ -1067,7 +1087,7 @@ describe('Order page flow', () => {
     await waitFor(() => {
       expect(contextState.refreshContext).toHaveBeenCalled()
     })
-    expect(showToastError).toHaveBeenCalledWith('You can no longer transfer this table.')
+    expect(await screen.findByText('You can no longer move this order.')).toBeInTheDocument()
     expect(tableTransfer).not.toHaveBeenCalled()
   })
 
@@ -1093,7 +1113,7 @@ describe('Order page flow', () => {
     await waitFor(() => {
       expect(contextState.refreshContext).toHaveBeenCalled()
     })
-    expect(showToastError).toHaveBeenCalledWith('You can no longer transfer this order.')
+    expect(await screen.findByText('You can no longer move this order.')).toBeInTheDocument()
     expect(captainTransfer).not.toHaveBeenCalled()
   })
 
@@ -1108,14 +1128,15 @@ describe('Order page flow', () => {
     })
     render(<OrderPage />)
 
-    const increaseBtns = screen.getAllByRole('button', { name: 'Increase' })
-    expect(increaseBtns.length).toBeGreaterThan(0)
-    await user.click(increaseBtns[0])
+    expect(screen.queryByRole('button', { name: 'One more' })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /Soup/ }))
+    await user.click(screen.getByRole('button', { name: 'One more' }))
 
     expect(store.updateQuantity).toHaveBeenCalledWith('confirmed|1', 3)
   })
 
-  it('shows remove control disabled without remove_items on confirmed lines', () => {
+  it('says why a sent line cannot be removed without remove_items', async () => {
+    const user = userEvent.setup()
     resetFixtures({
       existingOrder: true,
       withCart: true,
@@ -1125,16 +1146,9 @@ describe('Order page flow', () => {
     })
     render(<OrderPage />)
 
-    const removeBtns = screen.getAllByRole('button', { name: 'Remove item (not permitted)' })
-    expect(removeBtns.length).toBeGreaterThan(0)
-    for (const removeBtn of removeBtns) {
-      expect(removeBtn).toBeDisabled()
-      expect(removeBtn).toHaveAttribute(
-        'title',
-        'Removing a sent item is not permitted for this profile'
-      )
-    }
-    expect(store.removeFromOrder).not.toHaveBeenCalled()
+    await user.click(screen.getByRole('button', { name: /Soup/ }))
+    expect(screen.getByText('Sent items cannot be removed here. Ask a cashier.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Remove' })).not.toBeInTheDocument()
   })
 
   it('allows remove on confirmed lines when remove_items is granted', async () => {
@@ -1148,9 +1162,8 @@ describe('Order page flow', () => {
     })
     render(<OrderPage />)
 
-    const removeBtns = screen.getAllByRole('button', { name: 'Remove item' })
-    expect(removeBtns[0]).not.toBeDisabled()
-    await user.click(removeBtns[0])
+    await user.click(screen.getByRole('button', { name: /Soup/ }))
+    await user.click(screen.getByRole('button', { name: 'Remove' }))
     expect(store.removeFromOrder).toHaveBeenCalledWith('confirmed|1')
   })
 
@@ -1162,7 +1175,8 @@ describe('Order page flow', () => {
     ]
     render(<OrderPage />)
 
-    await user.click(screen.getAllByRole('button', { name: 'Remove item' })[0])
+    await user.click(screen.getByRole('button', { name: /Soup/ }))
+    await user.click(screen.getByRole('button', { name: 'Remove' }))
 
     expect(store.removeFromOrder).toHaveBeenCalledWith('draft|9')
     expect(screen.queryByTestId('confirm-dialog')).not.toBeInTheDocument()
@@ -1177,7 +1191,8 @@ describe('Order page flow', () => {
     ]
     render(<OrderPage />)
 
-    await user.click(screen.getAllByRole('button', { name: 'Remove item' })[0])
+    await user.click(screen.getByRole('button', { name: /Soup/ }))
+    await user.click(screen.getByRole('button', { name: 'Remove' }))
 
     expect(store.updateQuantity).toHaveBeenCalledWith('confirmed|2', 2)
     expect(store.removeFromOrder).not.toHaveBeenCalled()
@@ -1193,7 +1208,7 @@ describe('Order page flow', () => {
     expect(splitBtn).not.toBeDisabled()
     await user.click(splitBtn)
 
-    expect(showToastError).toHaveBeenCalledWith('Update the order before splitting.')
+    await expectNotice('Update the order first, then split the bill.')
     expect(splitDialogState.open).toBe(false)
   })
 
@@ -1233,15 +1248,13 @@ describe('Order page flow', () => {
     expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument()
   })
 
-  it('opens the order note dialog from the comment icon and shows has-note state', async () => {
+  it('shows the order note and opens it for editing', async () => {
     const user = userEvent.setup()
     resetFixtures({ existingOrder: true, withCart: true })
     store.orderComment = 'Hold the salt'
     render(<OrderPage />)
 
-    expect(screen.getByTestId('order-note-indicator')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Add order note' })).not.toBeInTheDocument()
-
+    expect(screen.getByText('Hold the salt')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Edit order note' }))
     expect(screen.getByTestId('comment-dialog')).toBeInTheDocument()
     expect(screen.getByTestId('comment-dialog')).toHaveAttribute('data-initial', 'Hold the salt')
@@ -1252,10 +1265,70 @@ describe('Order page flow', () => {
     resetFixtures({ existingOrder: false, withCart: true })
     render(<OrderPage />)
 
-    expect(screen.queryByTestId('order-note-indicator')).not.toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'Add order note' }))
+    await user.click(screen.getByRole('button', { name: 'View order' }))
+    await user.click(screen.getByRole('button', { name: 'Order note' }))
     expect(screen.getByTestId('comment-dialog')).toBeInTheDocument()
     expect(screen.getByTestId('comment-dialog')).toHaveAttribute('data-initial', '')
+  })
+
+  describe('guests', () => {
+    it('never goes below one', async () => {
+      const user = userEvent.setup()
+      resetFixtures({ existingOrder: true, withCart: true, noOfPax: 2 })
+      const { rerender } = render(<OrderPage />)
+      await user.click(screen.getByRole('button', { name: 'One guest less' }))
+      expect(store.setNoOfPax).toHaveBeenLastCalledWith(1)
+      rerender(<OrderPage key="again" />)
+      const fewer = screen.getByRole('button', { name: 'One guest less' })
+      expect(fewer).toBeDisabled()
+    })
+  })
+
+  describe('when the table does not load', () => {
+    it('shows the error and Try again, not an endless spinner', async () => {
+      resetFixtures()
+      contextState.contextError = 'offline'
+      contextState.isOrderReady = false
+      render(<OrderPage />)
+      expect(screen.getByRole('alert')).toHaveTextContent('This table did not load')
+      expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
+      expect(screen.queryByText('Loading table…')).not.toBeInTheDocument()
+    })
+
+    it('does not show an empty cart for a table whose order failed to load', () => {
+      resetFixtures({ existingOrder: true, withCart: false })
+      store.orderId = null
+      store.error = 'offline'
+      render(<OrderPage />)
+      expect(screen.getByRole('alert')).toHaveTextContent('This table did not load')
+    })
+  })
+
+  it('keeps an unclear send in the page with one button, and no toast', async () => {
+    const user = userEvent.setup()
+    resetFixtures({ existingOrder: true, customer: { id: 'CUST-1', name: 'Ada', phone: '999' } })
+    syncOrder.mockResolvedValue({ message: {} })
+    const { rerender } = render(<OrderPage />)
+    await user.click(screen.getByRole('button', { name: 'Update order' }))
+    await waitFor(() => expect(store.needsReconcile).toBe(true))
+    rerender(<OrderPage />)
+    await expectNotice('We could not confirm that the order was sent.')
+    expect(screen.getByRole('button', { name: 'Reload order' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Update order' })).toBeDisabled()
+  })
+
+  it('shows the menu and the order side by side on a wide screen, with one main button', () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() }))
+    try {
+      resetFixtures({ existingOrder: true, withCart: true })
+      render(<OrderPage />)
+      expect(screen.getByTestId('serve-menu')).toBeInTheDocument()
+      expect(screen.getByTestId('order-items-scroll')).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Menu' })).not.toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Update order' })).toBeInTheDocument()
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 
   describe('a bill with money already paid online', () => {
@@ -1334,14 +1407,14 @@ describe('Order page flow', () => {
     it.each([
       ['Cancel', 184, 'Not available: this bill was paid online.'],
       ['Split', 184, 'Not available: this bill was paid online.'],
-      ['Cancel', new Error('offline'), 'Online payment not checked'],
-      ['Split', new Error('offline'), 'Online payment not checked'],
+      ['Cancel', new Error('offline'), 'Could not check what was paid online. Do not take payment yet.'],
+      ['Split', new Error('offline'), 'Could not check what was paid online. Do not take payment yet.'],
     ])('refuses %s (%s)', async (action, paid, message) => {
       const user = userEvent.setup()
       openBill(paid, { cancelAllowed: true })
       render(<OrderPage />)
       await user.click(await screen.findByRole('button', { name: action }))
-      expect(await screen.findByText(message)).toBeInTheDocument()
+      await waitFor(() => expect(screen.getAllByText(message).length).toBeGreaterThan(0))
       expect(screen.queryByTestId('confirm-dialog')).not.toBeInTheDocument()
       expect(splitDialogState.open).toBe(false)
     })

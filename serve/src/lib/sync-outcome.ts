@@ -1,6 +1,7 @@
 import type { SyncOrderResponse } from './order-api'
 import { getSyncedInvoiceName, isSyncFailure } from './order-api'
 import { apiErrorMessage } from './api-error'
+import { t } from '../i18n'
 
 /**
  * Backend `sync_order` (`ury_order.py`):
@@ -42,13 +43,11 @@ export function classifySyncThrownError(error: unknown): {
   kind: 'failure' | 'uncertain'
   message: string
 } {
-  const message = apiErrorMessage(error, 'Send result unclear. Do not resend until verified.')
+  const message = apiErrorMessage(error, '')
   if (/Failed to create kitchen order ticket/i.test(message) || /KOT Creation Failed/i.test(message)) {
     return {
       kind: 'failure',
-      message:
-        message ||
-        'Kitchen ticket could not be created. The order was not saved — fix kitchen routing, then send again.',
+      message,
     }
   }
   return { kind: 'uncertain', message }
@@ -75,18 +74,12 @@ export function reconcileBannerCopy(opts: {
 }): { title: string; action: 'reload' | 'leave' } {
   if (opts.isTakeaway) {
     return {
-      title:
-        opts.reason === 'failure'
-          ? 'Send failed. Do not resend — verify the takeaway in POS, then leave.'
-          : 'Send result unclear. Do not resend — a kitchen ticket may already exist. Verify in POS, then leave.',
+      title: opts.reason === 'failure' ? t('serve.send_failed_takeaway') : t('serve.send_unclear_takeaway'),
       action: 'leave',
     }
   }
   return {
-    title:
-      opts.reason === 'failure'
-        ? 'Send failed. Your draft is kept. Reload from server when ready (replaces local draft).'
-        : 'Send result unclear. Your draft is kept. Reload from server before sending again.',
+    title: opts.reason === 'failure' ? t('serve.send_failed') : t('serve.send_unclear'),
     action: 'reload',
   }
 }

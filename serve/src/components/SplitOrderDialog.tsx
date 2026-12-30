@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { Minus, Plus } from 'lucide-react'
 import {
   Button,
   Dialog,
@@ -10,6 +11,9 @@ import {
   Input,
 } from '@ury/ui'
 import { splitBill } from '../lib/order-api'
+import { apiErrorMessage } from '../lib/api-error'
+import { t } from '../i18n'
+import { Notice } from './Notice'
 
 export interface SplitOrderLine {
   /** POS Invoice Item row name (split_bill move key). */
@@ -27,6 +31,8 @@ export interface SplitOrderDialogProps {
   items: SplitOrderLine[]
   /** Customer DocType name (link id), not display label. */
   customerId?: string | null
+  /** Shown above the buttons, when the quantities on screen may be old. */
+  warning?: string | null
   onSuccess?: (result: { source_invoice: string; new_invoice: string }) => void
 }
 
@@ -56,6 +62,7 @@ export function SplitOrderDialog({
   invoiceId,
   items,
   customerId,
+  warning,
   onSuccess,
 }: SplitOrderDialogProps) {
   const lines = useMemo(() => dedupeByRowName(items), [items])
@@ -85,22 +92,22 @@ export function SplitOrderDialog({
     let remaining = 0
     for (const { line, qty, raw } of parsedMoves) {
       if (raw.trim() !== '' && !Number.isFinite(qty)) {
-        return `Invalid quantity for ${line.item_name}`
+        return t('serve.split_invalid', { item: line.item_name })
       }
       if (qty < 0) {
-        return `Quantity cannot be negative for ${line.item_name}`
+        return t('serve.split_invalid', { item: line.item_name })
       }
       if (qty > line.qty) {
-        return `Cannot move more than ${line.qty} of ${line.item_name}`
+        return t('serve.split_too_many', { item: line.item_name, qty: line.qty })
       }
       moving += qty
       remaining += line.qty - qty
     }
     if (moving <= 0) {
-      return 'Select a quantity greater than 0 to move.'
+      return t('serve.split_none')
     }
     if (remaining <= 0) {
-      return 'Leave at least some quantity on the original bill.'
+      return t('serve.split_all')
     }
     return null
   }, [parsedMoves])
@@ -126,11 +133,17 @@ export function SplitOrderDialog({
       onSuccess?.(result)
       onOpenChange(false)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to split bill')
+      setError(apiErrorMessage(err, t('serve.split_failed')))
     } finally {
       setSubmitting(false)
     }
   }
+
+  const step = (line: SplitOrderLine, by: number) =>
+    setMoveQty((prev) => {
+      const next = Math.min(Math.max((parseQty(prev[line.name] || '0') || 0) + by, 0), line.qty)
+      return { ...prev, [line.name]: String(Number(next.toFixed(3))) }
+    })
 
   return (
     <Dialog open={open} onOpenChange={(next) => !submitting && onOpenChange(next)}>
@@ -138,103 +151,85 @@ export function SplitOrderDialog({
         variant="large"
         size="lg"
         onClose={() => !submitting && onOpenChange(false)}
-        className="max-h-dialog-max-h overflow-y-auto"
+        className="flex max-h-dialog-max-h flex-col"
       >
-        <DialogHeader>
-          <DialogTitle>Split bill</DialogTitle>
-          <DialogDescription>
-            Choose how much of each line to move to a new invoice. At least one
-            quantity must remain on the original bill.
-          </DialogDescription>
+        <DialogHeader className="shrink-0">
+          <DialogTitle>{t('serve.split')}</DialogTitle>
+          <DialogDescription>{t('serve.split_help')}</DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-3 px-6 pb-2">
+        <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-2">
           {lines.length === 0 ? (
-            <p className="py-4 text-sm text-gray-500">No items available to split.</p>
+            <p className="py-6 text-base text-muted-foreground">{t('serve.split_empty')}</p>
           ) : (
-            <ul className="space-y-3">
-              {lines.map((line) => (
-                <li
-                  key={line.name}
-                  className="rounded-lg border border-border p-3"
-                >
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <p className="font-medium text-gray-900">{line.item_name}</p>
-                      <p className="text-xs text-gray-500">
-                        Available qty: {line.qty}
-                        {line.item_code ? ` · ${line.item_code}` : ''}
-                      </p>
-                    </div>
-                    <div className="w-28 shrink-0">
-                      <label
-                        className="mb-1 block text-xs font-medium text-gray-600"
-                        htmlFor={`split-qty-${line.name}`}
-                      >
-                        Move qty
-                      </label>
-                      <Input
-                        id={`split-qty-${line.name}`}
-                        type="number"
-                        inputMode="decimal"
-                        min={0}
-                        max={line.qty}
-                        step="any"
-                        value={moveQty[line.name] ?? ''}
-                        disabled={submitting}
-                        onChange={(e) =>
-                          setMoveQty((prev) => ({
-                            ...prev,
-                            [line.name]: e.target.value,
-                          }))
-                        }
-                      />
-                    </div>
+            <ul className="divide-y divide-border">
+              {parsedMoves.map(({ line, qty }) => (
+                <li key={line.name} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3">
+                  <div className="min-w-0 flex-1 basis-32">
+                    <p className="break-words text-base font-medium text-foreground">{line.item_name}</p>
+                    <p className="text-sm text-muted-foreground" data-testid="split-moved">
+                      {t('serve.split_of', { moved: Number.isFinite(qty) ? qty : 0, qty: line.qty })}
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="icon"
+                      aria-label={`${t('serve.one_less')}, ${line.item_name}`}
+                      disabled={submitting || !(qty > 0)}
+                      onClick={() => step(line, -1)}
+                    >
+                      <Minus className="h-5 w-5" aria-hidden />
+                    </Button>
+                    <Input
+                      type="number"
+                      inputMode="decimal"
+                      min={0}
+                      max={line.qty}
+                      step="any"
+                      placeholder="0"
+                      aria-label={t('serve.split_move', { item: line.item_name })}
+                      className="h-11 w-16 px-1 text-center text-base"
+                      value={moveQty[line.name] ?? ''}
+                      disabled={submitting}
+                      onChange={(e) => setMoveQty((prev) => ({ ...prev, [line.name]: e.target.value }))}
+                    />
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="icon"
+                      aria-label={`${t('serve.one_more')}, ${line.item_name}`}
+                      disabled={submitting || qty >= line.qty}
+                      onClick={() => step(line, 1)}
+                    >
+                      <Plus className="h-5 w-5" aria-hidden />
+                    </Button>
                   </div>
                 </li>
               ))}
             </ul>
           )}
-
-          {reviewMoves.length > 0 && (
-            <div className="rounded-lg bg-gray-50 p-3">
-              <p className="mb-2 text-sm font-medium text-gray-800">Moving to new invoice</p>
-              <ul className="space-y-1 text-sm text-gray-700">
-                {reviewMoves.map(({ line, qty }) => (
-                  <li key={`review-${line.name}`}>
-                    {line.item_name}: {qty}
-                    <span className="text-gray-500">
-                      {' '}
-                      (leave {Number((line.qty - qty).toFixed(6))})
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </div>
+          {warning && (
+            <Notice tone="warning" className="my-2">
+              {warning}
+            </Notice>
           )}
-
-          {(error || showValidation) && (
-            <p className="text-sm text-red-600" role="alert">
-              {error || validationError}
-            </p>
-          )}
+          {(error || showValidation) && <Notice className="my-2">{error || validationError}</Notice>}
         </div>
 
-        <DialogFooter>
+        <DialogFooter className="shrink-0">
           <Button
             type="button"
             variant="outline"
+            size="lg"
             disabled={submitting}
             onClick={() => onOpenChange(false)}
           >
-            Cancel
+            {t('common.cancel')}
           </Button>
-          <Button
-            type="button"
-            disabled={!canSubmit}
-            onClick={() => void handleConfirm()}
-          >
-            {submitting ? 'Splitting…' : 'Split bill'}
+          <Button type="button" size="lg" disabled={!canSubmit} onClick={() => void handleConfirm()}>
+            {submitting ? t('serve.splitting') : t('serve.split')}
           </Button>
         </DialogFooter>
       </DialogContent>

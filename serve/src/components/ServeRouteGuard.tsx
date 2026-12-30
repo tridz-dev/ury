@@ -1,8 +1,10 @@
 import React, { useCallback, useEffect, useState } from 'react'
-import { Button, Spinner } from '@ury/ui'
+import { Spinner } from '@ury/ui'
 import { useCaptainContext } from '../hooks/useCaptainContext'
 import { validatePOSClose } from '../lib/pos-opening-api'
-import ServiceRequestPanel from './ServiceRequestPanel'
+import { t } from '../i18n'
+import { PageMessage } from './PageMessage'
+import { ServiceRequestsProvider } from './ServiceRequests'
 import { OpeningChecklist } from '../operations'
 
 interface Props {
@@ -18,7 +20,8 @@ const ServeRouteGuard: React.FC<Props> = ({ children }) => {
   const { capabilities, openingState, branch, context, isLoading, error, refetch } =
     useCaptainContext()
   const [dailyCloseOk, setDailyCloseOk] = useState<boolean | null>(null)
-  const [dailyCloseError, setDailyCloseError] = useState<string | null>(null)
+  /** 'open' = the server says the last shift was not closed; 'unknown' = it could not be checked. */
+  const [closeFailure, setCloseFailure] = useState<'open' | 'unknown'>('unknown')
   const [checklistDone, setChecklistDone] = useState(false)
   const [checkingClose, setCheckingClose] = useState(false)
 
@@ -31,111 +34,51 @@ const ServeRouteGuard: React.FC<Props> = ({ children }) => {
   }, [userName, profileName])
 
   const runCloseValidation = useCallback(async () => {
-    if (!profileName) {
-      setDailyCloseOk(false)
-      setDailyCloseError('POS profile missing from captain context.')
-      return
-    }
+    if (!profileName) return
     setCheckingClose(true)
     setDailyCloseOk(null)
-    setDailyCloseError(null)
     try {
       const res = await validatePOSClose(profileName)
-      if (isSuccessfulPOSCloseMessage(res?.message)) {
-        setDailyCloseOk(true)
-        return
-      }
-      setDailyCloseOk(false)
-      if (res?.message === 'Failed') {
-        setDailyCloseError(
-          'Previous POS day is not closed. Ask a manager to close it first.'
-        )
-      } else {
-        setDailyCloseError(
-          'Could not confirm prior-day POS close. Recheck or ask a manager.'
-        )
-      }
+      const ok = isSuccessfulPOSCloseMessage(res?.message)
+      setDailyCloseOk(ok)
+      setCloseFailure(res?.message === 'Failed' ? 'open' : 'unknown')
     } catch (err) {
+      console.error('Could not check the last shift', err)
       setDailyCloseOk(false)
-      setDailyCloseError(err instanceof Error ? err.message : 'Failed to validate POS close')
+      setCloseFailure('unknown')
     } finally {
       setCheckingClose(false)
     }
   }, [profileName])
 
   useEffect(() => {
-    if (!isLoading && !error && profileName) {
-      void runCloseValidation()
-    }
-    if (!isLoading && !profileName) {
-      setDailyCloseOk(false)
-      setDailyCloseError('POS profile missing from captain context.')
-    }
+    if (!isLoading && !error && profileName) void runCloseValidation()
   }, [isLoading, error, profileName, runCloseValidation])
 
   if (isLoading || checkingClose || (profileName && dailyCloseOk === null)) {
     return (
-      <div className="min-h-screen">
-        <Spinner message="Checking Serve access…" />
+      <div className="min-h-dvh">
+        <Spinner message={t('serve.checking_access')} />
       </div>
     )
   }
 
-  if (error) {
-    return (
-      <div className="flex min-h-screen items-center justify-center p-6">
-        <div className="max-w-sm text-center">
-          <h2 className="mb-2 text-xl font-semibold text-gray-800">Unable to load Serve</h2>
-          <p className="text-gray-600">{error}</p>
-          <Button className="mt-4" onClick={() => void refetch()}>
-            Retry
-          </Button>
-        </div>
-      </div>
-    )
-  }
+  const retry = { label: t('common.retry'), onClick: () => void refetch() }
+
+  if (error) return <PageMessage title={t('serve.load_failed')} text={error} action={retry} />
 
   if (!profileName || !userName) {
-    return (
-      <div className="flex min-h-screen items-center justify-center p-6">
-        <div className="max-w-sm text-center">
-          <h2 className="mb-2 text-xl font-semibold text-gray-800">Session incomplete</h2>
-          <p className="text-gray-600">
-            Captain context did not return a user or POS profile.
-          </p>
-          <Button className="mt-4" onClick={() => void refetch()}>
-            Retry
-          </Button>
-        </div>
-      </div>
-    )
+    return <PageMessage title={t('serve.load_failed')} text={t('serve.no_profile')} action={retry} />
   }
 
   if (openingState == null) {
     return (
-      <div className="flex min-h-screen items-center justify-center p-6">
-        <div className="max-w-sm text-center">
-          <h2 className="mb-2 text-xl font-semibold text-gray-800">Opening state unknown</h2>
-          <p className="text-gray-600">
-            Cannot confirm whether POS is open. Retry or open POS from Desk.
-          </p>
-          <Button className="mt-4" onClick={() => void refetch()}>
-            Retry
-          </Button>
-        </div>
-      </div>
+      <PageMessage title={t('serve.pos_state_unknown')} text={t('common.load_failed_help')} action={retry} />
     )
   }
 
   if (!capabilities?.canTakeTableOrders) {
-    return (
-      <div className="flex min-h-screen items-center justify-center p-6">
-        <div className="text-center">
-          <h2 className="mb-2 text-xl font-semibold text-gray-800">Not permitted</h2>
-          <p className="text-gray-600">You do not have permission to take table orders.</p>
-        </div>
-      </div>
-    )
+    return <PageMessage title={t('serve.not_permitted')} text={t('serve.not_permitted_tables')} />
   }
 
   // Opening checklist BEFORE the pos_open / daily-close blocks: the role
@@ -157,43 +100,25 @@ const ServeRouteGuard: React.FC<Props> = ({ children }) => {
 
   if (openingState.pos_open === false) {
     return (
-      <div className="flex min-h-screen items-center justify-center p-6">
-        <div className="max-w-sm text-center">
-          <h2 className="mb-2 text-xl font-semibold text-gray-800">POS is not open</h2>
-          <p className="text-gray-600">
-            Ask a cashier or manager to open the POS before taking table orders.
-          </p>
-          <Button className="mt-4" onClick={() => void refetch()}>
-            Recheck
-          </Button>
-        </div>
-      </div>
+      <PageMessage
+        title={t('serve.pos_not_open')}
+        text={t('serve.pos_not_open_help')}
+        action={{ label: t('common.recheck'), onClick: () => void refetch() }}
+      />
     )
   }
 
   if (dailyCloseOk !== true) {
     return (
-      <div className="flex min-h-screen items-center justify-center p-6">
-        <div className="max-w-sm text-center">
-          <h2 className="mb-2 text-xl font-semibold text-gray-800">POS close required</h2>
-          <p className="text-gray-600">
-            {dailyCloseError ??
-              'Could not confirm prior-day POS close. Recheck or ask a manager.'}
-          </p>
-          <Button className="mt-4" onClick={() => void runCloseValidation()}>
-            Recheck
-          </Button>
-        </div>
-      </div>
+      <PageMessage
+        title={closeFailure === 'open' ? t('serve.close_required') : t('serve.close_unknown')}
+        text={closeFailure === 'open' ? t('serve.close_required_help') : t('common.load_failed_help')}
+        action={{ label: t('common.recheck'), onClick: () => void runCloseValidation() }}
+      />
     )
   }
 
-  return (
-    <>
-      {children}
-      <ServiceRequestPanel branch={branch} />
-    </>
-  )
+  return <ServiceRequestsProvider branch={branch}>{children}</ServiceRequestsProvider>
 }
 
 export default ServeRouteGuard

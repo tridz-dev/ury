@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react'
 import { useRootStore } from '../store/root-store'
-import { Button, Spinner } from '@ury/ui'
-import { RefreshCw } from 'lucide-react'
+import { Spinner } from '@ury/ui'
+import { t } from '../i18n'
+import { PageMessage } from './PageMessage'
 import LoginScreen from './LoginScreen'
 
 interface Props {
@@ -34,8 +35,8 @@ const AuthGuard: React.FC<Props> = ({ children }) => {
 
   if (authLoading || (user && configLoading) || isRechecking) {
     return (
-      <div className="min-h-screen">
-        <Spinner message="Loading…" />
+      <div className="min-h-dvh">
+        <Spinner message={t('serve.starting')} />
       </div>
     )
   }
@@ -45,51 +46,28 @@ const AuthGuard: React.FC<Props> = ({ children }) => {
   }
 
   if (authError || configError) {
-    return (
-      <div className="flex min-h-screen items-center justify-center">
-        <div className="text-center">
-          <h2 className="mb-2 text-xl font-semibold text-gray-800">Access Denied</h2>
-          <p className="text-gray-600">{authError || configError}</p>
-        </div>
-      </div>
-    )
+    return <PageMessage title={t('serve.not_permitted')} text={authError || configError} />
   }
 
-  if (!posProfile) {
-    return (
-      <div className="flex min-h-screen items-center justify-center">
-        <div className="text-center">
-          <h2 className="mb-2 text-xl font-semibold text-gray-800">Configuration Error</h2>
-          <p className="text-gray-600">POS Profile not found or not configured.</p>
-        </div>
-      </div>
-    )
-  }
+  if (!posProfile) return <PageMessage title={t('serve.load_failed')} text={t('serve.no_profile')} />
 
   if (!hasAccess) {
     return (
-      <div className="flex min-h-screen items-center justify-center">
-        <div className="text-center">
-          <h2 className="mb-2 text-xl font-semibold text-gray-800">Permission Required</h2>
-          <p className="text-gray-600">You do not have permission to access Serve.</p>
-          <p className="mt-2 text-sm text-gray-500">Required roles: {allowedRoles.join(', ')}</p>
-          <Button
-            variant="outline"
-            className="mt-4"
-            onClick={async () => {
-              setIsRechecking(true)
-              try {
-                await fetchPosProfile(true)
-              } finally {
-                setIsRechecking(false)
-              }
-            }}
-          >
-            <RefreshCw className="me-2 h-4 w-4" />
-            Recheck Permissions
-          </Button>
-        </div>
-      </div>
+      <PageMessage
+        title={t('serve.access_title')}
+        text={t('serve.access_help', { roles: allowedRoles.join(', ') })}
+        action={{
+          label: t('common.recheck'),
+          onClick: async () => {
+            setIsRechecking(true)
+            try {
+              await fetchPosProfile(true)
+            } finally {
+              setIsRechecking(false)
+            }
+          },
+        }}
+      />
     )
   }
 

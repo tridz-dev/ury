@@ -43,9 +43,9 @@ describe('CaptainTableCard', () => {
     )
 
     const card = screen.getByRole('button', { name: /T12/i })
-    expect(card.className).toMatch(/min-h-\[11\.5rem\]/)
-    expect(screen.getByText('T12').className).toMatch(/text-lg/)
-    expect(screen.getByText('4')).toBeInTheDocument()
+    expect(card.className).toMatch(/min-h-\[4\.5rem\]/)
+    expect(screen.getByText('T12').className).toMatch(/text-xl/)
+    expect(screen.getByText('₹250').className).toMatch(/text-lg/)
   })
 
   it('keeps a long table name fully visible outside the badge and print-error row', () => {
@@ -67,7 +67,6 @@ describe('CaptainTableCard', () => {
         onTap={() => undefined}
         attentionThresholdMinutes={15}
         printError="Printer offline"
-        onShowPrintError={() => undefined}
         menuOpen
         onMenuOpenChange={() => undefined}
         onMerge={() => undefined}
@@ -79,10 +78,8 @@ describe('CaptainTableCard', () => {
     expect(name.className).toMatch(/break-words/)
 
     const nameRow = name.parentElement as HTMLElement
-    expect(nameRow.contains(screen.getByRole('img', { name: /Needs attention/i }))).toBe(false)
-    expect(
-      nameRow.contains(screen.getByRole('button', { name: 'Bill print failed. Show error' }))
-    ).toBe(false)
+    expect(nameRow.contains(screen.getByText('Needs attention'))).toBe(false)
+    expect(nameRow.contains(screen.getByText('Bill did not print: Printer offline'))).toBe(false)
   })
 
   it('shows merge partners and owner for other-captain occupancy', () => {
@@ -103,34 +100,15 @@ describe('CaptainTableCard', () => {
       />
     )
 
-    expect(screen.getByText('+ T13')).toBeInTheDocument()
-    expect(screen.getByText('Sam Waiter')).toBeInTheDocument()
+    expect(screen.getByText('With T13')).toBeInTheDocument()
+    expect(screen.getByText('5 min · Sam Waiter')).toBeInTheDocument()
   })
 
-  it('keeps the same height classes for free and occupied cards', () => {
-    const { rerender } = render(
-      <CaptainTableCard table={freeTable} ownership="free" onTap={() => undefined} />
-    )
-    const freeCard = screen.getByRole('button', { name: /T1/i })
-    expect(freeCard.className).toMatch(/min-h-\[11\.5rem\]/)
-    expect(freeCard.querySelector('.invisible')).not.toBeNull()
-
-    rerender(
-      <CaptainTableCard
-        table={table}
-        ownership="mine"
-        order={{
-          invoiceName: 'INV',
-          waiter: 'captain1',
-          payable: 250,
-          paidOnline: 0,
-          invoicePrinted: false,
-        }}
-        onTap={() => undefined}
-      />
-    )
-    const occupiedCard = screen.getByRole('button', { name: /T12/i })
-    expect(occupiedCard.className).toMatch(/min-h-\[11\.5rem\]/)
+  it('shows only the name and the seats on a free table', () => {
+    render(<CaptainTableCard table={freeTable} ownership="free" onTap={() => undefined} />)
+    const card = screen.getByRole('button', { name: 'T1, Free' })
+    expect(card).toHaveTextContent(/^T14 seats$/)
+    expect(card.className).toMatch(/bg-card/)
   })
 
   it('exposes transfer actions in the menu for an occupied table', async () => {
@@ -160,10 +138,10 @@ describe('CaptainTableCard', () => {
       />
     )
 
-    expect(screen.getByRole('button', { name: 'Transfer table' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Transfer captain' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Move to another table' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Give to another captain' })).toBeInTheDocument()
 
-    await user.click(screen.getByRole('button', { name: 'Transfer table' }))
+    await user.click(screen.getByRole('button', { name: 'Move to another table' }))
     expect(onTransferTable).toHaveBeenCalled()
   })
 
@@ -189,8 +167,8 @@ describe('CaptainTableCard', () => {
       />
     )
 
-    expect(screen.getByRole('button', { name: 'Transfer table' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Transfer captain' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Move to another table' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Give to another captain' })).not.toBeInTheDocument()
   })
 })
 
@@ -233,24 +211,20 @@ describe('CaptainTableCard attention badge', () => {
   it('shows the badge when an occupied table is open longer than the threshold', () => {
     renderCard({ table: occupiedTable('11:30:00'), attentionThresholdMinutes: 15 })
 
-    const badge = screen.getByRole('img', { name: 'Needs attention — open 30m' })
-    expect(badge).toBeInTheDocument()
-    expect(badge.className).toMatch(/rounded-full/)
-    expect(badge.className).toMatch(/bg-red-600/)
-    expect(badge.className).toMatch(/text-white/)
-    expect(badge.textContent).toBe('!')
+    expect(screen.getByText('Needs attention')).toBeInTheDocument()
+    expect(screen.getByText('30 min · You')).toBeInTheDocument()
   })
 
   it('shows the badge at exactly the threshold', () => {
     renderCard({ table: occupiedTable('11:45:00'), attentionThresholdMinutes: 15 })
 
-    expect(screen.getByRole('img', { name: 'Needs attention — open 15m' })).toBeInTheDocument()
+    expect(screen.getByText('Needs attention')).toBeInTheDocument()
   })
 
   it('hides the badge while the table is under the threshold', () => {
     renderCard({ table: occupiedTable('11:50:00'), attentionThresholdMinutes: 15 })
 
-    expect(screen.queryByRole('img', { name: /Needs attention/i })).not.toBeInTheDocument()
+    expect(screen.queryByText('Needs attention')).not.toBeInTheDocument()
   })
 
   it('hides the badge without a positive threshold', () => {
@@ -259,7 +233,7 @@ describe('CaptainTableCard attention badge', () => {
         table: occupiedTable('10:00:00'),
         attentionThresholdMinutes,
       })
-      expect(screen.queryByRole('img', { name: /Needs attention/i })).not.toBeInTheDocument()
+      expect(screen.queryByText('Needs attention')).not.toBeInTheDocument()
       unmount()
     }
   })
@@ -267,7 +241,7 @@ describe('CaptainTableCard attention badge', () => {
   it('hides the badge when the table time is missing or unparseable', () => {
     for (const latestInvoiceTime of [null, '']) {
       const { unmount } = renderCard({ table: occupiedTable(latestInvoiceTime), attentionThresholdMinutes: 15 })
-      expect(screen.queryByRole('img', { name: /Needs attention/i })).not.toBeInTheDocument()
+      expect(screen.queryByText('Needs attention')).not.toBeInTheDocument()
       unmount()
     }
   })
@@ -278,27 +252,27 @@ describe('CaptainTableCard attention badge', () => {
       attentionThresholdMinutes: 15,
     })
 
-    expect(screen.queryByRole('img', { name: /Needs attention/i })).not.toBeInTheDocument()
+    expect(screen.queryByText('Needs attention')).not.toBeInTheDocument()
   })
 
   it('still flags billed tables past the threshold (no billed-status exclusion)', () => {
     renderCard({ table: occupiedTable('11:30:00'), attentionThresholdMinutes: 15, invoicePrinted: true })
 
-    expect(screen.getByRole('img', { name: 'Needs attention — open 30m' })).toBeInTheDocument()
+    expect(screen.getByText('Needs attention')).toBeInTheDocument()
   })
 
   it('does not recolor the card when the badge shows', () => {
     renderCard({ table: occupiedTable('11:30:00'), attentionThresholdMinutes: 15 })
 
     const card = screen.getByRole('button', { name: /T12/i })
-    expect(card.className).toMatch(/bg-sky-50/)
-    expect(card.className).not.toMatch(/bg-red-600/)
+    expect(card.className).toMatch(/bg-warning-tint/)
+    expect(card.className).not.toMatch(/bg-destructive/)
   })
 
   it.each([
-    [184, '₹20', '₹184 paid online. ₹20 left to pay.'],
-    [204, '₹0', 'Paid online, ₹204. Nothing to collect.'],
-    [240, '₹0', 'Paid online ₹240, bill is ₹204. ₹36 to refund.'],
+    [184, '₹20left to pay', 'Part paid online'],
+    [204, '₹0', 'Paid online'],
+    [240, '₹36to refund', 'Paid online'],
     [null, '₹204', 'Online payment not checked'],
   ])('shows what is still due when %s was paid online', (paidOnline, amount, text) => {
     render(
@@ -309,7 +283,6 @@ describe('CaptainTableCard attention badge', () => {
         onTap={() => undefined}
       />
     )
-    expect(screen.getByText(amount)).toBeInTheDocument()
-    expect(screen.getByText(text)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /T12/ })).toHaveTextContent(`T12${amount}5 min · You${text}`)
   })
 })

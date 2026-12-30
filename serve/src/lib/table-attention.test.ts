@@ -67,13 +67,13 @@ describe('minutesSinceTableTime', () => {
 })
 
 describe('formatElapsedMinutes', () => {
-  it('formats elapsed minutes compactly', () => {
+  it('formats elapsed minutes in words', () => {
     expect(formatElapsedMinutes(null)).toBeNull()
-    expect(formatElapsedMinutes(0)).toBe('just now')
-    expect(formatElapsedMinutes(5)).toBe('5m')
-    expect(formatElapsedMinutes(59)).toBe('59m')
-    expect(formatElapsedMinutes(61)).toBe('1h 1m')
-    expect(formatElapsedMinutes(120)).toBe('2h')
+    expect(formatElapsedMinutes(0)).toBe('Just now')
+    expect(formatElapsedMinutes(5)).toBe('5 min')
+    expect(formatElapsedMinutes(59)).toBe('59 min')
+    expect(formatElapsedMinutes(61)).toBe('1 h 1 min')
+    expect(formatElapsedMinutes(120)).toBe('2 h')
   })
 })
 

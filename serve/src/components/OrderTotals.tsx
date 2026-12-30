@@ -1,16 +1,16 @@
 import type { ReactNode } from 'react'
-import { AlertTriangle } from 'lucide-react'
-import { Alert, Button, cn } from '@ury/ui'
+import { cn } from '@ury/ui'
 import { formatCurrency } from '@ury/core'
 import { billDue } from '../lib/prepaid'
 import { t } from '../i18n'
+import { Notice } from './Notice'
 
 function Row({ label, amount, strong }: { label: ReactNode; amount: ReactNode; strong?: boolean }) {
   return (
     <div
       className={cn(
         'flex items-baseline justify-between gap-4',
-        strong ? 'text-lg font-semibold text-foreground' : 'text-sm text-muted-foreground'
+        strong ? 'text-lg font-semibold text-foreground' : 'text-base text-muted-foreground'
       )}
     >
       <span>{label}</span>
@@ -54,14 +54,9 @@ export function OrderTotals({ cartTotal, bill, paidOnline, hasChanges, onRetry }
     return (
       <div className="space-y-2" data-testid="order-totals">
         <Row label={totalLabel} amount={formatCurrency(total)} strong />
-        <Alert variant="warning" icon={<AlertTriangle className="h-5 w-5" aria-hidden />}>
-          <div className="flex items-center justify-between gap-3">
-            <span>{t('paid_online.not_checked_help')}</span>
-            <Button variant="outline" size="touch" className="shrink-0" onClick={onRetry}>
-              {t('common.retry')}
-            </Button>
-          </div>
-        </Alert>
+        <Notice tone="warning" action={{ label: t('common.retry'), onClick: onRetry }}>
+          {t('paid_online.not_checked_help')}
+        </Notice>
       </div>
     )
   }

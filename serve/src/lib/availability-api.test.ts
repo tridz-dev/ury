@@ -22,7 +22,7 @@ describe('availability-api', () => {
 
   it('maps reason codes to messages', () => {
     expect(getAvailabilityMessage('PLAN_EXHAUSTED')).toBe('Sold out')
-    expect(getAvailabilityMessage('UNKNOWN')).toBe('Currently unavailable')
+    expect(getAvailabilityMessage('UNKNOWN')).toBe('Not available now')
   })
 
   it('caches display lookups', async () => {
