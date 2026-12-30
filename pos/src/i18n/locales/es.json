@@ -77,16 +77,16 @@
     "empty_hint": "Mantén pulsado un plato para ver las opciones.",
     "empty_subtitle": "Agrega artículos para comenzar el pedido",
     "click_to_add": "Haz clic en los artículos para agregarlos",
-    "clear_cart": "Vaciar carrito",
+    "clear_cart": "Vaciar pedido",
     "total": "Total",
     "update_order": "Actualizar pedido",
-    "updating_order": "Actualizando pedido...",
-    "processing_order": "Procesando pedido...",
+    "updating_order": "Guardando...",
+    "processing_order": "Guardando...",
     "loading_order": "Cargando detalle del pedido...",
     "edit_item": "Editar artículo",
-    "add_comment": "Agregar comentario",
-    "edit_comment": "Editar comentario",
-    "pax": "Pax",
+    "add_comment": "Agregar nota al pedido",
+    "edit_comment": "Editar nota del pedido",
+    "pax": "Comensales",
     "insufficient_capacity": "Capacidad insuficiente para agregar más de este artículo",
     "reprint_kot": "Reimprimir ticket de cocina",
     "save_and_pay": "Guardar y cobrar",
@@ -101,7 +101,7 @@
     "remove_item": "Quitar artículo",
     "view_order": "Ver pedido",
     "total_before_tax": "Total sin impuestos",
-    "cleared": "Carrito vaciado",
+    "cleared": "Pedido vaciado",
     "quantity_range": "La cantidad debe estar entre {{min}} y {{max}}",
     "quantity_max": "No se puede añadir el artículo. La cantidad total superaría {{max}}",
     "add_failed": "No se pudo añadir el artículo al carrito",
@@ -111,11 +111,11 @@
   },
   "order": {
     "select_to_view": "Selecciona un pedido para ver el detalle",
-    "items_title": "Artículos del pedido",
+    "items_title": "Artículos",
     "taxes_charges": "Impuestos y cargos",
     "cancel_order": "Cancelar pedido",
     "enter_cancel_reason": "Ingresa el motivo de cancelación",
-    "print": "Imprimir",
+    "print": "Imprimir cuenta",
     "payment": "Pago",
     "order_actions": "Acciones del pedido"
   },
@@ -248,7 +248,7 @@
     "confirm_back": "Volver",
     "checklist_skip": "Omitir por ahora",
     "checklist_skip_hint": "El cierre de POS ya se envió. Puedes completar esta lista más tarde.",
-    "payment_mode": "Método de pago",
+    "payment_mode": "Método",
     "opening": "Apertura",
     "expected": "Esperado",
     "closing": "Cierre",
@@ -304,10 +304,10 @@
     "phone_invalid": "Introduzca un número de teléfono válido para {{country}}"
   },
   "comment": {
-    "title": "Comentarios del pedido",
-    "label": "Agrega comentarios para este pedido",
+    "title": "Nota del pedido",
+    "label": "Agregue una nota a este pedido",
     "placeholder": "Ingresa instrucciones especiales o comentarios...",
-    "save_button": "Guardar comentario"
+    "save_button": "Guardar nota"
   },
   "errors": {
     "server_busy": "El servidor está ocupado. Inténtalo de nuevo en un momento.",
@@ -358,12 +358,13 @@
   },
   "success": {
     "order_cancelled": "Pedido cancelado correctamente",
-    "order_created": "Pedido creado correctamente",
-    "order_updated": "Pedido actualizado correctamente",
+    "order_created": "Enviado a cocina",
+    "order_updated": "Pedido actualizado",
     "not_sent_to_kitchen": "Pedido guardado. No se envió a la cocina: {{items}}. Avise a la cocina ahora.",
     "printed": "Impreso correctamente",
     "payment_successful": "Pago exitoso",
-    "kot_reprinted": "Ticket de cocina reimpreso."
+    "kot_reprinted": "Ticket de cocina reimpreso.",
+    "sent_for_table": "{{table}} enviada a cocina"
   },
   "orders": {
     "no_orders_found": "No se encontraron pedidos",
@@ -448,7 +449,7 @@
     "current_bill": "Cuenta actual",
     "total_amount": "Monto total",
     "last_updated": "Última actualización",
-    "order_items": "Artículos del pedido",
+    "order_items": "Artículos",
     "started_at": "Iniciado a las:",
     "no_active_order": "No hay pedido activo",
     "loading_table_order": "Cargando pedido de la mesa...",
@@ -627,11 +628,11 @@
   },
   "footer": {
     "dashboard": "Panel",
-    "pos": "POS",
+    "pos": "Pedido",
     "tables": "Mesas",
     "orders": "Pedidos",
     "settings": "Configuración",
-    "sessions": "Sesiones",
+    "sessions": "Turnos",
     "reservations": "Reservas"
   },
   "product_dialog": {
@@ -650,8 +651,8 @@
     "dine_in": "En mesa",
     "take_away": "Para llevar",
     "delivery": "Domicilio",
-    "phone_in": "Por teléfono",
-    "aggregators": "Agregadores"
+    "phone_in": "Teléfono",
+    "aggregators": "Apps"
   },
   "order_status_types": {
     "draft": "Borrador",
@@ -902,5 +903,9 @@
     "current_width": "Ancho de pantalla actual: {{px}} px",
     "required": "Necesario: 768 px o más",
     "mobile_note": "La compatibilidad con móviles llegará en una próxima actualización. Usa un dispositivo de al menos 768 px de ancho."
+  },
+  "pos_ui": {
+    "take_away": "Para llevar",
+    "pax": "Comensales"
   }
 }

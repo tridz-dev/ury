@@ -77,15 +77,15 @@
     "empty_hint": "Maintenez un plat appuyé pour voir les options.",
     "empty_subtitle": "Ajoutez des articles pour commencer votre commande",
     "click_to_add": "Cliquez sur les articles pour les ajouter",
-    "clear_cart": "Vider le panier",
+    "clear_cart": "Vider la commande",
     "total": "Total",
     "update_order": "Mettre à jour la commande",
-    "updating_order": "Mise à jour...",
-    "processing_order": "Traitement en cours...",
+    "updating_order": "Enregistrement...",
+    "processing_order": "Enregistrement...",
     "loading_order": "Chargement des détails de la commande...",
     "edit_item": "Modifier l'article",
-    "add_comment": "Ajouter un commentaire",
-    "edit_comment": "Modifier le commentaire",
+    "add_comment": "Ajouter une note à la commande",
+    "edit_comment": "Modifier la note de la commande",
     "pax": "Couverts",
     "insufficient_capacity": "Capacité insuffisante pour ajouter cet article",
     "reprint_kot": "Réimprimer le ticket cuisine",
@@ -101,7 +101,7 @@
     "remove_item": "Retirer l’article",
     "view_order": "Voir la commande",
     "total_before_tax": "Total hors taxes",
-    "cleared": "Panier vidé",
+    "cleared": "Commande vidée",
     "quantity_range": "La quantité doit être comprise entre {{min}} et {{max}}",
     "quantity_max": "Impossible d'ajouter l'article. La quantité totale dépasserait {{max}}",
     "add_failed": "Impossible d'ajouter l'article au panier",
@@ -111,11 +111,11 @@
   },
   "order": {
     "select_to_view": "Sélectionnez une commande pour voir les détails",
-    "items_title": "Articles de la commande",
+    "items_title": "Articles",
     "taxes_charges": "Taxes et frais",
     "cancel_order": "Annuler la commande",
     "enter_cancel_reason": "Saisir le motif d'annulation",
-    "print": "Imprimer",
+    "print": "Imprimer l'addition",
     "payment": "Paiement",
     "order_actions": "Actions sur la commande"
   },
@@ -244,10 +244,10 @@
     "phone_invalid": "Saisissez un numéro de téléphone valide pour {{country}}"
   },
   "comment": {
-    "title": "Commentaires de la commande",
-    "label": "Ajouter des commentaires pour cette commande",
+    "title": "Note de la commande",
+    "label": "Ajoutez une note à cette commande",
     "placeholder": "Entrez des instructions spéciales ou des commentaires...",
-    "save_button": "Enregistrer le commentaire"
+    "save_button": "Enregistrer la note"
   },
   "errors": {
     "server_busy": "Le serveur est occupé. Réessayez dans un instant.",
@@ -298,12 +298,13 @@
   },
   "success": {
     "order_cancelled": "Commande annulée avec succès",
-    "order_created": "Commande créée avec succès",
-    "order_updated": "Commande mise à jour avec succès",
+    "order_created": "Envoyé en cuisine",
+    "order_updated": "Commande mise à jour",
     "not_sent_to_kitchen": "Commande enregistrée. Non envoyé en cuisine : {{items}}. Prévenez la cuisine maintenant.",
     "printed": "Imprimé avec succès",
     "payment_successful": "Paiement réussi",
-    "kot_reprinted": "Ticket cuisine réimprimé."
+    "kot_reprinted": "Ticket cuisine réimprimé.",
+    "sent_for_table": "{{table}} envoyée en cuisine"
   },
   "orders": {
     "no_orders_found": "Aucune commande trouvée",
@@ -388,7 +389,7 @@
     "current_bill": "Facture actuelle",
     "total_amount": "Montant total",
     "last_updated": "Dernière mise à jour",
-    "order_items": "Articles de la commande",
+    "order_items": "Articles",
     "started_at": "Démarré à :",
     "no_active_order": "Aucune commande active trouvée",
     "loading_table_order": "Chargement de la commande de la table...",
@@ -567,11 +568,11 @@
   },
   "footer": {
     "dashboard": "Tableau de bord",
-    "pos": "PDV",
+    "pos": "Commande",
     "tables": "Tables",
     "orders": "Commandes",
     "settings": "Paramètres",
-    "sessions": "Sessions",
+    "sessions": "Services",
     "reservations": "Réservations"
   },
   "product_dialog": {
@@ -590,8 +591,8 @@
     "dine_in": "Sur place",
     "take_away": "À emporter",
     "delivery": "Livraison",
-    "phone_in": "Commande par téléphone",
-    "aggregators": "Agrégateurs"
+    "phone_in": "Téléphone",
+    "aggregators": "Applis"
   },
   "order_status_types": {
     "draft": "Brouillon",
@@ -681,7 +682,7 @@
     "confirm_back": "Retour",
     "checklist_skip": "Ignorer pour l'instant",
     "checklist_skip_hint": "La clôture PDV a déjà été soumise. Vous pourrez terminer cette liste de contrôle plus tard.",
-    "payment_mode": "Mode de paiement",
+    "payment_mode": "Mode",
     "opening": "Ouverture",
     "expected": "Attendu",
     "closing": "Clôture",
@@ -895,5 +896,9 @@
     "current_width": "Largeur d’écran actuelle : {{px}} px",
     "required": "Requis : 768 px ou plus",
     "mobile_note": "La prise en charge mobile arrivera dans une prochaine mise à jour. Utilisez un appareil d’au moins 768 px de large."
+  },
+  "pos_ui": {
+    "take_away": "À emporter",
+    "pax": "Couverts"
   }
 }

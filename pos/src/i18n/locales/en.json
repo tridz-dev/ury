@@ -91,16 +91,16 @@
     "empty_hint": "Press and hold a dish for options.",
     "empty_subtitle": "Add items to get started with your order",
     "click_to_add": "Click items to add them",
-    "clear_cart": "Clear cart",
+    "clear_cart": "Clear order",
     "total": "Total",
-    "update_order": "Update Order",
-    "updating_order": "Updating Order...",
-    "processing_order": "Processing Order...",
+    "update_order": "Update order",
+    "updating_order": "Saving...",
+    "processing_order": "Saving...",
     "loading_order": "Loading order details...",
     "edit_item": "Edit item",
-    "add_comment": "Add comment",
-    "edit_comment": "Edit comment",
-    "pax": "Pax",
+    "add_comment": "Add order note",
+    "edit_comment": "Edit order note",
+    "pax": "Guests",
     "insufficient_capacity": "Insufficient capacity to add more of this item",
     "reprint_kot": "Reprint kitchen ticket",
     "save_and_pay": "Save and pay",
@@ -115,21 +115,21 @@
     "remove_item": "Remove item",
     "view_order": "View order",
     "total_before_tax": "Total before tax",
-    "cleared": "Cart cleared",
+    "cleared": "Order cleared",
     "quantity_range": "Quantity must be between {{min}} and {{max}}",
     "quantity_max": "Cannot add item. Total quantity would exceed {{max}}",
-    "add_failed": "Failed to add item to cart",
+    "add_failed": "Failed to add item to order",
     "update_failed": "Failed to update quantity",
-    "remove_failed": "Failed to remove item from cart",
-    "clear_failed": "Failed to clear cart"
+    "remove_failed": "Failed to remove item from order",
+    "clear_failed": "Failed to clear order"
   },
   "order": {
     "select_to_view": "Select an order to view details",
-    "items_title": "Order Items",
+    "items_title": "Items",
     "taxes_charges": "Taxes & Charges",
     "cancel_order": "Cancel order",
     "enter_cancel_reason": "Enter cancel reason",
-    "print": "Print",
+    "print": "Print bill",
     "payment": "Payment",
     "order_actions": "Order actions",
     "kot_sent": "Sent",
@@ -272,7 +272,7 @@
     "confirm_back": "Keep counting",
     "checklist_skip": "Skip for now",
     "checklist_skip_hint": "The shift is closed. You can finish this checklist later.",
-    "payment_mode": "Payment Mode",
+    "payment_mode": "Method",
     "opening": "Opening",
     "expected": "Expected",
     "closing": "Counted",
@@ -332,10 +332,10 @@
     "phone_invalid": "Enter a valid phone number for {{country}}"
   },
   "comment": {
-    "title": "Order Comments",
-    "label": "Add comments for this order",
+    "title": "Order note",
+    "label": "Add a note for this order",
     "placeholder": "Enter any special instructions or comments...",
-    "save_button": "Save Comment"
+    "save_button": "Save note"
   },
   "errors": {
     "server_busy": "The server is busy. Try again in a moment.",
@@ -386,12 +386,13 @@
   },
   "success": {
     "order_cancelled": "Order cancelled successfully",
-    "order_created": "Order created successfully",
-    "order_updated": "Order updated successfully",
+    "order_created": "Sent to kitchen",
+    "order_updated": "Order updated",
     "not_sent_to_kitchen": "Order saved. Not sent to the kitchen: {{items}}. Tell the kitchen now.",
     "printed": "Printed successfully",
     "payment_successful": "Payment successful",
-    "kot_reprinted": "Kitchen ticket reprinted."
+    "kot_reprinted": "Kitchen ticket reprinted.",
+    "sent_for_table": "{{table}} sent to kitchen"
   },
   "orders": {
     "no_orders_found": "No orders found",
@@ -483,13 +484,13 @@
     "current_bill": "Current Bill",
     "total_amount": "Total Amount",
     "last_updated": "Last Updated",
-    "order_items": "Order Items",
+    "order_items": "Items",
     "started_at": "Started at:",
     "no_active_order": "No active order found",
     "loading_table_order": "Loading table order...",
     "table_name_title": "Table names are managed in backend",
     "capacity_placeholder": "Enter 1-20",
-    "capacity_range_hint": "Valid range: 1-20 pax",
+    "capacity_range_hint": "Valid range: 1-20 guests",
     "editing_layout_hint_title": "Editing Layout",
     "drag_tables_hint": "• Drag tables to reposition",
     "autosave_hint": "• Changes autosave",
@@ -670,11 +671,11 @@
   },
   "footer": {
     "dashboard": "Dashboard",
-    "pos": "POS",
+    "pos": "Order",
     "tables": "Tables",
     "orders": "Orders",
     "settings": "Settings",
-    "sessions": "Sessions",
+    "sessions": "Shifts",
     "reservations": "Reservations"
   },
   "product_dialog": {
@@ -686,15 +687,15 @@
     "loading_addons": "Loading add-ons...",
     "no_addons": "No add ons",
     "total": "Total",
-    "update_order": "Update Order",
-    "add_to_order": "Add to Order"
+    "update_order": "Update order",
+    "add_to_order": "Add to order"
   },
   "order_types": {
-    "dine_in": "Dine In",
-    "take_away": "Take Away",
+    "dine_in": "Dine in",
+    "take_away": "Takeaway",
     "delivery": "Delivery",
-    "phone_in": "Phone In",
-    "aggregators": "Aggregators"
+    "phone_in": "Phone",
+    "aggregators": "Apps"
   },
   "order_status_types": {
     "draft": "Draft",
@@ -834,13 +835,13 @@
     "hours_short": "{{n}} hr"
   },
   "pos_ui": {
-    "take_away": "Take away",
+    "take_away": "Takeaway",
     "preview": "Preview",
     "printing": "Printing...",
     "print": "Print",
     "search_menu": "Search menu",
     "all": "All",
-    "pax": "Pax",
+    "pax": "Guests",
     "no_items": "No items yet.",
     "table": "Table",
     "updating_order": "Updating order",

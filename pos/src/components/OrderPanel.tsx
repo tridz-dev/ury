@@ -224,7 +224,8 @@ const OrderPanel = ({ open = false, onClose, savedBill, onSavedBill }: OrderPane
     if (intent === 'later' && bill) {
       onSavedBill?.(bill);
     } else if (!notSent.length) {
-      showToast.success(order.invoice ? t('success.order_updated') : t('success.order_created'));
+      const sent = order.table ? t('success.sent_for_table', { table: order.table }) : t('success.order_created');
+      showToast.success(order.invoice ? t('success.order_updated') : sent);
     }
   };
 

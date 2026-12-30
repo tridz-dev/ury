@@ -98,16 +98,16 @@
     "empty_hint": "اضغط مطولاً على الصنف للخيارات.",
     "empty_subtitle": "أضف عناصر للبدء في طلبك",
     "click_to_add": "انقر على العناصر لإضافتها",
-    "clear_cart": "إفراغ العربة",
+    "clear_cart": "إفراغ الطلب",
     "total": "الإجمالي",
     "update_order": "تحديث الطلب",
-    "updating_order": "جاري تحديث الطلب...",
-    "processing_order": "جاري معالجة الطلب...",
+    "updating_order": "جارٍ الحفظ...",
+    "processing_order": "جارٍ الحفظ...",
     "loading_order": "جاري تحميل تفاصيل الطلب...",
     "edit_item": "تعديل العنصر",
-    "add_comment": "إضافة تعليق",
-    "edit_comment": "تعديل التعليق",
-    "pax": "عدد الأشخاص",
+    "add_comment": "إضافة ملاحظة للطلب",
+    "edit_comment": "تعديل ملاحظة الطلب",
+    "pax": "الضيوف",
     "insufficient_capacity": "السعة غير كافية لإضافة المزيد من هذا الصنف",
     "reprint_kot": "إعادة طباعة تذكرة المطبخ",
     "save_and_pay": "حفظ والدفع",
@@ -122,7 +122,7 @@
     "remove_item": "حذف الصنف",
     "view_order": "عرض الطلب",
     "total_before_tax": "الإجمالي قبل الضريبة",
-    "cleared": "تم إفراغ السلة",
+    "cleared": "أُفرغ الطلب",
     "quantity_range": "يجب أن تكون الكمية بين {{min}} و{{max}}",
     "quantity_max": "تعذرت إضافة الصنف. ستتجاوز الكمية الإجمالية {{max}}",
     "add_failed": "تعذرت إضافة الصنف إلى السلة",
@@ -132,11 +132,11 @@
   },
   "order": {
     "select_to_view": "حدد طلبًا لعرض التفاصيل",
-    "items_title": "عناصر الطلب",
+    "items_title": "الأصناف",
     "taxes_charges": "الضرائب والرسوم",
     "cancel_order": "إلغاء الطلب",
     "enter_cancel_reason": "أدخل سبب الإلغاء",
-    "print": "طباعة",
+    "print": "طباعة الفاتورة",
     "payment": "الدفع",
     "order_actions": "إجراءات الطلب",
     "kot_sent": "أُرسل",
@@ -279,7 +279,7 @@
     "confirm_back": "متابعة العدّ",
     "checklist_skip": "تخطي الآن",
     "checklist_skip_hint": "تم إغلاق الوردية. يمكنك إكمال قائمة التحقق لاحقاً.",
-    "payment_mode": "طريقة الدفع",
+    "payment_mode": "الطريقة",
     "opening": "الافتتاح",
     "expected": "المتوقع",
     "closing": "المعدود",
@@ -339,10 +339,10 @@
     "phone_invalid": "أدخل رقم هاتف صالحًا لـ {{country}}"
   },
   "comment": {
-    "title": "تعليقات الطلب",
-    "label": "أضف تعليقات لهذا الطلب",
+    "title": "ملاحظة الطلب",
+    "label": "أضف ملاحظة لهذا الطلب",
     "placeholder": "أدخل أي تعليمات خاصة أو تعليقات...",
-    "save_button": "حفظ التعليق"
+    "save_button": "حفظ الملاحظة"
   },
   "errors": {
     "server_busy": "الخادم مشغول. حاول مرة أخرى بعد لحظات.",
@@ -393,12 +393,13 @@
   },
   "success": {
     "order_cancelled": "تم إلغاء الطلب بنجاح",
-    "order_created": "تم إنشاء الطلب بنجاح",
-    "order_updated": "تم تحديث الطلب بنجاح",
+    "order_created": "أُرسل إلى المطبخ",
+    "order_updated": "تم تحديث الطلب",
     "not_sent_to_kitchen": "تم حفظ الطلب. لم يتم إرسال هذه الأصناف إلى المطبخ: {{items}}. أبلغ المطبخ الآن.",
     "printed": "تمت الطباعة بنجاح",
     "payment_successful": "تمت عملية الدفع بنجاح",
-    "kot_reprinted": "تمت إعادة طباعة تذكرة المطبخ."
+    "kot_reprinted": "تمت إعادة طباعة تذكرة المطبخ.",
+    "sent_for_table": "{{table}}: أُرسل إلى المطبخ"
   },
   "orders": {
     "no_orders_found": "لم يتم العثور على طلبات",
@@ -490,7 +491,7 @@
     "current_bill": "الفاتورة الحالية",
     "total_amount": "المبلغ الإجمالي",
     "last_updated": "آخر تحديث",
-    "order_items": "عناصر الطلب",
+    "order_items": "الأصناف",
     "started_at": "بدأ في",
     "no_active_order": "لم يتم العثور على طلب نشط",
     "loading_table_order": "جاري تحميل طلب الطاولة...",
@@ -677,11 +678,11 @@
   },
   "footer": {
     "dashboard": "لوحة التحكم",
-    "pos": "نقطة البيع",
+    "pos": "طلب جديد",
     "tables": "الطاولات",
     "orders": "الطلبات",
     "settings": "الإعدادات",
-    "sessions": "الجلسات",
+    "sessions": "الورديات",
     "reservations": "الحجوزات"
   },
   "product_dialog": {
@@ -700,8 +701,8 @@
     "dine_in": "طلب محلي",
     "take_away": "سفري",
     "delivery": "توصيل",
-    "phone_in": "طلب هاتفي",
-    "aggregators": "منصات تجميع"
+    "phone_in": "هاتف",
+    "aggregators": "تطبيقات"
   },
   "order_status_types": {
     "draft": "مسودة",
@@ -847,7 +848,7 @@
     "print": "طباعة",
     "search_menu": "ابحث في القائمة",
     "all": "الكل",
-    "pax": "عدد الضيوف",
+    "pax": "الضيوف",
     "no_items": "لا توجد أصناف بعد.",
     "table": "طاولة",
     "updating_order": "تحديث الطلب",
