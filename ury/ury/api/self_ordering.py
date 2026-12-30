@@ -82,11 +82,12 @@ LAST_ACTIVITY_WRITE_INTERVAL_SECONDS = 60
 RATE_LIMIT_WINDOW_SECONDS = 60
 DEFAULT_LIMITS = {
     "context_open_per_minute": 30,
-    "assign_device_table_per_minute": 5,
     "table_request_per_minute": 6,
     "payment_per_minute": 10,
 }
 PICKUP_QR_EPOCH = 1
+WRONG_PIN_LIMIT = 10
+WRONG_PIN_WINDOW = 5 * 60
 
 
 # ---------------------------------------------------------------------------
@@ -269,6 +270,10 @@ def _verify_qr_token(token):
         payload, signature = raw.rsplit("|", 1)
         profile, table, epoch = _read_qr_payload(payload)
     except Exception:
+        _throw("QR_INVALID", _("Invalid ordering link"), frappe.PermissionError)
+    # The decoder ignores extra characters. Accept only the issued spelling, or
+    # one link could be altered endlessly to get a fresh rate limit each time.
+    if base64.urlsafe_b64encode(raw.encode()).decode().rstrip("=") != token:
         _throw("QR_INVALID", _("Invalid ordering link"), frappe.PermissionError)
 
     secret = _get_profile_secret(profile)
@@ -1109,48 +1114,57 @@ def _ordering_context_response(raw_session_token, source, profile, table, layout
     return response
 
 
-def _key_on_device(fn):
-    """Put the device id in form_dict for rate_limit() to key on; always
-    overwritten, so a client cannot choose its own counter."""
-    @functools.wraps(fn)
-    def wrapper(*args, **kwargs):
-        device_id = kwargs.get("device_id") or (args[0] if args else None) or frappe.form_dict.get("device_id")
-        frappe.form_dict["_device_key"] = str(device_id or "")
-        return fn(*args, **kwargs)
-    return wrapper
-
-
 @frappe.whitelist(allow_guest=True)
-@rate_limit(limit=lambda: _limit("context_open_per_minute"), seconds=RATE_LIMIT_WINDOW_SECONDS)
 def get_ordering_context(token=None, device_id=None, device_credential=None):
     """Entry point for every customer-facing surface. Resolves a QR token
     or a device credential into a fresh ordering session and returns only
     customer-safe channel configuration — never raw branch/table names the
     client didn't already have a right to see."""
 
-    layout = "Mobile"
     if token:
-        profile, table, source = _verify_qr_token(token)
-        device_name = None
-    elif device_id and device_credential:
-        profile, table, source, device_name, layout = _resolve_device(device_id, device_credential)
-    else:
-        frappe.throw(_("Missing ordering token or device credentials"), frappe.PermissionError)
+        return _context_from_link(token)
+    if device_id and device_credential:
+        return _context_from_device(device_id, device_credential)
+    frappe.throw(_("Missing ordering token or device credentials"), frappe.PermissionError)
 
+
+# Counted apart: a device sends no token, so one shared counter would put every
+# kiosk and tablet in the restaurant on the same limit.
+@rate_limit(key="token", limit=lambda: _limit("context_open_per_minute"), seconds=RATE_LIMIT_WINDOW_SECONDS)
+def _context_from_link(token):
+    profile, table, source = _verify_qr_token(token)
+    return _open_context(profile, source, table, "Mobile")
+
+
+@rate_limit(key="device_id", limit=lambda: _limit("context_open_per_minute"), seconds=RATE_LIMIT_WINDOW_SECONDS)
+def _context_from_device(device_id, device_credential):
+    profile, table, source, device_name, layout = _resolve_device(device_id, device_credential)
+    return _open_context(profile, source, table, layout, device_name)
+
+
+def _open_context(profile, source, table, layout, device_name=None):
     raw_session_token, session = _open_session(profile, source, table, device_name)
-
     return _ordering_context_response(
         raw_session_token, source, profile, table, layout, order_type=session.order_type, session=session,
         portal=_kiosk_extras(source),
     )
 
 
+def _count_pin_attempt(device_name):
+    key = frappe.cache.make_key(f"ury_staff_pin_attempts:{device_name}")
+    attempts = frappe.cache.incrby(key, 1)
+    # also repairs a counter that lost its expiry, which would never unlock
+    if frappe.cache.ttl(key) < 0:
+        frappe.cache.expire(key, WRONG_PIN_WINDOW)
+    if attempts > WRONG_PIN_LIMIT:
+        frappe.throw(
+            _("Too many wrong PIN attempts. Please wait a few minutes and try again."),
+            frappe.RateLimitExceededError,
+        )
+    return key
+
+
 @frappe.whitelist(allow_guest=True)
-@_key_on_device
-@rate_limit(
-    key="_device_key", ip_based=False,
-    limit=lambda: _limit("assign_device_table_per_minute"), seconds=RATE_LIMIT_WINDOW_SECONDS,
-)
 def assign_device_table(device_id, device_credential, staff_pin, table):
     """Bind a shared/portable tablet (`table_mode = "Selectable"`) to a
     table for the duration of a session. Used by `PortableTabletAssignment`
@@ -1170,12 +1184,17 @@ def assign_device_table(device_id, device_credential, staff_pin, table):
         frappe.throw(_("This device is not configured for table selection"), frappe.ValidationError)
 
     configured_pin = frappe.db.get_value("URY Self Ordering Profile", profile.name, "staff_pin")
+    # Only wrong PINs count, so staff moving a tablet are never held up. The
+    # attempt is counted first and given back on success, so that guesses sent
+    # together cannot all slip under the limit.
+    attempts_key = _count_pin_attempt(device_name)
     # Shared-secret equality check, not a password hash — acceptable for
     # this MVP (see class/module docstring conventions elsewhere in this
     # file for the same "don't over-engineer" bar). hmac.compare_digest
     # avoids trivial short-circuit timing leaks at negligible cost.
     if not configured_pin or not hmac.compare_digest(str(configured_pin), str(staff_pin or "")):
         _throw("STAFF_PIN_INVALID", _("Incorrect staff PIN"), frappe.PermissionError)
+    frappe.cache.decrby(attempts_key, 1)
 
     if not frappe.db.exists("URY Table", table):
         frappe.throw(_("Invalid table"), frappe.ValidationError)
@@ -1765,12 +1784,11 @@ def _add_customer_items(session, items, idempotency_key=None, table_pin=None):
             _throw("PRICE_FIELD_REJECTED", _("Prices are set by the restaurant; remove {0} from the order line").format(
                 ", ".join(sorted(CLIENT_PRICE_FIELDS.intersection(raw)))))
         item_code = raw.get("item")
-        qty = raw.get("qty")
         comment = (raw.get("comment") or "")[:MAX_COMMENT_LEN]
 
         if not item_code or item_code not in menu_names:
             _throw("ITEM_UNAVAILABLE", _("Item {0} is not available on this menu").format(item_code))
-        qty = _whole_qty(qty)
+        qty = _whole_qty(raw.get("qty"))
         if qty is None:
             frappe.throw(
                 _("Invalid quantity for item {0}: use a whole number from 1 to {1}").format(item_code, MAX_QTY_PER_ITEM),
@@ -2263,6 +2281,43 @@ def get_order_status(session):
 # without live gateway credentials.
 # ---------------------------------------------------------------------------
 
+def _get_reusable_payment_request(invoice):
+    """Return the bill's open Payment Request if a new one would only repeat it.
+
+    Not reused for a "Phone" gateway, where a new request is what sends the
+    guest another prompt, once the default gateway account has changed, or once
+    the gateway has recorded a payment, so that ERPNext still refuses a second one.
+    """
+    from erpnext.accounts.doctype.payment_request.payment_request import (
+        get_amount,
+        get_gateway_details,
+        get_irequest_status,
+    )
+
+    open_request = frappe.db.get_value(
+        "Payment Request",
+        {
+            "reference_doctype": "POS Invoice",
+            "reference_name": invoice.name,
+            "docstatus": 1,
+            "status": "Requested",
+        },
+        ["name", "grand_total", "payment_gateway_account", "payment_account", "payment_channel"],
+        as_dict=True,
+    )
+    if not open_request or open_request.payment_channel == "Phone":
+        return None
+    gateway_account = get_gateway_details(frappe._dict(company=invoice.company))
+    if not gateway_account or gateway_account.name != open_request.payment_gateway_account:
+        return None
+    if open_request.grand_total != get_amount(invoice, open_request.payment_account):
+        return None
+    if get_irequest_status([open_request.name]):
+        return None
+
+    return frappe.get_doc("Payment Request", open_request.name)
+
+
 @frappe.whitelist(allow_guest=True)
 @_key_on_session_hash
 @rate_limit(key="_session_hash", limit=lambda: _limit("payment_per_minute"), seconds=RATE_LIMIT_WINDOW_SECONDS)
@@ -2301,7 +2356,7 @@ def create_payment_request(session):
         # honest "not configured yet" rather than ERPNext's confusing
         # raw message.
         try:
-            pr = make_payment_request(
+            pr = _get_reusable_payment_request(invoice) or make_payment_request(
                 dt="POS Invoice",
                 dn=invoice.name,
                 submit_doc=1,

@@ -20,6 +20,7 @@ import frappe
 from ury.ury.api.test_self_ordering_session_endpoints import site_hooks_off
 from ury.ury.api.ury_stock_policy import StockPolicy
 from ury.ury.api.self_ordering import (
+    _whole_qty,
     _linked_item_options,
     get_customer_availability,
     _verify_qr_token,
@@ -1184,6 +1185,63 @@ class TestCreatePaymentRequest(unittest.TestCase):
         mock_clear_messages.assert_called_once()
 
 
+class TestReuseOpenPaymentRequest(unittest.TestCase):
+    """A second "Pay Online" on an unchanged bill must not create another request."""
+
+    def pay_online(self, open_request, bill_amount=500, payments_recorded=(), default_gateway="Gateway A"):
+        """Return the name of the request the guest gets."""
+        session = MagicMock(invoice="POS-INV-100", ordering_profile="Profile A")
+        docs = {
+            "URY Self Ordering Profile": MagicMock(enable_customer_payment=1),
+            "POS Invoice": MagicMock(docstatus=0),
+            "Payment Request": MagicMock(),
+        }
+        docs["POS Invoice"].name = "POS-INV-100"
+        docs["Payment Request"].name = "PR-OPEN"
+        new_request = MagicMock()
+        new_request.name = "PR-NEW"
+        payment_request = "erpnext.accounts.doctype.payment_request.payment_request"
+
+        with (
+            patch(f"{MOD}._resolve_session", return_value=session),
+            patch(f"{MOD}.frappe.set_user"),
+            patch(f"{MOD}.frappe.get_doc", side_effect=lambda doctype, name=None: docs[doctype]),
+            patch(f"{MOD}.frappe.db.get_value", return_value=open_request),
+            patch(f"{payment_request}.get_amount", return_value=bill_amount),
+            patch(f"{payment_request}.get_gateway_details", return_value=frappe._dict(name=default_gateway)),
+            patch(f"{payment_request}.get_irequest_status", return_value=list(payments_recorded)),
+            patch(f"{payment_request}.make_payment_request", return_value=new_request),
+        ):
+            return create_payment_request("session-token")["payment_request"]
+
+    def open_request(self, channel="Email"):
+        return frappe._dict(
+            name="PR-OPEN",
+            grand_total=500,
+            payment_gateway_account="Gateway A",
+            payment_account="Bank - U",
+            payment_channel=channel,
+        )
+
+    def test_same_amount_reuses_the_open_request(self):
+        self.assertEqual(self.pay_online(self.open_request()), "PR-OPEN")
+
+    def test_new_request_when_none_is_open(self):
+        self.assertEqual(self.pay_online(None), "PR-NEW")
+
+    def test_new_request_when_the_bill_changed(self):
+        self.assertEqual(self.pay_online(self.open_request(), bill_amount=700), "PR-NEW")
+
+    def test_new_request_when_the_default_gateway_changed(self):
+        self.assertEqual(self.pay_online(self.open_request(), default_gateway="Gateway B"), "PR-NEW")
+
+    def test_phone_gateway_still_sends_a_new_prompt(self):
+        self.assertEqual(self.pay_online(self.open_request(channel="Phone")), "PR-NEW")
+
+    def test_recorded_payment_is_left_to_erpnext_to_refuse(self):
+        self.assertEqual(self.pay_online(self.open_request(), payments_recorded=[{"name": "IR-1"}]), "PR-NEW")
+
+
 class TestSharePaymentLink(unittest.TestCase):
     def tearDown(self):
         # Restore the default provider so other tests aren't affected by a
@@ -1804,8 +1862,8 @@ class TestTableQRHardening(unittest.TestCase):
         import inspect
         from ury.ury.api import self_ordering
         source = inspect.getsource(self_ordering)
-        for name in ("get_ordering_context", "assign_device_table", "request_bill", "create_payment_request"):
-            head = source.split(f"def {name}(")[0].rsplit("@frappe.whitelist", 1)[1]
+        for name in ("_context_from_link", "_context_from_device", "request_bill", "create_payment_request"):
+            head = source.split(f"def {name}(")[0].rsplit("\n\n\n", 1)[1]
             self.assertIn("@rate_limit(", head, name)
 
     def test_listed_throw_sites_raise_typed_errors(self):
@@ -1948,3 +2006,14 @@ class TestTableJoinGuard(unittest.TestCase):
         from ury.ury.api.self_ordering import run_call_site
         with self.assertRaises(ValueError):
             run_call_site("no_such_site")
+
+
+class TestGuestQuantity(unittest.TestCase):
+    def test_whole_numbers_are_accepted(self):
+        for value in (1, 2, 3.0, "4"):
+            self.assertEqual(_whole_qty(value), int(value))
+
+    def test_other_values_are_refused(self):
+        for value in (0, -1, 0.001, 0.5, 2.5, "nan", "inf", "-inf", "two", None):
+            with self.subTest(value=value):
+                self.assertIsNone(_whole_qty(value))

@@ -1233,6 +1233,63 @@ def _reduces_sent_items(previous_items, items):
     return any(requested_qty[item] < qty for item, qty in previous_qty.items())
 
 
+def _adds_items(previous_items, items):
+    """Whether `items` holds more of any item than the order already has."""
+    requested_qty = defaultdict(float)
+    for row in items:
+        requested_qty[row.get("item")] += flt(row.get("qty"))
+
+    previous_qty = defaultdict(float)
+    for row in previous_items:
+        previous_qty[row["item_code"]] += flt(row["qty"])
+
+    return any(qty > previous_qty[item] for item, qty in requested_qty.items())
+
+
+def _reopen_printed_bill(invoice, previous_items, items):
+    """Mark a printed table bill as not printed when dishes are added to it.
+
+    The guests are still at the table and the paper bill is out of date. Left
+    printed, the bill does not hold its table and a second one can be opened.
+    """
+    if invoice.invoice_printed != 1 or not invoice.restaurant_table:
+        return
+    if not _adds_items(previous_items, items):
+        return
+    # A new party already has an open order there: two would compete for it.
+    tables = _get_table_group(invoice.restaurant_table, invoice.custom_merged_tables)
+    if any(_invoices_holding_table(t, exclude=[invoice.name], unprinted_only=True) for t in tables):
+        return
+    invoice.db_set("invoice_printed", 0, update_modified=False)
+
+
+def _changes_order_details(invoice, customer, no_of_pax, comments):
+    """Whether saving would replace the customer, guest count or note of an order that has items.
+
+    `None` means the client did not send the value, so nothing is replaced by it.
+    """
+    if not (invoice.name and invoice.items):
+        return False
+    return bool(
+        (customer and customer != invoice.customer)
+        or (no_of_pax is not None and cint(no_of_pax) != cint(invoice.no_of_pax))
+        or (comments is not None and comments != (invoice.custom_comments or ""))
+    )
+
+
+def _drops_saved_notes(previous_items, items):
+    """Whether a note saved on an item of the order is missing from `items`."""
+    sent_notes = {(row.get("item"), _client_comment(row)) for row in items}
+    return any(
+        _saved_comment(row) and (row["item_code"], _saved_comment(row)) not in sent_notes
+        for row in previous_items
+    )
+
+
+def _throw_order_needs_reload(message):
+    frappe.throw(message, title=_("Order Needs Reload"))
+
+
 def _can_remove_sent_items(pos_profile, invoice=None, pos_profile_name=None):
     """Whether the acting user may reduce or remove an already-sent line.
 
@@ -2491,6 +2548,11 @@ def _sync_order(
             )
             return {"status": "Failure"}
 
+        if _changes_order_details(invoice, customer, no_of_pax, comments):
+            _throw_order_needs_reload(
+                _("The customer, guest count or note of this order would be replaced, but it may have changed on another screen. Please reload the page and open the order again.")
+            )
+
     # New order with no customer from the client (older cached client, offline
     # replay, legacy POS, kiosk): fall back to the POS Profile's configured
     # default for this order type. Never overrides a customer the client sent,
@@ -2651,10 +2713,14 @@ def _sync_order(
         # Without the time the client last saw the order, a missing item may be
         # one that another screen added since, not one this user removed.
         if not version_checked:
-            frappe.throw(
-                _("Items on this order would be removed, but it may have changed on another screen. Please reload the page and open the order again."),
-                title=_("Order Needs Reload"),
+            _throw_order_needs_reload(
+                _("Items on this order would be removed, but it may have changed on another screen. Please reload the page and open the order again.")
             )
+
+    if not version_checked and _drops_saved_notes(past_item, items):
+        _throw_order_needs_reload(
+            _("An item note on this order would be removed, but it may have changed on another screen. Please reload the page and open the order again.")
+        )
 
     # Reject newly-added lines that are disabled or off the active menu
     # before pricing runs; historic lines already on the invoice are exempt
@@ -2702,6 +2768,9 @@ def _sync_order(
         from ury.ury.api.self_ordering_modes import log_staff_mode_override
 
         log_staff_mode_override(invoice, mode_override)
+
+    # After save, so checks on a printed bill still run for this change.
+    _reopen_printed_bill(invoice, past_item, items)
 
     # kot_execute reads this saved invoice instead of loading it again.
     remember_doc(invoice)
