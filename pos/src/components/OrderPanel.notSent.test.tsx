@@ -22,7 +22,7 @@ vi.mock("../store/pos-store", () => ({
     orderLoading: false,
     isOrderInteractionDisabled: () => false,
     isUpdatingOrder: false,
-    posProfile: { name: "prof1", cashier: "c1", owner: "o1" },
+    posProfile: { name: "prof1", cashier: "c1", owner: "o1", role_allowed_for_billing: [{ role: "URY Cashier" }] },
     selectedOrderType: "Take Away",
     selectedTable: null,
     selectedRoom: null,

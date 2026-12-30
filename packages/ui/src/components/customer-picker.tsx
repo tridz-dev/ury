@@ -256,7 +256,7 @@ export function CustomerPicker({
             variant="search"
             disabled={disabled}
             autoComplete="off"
-            className="pe-9"
+            className="h-11 pe-9 text-sm"
           />
           <ChevronDown className="pointer-events-none absolute end-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
           {listOpen && (
@@ -304,6 +304,7 @@ export function CustomerPicker({
               <Button
                 type="button"
                 variant="ghost"
+                size="touch"
                 className={cn(
                   'w-full justify-start rounded-none',
                   highlightedIndex === addNewIndex && 'bg-primary-50 text-primary-700'

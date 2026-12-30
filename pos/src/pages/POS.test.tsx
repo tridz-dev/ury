@@ -39,7 +39,7 @@ vi.mock("lucide-react", () => ({
 }));
 
 vi.mock("../components/Sidebar", () => ({
-  default: ({ variant }) => (variant === "chips" ? null : <div>Sidebar</div>),
+  default: () => <div>Sidebar</div>,
 }));
 
 vi.mock("../components/OrderPanel", () => ({
@@ -85,13 +85,6 @@ describe("POS", () => {
     expect(screen.getByText("Sidebar")).toBeInTheDocument();
     expect(screen.getByText("OrderPanel")).toBeInTheDocument();
     expect(screen.getByText("MenuList")).toBeInTheDocument();
-  });
-
-  it("renders quick filter buttons", () => {
-    render(<POS />);
-
-    expect(screen.getByText("common.all")).toBeInTheDocument();
-    expect(screen.getByText("menu.special_items")).toBeInTheDocument();
   });
 
   it("renders all components", () => {

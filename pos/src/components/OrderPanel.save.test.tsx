@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import OrderPanel from './OrderPanel';
@@ -119,6 +119,21 @@ describe('after saving', () => {
     expect(await screen.findByTestId('where')).toHaveTextContent('/orders/INV-9/pay');
   });
 
+  it('beside the menu, Save, pay later offers the bill in the empty cart and covers nothing', async () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true }));
+    try {
+      open(newTakeAway.state);
+      fireEvent.click(screen.getByText('cart.save_pay_later'));
+      await waitFor(() => expect(resetOrderState).toHaveBeenCalled());
+      act(() => usePOSStore.setState({ activeOrders: [] }));
+      expect(h.actionToast).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByText('cart.pay_now'));
+      expect(await screen.findByTestId('where')).toHaveTextContent('/orders/INV-9/pay');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('keeps the cart when the server refuses', async () => {
     h.syncOrder.mockResolvedValue({ message: { status: 'Failure' } });
     open(newTakeAway.state);
@@ -158,6 +173,18 @@ describe('who sees which button', () => {
     expect(buttons()).toEqual(['cart.send_to_kitchen']);
   });
 
+  it('a profile that names no billing role limits nobody', () => {
+    h.roles = ['URY Captain'];
+    open({ ...newTakeAway.state, posProfile: { ...newTakeAway.state.posProfile, role_allowed_for_billing: [] } });
+    expect(buttons()).toEqual(['cart.save_and_pay', 'cart.save_pay_later']);
+  });
+
+  it('a System Manager may take payment', () => {
+    h.roles = ['System Manager'];
+    open(newTakeAway.state);
+    expect(buttons()).toEqual(['cart.save_and_pay', 'cart.save_pay_later']);
+  });
+
   it('an aggregator order is only sent', () => {
     open({ ...newTakeAway.state, selectedOrderType: 'Aggregators', selectedAggregator: { customer: 'Talabat' } });
     expect(buttons()).toEqual(['cart.send_to_kitchen']);
@@ -180,10 +207,15 @@ describe('an order changed elsewhere', () => {
   const reload = async () => {
     const invoice = { name: 'INV-7', order_type: 'Delivery' };
     h.get.mockResolvedValue({ message: invoice });
-    fireEvent.click(await screen.findByText('cart.reload_order'));
+    const button = await screen.findByText('cart.reload_order');
+    // Reloading is the only thing on offer, and it is said once.
+    expect(screen.queryByText('cart.save_and_pay')).not.toBeInTheDocument();
+    expect(h.toast.error).not.toHaveBeenCalled();
+    fireEvent.click(button);
     await waitFor(() => expect(restoreOrderForEdit).toHaveBeenCalledWith(invoice));
     expect(h.get).toHaveBeenCalledWith('frappe.client.get', { doctype: 'POS Invoice', name: 'INV-7' });
     expect(screen.queryByText('cart.reload_order')).not.toBeInTheDocument();
+    expect(screen.getByText('cart.save_and_pay')).toBeInTheDocument();
   };
 
   it('offers Reload order when the save is out of date', async () => {
@@ -224,9 +256,22 @@ describe('the cart itself', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
-  it('tapping the name edits the line', () => {
+  it('tapping a line opens its controls, one line at a time', () => {
+    open(newTakeAway.state);
+    const [first, second] = screen.getAllByTestId('cart-line');
+    expect(screen.queryByText('cart.options')).not.toBeInTheDocument();
+    fireEvent.click(within(first).getAllByRole('button')[0]);
+    expect(within(first).getByText('cart.options')).toBeInTheDocument();
+    fireEvent.click(within(second).getAllByRole('button')[0]);
+    expect(screen.getAllByText('cart.options')).toHaveLength(1);
+    fireEvent.click(within(second).getByText('common.remove'));
+    expect(screen.getAllByTestId('cart-line')).toHaveLength(1);
+  });
+
+  it('Options on a line edits that line', () => {
     open(newTakeAway.state);
     fireEvent.click(screen.getByText('Chicken Biryani'));
+    fireEvent.click(screen.getByText('cart.options'));
     expect(usePOSStore.getState().selectedItem?.item).toBe('BIRYANI');
   });
 });
