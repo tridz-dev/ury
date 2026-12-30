@@ -9,7 +9,7 @@ from ury.loyalty.tests.utils import FakeDoc
 from ury.ury.doctype.ury_order import ury_order
 from ury.ury.utils import branch_access
 
-PROFILES = {"Till 1": ["URY Cashier"], "Open Till": ["URY Cashier", "URY Captain"]}
+PROFILES = {"Till 1": ["URY Cashier"], "Open Till": ["URY Cashier", "URY Captain"], "No Roles": []}
 
 
 class TestBillingAccess(unittest.TestCase):
@@ -56,6 +56,13 @@ class TestBillingAccess(unittest.TestCase):
 	def test_other_roles_may_not(self):
 		for call in (self.pay(), self.close):
 			self.refused(["URY Captain"], call)
+
+	def test_a_profile_without_billing_roles_still_takes_payment(self):
+		for call in (self.pay("No Roles"), self.close):
+			self.assertTrue(self.run_as(["URY Captain"], call, saved_profile="No Roles"))
+			self.refused(["URY Captain"], call, saved_profile="No Roles", branches=("Branch 2",))
+		# Naming that profile does not open a bill of a profile that has roles.
+		self.refused(["URY Captain"], self.pay("No Roles"))
 
 	def test_another_branch_is_refused(self):
 		for call in (self.pay(), self.close):

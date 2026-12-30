@@ -3551,6 +3551,9 @@ def _check_billing_access(invoice, pos_profile=None):
 
     Checked on the profile the bill was ordered on as well as the one the till names. Administrator and System Manager
     pass, so a server job that closes a bill as Administrator is not stopped.
+
+    A profile that names no role limits nobody: the field is optional and was not checked here before, so a restaurant
+    that never filled it in goes on taking payment.
     """
     if is_administrator():
         return
@@ -3558,7 +3561,8 @@ def _check_billing_access(invoice, pos_profile=None):
     roles = frappe.get_roles()
     saved_profile = frappe.db.get_value("POS Invoice", invoice.name, "pos_profile") if invoice.name else None
     for name in {saved_profile, pos_profile} - {None, ""}:
-        if not _has_role(roles, frappe.get_cached_doc("POS Profile", name).get("role_allowed_for_billing")):
+        allowed = frappe.get_cached_doc("POS Profile", name).get("role_allowed_for_billing")
+        if allowed and not _has_role(roles, allowed):
             frappe.throw(_("You are not allowed to take payment on this POS Profile."), frappe.PermissionError)
 
 
