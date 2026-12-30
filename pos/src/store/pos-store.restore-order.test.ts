@@ -30,6 +30,41 @@ beforeEach(() => {
 });
 
 describe('restoreOrderForEdit', () => {
+  it.each([false, true])(
+    'keeps lines, saved prices and aggregator through the menu load (separate menus %s)',
+    async (separate) => {
+      // The reset before an edit also asks for the till's own menu; that reply must not win.
+      h.restaurantMenu.mockResolvedValue([{ item: 'TEA', item_name: 'Tea', rate: 1, course: 'Main' }]);
+      // The aggregator menu has moved on since the order was saved.
+      h.aggregatorMenu.mockResolvedValue([
+        { item: 'BIRYANI', item_name: 'Aggregator Biryani', rate: 70, course: 'Main' },
+        { item: 'TEA', item_name: 'Tea', rate: 9, course: 'Main' },
+      ]);
+      usePOSStore.setState({ posProfile: { name: 'Till 1', branch: 'Main', separate_menus: separate } as never });
+      usePOSStore.getState().restoreOrderForEdit(
+        invoice({
+          order_type: 'Aggregators',
+          customer: 'Talabat',
+          custom_aggregator_id: 'Talabat',
+          items: [
+            { name: 'row1', item_code: 'BIRYANI', item_name: 'Aggregator Biryani', qty: 2, rate: 61 },
+            { name: 'row2', item_code: 'TEA', item_name: 'Tea', qty: 1, rate: 8 },
+          ] as never,
+        }),
+      );
+      // What the menu list does when the register mounts.
+      await usePOSStore.getState().fetchMenuItems();
+
+      const state = usePOSStore.getState();
+      expect(state.selectedAggregator).toEqual({ customer: 'Talabat' });
+      expect(state.menuItems.map((m) => m.price)).toEqual([70, 9]);
+      expect(state.activeOrders).toMatchObject([
+        { item: 'BIRYANI', quantity: 2, price: 61 },
+        { item: 'TEA', quantity: 1, price: 8 },
+      ]);
+    },
+  );
+
   it('opens the saved order as an edit of that invoice', () => {
     usePOSStore.getState().restoreOrderForEdit(invoice({}));
     expect(usePOSStore.getState()).toMatchObject({
