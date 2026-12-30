@@ -201,6 +201,14 @@ describe('LoyaltyRedeemPanel', () => {
     expect(api.sendCode).not.toHaveBeenCalled();
   });
 
+  it('starts with the phone of the member attached in Serve', async () => {
+    const api = makeApi({ status: vi.fn(async () => ({ applied: false, phone: '+971550000010' })) });
+    setup(api);
+    await waitFor(() => expect(api.status).toHaveBeenCalledWith('INV-1'));
+    fireEvent.click(screen.getByTestId('loyalty-open'));
+    await waitFor(() => expect((screen.getByLabelText('loyalty.phone_label') as HTMLInputElement).value).toBe('+971550000010'));
+  });
+
   it('enrols a walk-in with consent, then continues earn-only', async () => {
     const { api, onCustomer } = setup(makeApi({ lookup: vi.fn(async () => ({ found: false })) }));
     fireEvent.click(screen.getByTestId('loyalty-open'));

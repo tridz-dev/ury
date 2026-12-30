@@ -5,7 +5,7 @@
  * Contract (whitelisted POST methods under the method root, default `urysquare.api.v1.pos_loyalty`):
  *   lookup(phone)                          -> {found, customer, member_id, name, tier, tier_name, has_points}
  *   enrol(phone, name, consent=1)          -> {ok, member_id|null, customer, pending, already_member, tier_name}
- *   status(order)                          -> {applied, points, discount_amount, member_id, name, tier, tier_name, customer, hold_id, expires_at}
+ *   status(order)                          -> {applied, points, discount_amount, member_id, name, tier, tier_name, customer, hold_id, expires_at, phone}
  *   send_code(phone)                       -> {sent, channel, expires_in}
  *   verify_code(phone, code)               -> {ok, redeem_token, balance, point_value, currency, min_points, max_points, step}
  *                                             (accepts any live pos_redeem code: cashier-sent, app card or WhatsApp "Hi")
@@ -49,6 +49,8 @@ export interface LoyaltyStatus {
   customer?: string | null;
   hold_id?: string | null;
   expires_at?: string | null;
+  /** Not applied: the phone of the member already on the bill (attached in Serve), to prefill the panel. */
+  phone?: string | null;
 }
 
 export interface LoyaltyCodeSent {

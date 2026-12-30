@@ -92,6 +92,8 @@ const LoyaltyRedeemPanel: React.FC<LoyaltyRedeemPanelProps> = ({
 }) => {
   const [step, setStep] = useState<Step>('closed');
   const [phone, setPhone] = useState('');
+  // Phone of the member the captain attached in Serve (status().phone): the panel starts with it filled in.
+  const [billPhone, setBillPhone] = useState('');
   const [member, setMember] = useState<LoyaltyMember | null>(null);
   const [sentVia, setSentVia] = useState<{ channel?: string | null; expires_in?: number | null } | null>(null);
   const [code, setCode] = useState<string[]>(Array(CODE_LENGTH).fill(''));
@@ -125,7 +127,14 @@ const LoyaltyRedeemPanel: React.FC<LoyaltyRedeemPanelProps> = ({
     if (!invoice || !api.status) return;
     api.status(invoice).then(
       (s) => {
-        if (!live || !s?.applied) return;
+        if (!live) return;
+        if (!s?.applied) {
+          if (s?.phone) {
+            setBillPhone(s.phone);
+            setPhone((prev) => prev || s.phone || '');
+          }
+          return;
+        }
         const restored: LoyaltyMember = {
           found: true, customer: s.customer, member_id: s.member_id, name: s.name, tier: s.tier, tier_name: s.tier_name, has_points: true,
         };
@@ -166,7 +175,7 @@ const LoyaltyRedeemPanel: React.FC<LoyaltyRedeemPanelProps> = ({
 
   const reset = () => {
     setStep('closed');
-    setPhone('');
+    setPhone(billPhone);
     setMember(null);
     setSentVia(null);
     setCode(Array(CODE_LENGTH).fill(''));
