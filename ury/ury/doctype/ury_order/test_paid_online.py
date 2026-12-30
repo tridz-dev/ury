@@ -226,7 +226,9 @@ class TestTakePayment(Case):
 	def test_each_merged_bill_keeps_its_own_online_payment(self):
 		doc = bill(204.0)
 		other = bill(50.0, name="POS-2", payments=[row("Card", 40.0, "urysquare:PAY-2")])
+		other.change_amount = other.base_change_amount = 7
 		self.pay(doc, self.cash(30), target=other)
+		self.assertEqual((other.change_amount, other.base_change_amount), (0, 0))
 		self.assertEqual(rows(doc), [("Card", 184.0, ONLINE), ("Cash", 20, None)])
 		self.assertEqual(rows(other), [("Card", 40.0, "urysquare:PAY-2"), ("Cash", 10, None)])
 		self.refused(bill(204.0), [{"mode_of_payment": "Card", "amount": 71}], target=bill(50.0, name="POS-2", payments=[]))

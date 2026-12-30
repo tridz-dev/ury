@@ -71,8 +71,9 @@ class TestBillingAccess(unittest.TestCase):
 	def test_any_of_the_users_branches_will_do(self):
 		self.assertTrue(self.run_as(["URY Cashier"], self.close, branches=["Branch 2", "Branch 1"]))
 
-	def test_naming_another_profile_does_not_help(self):
+	def test_both_the_bills_and_the_tills_profile_must_allow_it(self):
 		self.refused(["URY Captain"], self.pay("Open Till"))
+		self.refused(["URY Captain"], self.pay("Till 1"), saved_profile="Open Till")
 
 	def test_server_side_settlement_is_not_stopped(self):
 		self.assertTrue(self.run_as(["Administrator"], self.close, user="Administrator", branches=[]))
