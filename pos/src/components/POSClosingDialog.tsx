@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   Dialog,
   DialogContent,
@@ -7,16 +8,20 @@ import {
   DialogHeader,
   DialogTitle,
   messageToPlainText,
+  Button,
+  buttonVariants,
+  Spinner,
+  cn,
 } from '@ury/ui';
-import { Button } from '@ury/ui';
-import { Spinner } from '@ury/ui';
 import { call, db, formatCurrency, shouldMaskAmounts } from '@ury/core';
 import { t } from '../i18n';
 import { usePOSStore } from '../store/pos-store';
 import { useRootStore } from '../store/root-store';
 import ClosingPaymentTable from './ClosingPaymentTable';
+import ErrorState from './common/ErrorState';
 import ChecklistGateDialog from './ChecklistGateDialog';
 import { getChecklist } from '../lib/checklist-api';
+import { canCloseOthersShifts, formatShiftStart } from '../lib/shift-access';
 import {
   getOpenPosOpeningEntries,
   getSubCashierPosInvoices,
@@ -41,6 +46,10 @@ interface POSClosingDialogProps {
    * submission), right before the dialog itself closes.
    */
   onClosingSubmitted?: () => void | Promise<void>;
+  /** A manager opening this from a shift in the Sessions list. */
+  openingEntryName?: string;
+  /** False where the shift gate blocks Orders, so a link there would lead nowhere. */
+  canViewOrders?: boolean;
 }
 
 interface OpeningBalanceDetail {
@@ -54,6 +63,9 @@ interface OpeningEntryDoc {
 }
 
 const MASKED = '—';
+
+/** The server's words when the profile blocks closing; an open bill may already be paid online. */
+const SERVER_OPEN_BILLS = /Unpaid bills: (\d+)\. Settle or cancel them before closing\./;
 
 const pad = (value: number) => String(value).padStart(2, '0');
 
@@ -288,7 +300,13 @@ function buildRows(
   return Array.from(rows.values());
 }
 
-const POSClosingDialog = ({ open, onOpenChange, onClosingSubmitted }: POSClosingDialogProps) => {
+const POSClosingDialog = ({
+  open,
+  onOpenChange,
+  onClosingSubmitted,
+  openingEntryName,
+  canViewOrders = true,
+}: POSClosingDialogProps) => {
   const { posProfile } = usePOSStore();
   const { user } = useRootStore();
   // Roles configured on the POS Profile do not see totals/expected amounts (display only).
@@ -297,6 +315,11 @@ const POSClosingDialog = ({ open, onOpenChange, onClosingSubmitted }: POSClosing
   const [isLoading, setIsLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [openingEntry, setOpeningEntry] = useState<OpenPosOpeningEntry | null>(null);
+  // Shifts this user may close: their own, and for a manager every open one.
+  const [shifts, setShifts] = useState<OpenPosOpeningEntry[]>([]);
+  const selectedShift = useRef<string | null>(openingEntryName ?? null);
+  // Only the newest load may write, or one cashier's figures could land under another's name.
+  const latestLoad = useRef(0);
   const [isSubCashier, setIsSubCashier] = useState(false);
   const [periodEndDate, setPeriodEndDate] = useState<Date>(new Date());
   const [invoiceCount, setInvoiceCount] = useState(0);
@@ -320,6 +343,8 @@ const POSClosingDialog = ({ open, onOpenChange, onClosingSubmitted }: POSClosing
   // Modes the cashier has explicitly entered a closing amount for (Fix 2:
   // a blank input must not silently count as "reviewed and zero").
   const [touchedModes, setTouchedModes] = useState<Set<string>>(new Set());
+  // Modes whose box was emptied again: not counted, although it was typed in once.
+  const [emptiedModes, setEmptiedModes] = useState<Set<string>>(new Set());
   // Tracks a create-but-not-yet-submitted Sub POS Closing / POS Closing
   // Entry doc name so a retry after a failed submit re-submits the same
   // doc instead of creating a duplicate draft (Fix 3). Cleared only on
@@ -336,22 +361,37 @@ const POSClosingDialog = ({ open, onOpenChange, onClosingSubmitted }: POSClosing
   const loadClosingDetails = useCallback(async (keepCounts = false) => {
     if (!posProfile || !user) return;
 
+    const load = ++latestLoad.current;
+    const isStale = () => load !== latestLoad.current;
     setIsLoading(true);
     setLoadError(null);
     setSubmitError(null);
 
     try {
       const openEntries = await getOpenPosOpeningEntries(posProfile.name);
-      const ownEntry = openEntries.find((entry) => entry.user === user.name) ?? null;
+      if (isStale()) return;
+      const closable = canCloseOthersShifts(user)
+        ? openEntries
+        : openEntries.filter((entry) => entry.user === user.name);
+      setShifts(closable);
+      // Once a shift is chosen, never fall back to another one.
+      const shift = selectedShift.current
+        ? closable.find((entry) => entry.name === selectedShift.current)
+        : closable.find((entry) => entry.user === user.name);
 
-      if (!ownEntry) {
+      if (!shift) {
         setOpeningEntry(null);
-        setLoadError(t('pos_closing.no_open_entry'));
+        setRows([]);
+        // A manager with no shift of their own picks one instead.
+        if (selectedShift.current || closable.length === 0) {
+          setLoadError(t('pos_closing.no_open_entry'));
+        }
         return;
       }
-      setOpeningEntry(ownEntry);
+      selectedShift.current = shift.name;
+      setOpeningEntry(shift);
 
-      // Multi-cashier mode + current user is not the POS Profile's main
+      // Multi-cashier mode + the shift's cashier is not the POS Profile's main
       // cashier => this session closes via Sub POS Closing.
       //
       // Fix 4: do NOT trust the cached posProfile.owner from the store for
@@ -372,19 +412,20 @@ const POSClosingDialog = ({ open, onOpenChange, onClosingSubmitted }: POSClosing
             message: { owner: string; multiple_cashier: number };
           }>('ury.ury_pos.api.getPosProfile');
           subCashier = profileStatus.message.multiple_cashier === 1
-            && profileStatus.message.owner !== user.name;
+            && profileStatus.message.owner !== shift.user;
         } catch (statusError) {
           console.error('Failed to resolve main-cashier status, falling back to cached profile:', statusError);
-          subCashier = posProfile.owner !== user.name;
+          subCashier = posProfile.owner !== shift.user;
         }
       }
+      if (isStale()) return;
       setIsSubCashier(subCashier);
       // Only a warning, so closing goes on if it fails; the server does any blocking.
-      setUnpaidCount(
-        subCashier
-          ? 0
-          : await getUnpaidBillCount(posProfile.name, ownEntry.period_start_date).catch(() => null)
-      );
+      const openBills = subCashier
+        ? 0
+        : await getUnpaidBillCount(posProfile.name, shift.period_start_date).catch(() => null);
+      if (isStale()) return;
+      setUnpaidCount(openBills);
 
       const now = await getServerNow();
       setPeriodEndDate(now);
@@ -392,10 +433,11 @@ const POSClosingDialog = ({ open, onOpenChange, onClosingSubmitted }: POSClosing
 
       const [invoiceResult, openingDoc] = await Promise.all([
         subCashier
-          ? getSubCashierPosInvoices(ownEntry.period_start_date, end, posProfile.name, user.name)
-          : getMainCashierPosInvoices(ownEntry.period_start_date, end, posProfile.name, user.name),
-        db.getDoc<OpeningEntryDoc>('POS Opening Entry', ownEntry.name),
+          ? getSubCashierPosInvoices(shift.period_start_date, end, posProfile.name, shift.user)
+          : getMainCashierPosInvoices(shift.period_start_date, end, posProfile.name, shift.user),
+        db.getDoc<OpeningEntryDoc>('POS Opening Entry', shift.name),
       ]);
+      if (isStale()) return;
 
       const invoices = Array.isArray(invoiceResult) ? invoiceResult : (invoiceResult?.invoices || []);
       const payments = Array.isArray(invoiceResult) ? undefined : invoiceResult?.payments;
@@ -413,15 +455,33 @@ const POSClosingDialog = ({ open, onOpenChange, onClosingSubmitted }: POSClosing
             }))
           : fresh
       );
-      if (!keepCounts) setTouchedModes(new Set());
+      if (!keepCounts) {
+        setTouchedModes(new Set());
+        setEmptiedModes(new Set());
+      }
       return invoices.length;
     } catch (error) {
+      if (isStale()) return;
       console.error('Failed to load POS closing details:', error);
       setLoadError(extractServerErrorMessage(error, t('pos_closing.load_failed')));
     } finally {
-      setIsLoading(false);
+      if (!isStale()) setIsLoading(false);
     }
   }, [posProfile, user]);
+
+  const handleSelectShift = (name: string) => {
+    if (isSubmitting || name === selectedShift.current) return;
+    selectedShift.current = name;
+    // Nothing counted or drafted for one cashier carries over to another.
+    setOpeningEntry(null);
+    setRows([]);
+    setTouchedModes(new Set());
+    setEmptiedModes(new Set());
+    setPendingCloseDoc(null);
+    setShowConfirm(false);
+    setPreCloseGate(false);
+    void loadClosingDetails();
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -429,7 +489,13 @@ const POSClosingDialog = ({ open, onOpenChange, onClosingSubmitted }: POSClosing
     loadClosingDetails();
   }, [open, loadClosingDetails]);
 
-  const handleRowChange = (modeOfPayment: string, closingAmount: number) => {
+  const handleRowChange = (modeOfPayment: string, closingAmount: number, emptied: boolean) => {
+    setEmptiedModes((prev) => {
+      const next = new Set(prev);
+      if (emptied) next.add(modeOfPayment);
+      else next.delete(modeOfPayment);
+      return next;
+    });
     setRows((prev) =>
       prev.map((row) =>
         row.mode_of_payment === modeOfPayment ? { ...row, closing_amount: closingAmount } : row
@@ -452,6 +518,7 @@ const POSClosingDialog = ({ open, onOpenChange, onClosingSubmitted }: POSClosing
       setPendingCloseDoc(null);
       setShowConfirm(false);
       setPreCloseGate(false);
+      selectedShift.current = openingEntryName ?? null;
     }
     onOpenChange(next);
   };
@@ -532,7 +599,7 @@ const POSClosingDialog = ({ open, onOpenChange, onClosingSubmitted }: POSClosing
           const doc = await createSubPosClosing({
             pos_profile: posProfile.name,
             pos_opening_entry: openingEntry.name,
-            user: user.name,
+            user: openingEntry.user,
             period_start_date: openingEntry.period_start_date,
             period_end_date: formatDateTime(periodEndDate),
             payment_reconciliation: paymentReconciliation,
@@ -545,7 +612,7 @@ const POSClosingDialog = ({ open, onOpenChange, onClosingSubmitted }: POSClosing
           const doc = await createPosClosingEntry({
             pos_profile: posProfile.name,
             pos_opening_entry: openingEntry.name,
-            user: user.name,
+            user: openingEntry.user,
             company: posProfile.company,
             period_start_date: openingEntry.period_start_date,
             period_end_date: formatDateTime(periodEndDate),
@@ -598,7 +665,12 @@ const POSClosingDialog = ({ open, onOpenChange, onClosingSubmitted }: POSClosing
       // draft can never be submitted: drop it and show the new totals.
       const count = await loadClosingDetails(true);
       if (count !== undefined && count !== invoiceCount) setPendingCloseDoc(null);
-      setSubmitError(extractServerErrorMessage(error, t('pos_closing.submit_failed')));
+      setSubmitError(
+        extractServerErrorMessage(error, t('pos_closing.submit_failed')).replace(
+          SERVER_OPEN_BILLS,
+          (_match, count) => t('pos_closing.open_bills', { count })
+        )
+      );
     } finally {
       setIsSubmitting(false);
     }
@@ -629,6 +701,14 @@ const POSClosingDialog = ({ open, onOpenChange, onClosingSubmitted }: POSClosing
   };
 
   const hasRows = useMemo(() => rows.length > 0, [rows]);
+  const isOwnShift = openingEntry?.user === user?.name;
+  const cashierName = (entry: OpenPosOpeningEntry) =>
+    entry.user === user?.name ? user.full_name || entry.user : entry.user;
+  // Named before closing, which cannot be undone. Names only, so masked amounts stay hidden.
+  const uncountedRows = rows.filter(
+    (row) => !touchedModes.has(row.mode_of_payment) || emptiedModes.has(row.mode_of_payment)
+  );
+  const showShiftPicker = shifts.some((entry) => entry.user !== user?.name);
 
   if (showClosingChecklist && posProfile?.name) {
     return (
@@ -651,9 +731,9 @@ const POSClosingDialog = ({ open, onOpenChange, onClosingSubmitted }: POSClosing
         */}
         {!preCloseGate && (
           <div className="fixed inset-x-0 bottom-6 z-[60] flex justify-center px-4">
-            <div className="flex flex-wrap items-center justify-center gap-3 rounded-lg border border-border bg-white px-4 py-3 shadow-xl">
-              <p className="text-sm text-gray-700">{t('pos_closing.checklist_skip_hint')}</p>
-              <Button variant="outline" size="sm" onClick={handleSkipClosingChecklist}>
+            <div className="flex flex-wrap items-center justify-center gap-3 rounded-lg border border-border bg-card px-4 py-3 shadow-xl">
+              <p className="text-sm text-foreground">{t('pos_closing.checklist_skip_hint')}</p>
+              <Button variant="outline" size="lg" onClick={handleSkipClosingChecklist}>
                 {t('pos_closing.checklist_skip')}
               </Button>
             </div>
@@ -669,93 +749,145 @@ const POSClosingDialog = ({ open, onOpenChange, onClosingSubmitted }: POSClosing
         variant="xlarge"
         size="4xl"
         onClose={() => handleOpenChange(false)}
-        className="max-h-[90vh] overflow-y-auto"
+        className="flex max-h-[90vh] flex-col"
       >
-        <DialogHeader>
+        <DialogHeader className="pb-3">
           <DialogTitle>{t('pos_closing.title')}</DialogTitle>
           <DialogDescription>{t('pos_closing.description')}</DialogDescription>
         </DialogHeader>
 
-        <div className="px-6 pb-4">
+        <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-4">
+          {showShiftPicker && (
+            <fieldset className="mb-3">
+              <legend className="mb-2 text-sm font-medium text-foreground">
+                {t('pos_closing.choose_shift')}
+              </legend>
+              <div className="flex flex-wrap gap-2">
+                {shifts.map((entry) => (
+                  <Button
+                    key={entry.name}
+                    variant="outline"
+                    size="lg"
+                    aria-pressed={entry.name === openingEntry?.name}
+                    disabled={isSubmitting}
+                    onClick={() => handleSelectShift(entry.name)}
+                    className="h-auto min-h-12 flex-col items-start gap-1 py-2 aria-pressed:border-primary aria-pressed:bg-primary-tint"
+                  >
+                    <span dir="auto">{cashierName(entry)}</span>
+                    <span dir="ltr" className="text-xs text-muted-foreground">
+                      {formatShiftStart(entry.period_start_date)}
+                    </span>
+                  </Button>
+                ))}
+              </div>
+            </fieldset>
+          )}
+
+          {openingEntry && (
+            <div
+              data-testid="closing-shift-owner"
+              className={cn(
+                'mb-3 flex flex-wrap items-baseline justify-between gap-x-4 rounded-lg border px-3 py-2',
+                isOwnShift ? 'border-border bg-muted' : 'border-warning bg-warning-tint'
+              )}
+            >
+              <p className="text-base font-semibold text-foreground">
+                {t('pos_closing.shift_of', { cashier: cashierName(openingEntry) })}
+              </p>
+              <p className="text-sm text-muted-foreground">
+                {t('pos_closing.period_start')}:{' '}
+                <bdi dir="ltr">{formatShiftStart(openingEntry.period_start_date)}</bdi>
+              </p>
+            </div>
+          )}
+
           {isLoading ? (
             <div className="flex items-center justify-center py-12">
               <Spinner message={t('pos_closing.loading')} />
             </div>
           ) : loadError ? (
-            <p className="py-8 text-center text-sm text-red-600">{loadError}</p>
-          ) : (
+            <ErrorState
+              title={t('pos_closing.load_failed')}
+              description={loadError}
+              onRetry={() => void loadClosingDetails()}
+            />
+          ) : openingEntry ? (
             <>
-              <div className="mb-4 grid grid-cols-2 gap-4 sm:grid-cols-4">
-                <div className="rounded-lg border border-border p-3">
-                  <p className="text-xs text-gray-500">{t('pos_closing.grand_total')}</p>
-                  <p className="text-lg font-semibold text-gray-900">
-                    {maskAmounts ? MASKED : formatCurrency(totals.grandTotal)}
-                  </p>
-                </div>
-                <div className="rounded-lg border border-border p-3">
-                  <p className="text-xs text-gray-500">{t('pos_closing.net_total')}</p>
-                  <p className="text-lg font-semibold text-gray-900">
-                    {maskAmounts ? MASKED : formatCurrency(totals.netTotal)}
-                  </p>
-                </div>
-                <div className="rounded-lg border border-border p-3">
-                  <p className="text-xs text-gray-500">{t('pos_closing.total_qty')}</p>
-                  <p className="text-lg font-semibold text-gray-900">{totals.totalQty}</p>
-                </div>
-                <div className="rounded-lg border border-border p-3">
-                  <p className="text-xs text-gray-500">{t('pos_closing.total_invoices')}</p>
-                  <p className="text-lg font-semibold text-gray-900">{invoiceCount}</p>
-                </div>
+              <div className="mb-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
+                {[
+                  [t('pos_closing.grand_total'), maskAmounts ? MASKED : formatCurrency(totals.grandTotal)],
+                  [t('pos_closing.net_total'), maskAmounts ? MASKED : formatCurrency(totals.netTotal)],
+                  [t('pos_closing.total_qty'), totals.totalQty],
+                  [t('pos_closing.total_invoices'), invoiceCount],
+                ].map(([label, value]) => (
+                  <div key={label} className="rounded-lg border border-border px-3 py-2">
+                    <p className="text-xs text-muted-foreground">{label}</p>
+                    <p className="text-lg font-semibold text-foreground">{value}</p>
+                  </div>
+                ))}
               </div>
+
+              {/* Above the counts, so it is seen before counting. */}
+              {unpaidCount !== 0 && (
+                <div
+                  role="status"
+                  className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warning bg-warning-tint px-3 py-1"
+                >
+                  <p className="text-sm font-medium text-foreground">
+                    {unpaidCount === null
+                      ? t('pos_closing.open_bills_unknown')
+                      : t('pos_closing.open_bills', { count: unpaidCount })}
+                  </p>
+                  {canViewOrders && (
+                    <Link
+                      to="/orders"
+                      onClick={() => handleOpenChange(false)}
+                      className={cn(buttonVariants({ variant: 'outline' }), 'h-11')}
+                    >
+                      {t('pos_closing.view_open_bills')}
+                    </Link>
+                  )}
+                </div>
+              )}
 
               {hasRows ? (
                 <ClosingPaymentTable
                   rows={rows}
                   touchedModes={touchedModes}
+                  emptiedModes={emptiedModes}
                   onChange={handleRowChange}
                   hideExpected={maskAmounts}
                 />
               ) : (
-                <p className="py-8 text-center text-sm text-gray-500">
+                <p className="py-8 text-center text-sm text-muted-foreground">
                   {t('pos_closing.no_invoices')}
                 </p>
               )}
 
-              {unpaidCount === null && (
-                <p className="mt-3 text-sm font-medium text-amber-700">
-                  {t('pos_closing.unpaid_unknown')}
-                </p>
-              )}
-
-              {unpaidCount !== null && unpaidCount > 0 && (
-                <p className="mt-3 text-sm font-medium text-amber-700">
-                  {t('pos_closing.unpaid_bills', { count: unpaidCount })}
-                </p>
-              )}
-
-              {hasRows && validation.blockingMessage && (
-                <p className="mt-3 text-sm font-medium text-amber-700">
-                  {validation.blockingMessage}
-                </p>
-              )}
-              {hasRows && !validation.blockingMessage && validation.warningMessage && (
-                <p className="mt-3 text-sm font-medium text-amber-700">
-                  {validation.warningMessage}
-                </p>
+              {hasRows && validation.warningMessage && (
+                <p className="mt-3 text-sm font-medium text-warning">{validation.warningMessage}</p>
               )}
             </>
-          )}
+          ) : null}
         </div>
 
         {submitError && (
-          <p className="px-6 pb-2 text-sm font-medium text-red-600 break-words">{submitError}</p>
+          <p role="alert" className="px-6 pb-2 text-sm font-medium text-destructive break-words">
+            {submitError}
+          </p>
         )}
 
-        <DialogFooter>
-          <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={isSubmitting}>
+        <DialogFooter className="pt-4">
+          <Button
+            variant="outline"
+            size="lg"
+            onClick={() => handleOpenChange(false)}
+            disabled={isSubmitting}
+          >
             {t('common.cancel')}
           </Button>
           <Button
+            size="lg"
             onClick={handleRequestSubmit}
             disabled={isSubmitting || isLoading || !!loadError || !openingEntry || !hasRows || !validation.isValid}
           >
@@ -764,22 +896,38 @@ const POSClosingDialog = ({ open, onOpenChange, onClosingSubmitted }: POSClosing
         </DialogFooter>
       </DialogContent>
 
-      {showConfirm && (
+      {showConfirm && openingEntry && (
         <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/50 px-4">
-          <div className="w-full max-w-sm rounded-lg bg-white p-6 shadow-xl">
-            <h3 className="text-lg font-semibold text-gray-900">
+          <div className="w-full max-w-sm rounded-lg bg-card p-6 shadow-xl">
+            <h3 className="text-lg font-semibold text-foreground">
               {t('pos_closing.confirm_title')}
             </h3>
-            <p className="mt-2 text-sm text-gray-600">{t('pos_closing.confirm_message')}</p>
+            <p className="mt-2 text-base font-semibold text-foreground">
+              {t('pos_closing.shift_of', { cashier: cashierName(openingEntry) })}
+            </p>
+            {uncountedRows.length > 0 && (
+              <ul
+                data-testid="closing-uncounted"
+                className="mt-3 max-h-40 space-y-1 overflow-y-auto rounded-lg border border-warning bg-warning-tint px-3 py-2"
+              >
+                {uncountedRows.map((row) => (
+                  <li key={row.mode_of_payment} className="text-sm font-medium text-foreground">
+                    {t('pos_closing.uncounted_saved_zero', { mode: row.mode_of_payment })}
+                  </li>
+                ))}
+              </ul>
+            )}
+            <p className="mt-2 text-sm text-muted-foreground">{t('pos_closing.confirm_message')}</p>
             <div className="mt-6 flex justify-end gap-3">
               <Button
                 variant="outline"
+                size="lg"
                 onClick={() => setShowConfirm(false)}
                 disabled={isSubmitting}
               >
                 {t('pos_closing.confirm_back')}
               </Button>
-              <Button onClick={handleConfirmSubmit} disabled={isSubmitting}>
+              <Button size="lg" onClick={handleConfirmSubmit} disabled={isSubmitting}>
                 {isSubmitting ? t('pos_closing.submitting') : t('pos_closing.confirm_submit')}
               </Button>
             </div>

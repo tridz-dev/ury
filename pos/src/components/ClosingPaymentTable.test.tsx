@@ -157,4 +157,41 @@ describe("ClosingPaymentTable", () => {
       expect(cells[4].textContent).toBe("—"); // Difference
     });
   });
+
+  it("says Not counted yet until an amount is typed, and again once it is cleared", async () => {
+    const user = userEvent.setup();
+    const rows = [{ ...mockRows[0], closing_amount: 0, difference: 0 }];
+    const onChange = vi.fn();
+    const { rerender } = render(
+      <ClosingPaymentTable rows={rows} touchedModes={new Set()} onChange={onChange} />
+    );
+    expect(screen.getByText("pos_closing.not_counted")).toBeInTheDocument();
+    expect(screen.queryByText("Rs. -500.00")).not.toBeInTheDocument();
+
+    await user.type(screen.getByRole("spinbutton"), "4");
+    const counted = [{ ...rows[0], closing_amount: 4 }];
+    rerender(<ClosingPaymentTable rows={counted} touchedModes={new Set(["Cash"])} onChange={onChange} />);
+    expect(screen.getByText("Rs. -496.00")).toBeInTheDocument();
+
+    await user.clear(screen.getByRole("spinbutton"));
+    expect(onChange).toHaveBeenLastCalledWith("Cash", 0, true);
+    rerender(
+      <ClosingPaymentTable
+        rows={rows}
+        touchedModes={new Set(["Cash"])}
+        emptiedModes={new Set(["Cash"])}
+        onChange={onChange}
+      />
+    );
+    expect(screen.getByText("pos_closing.not_counted")).toBeInTheDocument();
+  });
+
+  it("keeps expected and difference masked", () => {
+    render(
+      <ClosingPaymentTable rows={mockRows as any} touchedModes={new Set(["Cash"])} onChange={vi.fn()} hideExpected />
+    );
+    expect(screen.queryByText("Rs. 500.00")).not.toBeInTheDocument();
+    expect(screen.queryByText("pos_closing.not_counted")).not.toBeInTheDocument();
+    expect(screen.getAllByText("—")).toHaveLength(4);
+  });
 });
