@@ -37,6 +37,8 @@ describe("Sidebar", () => {
     mockUsePOSStore.mockReturnValue({
       selectedCategory: "",
       setSelectedCategory: vi.fn(),
+      quickFilter: "all",
+      setQuickFilter: vi.fn(),
       menuItems: [
         { id: "1", name: "Item 1", course: "Main Course", price: 100 },
         { id: "2", name: "Item 2", course: "Main Course", price: 150 },
@@ -51,12 +53,6 @@ describe("Sidebar", () => {
     });
   });
 
-  it("renders sidebar container", () => {
-    render(<Sidebar />);
-    
-    expect(screen.getByTestId("sidebar")).toBeInTheDocument();
-  });
-
   it("displays categories", () => {
     render(<Sidebar />);
     
@@ -67,13 +63,6 @@ describe("Sidebar", () => {
     expect(dessertItems.length).toBeGreaterThan(0);
   });
 
-  it("displays item counts", () => {
-    render(<Sidebar />);
-    
-    const buttons = screen.getAllByRole("button");
-    expect(buttons.length).toBeGreaterThan(0);
-  });
-
   it("calls setSelectedCategory when clicking a category", async () => {
     const user = userEvent.setup();
     const setSelectedCategory = vi.fn();
@@ -81,6 +70,8 @@ describe("Sidebar", () => {
     mockUsePOSStore.mockReturnValue({
       selectedCategory: "",
       setSelectedCategory,
+      quickFilter: "all",
+      setQuickFilter: vi.fn(),
       menuItems: [
         { id: "1", name: "Item 1", course: "Main Course", price: 100 },
       ],
@@ -103,8 +94,7 @@ describe("Sidebar", () => {
   it("respects disabled prop", () => {
     render(<Sidebar disabled={true} />);
     
-    const sidebar = screen.getByTestId("sidebar");
-    expect(sidebar).toHaveAttribute("data-disabled", "true");
+    screen.getAllByRole("button").forEach((button) => expect(button).toBeDisabled());
   });
 
   it("renders category names", () => {

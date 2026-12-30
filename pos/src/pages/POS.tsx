@@ -1,8 +1,7 @@
 import { useCallback, useState } from 'react';
 import { t } from '../i18n';
-import { ShoppingBag, Star, TrendingUp } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
-import { cn, Button, Spinner } from '@ury/ui';
+import { Button, Spinner } from '@ury/ui';
 import { formatCurrency } from '@ury/core';
 import Sidebar from '../components/Sidebar';
 import OrderPanel from '../components/OrderPanel';
@@ -28,16 +27,22 @@ function CartBar({ onOpen }: { onOpen: () => void }) {
   const items = t(count === 1 ? 'common.item_count_one' : 'common.item_count_other', { count });
 
   return (
-    <div className="flex-shrink-0 border-t border-border bg-card p-2 lg:hidden">
-      <Button size="lg" variant="outline" className="w-full justify-between gap-3" onClick={onOpen} data-testid="cart-bar">
-        <span className="flex min-w-0 items-center gap-2">
-          <ShoppingBag className="w-5 h-5" />
-          <span className="truncate">
-            {t('common.items_total', { items, amount: formatCurrency(total) })}
-            {selectedOrderType && ` · ${orderTypeLabel(selectedOrderType)}`}
-          </span>
+    <div className="flex-shrink-0 border-t border-border bg-card p-3 lg:hidden">
+      <Button
+        variant={count > 0 ? 'default' : 'outline'}
+        className="h-14 w-full justify-between gap-3 px-4 text-base"
+        onClick={onOpen}
+        data-testid="cart-bar"
+      >
+        <span className="truncate tabular-nums">
+          {[
+            count > 0 && t('common.items_total', { items, amount: formatCurrency(total) }),
+            selectedOrderType && orderTypeLabel(selectedOrderType),
+          ]
+            .filter(Boolean)
+            .join(' · ')}
         </span>
-        <span className="font-semibold text-primary">{t('cart.view_order')}</span>
+        <span className="font-semibold">{t('cart.view_order')}</span>
       </Button>
     </div>
   );
@@ -45,8 +50,6 @@ function CartBar({ onOpen }: { onOpen: () => void }) {
 
 export default function POS() {
   const {
-    quickFilter,
-    setQuickFilter,
     setSelectedItem,
     addToOrder,
     loading,
@@ -56,8 +59,6 @@ export default function POS() {
   } = usePOSStore(
     // Only what this page draws: a tap on a dish must not redraw the menu.
     useShallow((s) => ({
-      quickFilter: s.quickFilter,
-      setQuickFilter: s.setQuickFilter,
       setSelectedItem: s.setSelectedItem,
       addToOrder: s.addToOrder,
       loading: s.loading,
@@ -90,26 +91,6 @@ export default function POS() {
     [setSelectedItem, isMenuInteractionDisabled],
   );
 
-  const QuickFilterButton = ({ filter, icon: Icon, label }: {
-    filter: 'all' | 'special';
-    icon: React.ElementType;
-    label: string;
-  }) => (
-    <Button
-      variant="outline"
-      onClick={() => setQuickFilter(filter)}
-      aria-pressed={quickFilter === filter}
-      className={cn(
-        'h-11 flex-shrink-0 rounded-full px-4',
-        quickFilter === filter && 'border-primary bg-primary-tint text-primary',
-      )}
-      disabled={isMenuInteractionDisabled()}
-    >
-      <Icon className="w-4 h-4" />
-      {label}
-    </Button>
-  );
-
   if (isInitializing) {
     return <InitialLoader />;
   }
@@ -134,14 +115,6 @@ export default function POS() {
     <div className="relative flex flex-1 h-full min-h-0 overflow-hidden">
       <Sidebar disabled={isMenuInteractionDisabled()} />
       <div className="flex-1 min-w-0 flex flex-col h-full min-h-0 overflow-hidden">
-        <div className="p-2 bg-card border-b border-border flex-shrink-0 space-y-2">
-          <Sidebar variant="chips" disabled={isMenuInteractionDisabled()} />
-          <div className="flex items-center gap-2 overflow-x-auto">
-            <QuickFilterButton filter="all" icon={Star} label={t('common.all')} />
-            <QuickFilterButton filter="special" icon={TrendingUp} label={t('menu.special_items')} />
-          </div>
-        </div>
-
         <MenuList onItemClick={handleItemClick} onItemOptions={handleItemOptions} />
         <CartBar onOpen={() => setIsCartOpen(true)} />
       </div>
