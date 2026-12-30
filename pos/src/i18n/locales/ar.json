@@ -267,7 +267,7 @@
     "choose_shift": "اختر الوردية المراد إغلاقها",
     "shift_of": "وردية {{cashier}}",
     "uncounted_saved_zero": "{{mode}}: لم يُعدّ، وسيُحفظ بقيمة 0",
-    "since": "{{cashier}}، منذ {{time}}",
+    "since": "⁨{{cashier}}⁩، منذ ⁨{{time}}⁩",
     "short": "عجز {{amount}}",
     "over": "زيادة {{amount}}",
     "saved_as_zero": "لم يُعدّ، يُحفظ 0"
@@ -742,8 +742,8 @@
     "col_pos_profile": "ملف نقطة البيع",
     "no_sessions": "لا توجد ورديات مفتوحة حالياً",
     "error_load": "تعذّر تحميل الورديات المفتوحة",
-    "since": "منذ {{time}}",
-    "since_for": "منذ {{time}}، {{duration}}",
+    "since": "منذ ⁨{{time}}⁩",
+    "since_for": "منذ ⁨{{time}}⁩، ⁨{{duration}}⁩",
     "hours": "{{count}} س",
     "minutes": "{{count}} د"
   },

@@ -759,11 +759,14 @@ const POSClosingDialog = ({
                     disabled={isSubmitting}
                     onClick={() => handleSelectShift(entry.name)}
                     className={cn(
-                      'h-auto min-h-12 min-w-0 flex-col items-start gap-1 whitespace-normal break-words py-2 text-start',
-                      entry.name === openingEntry?.name && selectedClass,
+                      'h-auto min-h-12 min-w-0 flex-col items-start gap-1 whitespace-normal py-2 text-start',
+                      entry.name === openingEntry?.name &&
+                        cn(selectedClass, 'hover:border-primary hover:bg-primary-tint hover:text-primary'),
                     )}
                   >
-                    <span dir="auto">{cashierName(entry)}</span>
+                    <span dir="auto" className="w-full break-all">
+                      {cashierName(entry)}
+                    </span>
                     <span dir="ltr" className="text-sm text-muted-foreground">
                       {formatShiftStart(entry.period_start_date)}
                     </span>
