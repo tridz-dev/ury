@@ -609,7 +609,8 @@ export default function Orders() {
                 </p>
               </div>
             ) : (
-              <div className="mx-auto grid max-w-screen-xl grid-cols-1 items-start gap-2 xl:grid-cols-2 2xl:grid-cols-3">
+              // Two columns only where each card is wide enough for a name, its amount and Pay.
+              <div className="mx-auto grid max-w-screen-xl grid-cols-[repeat(auto-fill,minmax(min(24rem,100%),1fr))] items-start gap-2">
                 {orders.map((order) => {
                   const splitBill = isSplitBill(order);
                   const mergedBill = isMergedBill(order);
@@ -671,7 +672,7 @@ export default function Orders() {
                           )}
                         </button>
                         {action && (
-                          <Button variant="outline" size="touch" className="me-3 shrink-0" onClick={() => openPayment(order)}>
+                          <Button variant="outline" size="touch" className="me-3 shrink-0 text-foreground" onClick={() => openPayment(order)}>
                             {action}
                           </Button>
                         )}
