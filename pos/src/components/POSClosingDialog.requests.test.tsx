@@ -65,7 +65,8 @@ vi.mock('@ury/core', () => ({
 vi.mock('../store/pos-store', () => ({ usePOSStore: () => ({ posProfile: profile }) }));
 vi.mock('../store/root-store', () => ({ useRootStore: () => session }));
 vi.mock('../i18n', () => ({
-  t: (key: string, params?: { mode?: string }) => (params?.mode ? `${key} ${params.mode}` : key),
+  t: (key: string, params?: Record<string, string>) =>
+    params ? `${key} ${Object.values(params).join(' ')}` : key,
 }));
 vi.mock('../lib/checklist-api', () => ({ getChecklist: async () => ({ logStatus: 'Complete' }) }));
 
@@ -170,9 +171,20 @@ describe("a manager closing a shift a cashier left open", () => {
   const pick = async (cashier: string) =>
     fireEvent.click(await screen.findByRole('button', { name: new RegExp(cashier) }));
 
+  const third = entry('OPE-THIRD', 'third@x', '2026-12-30 10:00:00');
+
   beforeEach(() => {
     session.user = manager;
+    server.entries = [theirs, third];
+  });
+
+  it('opens straight on the only open shift', async () => {
     server.entries = [theirs];
+    render(<POSClosingDialog open onOpenChange={() => {}} />);
+    await screen.findByRole('spinbutton');
+
+    expect(screen.getByTestId('closing-shift-owner')).toHaveTextContent('other@x');
+    expect(screen.queryByText('pos_closing.choose_shift')).toBeNull();
   });
 
   it('reads and sends nothing until a shift is chosen', async () => {
@@ -267,25 +279,25 @@ describe("a manager closing a shift a cashier left open", () => {
   });
 });
 
-describe('the confirm step names every row nobody counted', () => {
+describe('the last question shows what will be saved', () => {
   const askToClose = () => {
     fireEvent.click(screen.getByRole('button', { name: 'pos_closing.submit' }));
-    return screen.queryByTestId('closing-uncounted');
+    return screen.getByTestId('closing-review');
   };
   const goBack = () => fireEvent.click(screen.getByRole('button', { name: 'pos_closing.confirm_back' }));
 
-  it('lists a row never counted or emptied again, and still sends 0', async () => {
+  it('counted, expected and difference; an uncounted or emptied row is saved as 0', async () => {
     render(<POSClosingDialog open onOpenChange={() => {}} />);
     const input = await screen.findByRole('spinbutton');
-    expect(askToClose()).toHaveTextContent('pos_closing.uncounted_saved_zero Cash');
+    expect(askToClose()).toHaveTextContent('Cashpos_closing.saved_as_zeroAED 350pos_closing.short AED 350');
     goBack();
 
     fireEvent.change(input, { target: { value: '340' } });
-    expect(askToClose()).toBeNull();
+    expect(askToClose()).toHaveTextContent('CashAED 340AED 350pos_closing.short AED 10');
     goBack();
 
     fireEvent.change(input, { target: { value: '' } });
-    expect(askToClose()).toHaveTextContent('pos_closing.uncounted_saved_zero Cash');
+    expect(askToClose()).toHaveTextContent('pos_closing.saved_as_zero');
 
     fireEvent.click(screen.getByRole('button', { name: 'pos_closing.confirm_submit' }));
     await waitFor(() => expect(writes).toHaveLength(2));
@@ -295,17 +307,25 @@ describe('the confirm step names every row nobody counted', () => {
     });
   });
 
-  it('shows no amount when the profile hides expected amounts', async () => {
+  it('leaves expected and difference out when the profile hides them', async () => {
     session.masked = true;
     render(<POSClosingDialog open onOpenChange={() => {}} />);
     await screen.findByRole('spinbutton');
 
-    expect(askToClose()!.textContent).toBe('pos_closing.uncounted_saved_zero Cash');
-    expect(screen.queryByText(/AED 350/)).toBeNull();
+    const review = askToClose();
+    expect(review.querySelectorAll('thead th')).toHaveLength(2);
+    expect(review).not.toHaveTextContent('AED');
   });
 });
 
-it("shows a shift's start the way Sessions does", async () => {
-  render(<POSClosingDialog open onOpenChange={() => {}} />);
-  expect(await screen.findByText('Dec 31, 2026, 09:00 AM')).toBeInTheDocument();
+it("says since when, as a time for a shift that began today", async () => {
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-31T18:00:00') });
+  try {
+    render(<POSClosingDialog open onOpenChange={() => {}} />);
+    expect(await screen.findByTestId('closing-shift-owner')).toHaveTextContent(
+      'pos_closing.since Cash Ier 9:00 AM',
+    );
+  } finally {
+    vi.useRealTimers();
+  }
 });

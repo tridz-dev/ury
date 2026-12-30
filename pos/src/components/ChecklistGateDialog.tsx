@@ -323,10 +323,9 @@ const ChecklistGateDialog = ({ posProfile, checklistType, onComplete }: Checklis
           </div>
         ) : !started && rows.length > 0 ? (
           <div className="py-10 text-center">
-            <p className="text-lg font-semibold text-foreground mb-2">
+            <p className="text-lg font-semibold text-foreground mb-6">
               {t('checklist.blocked_heading', { checklist: t(titleKey) })}
             </p>
-            <p className="text-sm text-muted-foreground mb-6">{t('checklist.description')}</p>
             {/*
               STATE 2: the user is the eligible role -- the checklist has not
               been started yet, so the only action on this screen is Start.

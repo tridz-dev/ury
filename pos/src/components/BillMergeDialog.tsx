@@ -26,6 +26,7 @@ interface BillMergeDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   invoiceName: string;
+  table: string | null;
   onConfirm: (secondaryInvoice: string) => Promise<void>;
 }
 
@@ -35,6 +36,7 @@ const BillMergeDialog = ({
   open,
   onOpenChange,
   invoiceName,
+  table,
   onConfirm,
 }: BillMergeDialogProps) => {
   const [candidates, setCandidates] = useState<MergeBillCandidate[]>([]);
@@ -165,8 +167,8 @@ const BillMergeDialog = ({
     setError(null);
     try {
       // Who refunds is undecided, so a bill paid online is not merged, on either side.
-      const table = candidates.find((row) => row.name === selected)?.restaurant_table ?? null;
-      const paid = await Promise.all([getPaidOnline(invoiceName), getPaidOnline(selected, table)]);
+      const selectedTable = candidates.find((row) => row.name === selected)?.restaurant_table ?? null;
+      const paid = await Promise.all([getPaidOnline(invoiceName, table), getPaidOnline(selected, selectedTable)]);
       if (paid.some((amount) => amount > 0)) throw new Error(t('paid_online.action_blocked'));
       await mergeBills(invoiceName, selected);
       showToast.success(t('bill_merge.merge_success', { invoice: invoiceName }));

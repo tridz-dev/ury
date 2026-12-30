@@ -7,6 +7,7 @@ import {
   User,
   ChevronDown,
   Monitor,
+  LayoutDashboard,
   LogOut,
   RefreshCw,
   Lock,
@@ -185,7 +186,8 @@ const Header = () => {
             <Button
               onClick={handleUserMenuToggle}
               variant="ghost"
-              className="flex items-center gap-2 h-11 text-muted-foreground hover:text-foreground"
+              size="touch"
+              className="flex items-center gap-2 text-muted-foreground hover:text-foreground"
             >
               <div className="w-6 h-6 bg-primary rounded-full flex items-center justify-center">
                 <User className="w-3.5 h-3.5 text-primary-foreground" />
@@ -204,7 +206,8 @@ const Header = () => {
                 <div className="py-2">
                   <Button
                     variant="ghost"
-                    className="flex justify-start items-center w-full h-11 px-4 text-sm text-foreground hover:bg-muted transition-colors"
+                    size="touch"
+                    className="flex justify-start items-center w-full px-4 text-foreground hover:bg-muted transition-colors"
                     onClick={handleCloseShift}
                   >
                     <Lock className="w-4 h-4 me-3" />
@@ -212,15 +215,17 @@ const Header = () => {
                   </Button>
                   <Button
                     variant="ghost"
-                    className="flex justify-start items-center w-full h-11 px-4 text-sm text-foreground hover:bg-muted transition-colors"
+                    size="touch"
+                    className="flex justify-start items-center w-full px-4 text-foreground hover:bg-muted transition-colors"
                     onClick={() => window.location.href = '/ury/dashboard'}
                   >
-                    <Monitor className="w-4 h-4 me-3" />
+                    <LayoutDashboard className="w-4 h-4 me-3" />
                     {t('header.switch_to_dashboard')}
                   </Button>
                   <Button
                     variant="ghost"
-                    className="flex justify-start items-center w-full h-11 px-4 text-sm text-foreground hover:bg-muted transition-colors"
+                    size="touch"
+                    className="flex justify-start items-center w-full px-4 text-foreground hover:bg-muted transition-colors"
                     /* withReturnContext carries a return path so the desk shows
                        a floating "Back to POS" chip (return_to_app.js) --
                        otherwise a cashier who steps into the desk for a
@@ -245,7 +250,18 @@ const Header = () => {
                   </Button>
                   <Button
                     variant="ghost"
-                    className="flex justify-start items-center w-full h-11 px-4 text-sm text-foreground hover:bg-muted transition-colors"
+                    size="touch"
+                    className="flex justify-start items-center w-full px-4 text-destructive hover:bg-destructive/10 hover:text-destructive transition-colors"
+                    onClick={handleLogout}
+                  >
+                    <LogOut className="w-4 h-4 me-3" />
+                    {t('header.logout')}
+                  </Button>
+                  <div className="my-2 border-t border-border" />
+                  <Button
+                    variant="ghost"
+                    size="touch"
+                    className="flex justify-start items-center w-full px-4 text-foreground hover:bg-muted transition-colors"
                     onClick={() => {
                       setShowUserMenu(false);
                       setConfirmClearCache(true);
@@ -253,14 +269,6 @@ const Header = () => {
                   >
                     <RefreshCw className="w-4 h-4 me-3" />
                     {t('header.clear_cache')}
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    className="flex justify-start items-center w-full h-11 px-4 text-sm text-destructive hover:bg-destructive/10 hover:text-destructive transition-colors"
-                    onClick={handleLogout}
-                  >
-                    <LogOut className="w-4 h-4 me-3" />
-                    {t('header.logout')}
                   </Button>
                 </div>
               </div>
