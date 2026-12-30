@@ -141,6 +141,43 @@ def check_online_rows_kept(invoice):
 			)
 
 
+def check_final_total(invoice):
+	"""A reward is priced again while the bill is submitted, after the payment was checked: that can lower the total."""
+	if not online_rows(invoice) or not is_settling(invoice):
+		return
+	precision = invoice.precision("grand_total")
+	due = flt(amount_due(invoice), precision)
+	taken = flt(sum(flt(row.amount) for row in invoice.payments) - flt(invoice.get("change_amount")), precision)
+	if taken <= due:
+		return
+	# The draft must show the new total, or it could not be closed after the refund.
+	name, discount = invoice.name, {
+		field: invoice.get(field) for field in ("apply_discount_on", "additional_discount_percentage", "discount_amount")
+	}
+	frappe.db.after_rollback.add(lambda: _set_draft_discount(name, discount))
+	frappe.throw(
+		_("The discount on bill {0} changed: {1} is due, but {2} was paid. Open the bill again and refund or correct {3}.").format(
+			name, due, taken, flt(taken - due, precision)
+		),
+		title=_("Paid Too Much"),
+	)
+
+
+def _set_draft_discount(name, discount):
+	try:
+		doc = frappe.get_doc("POS Invoice", name, for_update=True)
+		if doc.docstatus != 0:
+			return
+		doc.update(discount)
+		doc.flags.ignore_permissions = True
+		doc.save()
+		frappe.db.commit()
+	except Exception:
+		frappe.db.rollback()
+		frappe.log_error(title="Bill not updated after its discount changed", message=f"{name}: {frappe.get_traceback()}")
+		frappe.db.commit()
+
+
 def paid_online_by_invoice(names):
 	"""{invoice: amount} for many bills, in one query. None when the amount could not be checked."""
 	if not names:

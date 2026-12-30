@@ -128,6 +128,30 @@ class TestSubmit(unittest.TestCase):
 		self.docs = {"POS-2": bill([], 50.0, name="POS-2")}
 		self.refused("still has 50.0 to pay", bill([row(*PAID), row("Cash", 184.0)], custom_merged_pos_invoice="POS-2"))
 
+	def test_an_offer_priced_lower_while_closing_stops_the_submit(self):
+		for name in ("sync_merged_invoice", "release_merged_tables"):
+			self.start(patch.object(hooks, name))
+		doc = bill([row(*PAID)])
+		self.submit(doc)
+		hooks.on_submit(doc, "on_submit")
+		frappe.db.after_rollback.add.assert_not_called()
+
+		doc.update(discount_amount=24.0, grand_total=160.0, rounded_total=160.0)  # another app's before_submit
+		with self.assertRaisesRegex(frappe.ValidationError, "160.0 is due, but 184.0 was paid.*24.0"):
+			hooks.on_submit(doc, "on_submit")
+		# After the rollback the draft gets the new total, so it closes once 24 is refunded.
+		draft = self.docs["POS-1"] = MagicMock(docstatus=0)
+		self.start(patch.object(frappe, "get_doc", return_value=draft))
+		frappe.db.after_rollback.add.call_args.args[0]()
+		self.assertEqual(draft.update.call_args.args[0]["discount_amount"], 24.0)
+		draft.save.assert_called_once()
+
+	def test_change_and_plain_bills_are_not_mistaken_for_too_much(self):
+		for name in ("sync_merged_invoice", "release_merged_tables"):
+			self.start(patch.object(hooks, name))
+		hooks.on_submit(bill([row(*PAID), row("Cash", 50.0)], 204.0, change_amount=30.0), "on_submit")
+		hooks.on_submit(bill([row("Cash", 500.0)]), "on_submit")
+
 	def test_cancelling_a_draft_and_returning_a_bill_are_not_checked(self):
 		self.held, self.roles = 184, ["URY Captain"]
 		for values in ({"flags": frappe._dict(ury_cancel_order=True)}, {"is_return": 1}):

@@ -1,6 +1,7 @@
 import frappe
 from frappe import _
 from ury.ury.utils.online_payments import (
+    check_final_total,
     check_online_rows_kept,
     is_settling,
     money_on,
@@ -803,6 +804,7 @@ def on_update(doc, method):
 
 
 def on_submit(doc, method):
+    check_final_total(doc)
     sync_merged_invoice(doc)
     release_merged_tables(doc)
 
