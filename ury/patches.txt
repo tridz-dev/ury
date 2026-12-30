@@ -79,3 +79,4 @@ ury.patches.v16_0.keep_existing_self_ordering_behaviour
 ury.patches.v16_0.add_daily_order_numbers_field
 ury.patches.v16_0.remove_guest_print_job_access
 ury.patches.v16_0.grant_manager_cancel_kot
+ury.patches.v16_0.grant_kitchen_screen_permissions
