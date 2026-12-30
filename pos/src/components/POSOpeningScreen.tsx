@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Store, RefreshCw, AlertTriangle, Lock } from 'lucide-react';
-import { Button, Badge, Select, SelectItem, Spinner, showToast } from '@ury/ui';
+import { Button, Select, SelectItem, Spinner, showToast } from '@ury/ui';
 import { formatCurrency } from '@ury/core';
 import { useRootStore } from '../store/root-store';
 import {
@@ -45,11 +45,6 @@ const POSOpeningScreen = ({ onSuccess, onError }: POSOpeningScreenProps) => {
   const [error, setError] = useState<string | null>(null);
   const [balances, setBalances] = useState<POSOpeningPayment[]>([]);
   const [zeroBalanceConfirmed, setZeroBalanceConfirmed] = useState(false);
-
-  const sessionStart = useMemo(() => {
-    const timestamp = context?.session_start || new Date().toISOString();
-    return new Date(timestamp).toLocaleString();
-  }, [context?.session_start]);
 
   const loadContext = async (posProfile?: string) => {
     setIsLoading(true);
@@ -269,32 +264,16 @@ const POSOpeningScreen = ({ onSuccess, onError }: POSOpeningScreenProps) => {
         </div>
 
         <div className="min-h-0 space-y-6 overflow-y-auto px-8 py-6">
-          {/* Session Details */}
-          <section className="space-y-4">
-            <h2 className="text-sm font-semibold text-muted-foreground uppercase tracking-wider">
-              {t('pos_opening.session_details')}
-            </h2>
-
-            <div className="flex flex-wrap gap-2">
-              {context?.company && (
-                <Badge variant="secondary" size="sm">
-                  {t('pos_opening.company')}: {context.company}
-                </Badge>
-              )}
-              {context?.branch && (
-                <Badge variant="secondary" size="sm">
-                  {t('pos_opening.branch')}: {context.branch}
-                </Badge>
-              )}
-              {(context?.user || user?.full_name || user?.name) && (
-                <Badge variant="secondary" size="sm">
-                  {t('pos_opening.cashier')}: {context?.user_full_name || user?.full_name || user?.name}
-                </Badge>
-              )}
-              <Badge variant="secondary" size="sm">
-                {t('pos_opening.session_start')}: {sessionStart}
-              </Badge>
-            </div>
+          {/* Who is opening which register */}
+          <section className="space-y-3">
+            <p className="text-base text-foreground">
+              {[
+                context?.user_full_name || user?.full_name || user?.name,
+                !showProfileSelect && context?.selected_profile,
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+            </p>
 
             {showProfileSelect ? (
               <div className="space-y-1.5">
@@ -314,29 +293,15 @@ const POSOpeningScreen = ({ onSuccess, onError }: POSOpeningScreenProps) => {
                   ))}
                 </Select>
               </div>
-            ) : (
-              context?.selected_profile && (
-                <div className="flex items-center gap-2 text-sm">
-                  <span className="text-muted-foreground">{t('pos_opening.pos_profile')}:</span>
-                  <Badge variant="info" size="sm">
-                    {context.selected_profile}
-                  </Badge>
-                </div>
-              )
-            )}
+            ) : null}
           </section>
 
           {/* Opening Balance */}
           {context && context.payment_modes.length > 0 && (
             <section className="space-y-4">
-              <div className="flex items-center justify-between">
-                <h2 className="text-sm font-semibold text-muted-foreground uppercase tracking-wider">
-                  {t('pos_opening.opening_balance')}
-                </h2>
-                <span className="text-sm font-semibold text-foreground">
-                  {formatCurrency(totalOpeningBalance)}
-                </span>
-              </div>
+              <h2 className="text-lg font-semibold text-foreground">
+                {t('pos_opening.opening_balance')}
+              </h2>
 
               <POSOpeningPaymentTable
                 payments={balances}
@@ -348,8 +313,11 @@ const POSOpeningScreen = ({ onSuccess, onError }: POSOpeningScreenProps) => {
               />
             </section>
           )}
+        </div>
 
-          {/* Status / Alerts */}
+        {/* Actions */}
+        <div className="space-y-3 rounded-b-xl border-t border-border bg-card px-4 py-3">
+          {/* Why the button is off, or what went wrong, sits directly above it. */}
           {error && (
             <div className="p-4 bg-destructive/10 border border-destructive/40 rounded-lg">
               <p className="text-destructive text-sm">{error}</p>
@@ -364,27 +332,21 @@ const POSOpeningScreen = ({ onSuccess, onError }: POSOpeningScreenProps) => {
           )}
 
           {renderBlockingMessage()}
-        </div>
-
-        {/* Actions */}
-        <div className="px-8 py-6 border-t border-border bg-muted rounded-b-xl">
-          <div className="flex flex-col sm:flex-row gap-3">
+          <div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
             <Button
-              onClick={handleSubmit}
-              disabled={!canSubmit}
+              onClick={() => {
+                const isUryManager = Boolean(user?.roles?.includes('URY Manager'));
+                if (isUryManager) {
+                  window.location.href = '/ury/dashboard';
+                } else {
+                  window.location.href = '/pos/dashboard';
+                }
+              }}
+              variant="outline"
               size="lg"
-              className="w-full sm:w-auto sm:flex-1"
+              className="w-full sm:w-auto"
             >
-              {isSubmitting ? (
-                <span className="flex items-center justify-center gap-2">
-                  <RefreshCw className="w-4 h-4 animate-spin" />
-                  {t('pos_opening.opening')}
-                </span>
-              ) : zeroBalanceConfirmed && totalOpeningBalance <= 0 ? (
-                t('pos_opening.confirm_zero_balance')
-              ) : (
-                t('pos_opening.open_session')
-              )}
+              {t('pos_opening.back_to_dashboard')}
             </Button>
 
             {(error || !context || blockingError !== BLOCKING_ERROR_NONE) && (
@@ -401,19 +363,21 @@ const POSOpeningScreen = ({ onSuccess, onError }: POSOpeningScreenProps) => {
             )}
 
             <Button
-              onClick={() => {
-                const isUryManager = Boolean(user?.roles?.includes('URY Manager'));
-                if (isUryManager) {
-                  window.location.href = '/ury/dashboard';
-                } else {
-                  window.location.href = '/pos/dashboard';
-                }
-              }}
-              variant="outline"
+              onClick={handleSubmit}
+              disabled={!canSubmit}
               size="lg"
               className="w-full sm:w-auto"
             >
-              {t('pos_opening.back_to_dashboard')}
+              {isSubmitting ? (
+                <span className="flex items-center justify-center gap-2">
+                  <RefreshCw className="w-4 h-4 animate-spin" />
+                  {t('pos_opening.opening')}
+                </span>
+              ) : zeroBalanceConfirmed && totalOpeningBalance <= 0 ? (
+                t('pos_opening.confirm_zero_balance')
+              ) : (
+                t('pos_opening.open_session')
+              )}
             </Button>
           </div>
         </div>

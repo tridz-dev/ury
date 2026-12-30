@@ -255,15 +255,14 @@ describe("POSClosingDialog", () => {
     });
   });
 
-  it("masks grand and net total when the POS Profile masks amounts for the user", async () => {
+  it("leaves out grand and net total when the POS Profile masks amounts for the user", async () => {
     vi.mocked(shouldMaskAmounts).mockReturnValue(true);
     try {
       renderInRouter(<POSClosingDialog open={true} onOpenChange={vi.fn()} />);
 
-      const grand = (await screen.findByText("pos_closing.grand_total")).nextElementSibling;
-      const net = (await screen.findByText("pos_closing.net_total")).nextElementSibling;
-      expect(grand?.textContent).toBe("—");
-      expect(net?.textContent).toBe("—");
+      expect(await screen.findByText("pos_closing.total_invoices")).toBeInTheDocument();
+      expect(screen.queryByText("pos_closing.grand_total")).not.toBeInTheDocument();
+      expect(screen.queryByText("pos_closing.net_total")).not.toBeInTheDocument();
     } finally {
       vi.mocked(shouldMaskAmounts).mockReturnValue(false);
     }

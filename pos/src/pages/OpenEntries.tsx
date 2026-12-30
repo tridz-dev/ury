@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Button, Card, CardContent, Spinner } from '@ury/ui';
+import { Button, Spinner } from '@ury/ui';
 import { usePOSStore } from '../store/pos-store';
 import { useRootStore } from '../store/root-store';
 import { getOpenPosOpeningEntries, type OpenPosOpeningEntry } from '../lib/pos-closing-api';
-import { canCloseOthersShifts, formatShiftStart } from '../lib/shift-access';
+import { canCloseOthersShifts, formatShiftStart, shiftAgeMinutes } from '../lib/shift-access';
 import ErrorState from '../components/common/ErrorState';
 import POSClosingDialog from '../components/POSClosingDialog';
 import { t } from '../i18n';
@@ -40,6 +40,21 @@ export default function OpenEntries() {
     void fetchEntries();
   }, [fetchEntries]);
 
+  const openFor = (entry: OpenPosOpeningEntry) => {
+    const time = formatShiftStart(entry.period_start_date);
+    const minutes = shiftAgeMinutes(entry.period_start_date);
+    if (minutes === null) return t('open_entries.since', { time });
+    const duration =
+      minutes < 60
+        ? t('open_entries.minutes', { count: minutes })
+        : t('open_entries.hours', { count: Math.floor(minutes / 60) });
+    return t('open_entries.since_for', { time, duration });
+  };
+
+  // The reply carries user ids only; the signed-in user's name is the one we have.
+  const personName = (entry: OpenPosOpeningEntry) =>
+    entry.user === user?.name ? user.full_name || entry.user : entry.user;
+
   const closeButton = (entry: OpenPosOpeningEntry) => {
     const own = entry.user === user?.name;
     if (!own && !(user && canCloseOthersShifts(user))) return null;
@@ -56,48 +71,39 @@ export default function OpenEntries() {
   };
 
   return (
-    <div className="h-full overflow-y-auto p-page-x bg-muted">
-      <div className="max-w-6xl mx-auto">
-        <h1 className="text-2xl font-semibold text-foreground mb-6">{t('open_entries.title')}</h1>
+    <div className="h-full overflow-y-auto bg-muted p-4">
+      <div className="mx-auto max-w-3xl">
+        <h1 className="mb-4 text-2xl font-semibold text-foreground">{t('open_entries.title')}</h1>
 
-        <Card className="bg-card border border-border">
-          <CardContent className="p-6">
-            {error ? (
-              <ErrorState title={error} onRetry={() => void fetchEntries()} />
-            ) : loading ? (
-              <div className="flex items-center justify-center py-8">
-                <Spinner size="lg" />
-              </div>
-            ) : entries.length === 0 ? (
-              <div className="text-center py-8">
-                <p className="text-muted-foreground text-sm">{t('open_entries.no_sessions')}</p>
-              </div>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full border-collapse">
-                  <thead>
-                    <tr className="border-b border-border">
-                      <th className="text-start px-4 py-3 font-semibold text-foreground text-sm">{t('open_entries.col_user')}</th>
-                      <th className="text-start px-4 py-3 font-semibold text-foreground text-sm">{t('open_entries.col_period_start')}</th>
-                      <th className="text-start px-4 py-3 font-semibold text-foreground text-sm">{t('open_entries.col_pos_profile')}</th>
-                      <th />
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {entries.map((entry) => (
-                      <tr key={entry.name} className="border-b border-border hover:bg-muted transition-colors">
-                        <td className="px-4 py-3 text-foreground text-sm">{entry.user}</td>
-                        <td className="px-4 py-3 text-muted-foreground text-sm">{formatShiftStart(entry.period_start_date)}</td>
-                        <td className="px-4 py-3 text-muted-foreground text-sm">{entry.pos_profile}</td>
-                        <td className="px-4 py-2 text-end">{closeButton(entry)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </CardContent>
-        </Card>
+        {error ? (
+          <ErrorState title={error} onRetry={() => void fetchEntries()} />
+        ) : loading ? (
+          <div className="flex items-center justify-center py-8">
+            <Spinner />
+          </div>
+        ) : entries.length === 0 ? (
+          <p className="py-8 text-center text-sm text-muted-foreground">
+            {t('open_entries.no_sessions')}
+          </p>
+        ) : (
+          <ul className="space-y-2">
+            {entries.map((entry) => (
+              <li
+                key={entry.name}
+                className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border border-border bg-card p-4"
+              >
+                <div className="min-w-0 flex-1">
+                  <p dir="auto" className="break-words text-base font-semibold text-foreground">
+                    {personName(entry)}
+                  </p>
+                  <p className="text-sm text-muted-foreground">{openFor(entry)}</p>
+                </div>
+                <p className="text-sm text-muted-foreground">{entry.pos_profile}</p>
+                {closeButton(entry)}
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
 
       {closingEntry && (

@@ -6,6 +6,7 @@ import {
   User,
   ChevronDown,
   Monitor,
+  LayoutDashboard,
   LogOut,
   RefreshCw,
   Lock,
@@ -214,7 +215,7 @@ const Header = () => {
                     className="flex justify-start items-center w-full h-11 px-4 text-sm text-foreground hover:bg-muted transition-colors"
                     onClick={() => window.location.href = '/ury/dashboard'}
                   >
-                    <Monitor className="w-4 h-4 me-3" />
+                    <LayoutDashboard className="w-4 h-4 me-3" />
                     {t('header.switch_to_dashboard')}
                   </Button>
                   <Button
@@ -244,6 +245,15 @@ const Header = () => {
                   </Button>
                   <Button
                     variant="ghost"
+                    className="flex justify-start items-center w-full h-11 px-4 text-sm text-destructive hover:bg-destructive/10 hover:text-destructive transition-colors"
+                    onClick={handleLogout}
+                  >
+                    <LogOut className="w-4 h-4 me-3" />
+                    {t('header.logout')}
+                  </Button>
+                  <div className="my-2 border-t border-border" />
+                  <Button
+                    variant="ghost"
                     className="flex justify-start items-center w-full h-11 px-4 text-sm text-foreground hover:bg-muted transition-colors"
                     onClick={() => {
                       setShowUserMenu(false);
@@ -252,14 +262,6 @@ const Header = () => {
                   >
                     <RefreshCw className="w-4 h-4 me-3" />
                     {t('header.clear_cache')}
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    className="flex justify-start items-center w-full h-11 px-4 text-sm text-destructive hover:bg-destructive/10 hover:text-destructive transition-colors"
-                    onClick={handleLogout}
-                  >
-                    <LogOut className="w-4 h-4 me-3" />
-                    {t('header.logout')}
                   </Button>
                 </div>
               </div>
