@@ -51,6 +51,8 @@ describe('tierLabel', () => {
     expect(tierLabel({ tier: 'URYSQ-PLATINUM' })).toBe('Platinum');
     expect(tierLabel({ tier: 'GOLD' })).toBe('Gold');
     expect(tierLabel({ tier: 'URYSQ-GOLD_PLUS' })).toBe('Gold Plus');
+    expect(tierLabel({ tier: 'URYSQ-SILVER' })).toBe('Silver');
+    expect(tierLabel({ tier: 'gold_plus' })).toBe('Gold Plus');
     expect(tierLabel({})).toBe('');
   });
 });

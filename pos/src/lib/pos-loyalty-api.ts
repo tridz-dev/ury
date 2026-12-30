@@ -187,13 +187,13 @@ export function maxRedeemable(
   return most - (most % step);
 }
 
-/** Display name for a tier: the server's tier_name, else the code made readable ("URYSQ-PLATINUM" -> "Platinum"). */
+/** Display name for a tier: the server's tier_name, else the code after its last "-" made readable, the same rule as the
+ * server and Serve ("URYSQ-SILVER" -> "Silver", "URYSQ-GOLD_PLUS" -> "Gold Plus"). */
 export function tierLabel(member: { tier?: string | null; tier_name?: string | null } | null | undefined): string {
   if (!member) return '';
   if (member.tier_name && member.tier_name.trim()) return member.tier_name.trim();
   const code = (member.tier || '').trim();
   if (!code) return '';
-  const parts = code.split(/[-_:\s]+/).filter(Boolean);
-  const words = parts.length > 1 ? parts.slice(1) : parts; // drop the programme prefix ("URYSQ")
-  return words.join(' ').toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
+  const last = code.split('-').pop() || '';
+  return last.replace(/_+/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase().replace(/\b\p{L}/gu, (c) => c.toUpperCase());
 }

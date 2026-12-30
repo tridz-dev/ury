@@ -119,7 +119,8 @@ describe('tierLabel', () => {
   it('prefers tier_name, else prettifies the code', () => {
     expect(tierLabel({ tier: 'gold', tier_name: 'Platinum' })).toBe('Platinum')
     expect(tierLabel({ tier: 'gold_plus' })).toBe('Gold Plus')
-    expect(tierLabel({ tier: 'SILVER-CLUB', tier_name: ' ' })).toBe('Silver Club')
+    expect(tierLabel({ tier: 'URYSQ-SILVER', tier_name: ' ' })).toBe('Silver')
+    expect(tierLabel({ tier: 'URYSQ-GOLD_PLUS' })).toBe('Gold Plus')
     expect(tierLabel({})).toBeNull()
   })
 })

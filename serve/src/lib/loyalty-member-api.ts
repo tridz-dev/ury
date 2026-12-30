@@ -34,18 +34,22 @@ export function loyaltyConfig(): { root: string } | null {
   return { root: typeof root === 'string' && /^[\w.]+$/.test(root) ? root : DEFAULT_LOYALTY_ROOT }
 }
 
-/** Display name for a tier: the engine's tier_name, else the code made readable ("gold_plus" -> "Gold Plus"). */
+/** Display name for a tier: the engine's tier_name, else the code after its last "-" made readable, the same rule as the
+ * server and the POS ("URYSQ-SILVER" -> "Silver", "URYSQ-GOLD_PLUS" -> "Gold Plus"). */
 export function tierLabel(m: Pick<LoyaltyMemberInfo, 'tier' | 'tier_name'>): string | null {
   const name = m.tier_name?.trim()
   if (name) return name
   const code = m.tier?.trim()
   if (!code) return null
-  return code
-    .replace(/[_-]+/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .toLowerCase()
-    .replace(/\b\p{L}/gu, (c) => c.toUpperCase())
+  const last = code.split('-').pop() || ''
+  return (
+    last
+      .replace(/_+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .toLowerCase()
+      .replace(/\b\p{L}/gu, (c) => c.toUpperCase()) || null
+  )
 }
 
 function failureKind(err: unknown): LoyaltyLookupFailure {
