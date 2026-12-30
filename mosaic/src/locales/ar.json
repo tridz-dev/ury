@@ -88,5 +88,7 @@
   "Serve": "تقديم",
   "Yes, serve {0}": "نعم، قدِّم {0}",
   "More orders: {0}": "طلبات أخرى: {0}",
-  "Late: {0}": "متأخر: {0}"
+  "Late: {0}": "متأخر: {0}",
+  "Not served. You are not allowed to serve.": "لم يُقدَّم. غير مسموح لك بالتقديم.",
+  "Not saved. You are not allowed to do this.": "لم يُحفظ. غير مسموح لك بذلك."
 }

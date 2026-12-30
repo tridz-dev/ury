@@ -148,17 +148,16 @@
                     <bdi class="break-words">{{ kotitem.comments }}</bdi>
                   </span>
                   <span v-if="kotitem.indicate_course" class="text-kds-small font-semibold text-[var(--t2)]">{{ kotitem.course }}</span>
-                </span>
-                <!-- Waiting is the normal state and has no mark. -->
-                <span
-                  v-if="!isCancelTicket(ticket) && kotitem.state && kotitem.state !== 'QUEUED'"
-                  data-testid="kot-item-status"
-                  :title="itemStatusLabel(kotitem.state)"
-                  class="relative flex h-8 w-8 shrink-0 items-center justify-center rounded border"
-                  :class="itemStatusClass(kotitem.state)"
-                >
-                  <svg class="h-6 w-6" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path :d="itemStatusIcon(kotitem.state)" /></svg>
-                  <span class="sr-only">{{ itemStatusLabel(kotitem.state) }}</span>
+                  <!-- Waiting is the normal state and has no mark. Under the name, so the word has room. -->
+                  <span
+                    v-if="!isCancelTicket(ticket) && kotitem.state && kotitem.state !== 'QUEUED'"
+                    data-testid="kot-item-status"
+                    class="flex items-center gap-1 rounded border px-2 text-kds-small font-bold"
+                    :class="itemStatusClass(kotitem.state)"
+                  >
+                    <svg class="h-6 w-6 shrink-0" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path :d="itemStatusIcon(kotitem.state)" /></svg>
+                    {{ itemStatusLabel(kotitem.state) }}
+                  </span>
                 </span>
               </button>
 
@@ -274,6 +273,7 @@ const PART_CHROME = 180; // title, Serve and margins
 const DISH_LINE = 32;
 const DISH_ROW = 49;
 const NOTE_LINE = 28;
+const STATUS_LINE = 34;
 const CANCEL_CHOICE = 190;
 
 function withTimeout(promise, ms) {
@@ -566,6 +566,7 @@ export default {
         height += 16 + lines(kotitem.comments, 20) * NOTE_LINE + (kotitem.note_changed ? NOTE_LINE : 0);
       }
       if (this.isCancelTicket(ticket)) height += CANCEL_CHOICE;
+      else if (kotitem.state && kotitem.state !== "QUEUED") height += STATUS_LINE;
       return height;
     },
     // The board takes the rest of the screen; what does not fit is counted in the header.
@@ -660,6 +661,10 @@ export default {
         return "";
       }
     },
+    // The server answered that this user may not: trying again will not help.
+    isRefusal(error) {
+      return error?.httpStatus === 403 || error?.exc_type === "PermissionError";
+    },
     showFailure(ticket, what, error) {
       this.actionError = { title: `${this.ticketName(ticket)}: ${what}`, message: this.failureReason(error) };
     },
@@ -712,7 +717,8 @@ export default {
         });
       } catch (error) {
         console.error("Failed to serve KOT", error);
-        this.showFailure(kot, t("Not served. Try again."), error);
+        const what = this.isRefusal(error) ? "Not served. You are not allowed to serve." : "Not served. Try again.";
+        this.showFailure(kot, t(what), error);
         // The server decides what is left to serve: reload rather than hide the
         // ticket, so only one that is really gone (e.g. cancelled) drops off.
         this.fetchKOT();
@@ -761,7 +767,8 @@ export default {
         else this.discardPending();
       } catch (error) {
         console.error(error);
-        this.showFailure(kot, t("Not saved. Try again."), error);
+        const what = this.isRefusal(error) ? "Not saved. You are not allowed to do this." : "Not saved. Try again.";
+        this.showFailure(kot, t(what), error);
       } finally {
         this.saving[key] = false;
         this.asking[key] = null;

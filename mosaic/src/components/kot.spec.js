@@ -204,6 +204,15 @@ describe("serving a ticket", () => {
     expect(find(wrapper, "serve").attributes("disabled")).toBeUndefined();
   });
 
+  it("says when the user may not serve, instead of asking to try again", async () => {
+    api.post.mockRejectedValue({ httpStatus: 403, exc_type: "PermissionError" });
+    const wrapper = await mountKot([order()]);
+    await serve(wrapper);
+
+    expect(find(wrapper, "action-error").text()).toContain("Not served. You are not allowed to serve.");
+    expect(find(wrapper, "action-error").text()).not.toContain("Try again");
+  });
+
   it.each([null, "", undefined])("reads Takeaway for a ticket whose table is %o", async (restaurant_table) => {
     const wrapper = await mountKot([order({ restaurant_table })]);
 
