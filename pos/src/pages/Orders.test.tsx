@@ -5,6 +5,7 @@ import Orders from "./Orders";
 import { cancelOrder, reduceOrderItemQty, reprintKot } from "../lib/order-api";
 import { getPaidOnline, searchPosInvoice } from "../lib/invoice-api";
 import { MemoryRouter } from "react-router-dom";
+import { printOrder } from "../lib/print";
 
 // Mock UI components first
 vi.mock("@ury/ui", () => ({
@@ -341,7 +342,9 @@ describe("Orders Page", () => {
     it("never says Pay on a bill fully paid online", () => {
       show({ ...bill, paid_online: 184 });
       expect(screen.queryByRole("button", { name: /orders\.pay|payment\.pay_button/ })).not.toBeInTheDocument();
-      expect(screen.getAllByRole("button", { name: "paid_online.close_bill" })).toHaveLength(2);
+      // The card starts with the first step; the detail has Print beside its Close bill.
+      expect(screen.getByRole("button", { name: "payment.print_bill" })).toBeInTheDocument();
+      expect(screen.getAllByRole("button", { name: "paid_online.close_bill" })).toHaveLength(1);
       expect(screen.getAllByText("paid_online.badge").length).toBeGreaterThan(0);
       expect(screen.getByTestId("paid-online-notice")).toHaveTextContent("paid_online.nothing_to_collect");
     });
@@ -425,6 +428,37 @@ describe("Orders Page", () => {
       } finally {
         vi.useRealTimers();
       }
+    });
+  });
+
+  describe("Print first on a bill paid online", () => {
+    const paid = { ...bill, paid_online: 184 };
+    beforeEach(() => {
+      mockPosStore.posProfile = { name: "POS-001" };
+      mockRootStoreState.user = { name: "cashier@example.com", roles: ["URY Cashier"] };
+    });
+
+    it("prints from the card instead of opening payment", async () => {
+      show(paid, false);
+      fireEvent.click(screen.getByRole("button", { name: "payment.print_bill" }));
+      await waitFor(() => expect(printOrder).toHaveBeenCalledWith(expect.objectContaining({ orderId: "ACC-PSINV-0001" })));
+      expect(navigateMock).not.toHaveBeenCalled();
+    });
+
+    it("offers Close bill once printed, or when payment does not need printing", () => {
+      const view = show({ ...paid, invoice_printed: 1 }, false);
+      expect(screen.getByRole("button", { name: "paid_online.close_bill" })).toBeInTheDocument();
+      view.unmount();
+
+      mockPosStore.posProfile = { name: "POS-001", enable_payment_without_printing: 1 };
+      show(paid, false);
+      expect(screen.queryByRole("button", { name: "payment.print_bill" })).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "paid_online.close_bill" })).toBeInTheDocument();
+    });
+
+    it("leaves a bill with money still due on Pay", () => {
+      show({ ...bill, paid_online: 164 }, false);
+      expect(screen.queryByRole("button", { name: "payment.print_bill" })).not.toBeInTheDocument();
     });
   });
 

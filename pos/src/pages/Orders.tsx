@@ -438,24 +438,32 @@ export default function Orders() {
     }
   }
 
-  async function handlePrintOrder() {
-    if (!selectedOrder || !posStore.posProfile) return;
+  async function handlePrintOrder(order: POSInvoice | null = selectedOrder) {
+    if (!order || !posStore.posProfile) return;
     setIsPrinting(true);
     try {
       await printOrder({
-        orderId: selectedOrder.name,
+        orderId: order.name,
         posProfile: posStore.posProfile,
-        printFormat: resolvePrintFormat(selectedOrder, posStore.posProfile.print_format),
+        printFormat: resolvePrintFormat(order, posStore.posProfile.print_format),
       });
       showToast.success(t('success.printed'));
-      const wasPrinted = Number(selectedOrder.invoice_printed) === 1;
+      const wasPrinted = Number(order.invoice_printed) === 1;
       const printed = {
-        ...selectedOrder,
+        ...order,
         invoice_printed: 1,
         custom_printing_time: wasPrinted
-          ? selectedOrder.custom_printing_time ?? null
+          ? order.custom_printing_time ?? null
           : formatFrappeDatetime(new Date()),
       };
+      // The card reads the list row, which would otherwise still say unprinted.
+      useRootStore.setState((state) => ({
+        orders: state.orders.map((row) =>
+          row.name === printed.name
+            ? { ...row, invoice_printed: 1, custom_printing_time: printed.custom_printing_time }
+            : row,
+        ),
+      }));
       // A printed table bill moves to "To pay": follow it there, still open.
       if (selectedStatus === 'Unbilled') {
         await setSelectedStatus('Draft');
@@ -580,6 +588,12 @@ export default function Orders() {
   const billTitle = (order: POSInvoice) =>
     isWalkIn(order) ? `${shortNumber(order.name)} ${orderTitle(order)}` : orderTitle(order);
   const onePage = pagination.currentPage === 1 && !pagination.hasNextPage;
+  // One column for the card's action, held by every card of the list, so the amounts share an edge.
+  const actionColumn = canSettle && orders.some((order) => isOpenBill(order.status));
+  // The payment page's rule: unless the profile lets payment go without printing, the bill is printed first.
+  const printOptional =
+    Number(profile?.enable_payment_without_printing) === 1 ||
+    Number(profile?.custom_enable_payment_without_printing) === 1;
 
   return (
     <div className="flex flex-1 min-h-0 flex-col overflow-hidden bg-background lg:flex-row">
@@ -617,6 +631,12 @@ export default function Orders() {
                   const paid = Number(order.paid_online) || 0;
                   const action = canSettle && isOpenBill(order.status) ? payLabel(order) : undefined;
                   const selected = selectedOrder?.name === order.name;
+                  // Paid online leaves two steps: print the bill, then close it.
+                  const printFirst =
+                    Boolean(action) &&
+                    !printOptional &&
+                    String(order.invoice_printed) === '0' &&
+                    prepaidFor(order).state === 'covered';
 
                   return (
                     <Card
@@ -630,7 +650,7 @@ export default function Orders() {
                         <button
                           type="button"
                           aria-current={selected ? 'true' : undefined}
-                          className="flex min-h-20 min-w-0 flex-1 flex-col justify-center gap-1 px-3 py-3 text-start"
+                          className="flex min-h-[70px] min-w-0 flex-1 flex-col justify-center gap-1 px-3 py-2.5 text-start"
                           onClick={() => openOrder(order)}
                         >
                           <span className="flex w-full items-start justify-between gap-2">
@@ -671,10 +691,20 @@ export default function Orders() {
                             <span className="text-13 text-muted-foreground">{t('paid_online.refund_first')}</span>
                           )}
                         </button>
-                        {action && (
-                          <Button variant="outline" size="touch" className="me-3 shrink-0 text-foreground" onClick={() => openPayment(order)}>
-                            {action}
-                          </Button>
+                        {actionColumn && (
+                          <div className="me-3 w-28 shrink-0">
+                            {action && (
+                              <Button
+                                variant="outline"
+                                size="touch"
+                                className="h-auto min-h-11 w-full whitespace-normal px-2 text-foreground"
+                                onClick={() => (printFirst ? handlePrintOrder(order) : openPayment(order))}
+                                disabled={printFirst && isPrinting}
+                              >
+                                {printFirst ? t('payment.print_bill') : action}
+                              </Button>
+                            )}
+                          </div>
                         )}
                       </CardContent>
                     </Card>
@@ -890,7 +920,7 @@ export default function Orders() {
                     variant="outline"
                     size="xl"
                     className={cn(!(editable && canSettle) && 'flex-1')}
-                    onClick={handlePrintOrder}
+                    onClick={() => handlePrintOrder()}
                     disabled={isPrinting}
                   >
                     {isPrinting ? (

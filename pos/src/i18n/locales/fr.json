@@ -286,7 +286,7 @@
       "draft": "À encaisser",
       "unbilled": "Tables, addition non imprimée",
       "recently_paid": "Payées, {{count}} dernières",
-      "paid": "Payées pendant ce service",
+      "paid": "Payées, service non clôturé",
       "consolidated": "Services clôturés",
       "return": "Remboursements"
     },

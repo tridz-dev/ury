@@ -346,7 +346,7 @@
       "draft": "Por cobrar",
       "unbilled": "Mesas sin cuenta impresa",
       "recently_paid": "Pagadas, últimas {{count}}",
-      "paid": "Pagadas en este turno",
+      "paid": "Pagadas, turno sin cerrar",
       "consolidated": "Turnos cerrados",
       "return": "Devoluciones"
     },

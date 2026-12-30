@@ -41,7 +41,7 @@ const OrderStatusSidebar = ({ disabled, selectedStatus, setSelectedStatus }: Ord
                 aria-current={selected ? 'true' : undefined}
                 className={cn(
                   'h-auto min-h-12 shrink-0 justify-start whitespace-nowrap border px-3 py-2 text-start text-sm lg:w-full lg:whitespace-normal',
-                  // The "newest" list is the newest `paid_limit` bills of the one "Paid this shift" pages through.
+                  // The "newest" list is the newest `paid_limit` bills of the one "Paid, shift not closed" pages through.
                   selected
                     ? cn(selectedClass, 'font-semibold hover:bg-primary-tint hover:text-primary')
                     : 'border-transparent text-muted-foreground',

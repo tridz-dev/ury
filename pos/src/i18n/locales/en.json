@@ -377,7 +377,7 @@
       "draft": "To pay",
       "unbilled": "Tables, bill not printed",
       "recently_paid": "Paid, newest {{count}}",
-      "paid": "Paid this shift",
+      "paid": "Paid, shift not closed",
       "consolidated": "Closed shifts",
       "return": "Refunds"
     },
