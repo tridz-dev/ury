@@ -1,19 +1,20 @@
 /**
- * Captain loyalty member lookup. Optional: Serve shows "Attach loyalty member" only when an installed
- * app sets `frappe.boot.ury_pos_loyalty` (truthy; `{ method_root: "<dotted.module>" }` overrides the path).
+ * Captain loyalty member lookup. Optional: Serve shows "Attach loyalty member" only when URY Loyalty Settings
+ * enables loyalty (`frappe.boot.ury_pos_loyalty`; `method_root` defaults to the provider-neutral `ury.loyalty.api`).
  * Same contract as the POS panel: `<root>.lookup(phone)` ->
- * `{found, customer, member_id, name, tier, tier_name, has_points}`. No balance is ever requested or shown.
+ * `{found, customer, member_id, name, tier_name, has_points}`. No balance is ever requested or shown.
+ * The tier badge shows only when the provider has tiers (capabilities.tiers; an older server without capabilities
+ * keeps it).
  */
 import { call } from '@ury/core'
 
-export const DEFAULT_LOYALTY_ROOT = 'urysquare.api.v1.pos_loyalty'
+export const DEFAULT_LOYALTY_ROOT = 'ury.loyalty.api'
 
 export interface LoyaltyMemberInfo {
   found: boolean
   customer?: string | null
   member_id?: string | null
   name?: string | null
-  tier?: string | null
   tier_name?: string | null
   has_points?: boolean
 }
@@ -26,30 +27,23 @@ export class LoyaltyLookupError extends Error {
   }
 }
 
-export function loyaltyConfig(): { root: string } | null {
+export function loyaltyConfig(): { root: string; tiers: boolean } | null {
   const boot = (window as unknown as { frappe?: { boot?: { ury_pos_loyalty?: unknown } } }).frappe?.boot
   const cfg = boot?.ury_pos_loyalty
   if (!cfg) return null
   const root = (cfg as { method_root?: unknown }).method_root
-  return { root: typeof root === 'string' && /^[\w.]+$/.test(root) ? root : DEFAULT_LOYALTY_ROOT }
+  const caps = (cfg as { capabilities?: { tiers?: unknown } }).capabilities
+  return {
+    root: typeof root === 'string' && /^[\w.]+$/.test(root) ? root : DEFAULT_LOYALTY_ROOT,
+    tiers: caps ? Boolean(caps.tiers) : true,
+  }
 }
 
-/** Display name for a tier: the engine's tier_name, else the code after its last "-" made readable, the same rule as the
- * server and the POS ("URYSQ-SILVER" -> "Silver", "URYSQ-GOLD_PLUS" -> "Gold Plus"). */
-export function tierLabel(m: Pick<LoyaltyMemberInfo, 'tier' | 'tier_name'>): string | null {
-  const name = m.tier_name?.trim()
-  if (name) return name
-  const code = m.tier?.trim()
-  if (!code) return null
-  const last = code.split('-').pop() || ''
-  return (
-    last
-      .replace(/_+/g, ' ')
-      .replace(/\s+/g, ' ')
-      .trim()
-      .toLowerCase()
-      .replace(/\b\p{L}/gu, (c) => c.toUpperCase()) || null
-  )
+/** Display name for a tier: the server's tier_name only (codes are never parsed here); null when the provider has
+ * no tiers. */
+export function tierLabel(m: Pick<LoyaltyMemberInfo, 'tier_name'>): string | null {
+  if (loyaltyConfig()?.tiers === false) return null
+  return m.tier_name?.trim() || null
 }
 
 function failureKind(err: unknown): LoyaltyLookupFailure {

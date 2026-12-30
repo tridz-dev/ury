@@ -115,7 +115,10 @@
     "print_invoice": "Print Invoice",
     "payment_not_processed": "Payment was not processed.",
     "loyalty_points": "Loyalty points",
-    "finish_loyalty": "Finish or cancel loyalty to pay."
+    "finish_loyalty": "Finish or cancel loyalty to pay.",
+    "loyalty": "Loyalty",
+    "paid_with_points": "Paid with {{label}}",
+    "to_pay": "To pay"
   },
   "pos": {
     "not_opened_title": "POS Not Opened",
@@ -896,6 +899,16 @@
     "error_opted_out": "This guest opted out of loyalty. They can join again from the app.",
     "error_wrong_branch": "This bill belongs to another branch.",
     "step_hint": "Points are used in steps of {{n}}.",
-    "apply_empty": "Choose points to apply"
+    "apply_empty": "Choose points to apply",
+    "use_points": "Use points",
+    "ask_code_generic": "Ask the guest for their redeem code.",
+    "ask_code_from": "Ask for the code {{sources}}.",
+    "source_app": "from the app",
+    "source_whatsapp": "from WhatsApp (send Hi)",
+    "source_pos": "tap Send code",
+    "source_or": "or",
+    "error_cap": "That is more points than this bill can take.",
+    "error_not_supported": "This is not available with the current loyalty setup.",
+    "paid_as_payment": "Paid as a Loyalty payment line; the rest is paid by cash or card."
   }
 }
