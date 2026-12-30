@@ -92,8 +92,8 @@
         :class="{ 'md:col-span-2': isLong(ticket) }"
       >
         <header data-testid="ticket-title" class="px-4 py-3" :class="titleClass(ticket)">
-          <div class="flex items-start justify-between gap-3">
-            <h2 class="min-w-0 break-words text-kds-title font-bold">
+          <div class="flex flex-wrap items-start justify-between gap-x-3">
+            <h2 class="max-w-full break-words text-kds-title font-bold">
               <span v-if="ticket.tableortakeaway === 'Takeaway'">{{ __("Takeaway") }}</span>
               <span v-else>{{ __("Table") }} <bdi>{{ ticket.tableortakeaway }}</bdi></span>
             </h2>
@@ -134,13 +134,14 @@
                   <span
                     v-if="kotitem.comments || kotitem.note_changed"
                     data-testid="note"
-                    class="self-stretch rounded bg-[var(--am-t)] p-2 text-kds-note font-bold text-[var(--t1)]"
+                    class="flex flex-col items-start gap-1 self-stretch rounded bg-[var(--am-t)] p-2 text-kds-note font-bold text-[var(--t1)]"
                   >
-                    <span v-if="kotitem.note_changed" data-testid="note-changed" class="me-2 inline-block rounded border border-[var(--am)] px-2 text-kds-small">{{ kotitem.comments ? __("Note changed") : __("Note removed") }}</span>
+                    <span v-if="kotitem.note_changed" data-testid="note-changed" class="rounded border border-[var(--am)] px-2 text-kds-small">{{ kotitem.comments ? __("Note changed") : __("Note removed") }}</span>
                     <bdi class="break-words">{{ kotitem.comments }}</bdi>
                   </span>
                   <span v-if="kotitem.indicate_course" class="text-kds-small font-semibold text-[var(--t2)]">{{ kotitem.course }}</span>
                   <span
+                    v-if="!isCancelTicket(ticket)"
                     data-testid="kot-item-status"
                     class="rounded border px-2 text-kds-small font-semibold"
                     :class="itemStatusClass(kotitem.state)"
@@ -190,9 +191,9 @@
           </ul>
 
           <!-- A cancel ticket cannot be served; its item buttons clear it. -->
-          <footer v-if="!isCancelTicket(ticket)" class="mt-2">
+          <footer v-if="!isCancelTicket(ticket)">
             <!-- The question's line is always there, so asking moves nothing. -->
-            <p class="h-12 truncate text-center text-kds-note font-bold leading-[48px] text-[var(--t1)]">
+            <p class="h-12 overflow-hidden whitespace-nowrap text-center text-kds-note font-bold leading-[48px] text-[var(--t1)]">
               <template v-if="confirming[ticket.name]">{{ __("Serve {0}?", shortName(ticket)) }}</template>
             </p>
             <div v-if="confirming[ticket.name]" class="grid grid-cols-2 gap-4">
@@ -208,7 +209,7 @@
               type="button"
               data-testid="serve"
               :disabled="serving[ticket.name]"
-              class="min-h-touch rounded-lg text-kds-note font-bold w-full truncate px-3 disabled:opacity-50"
+              class="min-h-touch rounded-lg text-kds-note font-bold w-full break-words px-3 disabled:opacity-50"
               :class="allReady(ticket) ? 'bg-[var(--t1)] text-[var(--panel)]' : 'border-2 border-[var(--t1)] bg-[var(--panel)] text-[var(--t1)]'"
               @click="confirming[ticket.name] = Date.now()"
             >
