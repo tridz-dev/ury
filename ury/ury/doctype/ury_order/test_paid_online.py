@@ -277,6 +277,14 @@ class TestSubmitSavedBill(Case):
 		with self.assertRaisesRegex(frappe.ValidationError, "was refunded"):
 			self.submit(bill())
 
+	def test_a_bill_reduced_after_paying_closes_once_the_rest_is_refunded(self):
+		with self.assertRaisesRegex(frappe.ValidationError, "Refund 24.0"):
+			self.submit(bill(160.0))
+		self.held = {ONLINE: 160}
+		doc = bill(160.0)
+		self.assertTrue(self.submit(doc))
+		self.assertEqual(rows(doc), [("Card", 160.0, ONLINE)])
+
 
 class BillWithItems(FakeDoc):
 	items = [frappe._dict(item_code="A", item_name="A", qty=1, rate=1, amount=1)]

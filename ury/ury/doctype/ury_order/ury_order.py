@@ -13,7 +13,7 @@ from frappe import _
 from frappe.model.document import Document
 from frappe.utils import add_days, cint, flt, get_datetime, today
 from erpnext.controllers.queries import item_query
-from ury.ury.utils.online_payments import keep_online_rows, online_rows, paid_online
+from ury.ury.utils.online_payments import keep_online_rows, online_rows, paid_online, take_off_refunds
 from ury.ury.utils.totals import amount_due, loyalty_amount, payable_total
 from ury.ury_pos.api import getBranch, getBranchRoom, getRoom, posOpening
 from ury.ury.utils.branch_settings import (
@@ -3778,9 +3778,8 @@ def submit_order_invoice(invoice):
     bills = [doc]
     if doc.custom_merged_pos_invoice:
         bills.append(frappe.get_doc("POS Invoice", doc.custom_merged_pos_invoice))
-    online = [row for bill in bills for row in online_rows(bill)]
-    if flt(sum(flt(row.amount) for row in online) - sum(paid_online(bill) for bill in bills), 6) > 0:
-        frappe.throw(_("The online payment of bill {0} was refunded. Take the payment again.").format(doc.name))
+    for bill in bills:
+        take_off_refunds(bill)
     _check_left_to_collect(
         bills, [row for bill in bills for row in bill.get("payments") or [] if not row.get("reference_no")]
     )
