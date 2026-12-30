@@ -96,3 +96,12 @@ class TestKitchenScreenRole(FrappeTestCase):
 		grant_kitchen_screen_permissions.execute()
 
 		self.assertFalse(can(CHEF, "write"))
+
+	def test_the_checks_name_the_role_the_permissions_name(self):
+		from ury.ury.api.ury_fulfilment_posting_service import POSTING_ROLES
+		from ury.ury.api.ury_kot_item_execution_service import EXECUTION_ROLES
+
+		for roles in (EXECUTION_ROLES, POSTING_ROLES):
+			self.assertIn(grant_kitchen_screen_permissions.ROLE, roles)
+			# URY ships no such role, so no permission could go with it.
+			self.assertNotIn("URY Chef", roles)
