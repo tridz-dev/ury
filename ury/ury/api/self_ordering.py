@@ -54,6 +54,7 @@ from ury.ury.api.table_occupancy import publish_table_occupancy_update
 from ury.ury.utils.branch_settings import get_branch_menu, order_type_menus_on, separate_menus_on
 from ury.ury.utils.isolated import self_ordering_in_use
 from ury.ury.utils.menu_price import get_selling_rates
+from ury.ury.utils.online_payments import paid_online, paid_online_by_invoice
 from ury.ury.utils.totals import amount_due
 
 SESSION_TOKEN_BYTES_HASH_LEN = 64  # frappe.generate_hash(length=..)
@@ -2420,12 +2421,17 @@ def _is_paid_online(invoice_name):
         })
     ):
         return False
-    return _online_amount_due(frappe.get_doc("POS Invoice", invoice_name)) <= 0
+    held = paid_online_by_invoice([invoice_name]).get(invoice_name, 0)
+    if held is None:
+        return False  # an app could not say what is still held: never claim it is paid
+    return _online_amount_due(frappe.get_doc("POS Invoice", invoice_name), held) <= 0
 
 
-def _online_amount_due(invoice):
-    """What is left to pay: the bill less the money already received online."""
-    received = sum(flt(row.amount) for row in invoice.get("payments") if row.reference_no)
+def _online_amount_due(invoice, held=None):
+    """What is left to pay: the bill less the money received online and not
+    refunded. `held` is that amount for the rows on the bill, when known; else
+    it is asked for as the till does, which refuses when it cannot be told."""
+    received = paid_online(invoice) if held is None else held
     for request in frappe.get_all(
         "Payment Request",
         filters={

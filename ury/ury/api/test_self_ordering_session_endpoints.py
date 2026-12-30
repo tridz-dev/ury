@@ -72,6 +72,7 @@ from ury.ury.api.self_ordering import (
 )
 from ury.ury.api.ury_order_kot_status import get_customer_order_status, get_order_kot_status
 from ury.ury.tests.factories import make_branch, make_customer, make_item, make_pos_profile
+from ury.ury.utils.online_payments import HELD_HOOK
 
 
 SELF_ORDER_HOOKS = ("self_ordering_resolve_order", "self_ordering_context_extras")
@@ -2240,6 +2241,10 @@ def online_gateway():
 	)
 
 
+def _held_for_test(references):
+	"""Stands in for a payment app's `ury_online_payments_held` hook."""
+
+
 class TestPayOnline(HookFixtures):
 	"""Pay Online asks for all that is left to pay, whatever ERPNext reads."""
 
@@ -2365,6 +2370,31 @@ class TestPayOnline(HookFixtures):
 		# till cash has no reference: the guest did not pay online
 		frappe.db.set_value("Sales Invoice Payment", row, "reference_no", None)
 		self.assertFalse(paid())
+
+	def test_a_refunded_order_is_not_paid_any_more(self):
+		raw = self.web_session()
+		out, _kot = self.order(raw)
+		row = self.invoice(out).payments[0].name
+		frappe.db.set_value("Sales Invoice Payment", row, {"amount": 120, "reference_no": "gateway:1"})
+		get_hooks = frappe.get_hooks
+
+		def hooks(hook=None, *args, **kwargs):
+			if hook == HELD_HOOK:
+				return [f"{__name__}._held_for_test"]
+			return get_hooks(hook, *args, **kwargs)
+
+		with patch("frappe.get_hooks", hooks), patch(f"{__name__}._held_for_test") as held:
+			for still_held, paid, due in ((120, True, None), (70, False, 50), (0, False, 120)):
+				with self.subTest(still_held=still_held):
+					held.return_value = {"gateway:1": still_held}
+					self.assertEqual(get_order_status(raw)["fully_paid_online"], paid)
+					if due:
+						self.assertEqual(self.pay(raw)["amount"], due)
+			# the payment app is down: the page keeps working, but nothing says paid and nothing is asked for
+			held.side_effect = RuntimeError("down")
+			self.assertFalse(get_order_status(raw)["fully_paid_online"])
+			with self.assertRaises(frappe.ValidationError):
+				self.pay(raw)
 
 	def test_a_phone_prompt_is_sent_again_only_after_a_while(self):
 		self.use_channel("Phone")
