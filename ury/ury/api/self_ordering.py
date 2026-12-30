@@ -1541,16 +1541,49 @@ def _sanitize_invoice_for_customer(invoice, min_total=None, with_charges=False):
     return response
 
 
+def _wait_for_order_in_progress(session_token):
+    """Wait for an order call that holds the session's row lock, and start a
+    fresh snapshot so the caller sees what it wrote. Unlike `_lock_session`
+    this also serves a session that is closed by now."""
+    name = isinstance(session_token, str) and frappe.db.get_value(
+        "URY Ordering Session", {"token_hash": hashlib.sha256(session_token.encode()).hexdigest()}, "name",
+    )
+    if name:
+        frappe.db.commit()  # nothing written yet
+        frappe.db.sql("select name from `tabURY Ordering Session` where name = %s for update", name)
+
+
+def _received_with(session, idempotency_key, items):
+    if isinstance(items, str):
+        items = frappe.parse_json(items)
+    last = session.last_idempotency_key or ""
+    fingerprint = _idempotency_fingerprint(str(idempotency_key), items)
+    if last == fingerprint:
+        return "same"
+    return "different" if last.split(":")[0] == fingerprint.split(":")[0] else None
+
+
 @frappe.whitelist(allow_guest=True)
-def get_customer_order(session):
+def get_customer_order(session, idempotency_key=None, items=None):
+    """The guest's running order. A client whose order call got no reply sends
+    that call's `idempotency_key` and `items` as well: `received` then says
+    whether the key placed an order, with these items ("same") or with others
+    ("different"), or None when it did not."""
+    if idempotency_key:
+        _wait_for_order_in_progress(session)
     session = _resolve_session(session, read_only=True)
     if not session.invoice:
-        return {"invoice": None, "pickup_code": None, "items": [], "grand_total": 0, "billed": False}
+        order = {"invoice": None, "pickup_code": None, "items": [], "grand_total": 0, "billed": False}
+        if idempotency_key:
+            order["received"] = None
+        return order
 
     with _elevated():
         invoice = frappe.get_doc("POS Invoice", session.invoice)
 
-    order = _sanitize_invoice_for_customer(invoice)
+    order = _sanitize_invoice_for_customer(invoice, with_charges=bool(idempotency_key))
+    if idempotency_key:
+        order["received"] = _received_with(session, idempotency_key, items)
     if session.status == "Active" and session.table and invoice.docstatus == 0 and not invoice.invoice_printed:
         # Guests already on the order share the code that lets the next
         # guest at the table join it.

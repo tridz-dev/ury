@@ -1,57 +1,56 @@
-import { sha256Hex } from './sha256'
 import { beforeEach, describe, expect, it } from 'vitest'
-import { cartSignature, clearIdempotencyKey, getIdempotencyKey } from './idempotency'
+import { cartSignature, clearPendingOrder, isPendingFromLink, loadPendingOrder, savePendingOrder } from './idempotency'
+import { sha256Hex } from './sha256'
 
 const lines = [
   { item: 'TEA', qty: 2 },
   { item: 'CAKE', qty: 1, comment: 'no nuts' },
 ]
 
-describe('idempotency key', () => {
+describe('unanswered order', () => {
   beforeEach(() => {
     sessionStorage.clear()
-    clearIdempotencyKey('S1')
-    clearIdempotencyKey('S2')
+    clearPendingOrder('S1')
+    clearPendingOrder('S2')
   })
 
-  it('reuses the key for the same cart (retry, double tap)', () => {
-    expect(getIdempotencyKey('S1', lines)).toBe(getIdempotencyKey('S1', [...lines].reverse()))
+  it('keeps one key and one send for the same cart (retry, double tap)', () => {
+    expect(savePendingOrder('S1', lines)).toBe(savePendingOrder('S1', [...lines].reverse()))
+    expect(loadPendingOrder('S1')?.sends).toHaveLength(1)
   })
 
-  it('reuses the key after a reload (read back from sessionStorage)', () => {
-    const key = getIdempotencyKey('S1', lines)
-    // A reload loses module memory but keeps sessionStorage.
-    expect(sessionStorage.getItem('ury_order_idem:' + sha256Hex('S1'))).toContain(key)
+  it('keeps the key for a changed cart, and every cart sent with it', () => {
+    const first = savePendingOrder('S1', lines)
+    const changed = [{ item: 'TEA', qty: 3 }]
+    expect(savePendingOrder('S1', changed)).toBe(first)
+    expect(loadPendingOrder('S1')?.sends).toEqual([lines, changed])
   })
 
-  it('makes a new key when the cart changes', () => {
-    const first = getIdempotencyKey('S1', lines)
-    expect(getIdempotencyKey('S1', [{ item: 'TEA', qty: 3 }, lines[1]])).not.toBe(first)
+  it('is stored for a reload, without the session token or the link', () => {
+    const key = savePendingOrder('S1', lines, 'link-token')
+    const raw = sessionStorage.getItem('ury_order_idem:' + sha256Hex('S1'))!
+    expect(JSON.parse(raw)).toEqual({ key, sends: [lines], link: sha256Hex('link-token') })
+    expect(isPendingFromLink('S1', 'link-token')).toBe(true)
+    expect(isPendingFromLink('S1', 'another')).toBe(false)
+    expect(isPendingFromLink('S2', 'link-token')).toBe(false)
   })
 
-  it('makes a new key when a comment changes', () => {
-    const first = getIdempotencyKey('S1', lines)
-    expect(getIdempotencyKey('S1', [lines[0], { item: 'CAKE', qty: 1, comment: 'nuts ok' }])).not.toBe(first)
-  })
-
-  it('makes a new key when the variant or the add-ons change', () => {
-    const keys = [{}, { variant: 'TEA-L' }, { addons: ['MILK'] }, { variant: 'TEA-L', addons: ['MILK'] }].map(
-      (options) => getIdempotencyKey('S1', [{ item: 'TEA', qty: 1, ...options }]),
-    )
-    expect(new Set(keys).size).toBe(4)
-  })
-
-  it('makes a new key after the previous one is cleared', () => {
-    const first = getIdempotencyKey('S1', lines)
-    clearIdempotencyKey('S1')
-    expect(getIdempotencyKey('S1', lines)).not.toBe(first)
+  it('starts a new key once the order was answered', () => {
+    const first = savePendingOrder('S1', lines)
+    clearPendingOrder('S1')
+    expect(loadPendingOrder('S1')).toBeNull()
+    expect(savePendingOrder('S1', lines)).not.toBe(first)
   })
 
   it('keeps sessions apart', () => {
-    expect(getIdempotencyKey('S1', lines)).not.toBe(getIdempotencyKey('S2', lines))
+    expect(savePendingOrder('S1', lines)).not.toBe(savePendingOrder('S2', lines))
   })
 
-  it('treats a missing comment and an empty one alike', () => {
+  it('tells carts apart by comment, variant and add-ons', () => {
+    const sigs = [{}, { comment: 'hot' }, { variant: 'TEA-L' }, { addons: ['MILK'] }].map((o) =>
+      cartSignature([{ item: 'TEA', qty: 1, ...o }]),
+    )
+    expect(new Set(sigs).size).toBe(4)
     expect(cartSignature([{ item: 'A', qty: 1 }])).toBe(cartSignature([{ item: 'A', qty: 1, comment: '' }]))
   })
 })

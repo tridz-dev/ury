@@ -52,6 +52,7 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
     fullMenu,
     order,
     orderStatus,
+    receivedNotice,
     cart,
     loading,
     submitting,
@@ -605,6 +606,7 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
       return (
         <OrderStatusScreen
           status={tracking.status ?? orderStatus}
+          receivedNotice={receivedNotice}
           isPickup={context?.order_type !== "Delivery"}
           pickupCode={order?.pickup_code}
           canAddMore={canAddMore && tracking.stage !== "paid" && !paidOnline}
@@ -645,6 +647,7 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
     return (
       <OrderStatusScreen
         status={orderStatus}
+        receivedNotice={receivedNotice}
         isPickup={isPickup}
         pickupCode={isPickup ? order?.pickup_code : undefined}
         canAddMore={canAddMore && !isPickup}

@@ -9,6 +9,7 @@ const api = vi.hoisted(() => ({
   getStoredContext: vi.fn(),
   getMenu: vi.fn(),
   getCurrentOrder: vi.fn(),
+  findSentOrder: vi.fn(),
   getStatus: vi.fn(),
   addItems: vi.fn(),
   requestBill: vi.fn(),
@@ -24,6 +25,7 @@ const navMock = vi.hoisted(() => ({ load: vi.fn(), replaceSearch: vi.fn() }))
 vi.mock('../lib/nav', () => ({ nav: navMock }))
 
 import { useOrderingSession } from './useOrderingSession'
+import { clearPendingOrder } from '../lib/idempotency'
 import { getItemAvailability } from '../lib/availability'
 import type { MenuItem, OrderingContext } from '../lib/api'
 
@@ -57,8 +59,11 @@ describe('useOrderingSession portal mode', () => {
     api.getStoredContext.mockReturnValue(null)
     api.getMenu.mockResolvedValue({ items: [item('TEA'), item('CAKE', 25)], modified_time: null, name: null })
     api.getCurrentOrder.mockResolvedValue({ invoice: null, items: [], grand_total: 0, billed: false })
+    api.findSentOrder.mockResolvedValue({ invoice: null, items: [], grand_total: 0, billed: false, received: null })
+    api.getStatus.mockResolvedValue({ session_status: 'Active', invoice: null })
     localStorage.clear()
     sessionStorage.clear()
+    ;['WEB-1', 'QR-1', 'QR-2'].forEach(clearPendingOrder)
   })
 
   it('opens a Take Away web session from ?mode=takeaway&branch=', async () => {
@@ -213,7 +218,7 @@ describe('useOrderingSession portal mode', () => {
       expect(getItemAvailability).not.toHaveBeenCalled()
     })
 
-    it('reuses the key when the same cart is retried after a failure, and uses a new one when the cart changes', async () => {
+    it('keeps the key until an order is answered, also for a changed cart', async () => {
       api.addItems.mockRejectedValueOnce(new TypeError('Failed to fetch')).mockRejectedValueOnce(new TypeError('Failed to fetch'))
       api.addItems.mockResolvedValue(order)
       const { result } = await ready()
@@ -226,7 +231,10 @@ describe('useOrderingSession portal mode', () => {
       await act(async () => { await result.current.submitCart(fields) })
       const keys = api.addItems.mock.calls.map((c) => c[2].idempotencyKey)
       expect(keys[1]).toBe(keys[0])
-      expect(keys[2]).not.toBe(keys[0])
+      expect(keys[2]).toBe(keys[0])
+      act(() => result.current.addToCart(item('TEA')))
+      await act(async () => { await result.current.submitCart(fields) })
+      expect(api.addItems.mock.calls[3][2].idempotencyKey).not.toBe(keys[0])
     })
 
     it('ignores a second submit while the first is pending (double tap)', async () => {
@@ -279,6 +287,172 @@ describe('useOrderingSession portal mode', () => {
       expect(options[0]).toEqual({ idempotencyKey: expect.any(String) })
       expect(options[1]).toEqual(options[0])
       expect(options[2].idempotencyKey).not.toBe(options[0].idempotencyKey)
+    })
+  })
+
+  describe('an order whose reply was lost', () => {
+    type Line = { item: string; qty: number; comment?: string }
+    const same = (a: Line[], b: Line[]) => JSON.stringify(a) === JSON.stringify(b)
+
+    /** A server that keeps a key once, as add_customer_items does. `lose` drops that many replies. */
+    function server(opts: { lose?: number; arrive?: boolean } = {}) {
+      let lose = opts.lose ?? 1
+      const placed: { key: string; lines: Line[] }[] = []
+      const order = () => ({
+        invoice: placed.length ? 'INV-1' : null,
+        items: placed.flatMap((p) => p.lines.map((l) => ({ item_code: l.item, item_name: l.item, qty: l.qty, comment: null, rate: 10, amount: 10 }))),
+        grand_total: 10, billed: false,
+      })
+      const place = (key: string, lines: Line[]) => {
+        const last = placed[placed.length - 1]
+        if (last?.key !== key) placed.push({ key, lines })
+        else if (!same(last.lines, lines)) throw Object.assign(new Error('This idempotency key was already used for a different order'), { httpStatus: 417 })
+      }
+      api.addItems.mockImplementation(async (_s: string, lines: Line[], o: { idempotencyKey: string }) => {
+        if (lose > 0) {
+          lose--
+          if (opts.arrive !== false) place(o.idempotencyKey, lines)
+          throw new TypeError('Failed to fetch')
+        }
+        place(o.idempotencyKey, lines)
+        return order()
+      })
+      api.findSentOrder.mockImplementation(async (_s: string, key: string, lines: Line[]) => {
+        const last = placed[placed.length - 1]
+        return { ...order(), received: last?.key !== key ? null : same(last.lines, lines) ? 'same' : 'different' }
+      })
+      api.getCurrentOrder.mockImplementation(async () => order())
+      return { placed, place }
+    }
+    const offline = () => api.findSentOrder.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    const qr = (session = 'QR-1') => ({ ...webContext(session), source: 'QR Table', table: 'T1', order_type: 'Dine In' })
+
+    async function open(ctx: OrderingContext) {
+      if (ctx.source === 'Web') {
+        setSearch('?mode=takeaway&branch=Main')
+        api.openWebSession.mockResolvedValue(ctx)
+      } else {
+        setSearch('?t=abc')
+        api.bootstrap.mockResolvedValue(ctx)
+      }
+      const view = renderHook(() => useOrderingSession())
+      await waitFor(() => expect(view.result.current.loading).toBe(false))
+      return view
+    }
+    const submit = async (result: { current: ReturnType<typeof useOrderingSession> }) => {
+      let ok = false
+      await act(async () => { ok = await result.current.submitCart() })
+      return ok
+    }
+
+    it('is a success at once when the server can be asked', async () => {
+      const { placed } = server()
+      const { result } = await open(qr())
+      act(() => result.current.addToCart(item('TEA')))
+      expect(await submit(result)).toBe(true)
+      expect(result.current.error).toBeNull()
+      expect(result.current.cartCount).toBe(0)
+      expect(placed).toHaveLength(1)
+    })
+
+    it.each([['QR', qr()], ['portal', webContext()]])('is shown, not sent again, when the %s cart was changed since', async (_n, ctx) => {
+      const { placed } = server()
+      offline()
+      const { result } = await open(ctx as OrderingContext)
+      act(() => result.current.addToCart(item('TEA')))
+      expect(await submit(result)).toBe(false)
+      act(() => result.current.addToCart(item('TEA')))
+      act(() => result.current.addToCart(item('CAKE', 25)))
+      expect(await submit(result)).toBe(false)
+      expect(placed).toHaveLength(1)
+      expect(result.current.screen).toBe('status')
+      expect(result.current.receivedNotice).toBe('cart-kept')
+      expect(result.current.order?.invoice).toBe('INV-1')
+      expect(result.current.cartItems.map((l) => [l.item.item, l.qty])).toEqual([['TEA', 1], ['CAKE', 1]])
+      // The guest clearly orders more: a second round with only the new dishes.
+      expect(await submit(result)).toBe(true)
+      expect(placed.map((p) => p.lines.map((l) => [l.item, l.qty]))).toEqual([[['TEA', 1]], [['TEA', 1], ['CAKE', 1]]])
+      expect(placed[1].key).not.toBe(placed[0].key)
+    })
+
+    it('cannot arrive late next to the changed cart', async () => {
+      const { placed, place } = server({ arrive: false })
+      const { result } = await open(qr())
+      act(() => result.current.addToCart(item('TEA')))
+      expect(await submit(result)).toBe(false)
+      const [, late, { idempotencyKey }] = api.addItems.mock.calls[0]
+      act(() => result.current.addToCart(item('CAKE', 25)))
+      expect(await submit(result)).toBe(true)
+      expect(() => place(idempotencyKey, late)).toThrow()
+      expect(placed).toHaveLength(1)
+    })
+
+    it('is recognised when it arrives between the question and the changed cart', async () => {
+      const { placed, place } = server({ arrive: false })
+      const { result } = await open(qr())
+      act(() => result.current.addToCart(item('TEA')))
+      await submit(result)
+      const [, late, { idempotencyKey }] = api.addItems.mock.calls[0]
+      const send = api.addItems.getMockImplementation()!
+      api.addItems.mockImplementationOnce(async (...args: unknown[]) => { place(idempotencyKey, late); return send(...args) })
+      act(() => result.current.addToCart(item('CAKE', 25)))
+      expect(await submit(result)).toBe(false)
+      expect(placed).toHaveLength(1)
+      expect(result.current.receivedNotice).toBe('cart-kept')
+      expect(result.current.cartItems.map((l) => l.item.item)).toEqual(['CAKE'])
+    })
+
+    it('is shown after a reload of the QR page, in the same session', async () => {
+      const { placed } = server()
+      offline()
+      const first = await open(qr())
+      act(() => first.result.current.addToCart(item('TEA')))
+      await submit(first.result)
+      first.unmount()
+      api.getStoredContext.mockReturnValue(qr())
+      const second = await open(qr('QR-2'))
+      expect(second.result.current.context?.session).toBe('QR-1')
+      expect(second.result.current.screen).toBe('status')
+      expect(second.result.current.receivedNotice).toBe('received')
+      expect(second.result.current.order?.invoice).toBe('INV-1')
+      expect(second.result.current.cartCount).toBe(0)
+      expect(placed).toHaveLength(1)
+      // Answered now: the next reload opens a session as always.
+      second.unmount()
+      const third = await open(qr('QR-2'))
+      expect(third.result.current.context?.session).toBe('QR-2')
+    })
+
+    it('that never arrived gives the cart back after a reload, and is sent once', async () => {
+      const { placed } = server({ arrive: false })
+      const first = await open(qr())
+      act(() => first.result.current.addToCart(item('TEA'), { comment: 'hot' }))
+      await submit(first.result)
+      first.unmount()
+      api.getStoredContext.mockReturnValue(qr())
+      const { result } = await open(qr('QR-2'))
+      expect(result.current.screen).toBe('menu')
+      expect(result.current.cart.TEA).toMatchObject({ qty: 1, comment: 'hot' })
+      expect(await submit(result)).toBe(true)
+      expect(placed).toHaveLength(1)
+    })
+
+    it('does not hold on to a session that has ended, nor to one of another link', async () => {
+      server({ arrive: false })
+      const first = await open(qr())
+      act(() => first.result.current.addToCart(item('TEA')))
+      await submit(first.result)
+      first.unmount()
+      api.getStoredContext.mockReturnValue(qr())
+      setSearch('?t=other')
+      api.bootstrap.mockResolvedValue(qr('QR-2'))
+      const other = renderHook(() => useOrderingSession())
+      await waitFor(() => expect(other.result.current.context?.session).toBe('QR-2'))
+      other.unmount()
+      api.getMenu.mockRejectedValueOnce(Object.assign(new Error('Ordering session expired.'), { httpStatus: 403 }))
+      const ended = await open(qr('QR-2'))
+      expect(ended.result.current.context?.session).toBe('QR-2')
+      expect(ended.result.current.error).toBeNull()
     })
   })
 

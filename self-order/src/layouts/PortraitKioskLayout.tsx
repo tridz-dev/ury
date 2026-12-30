@@ -41,6 +41,7 @@ function PortraitKioskLayout({ initialContext }: LayoutProps) {
     menu,
     order,
     orderStatus,
+    receivedNotice,
     cart,
     loading,
     submitting,
@@ -283,6 +284,7 @@ function PortraitKioskLayout({ initialContext }: LayoutProps) {
 
         <OrderStatusScreen
           status={orderStatus}
+          receivedNotice={receivedNotice}
           isPickup={!context?.table}
           pickupCode={order?.pickup_code}
           canAddMore={context?.capabilities.add_to_running_table_enabled ?? false}

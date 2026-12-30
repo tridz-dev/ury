@@ -1,3 +1,4 @@
+import type { KeyedLine } from './idempotency'
 import { call } from '@ury/core'
 import { clearVerified } from './otpSession'
 import type { ImageVariants } from './imageConfig'
@@ -296,6 +297,23 @@ export async function assignDeviceTable(
 
 export async function getMenu(session: string): Promise<MenuResponse> {
   const response = await call.get<FrappeResponse<MenuResponse>>(`${M}.get_customer_menu`, { session })
+  return response.message
+}
+
+/**
+ * The running order, plus whether the order call sent with this key and these
+ * items got there: `same`, `different` (the key arrived with other items) or null.
+ */
+export async function findSentOrder(
+  session: string,
+  idempotencyKey: string,
+  items: KeyedLine[],
+): Promise<CustomerOrder & { received?: 'same' | 'different' | null }> {
+  // POST: the items can be too long for a URL.
+  const response = await call.post<FrappeResponse<CustomerOrder & { received?: 'same' | 'different' | null }>>(
+    `${M}.get_customer_order`,
+    { session, idempotency_key: idempotencyKey, items: JSON.stringify(items) },
+  )
   return response.message
 }
 

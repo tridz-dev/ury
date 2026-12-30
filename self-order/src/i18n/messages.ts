@@ -328,6 +328,8 @@ const en = {
   "web.menu.orderLabel": "Order",
   "web.menu.soFar": "Already with the kitchen",
   // FLAGSHIP-WEB-MENU-END
+  "status.received": "Your order had already reached the restaurant, so it was not sent again.",
+  "status.receivedCartKept": "What you added since is still in your cart and has not been ordered.",
 } as const
 
 export type MessageKey = keyof typeof en
@@ -663,6 +665,8 @@ const ar: Record<MessageKey, string> = {
   "web.menu.orderLabel": "اطلب",
   "web.menu.soFar": "وصل إلى المطبخ",
   // FLAGSHIP-WEB-MENU-END
+  "status.received": "وصل طلبك إلى المطعم من قبل، لذلك لم نرسله مرة أخرى.",
+  "status.receivedCartKept": "ما أضفته بعد ذلك ما زال في سلتك ولم يُطلب بعد.",
 }
 
 export const messages: Record<Locale, Record<MessageKey, string>> = { en, ar }

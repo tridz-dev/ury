@@ -15,6 +15,7 @@ vi.mock('../lib/api', () => ({
   bootstrap: (...args: any[]) => bootstrapMock(...args),
   getMenu: (...args: any[]) => getMenuMock(...args),
   getCurrentOrder: (...args: any[]) => getCurrentOrderMock(...args),
+  findSentOrder: async () => ({ invoice: null, items: [], grand_total: 0, billed: false, received: null }),
   getStatus: (...args: any[]) => getStatusMock(...args),
   addItems: (...args: any[]) => addItemsMock(...args),
   requestBill: (...args: any[]) => requestBillMock(...args),
@@ -37,6 +38,7 @@ vi.mock('../lib/availability', () => ({
 }))
 
 import { useOrderingSession } from './useOrderingSession'
+import { clearPendingOrder } from '../lib/idempotency'
 import type { CustomerOrder, MenuItem, OrderingContext } from '../lib/api'
 
 const buildContext = (overrides: Partial<OrderingContext> = {}): OrderingContext => ({
@@ -116,6 +118,7 @@ describe('useOrderingSession', () => {
     getItemAvailabilityMock.mockReset()
     getAvailabilityMessageMock.mockClear()
     sessionStorage.clear()
+    clearPendingOrder('SESSION-1')
     vi.stubGlobal('location', { ...window.location, search: '' })
   })
 

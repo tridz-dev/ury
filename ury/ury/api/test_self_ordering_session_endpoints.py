@@ -1282,6 +1282,37 @@ class TestAddCustomerItemsConcurrency(SelfOrderPlacingFixtures):
 			add_customer_items(raw, [{"item": self.a["item"], "qty": 2}], idempotency_key="tap-1")
 		self.assertEqual(len(get_customer_order(raw)["items"]), 1)
 
+	def test_a_lost_reply_can_be_looked_up_by_its_key(self):
+		raw, _ctx = self.open_real_session(table=False)
+		sent, other = [[{"item": self.a["item"], "qty": qty}] for qty in (1, 2)]
+		self.assertIsNone(get_customer_order(raw, idempotency_key="tap-1", items=sent)["received"])
+		placed = self.place(raw, key="tap-1")
+		found = get_customer_order(raw, idempotency_key="tap-1", items=json.dumps(sent))
+		self.assertEqual((found["received"], found["invoice"]), ("same", placed["invoice"]))
+		self.assertEqual(found["charges"], placed["charges"])
+		self.assertEqual(get_customer_order(raw, idempotency_key="tap-1", items=other)["received"], "different")
+		self.assertIsNone(get_customer_order(raw, idempotency_key="tap-2", items=sent)["received"])
+		self.assertNotIn("received", get_customer_order(raw))
+		self.assertEqual(len(get_customer_order(raw)["items"]), 1, "looking up must not order")
+
+	def test_the_lookup_waits_for_an_order_in_progress(self):
+		raw, _ctx = self.open_real_session(table=False)
+		frappe.db.commit()
+		env = dict(os.environ, PYTHONPATH=os.pathsep.join(sys.path))
+		worker = subprocess.Popen(
+			[sys.executable, "-c", _LOCK_WORKER, frappe.local.site, frappe.local.sites_path, raw],
+			stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env,
+		)
+		try:
+			self.assertEqual(worker.stdout.readline().strip(), "LOCKED")
+			frappe.db.sql("set session innodb_lock_wait_timeout = 2")
+			with self.assertRaises(frappe.QueryTimeoutError):
+				get_customer_order(raw, idempotency_key="tap-1", items=[])
+		finally:
+			frappe.db.rollback()
+			frappe.db.sql("set session innodb_lock_wait_timeout = default")
+			worker.communicate("done\n", timeout=60)
+
 	def test_same_key_with_the_lines_in_another_order_is_the_same_order(self):
 		raw, _ctx = self.open_real_session(table=False)
 		lines = [{"item": self.a["item"], "qty": 1}, {"item": self.a["item"], "qty": 2, "comment": "no ice"}]

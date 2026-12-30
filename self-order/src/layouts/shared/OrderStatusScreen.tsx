@@ -2,11 +2,15 @@ import type { ReactNode } from 'react'
 import type { CustomerOrder, OrderStatus } from '../../lib/api'
 import { ORDER_STAGES, STAGE_LABELS, type OrderStage } from '../../lib/orderStage'
 import { formatMoney } from '../../lib/cartLine'
+import type { ReceivedNotice } from '../../hooks/useOrderingSession'
+import { useI18n } from '../../i18n'
 
 interface OrderStatusScreenProps {
   status: OrderStatus | null
   isPickup: boolean
   pickupCode?: string | null
+  /** The order is shown because it arrived although its reply was lost. */
+  receivedNotice?: ReceivedNotice | null
   canAddMore: boolean
   onAddMore: () => void
   onDone?: () => void
@@ -38,6 +42,7 @@ function OrderStatusScreen({
   status,
   isPickup,
   pickupCode,
+  receivedNotice,
   canAddMore,
   onAddMore,
   onDone,
@@ -50,6 +55,7 @@ function OrderStatusScreen({
   onSavedAddresses,
   paymentSlot,
 }: OrderStatusScreenProps) {
+  const { t } = useI18n()
   const openRequests = status?.open_requests ?? []
   // Portal (tracked) orders show the currency; table orders keep bare numbers.
   const money = (n: number) => (tracking ? formatMoney(n, currency) : String(n))
@@ -80,6 +86,13 @@ function OrderStatusScreen({
             Thanks — your order has been sent to the restaurant.
           </p>
         </>
+      )}
+
+      {receivedNotice && (
+        <p className="mt-4 w-full max-w-xs rounded-md bg-muted p-3 text-sm" role="status" data-testid="received-notice">
+          {t('status.received')}
+          {receivedNotice === 'cart-kept' && ` ${t('status.receivedCartKept')}`}
+        </p>
       )}
 
       {((isPickup && pickupCode) || (tracking && (pickupCode || order?.invoice))) && (

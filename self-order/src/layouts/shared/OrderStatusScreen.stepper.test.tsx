@@ -25,6 +25,16 @@ describe('OrderStatusScreen stepper', () => {
     expect(document.querySelector('[aria-current="step"]')).toHaveTextContent('Preparing')
   })
 
+  it('says so when the order had arrived although its reply was lost', () => {
+    const { rerender } = render(<OrderStatusScreen {...base} />)
+    expect(screen.queryByTestId('received-notice')).toBeNull()
+    rerender(<OrderStatusScreen {...base} receivedNotice="received" />)
+    expect(screen.getByTestId('received-notice')).toHaveTextContent('was not sent again.')
+    expect(screen.getByTestId('received-notice')).not.toHaveTextContent('cart')
+    rerender(<OrderStatusScreen {...base} receivedNotice="cart-kept" />)
+    expect(screen.getByTestId('received-notice')).toHaveTextContent('still in your cart')
+  })
+
   it('ticks every step once the bill is closed', () => {
     render(<OrderStatusScreen {...base} tracking={{ stage: 'paid' }} />)
     const states = [...document.querySelectorAll('[data-stage]')].map((el) => el.getAttribute('data-state'))
