@@ -18,7 +18,7 @@ export interface LoyaltyMemberInfo {
   has_points?: boolean
 }
 
-export type LoyaltyLookupFailure = 'invalid_phone' | 'unavailable'
+export type LoyaltyLookupFailure = 'invalid_phone' | 'rate_limited' | 'unavailable'
 
 export class LoyaltyLookupError extends Error {
   constructor(public kind: LoyaltyLookupFailure, message = '') {
@@ -57,7 +57,9 @@ function failureKind(err: unknown): LoyaltyLookupFailure {
     _server_messages?: string
   }
   const explicit = (typeof e?.error === 'object' ? e.error?.code : undefined) || e?.code || e?.exc_type
-  if (String(explicit || '').toUpperCase() === 'INVALID_PHONE') return 'invalid_phone'
+  const code = String(explicit || '').toUpperCase()
+  if (code === 'INVALID_PHONE') return 'invalid_phone'
+  if (code === 'RATE_LIMITED') return 'rate_limited'
   const text = [typeof e?.error === 'string' ? e.error : e?.error?.message, e?.message, e?._server_messages]
     .filter(Boolean)
     .join(' ')

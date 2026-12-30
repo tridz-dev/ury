@@ -58,7 +58,12 @@ describe('AttachLoyaltyMember', () => {
     expect(screen.getByText('Has points')).toBeInTheDocument()
     await user.click(screen.getByTestId('loyalty-attach-confirm'))
     expect(onAttach).toHaveBeenCalledWith({ id: 'CUST-1', name: 'Ada L', phone: '9876543210' })
-    expect(await screen.findByTestId('loyalty-attached')).toHaveTextContent('Loyalty: Ada L')
+    const chip = await screen.findByTestId('loyalty-attached')
+    expect(chip).toHaveTextContent('Loyalty member')
+    expect(chip).toHaveTextContent('Gold')
+    // the customer card above owns Change; the loyalty line does not repeat the name or the button
+    expect(chip).not.toHaveTextContent('Ada L')
+    expect(chip.querySelector('button')).toBeNull()
   })
 
   it('uses the configured method root', async () => {
@@ -96,6 +101,18 @@ describe('AttachLoyaltyMember', () => {
     await user.click(screen.getByRole('button', { name: 'Find' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not check loyalty')
   })
+})
+
+it('says when lookups are rate limited', async () => {
+  setBoot(true)
+  post.mockResolvedValue({ message: { ok: false, error: { code: 'RATE_LIMITED', message: 'x' } } })
+  const user = userEvent.setup()
+  render(<Harness onAttach={() => undefined} />)
+  await user.click(screen.getByTestId('loyalty-attach-open'))
+  await user.type(screen.getByLabelText('Guest phone number'), '9000000000')
+  await user.click(screen.getByRole('button', { name: 'Find' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('Too many lookups')
+  setBoot(undefined)
 })
 
 describe('tierLabel', () => {

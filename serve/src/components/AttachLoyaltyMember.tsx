@@ -33,8 +33,14 @@ function isUsable(m: LoyaltyMemberInfo): m is Found {
 
 function PointsDot({ on }: { on: boolean }) {
   return (
-    <span className="inline-flex items-center gap-1 text-xs text-gray-600" data-testid="loyalty-points-dot">
-      <span className={cn('h-2 w-2 rounded-full', on ? 'bg-emerald-500' : 'bg-gray-300')} aria-hidden />
+    <span
+      className={cn(
+        'inline-flex w-fit items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-semibold',
+        on ? 'bg-emerald-100 text-emerald-800' : 'bg-gray-200 text-gray-800'
+      )}
+      data-testid="loyalty-points-dot"
+    >
+      <span className={cn('h-2 w-2 rounded-full', on ? 'bg-emerald-600' : 'bg-gray-500')} aria-hidden />
       {on ? 'Has points' : 'No points yet'}
     </span>
   )
@@ -70,7 +76,9 @@ export default function AttachLoyaltyMember({ currentCustomerId, onAttach, attac
       setError(
         err instanceof LoyaltyLookupError && err.kind === 'invalid_phone'
           ? 'Enter a valid phone number.'
-          : 'Could not check loyalty. Try again.'
+          : err instanceof LoyaltyLookupError && err.kind === 'rate_limited'
+            ? 'Too many lookups. Wait a minute and try again.'
+            : 'Could not check loyalty. Try again.'
       )
     } finally {
       setBusy(false)
@@ -84,27 +92,23 @@ export default function AttachLoyaltyMember({ currentCustomerId, onAttach, attac
   }
 
   if (showAttached) {
+    // A status line only: the customer card above already names the guest and has its own Change.
+    // Changing the customer there hides this line and brings back "Attach loyalty member".
     const tier = tierLabel(attached)
     return (
       <div
-        className="flex items-center justify-between gap-2 rounded-md border border-emerald-200 bg-emerald-50 px-2.5 py-1.5"
+        className="flex flex-wrap items-center gap-2 rounded-md border border-emerald-200 bg-emerald-50 px-2.5 py-2"
         data-testid="loyalty-attached"
+        role="status"
       >
-        <div className="flex min-w-0 flex-col">
-          <span className="flex items-center gap-1.5 text-xs font-medium text-emerald-900">
-            <Star className="h-3.5 w-3.5 shrink-0" aria-hidden />
-            <span className="truncate">Loyalty: {attached.name || attached.customer}</span>
-            {tier && (
-              <span className="shrink-0 rounded-full bg-white px-1.5 py-0.5 text-[11px] font-semibold text-emerald-800">
-                {tier}
-              </span>
-            )}
-          </span>
-          <PointsDot on={!!attached.has_points} />
-        </div>
-        <Button size="sm" variant="outline" className="h-9 shrink-0" onClick={() => setOpen(true)} disabled={disabled}>
-          Change
-        </Button>
+        <span className="flex items-center gap-1.5 text-xs font-semibold text-emerald-900">
+          <Star className="h-3.5 w-3.5 shrink-0" aria-hidden />
+          Loyalty member
+        </span>
+        {tier && (
+          <span className="shrink-0 rounded-full bg-white px-2 py-0.5 text-xs font-semibold text-emerald-800">{tier}</span>
+        )}
+        <PointsDot on={!!attached.has_points} />
       </div>
     )
   }
@@ -147,6 +151,7 @@ export default function AttachLoyaltyMember({ currentCustomerId, onAttach, attac
             setResult(null)
             setError(null)
           }}
+          dir="ltr"
           placeholder="Guest phone number"
           aria-label="Guest phone number"
           size="lg"
