@@ -46,4 +46,14 @@ describe('system rules', () => {
     expect(formatCurrency(112, 'AED')).not.toMatch(/\./);
     expect(formatCurrency(1.5, 'KWD')).toMatch(/1\.500/);
   });
+
+  // jsdom lays nothing out: the positions are proved in findings/pos-system-shots/. This guards the rules.
+  it('moves toasts off the buttons of a dialog and of the cart drawer', async () => {
+    // Read from disk: the test runner empties CSS imports. The indirect name keeps Node types out of the app's build.
+    const fs = 'node:fs';
+    const { readFileSync } = await import(/* @vite-ignore */ fs);
+    const toastCss: string = readFileSync('../packages/ui/src/components/toast.css', 'utf8');
+    expect(toastCss).toContain(":has([aria-modal='true'], .fixed.inset-0)");
+    expect(toastCss).toContain(':has(aside.absolute)');
+  });
 });

@@ -4,6 +4,27 @@
   bottom: var(--toast-bottom, 9rem) !important;
 }
 
+/* Under 1024px the cart is a drawer on the end side with its actions at the bottom: the toast sits on
+   the dimmed part beside it. */
+@media only screen and (min-width: 481px) and (max-width: 1023px) {
+  :root:has(aside.absolute) .Toastify__toast-container--bottom-center {
+    inset-inline: 8px auto !important;
+    transform: none !important;
+    width: min(320px, calc(100vw - 28rem - 16px)) !important;
+  }
+}
+
+/* A dialog's buttons can be anywhere below the middle, and what is above it is out of reach behind the
+   backdrop: the newest toast only, at the top. */
+:root:has([aria-modal='true'], .fixed.inset-0) .Toastify__toast-container--bottom-center {
+  top: 8px !important;
+  bottom: auto !important;
+}
+
+:root:has([aria-modal='true'], .fixed.inset-0) .Toastify__toast ~ .Toastify__toast {
+  display: none !important;
+}
+
 .Toastify__toast {
   border: 1px solid hsl(var(--border)) !important;
   border-radius: var(--radius) !important;
