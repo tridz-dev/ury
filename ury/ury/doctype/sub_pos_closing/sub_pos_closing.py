@@ -7,14 +7,14 @@ from frappe.model.document import Document
 import json
 import requests
 from datetime import datetime
-from ury.ury.utils.branch_access import check_closing_branch, check_permitted_branches
+from ury.ury.utils.branch_access import check_closing_access, check_permitted_branches
 from ury.ury_pos.api import getBranch
 from frappe.utils import  get_datetime,now
 
 
 class SubPOSClosing(Document):
     def validate(self):
-        check_closing_branch(self)
+        check_closing_access(self)
         owner = None
         branch = frappe.db.get_value("POS Profile", self.pos_profile, "branch")
 
