@@ -59,12 +59,19 @@ const card = (name: string) => screen.getByRole('button', { name });
 const quantity = () => usePOSStore.getState().activeOrders.reduce((sum, line) => sum + line.quantity, 0);
 
 describe('adding dishes', () => {
-  it('shows the first tap in the cart at once', async () => {
+  // The old register waited 250ms for a second tap. No timer may stand between a tap and the cart;
+  // the time itself (under 100ms) is measured in a browser, not here.
+  it('shows the first tap in the cart without waiting for a timer', async () => {
     open();
-    const start = performance.now();
-    fireEvent.click(card('Biryani'));
-    await screen.findByTestId('cart-line');
-    expect(performance.now() - start).toBeLessThan(100);
+    await act(async () => undefined);
+    vi.useFakeTimers();
+    try {
+      fireEvent.click(card('Biryani'));
+      await act(async () => undefined);
+      expect(screen.getByTestId('cart-line')).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('two quick taps add two', async () => {
