@@ -2,9 +2,10 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { showToast } from "@ury/ui";
 import Orders from "./Orders";
-import { cancelOrder, reprintKot } from "../lib/order-api";
+import { cancelOrder, reduceOrderItemQty, reprintKot } from "../lib/order-api";
 import { getPaidOnline, searchPosInvoice } from "../lib/invoice-api";
 import { MemoryRouter } from "react-router-dom";
+import { printOrder } from "../lib/print";
 
 // Mock UI components first
 vi.mock("@ury/ui", () => ({
@@ -31,6 +32,7 @@ vi.mock("@ury/ui", () => ({
     warning: vi.fn(),
   },
   cn: (...args: unknown[]) => args.filter(Boolean).join(" "),
+  selectedClass: "selected",
   EmptyState: ({ title, action }: any) => (
     <div>
       {title}
@@ -77,6 +79,7 @@ const mockPosStore: {
     enable_payment_without_printing?: number;
     enable_kot_reprint?: number;
     role_allowed_for_billing?: { role: string }[];
+    default_customer?: { customer: string };
   } | null;
   resetOrderState: ReturnType<typeof vi.fn>;
   setSelectedOrderType: ReturnType<typeof vi.fn>;
@@ -133,6 +136,9 @@ vi.mock("../lib/order-api", () => ({
   splitBill: vi.fn().mockResolvedValue(undefined),
   cancelOrder: vi.fn().mockResolvedValue(undefined),
   reprintKot: vi.fn().mockResolvedValue(undefined),
+  reduceOrderItemQty: vi.fn().mockResolvedValue({ cancel_kot_names: ["KOT-9"] }),
+  isOrderTypeNotAllowedError: vi.fn(() => false),
+  isLastItemCannotBeRemovedError: vi.fn(() => false),
 }));
 
 // Mock invoice API
@@ -254,15 +260,27 @@ describe("Orders Page", () => {
     mockRootStoreState.selectedOrder = null;
     renderPage();
 
-    expect(screen.getByText(/order.select_to_view/i)).toBeInTheDocument();
+    expect(screen.getByText("orders.choose_order")).toBeInTheDocument();
   });
 
-  it("displays pagination controls", () => {
+  it("shows the pager only when there is more than one page", () => {
     mockRootStoreState.orders = [];
-    renderPage();
+    const view = renderPage();
+    expect(screen.queryByText("orders.pagination.previous")).not.toBeInTheDocument();
+    view.unmount();
 
-    expect(screen.getByText(/orders.pagination.previous/i)).toBeInTheDocument();
-    expect(screen.getByText(/orders.pagination.next/i)).toBeInTheDocument();
+    mockRootStoreState.pagination = { currentPage: 1, hasNextPage: true };
+    renderPage();
+    expect(screen.getByText("orders.pagination.next")).toBeInTheDocument();
+    mockRootStoreState.pagination = { currentPage: 1, hasNextPage: false };
+  });
+
+  it("says the list did not load without the server's wording, and tries again", () => {
+    mockRootStoreState.ordersError = "Failed to fetch POS invoices" as never;
+    renderPage();
+    expect(screen.getByText("orders.load_failed")).toBeInTheDocument();
+    expect(screen.queryByText(/POS invoices/)).not.toBeInTheDocument();
+    mockRootStoreState.ordersError = null;
   });
 
   const bill = {
@@ -324,7 +342,9 @@ describe("Orders Page", () => {
     it("never says Pay on a bill fully paid online", () => {
       show({ ...bill, paid_online: 184 });
       expect(screen.queryByRole("button", { name: /orders\.pay|payment\.pay_button/ })).not.toBeInTheDocument();
-      expect(screen.getAllByRole("button", { name: "paid_online.close_bill" })).toHaveLength(2);
+      // The card starts with the first step; the detail has Print beside its Close bill.
+      expect(screen.getByRole("button", { name: "payment.print_bill" })).toBeInTheDocument();
+      expect(screen.getAllByRole("button", { name: "paid_online.close_bill" })).toHaveLength(1);
       expect(screen.getAllByText("paid_online.badge").length).toBeGreaterThan(0);
       expect(screen.getByTestId("paid-online-notice")).toHaveTextContent("paid_online.nothing_to_collect");
     });
@@ -368,7 +388,122 @@ describe("Orders Page", () => {
     mockPosStore.posProfile = { name: "POS-001" };
     show({ ...bill, paid_online: 164 });
     expect(screen.getAllByText("paid_online.part_badge")).toHaveLength(2);
-    expect(screen.queryByText("paid_online.badge")).not.toBeInTheDocument();
+    // Only the footer's amount row uses the plain wording; no badge claims the bill is paid.
+    expect(screen.getAllByTestId("badge").map((b) => b.textContent)).not.toContain("paid_online.badge");
+  });
+
+  describe("Cards", () => {
+    beforeEach(() => {
+      mockPosStore.posProfile = { name: "POS-001", default_customer: { customer: "Walk-in" } };
+    });
+
+    it("leads a walk-in with the last five digits of the bill", () => {
+      show({ ...bill, name: "ACC-PSINV-2026-00342", customer: "Walk-in" }, false);
+      expect(screen.getByText("#00342 Walk-in")).toBeInTheDocument();
+    });
+
+    it("keeps a named customer's name first and the number after the type", () => {
+      show({ ...bill, name: "ACC-PSINV-2026-00342" }, false);
+      expect(screen.getByText("Aisha")).toBeInTheDocument();
+      expect(screen.getByText("#00342")).toBeInTheDocument();
+    });
+
+    it("shows minutes within the hour, the time today and the date before that", () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date("2026-12-31 15:00:00"));
+      try {
+        const at = (posting_date: string, posting_time: string, n: number) => ({
+          ...bill, name: `ACC-${n}`, posting_date, posting_time,
+        });
+        mockRootStoreState.orders = [
+          at("2026-12-31", "14:48:00", 1),
+          at("2026-12-31", "09:05:00", 2),
+          at("2026-12-28", "09:05:00", 3),
+        ] as never;
+        mockRootStoreState.selectedOrder = null;
+        renderPage();
+        expect(screen.getByText(/orders\.age_minutes/)).toBeInTheDocument();
+        expect(screen.getByText(/9:05/)).toBeInTheDocument();
+        expect(screen.getByText(/Dec 28/)).not.toHaveTextContent("9:05");
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  });
+
+  describe("Print first on a bill paid online", () => {
+    const paid = { ...bill, paid_online: 184 };
+    beforeEach(() => {
+      mockPosStore.posProfile = { name: "POS-001" };
+      mockRootStoreState.user = { name: "cashier@example.com", roles: ["URY Cashier"] };
+    });
+
+    it("prints from the card instead of opening payment", async () => {
+      show(paid, false);
+      fireEvent.click(screen.getByRole("button", { name: "payment.print_bill" }));
+      await waitFor(() => expect(printOrder).toHaveBeenCalledWith(expect.objectContaining({ orderId: "ACC-PSINV-0001" })));
+      expect(navigateMock).not.toHaveBeenCalled();
+    });
+
+    it("offers Close bill once printed, or when payment does not need printing", () => {
+      const view = show({ ...paid, invoice_printed: 1 }, false);
+      expect(screen.getByRole("button", { name: "paid_online.close_bill" })).toBeInTheDocument();
+      view.unmount();
+
+      mockPosStore.posProfile = { name: "POS-001", enable_payment_without_printing: 1 };
+      show(paid, false);
+      expect(screen.queryByRole("button", { name: "payment.print_bill" })).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "paid_online.close_bill" })).toBeInTheDocument();
+    });
+
+    it("leaves a bill with money still due on Pay", () => {
+      show({ ...bill, paid_online: 164 }, false);
+      expect(screen.queryByRole("button", { name: "payment.print_bill" })).not.toBeInTheDocument();
+    });
+  });
+
+  describe("Sent items", () => {
+    const sent = { ...bill, invoice_printed: 1 };
+    const item = { name: "row-1", item_name: "Chicken Karahi", qty: 2, rate: 40, price_list_rate: 40, amount: 80 };
+    beforeEach(() => {
+      mockPosStore.posProfile = { name: "POS-001" };
+      mockRootStoreState.selectedOrderItems = [item] as never;
+    });
+
+    const choose = () => {
+      openMenu();
+      fireEvent.click(screen.getByRole("button", { name: "orders.remove_sent" }));
+      fireEvent.click(screen.getByRole("button", { name: "orders.reduce_qty_of" }));
+    };
+
+    it("has nothing on the bill itself that reduces a dish", () => {
+      show(sent);
+      expect(screen.queryByRole("button", { name: "orders.reduce_qty_of" })).not.toBeInTheDocument();
+      expect(reduceOrderItemQty).not.toHaveBeenCalled();
+    });
+
+    it("asks by name, and Keep leaves the dish", () => {
+      show(sent);
+      choose();
+      expect(screen.getByText("orders.remove_confirm_title")).toBeInTheDocument();
+      expect(screen.getByText("orders.remove_confirm_body")).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "orders.keep" }));
+      expect(reduceOrderItemQty).not.toHaveBeenCalled();
+    });
+
+    it("sends the same request as before once confirmed", async () => {
+      show(sent);
+      choose();
+      fireEvent.click(screen.getByRole("button", { name: "orders.remove" }));
+      await waitFor(() => expect(reduceOrderItemQty).toHaveBeenCalledWith("ACC-PSINV-0001", "row-1", 1));
+      expect(reduceOrderItemQty).toHaveBeenCalledTimes(1);
+    });
+
+    it("is not offered before the bill is printed", () => {
+      show(bill);
+      openMenu();
+      expect(screen.queryByRole("button", { name: "orders.remove_sent" })).not.toBeInTheDocument();
+    });
   });
 
   describe("Selection", () => {

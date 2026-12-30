@@ -1,4 +1,4 @@
-import { cn } from '@ury/ui';
+import { cn, selectedClass } from '@ury/ui';
 import { Button } from '@ury/ui';
 import { getOrderStatusTypes, OrderStatusType } from '../data/order-types';
 import { usePOSStore } from '../store/pos-store';
@@ -12,24 +12,22 @@ interface OrderStatusSidebarProps {
 
 const statusKey = (status: string) => status.toLowerCase().replace(/ /g, '_');
 
-/** The order tabs: a column with a help line each from 1024, a row of chips below that. */
+/** The order tabs: a column from 1024, a row of chips below that. */
 const OrderStatusSidebar = ({ disabled, selectedStatus, setSelectedStatus }: OrderStatusSidebarProps) => {
   const { posProfile } = usePOSStore();
 
   // Get the appropriate status types based on POS profile settings
   const statusTypes = getOrderStatusTypes(posProfile?.view_all_status, posProfile?.paid_limit);
-  // "Recently paid" is the newest `paid_limit` bills of the same list "Paid" pages through.
-  const help = (status: string) => t(`orders.tab_help.${statusKey(status)}`, { count: posProfile?.paid_limit ?? 0 });
 
   return (
     <div
       className={cn(
-        'shrink-0 bg-card border-b border-border lg:w-52 xl:w-64 lg:border-b-0 lg:border-e lg:overflow-y-auto',
+        'shrink-0 bg-card border-b border-border lg:w-44 xl:w-52 lg:border-b-0 lg:border-e lg:overflow-y-auto',
         disabled && 'opacity-50 pointer-events-none',
       )}
     >
       <nav className="p-2 lg:p-3">
-        <h2 className="hidden lg:block text-xs font-medium text-muted-foreground uppercase tracking-wide mb-2 px-3">
+        <h2 className="hidden lg:block text-sm font-medium text-muted-foreground uppercase tracking-wide mb-2 px-3">
           {t('orders.status_title')}
         </h2>
         <div className="flex gap-1 overflow-x-auto lg:flex-col">
@@ -42,22 +40,19 @@ const OrderStatusSidebar = ({ disabled, selectedStatus, setSelectedStatus }: Ord
                 variant="ghost"
                 aria-current={selected ? 'true' : undefined}
                 className={cn(
-                  'h-auto min-h-11 shrink-0 flex-col items-start justify-center gap-1 whitespace-nowrap px-3 py-2 text-start lg:w-full lg:whitespace-normal',
-                  selected ? 'bg-accent font-semibold text-foreground' : 'text-muted-foreground',
+                  'h-auto min-h-12 shrink-0 justify-start whitespace-nowrap border px-3 py-2 text-start text-sm lg:w-full lg:whitespace-normal',
+                  // The "newest" list is the newest `paid_limit` bills of the one "Paid, shift not closed" pages through.
+                  selected
+                    ? cn(selectedClass, 'font-semibold hover:bg-primary-tint hover:text-primary')
+                    : 'border-transparent text-muted-foreground',
                 )}
                 disabled={disabled}
               >
-                <span className="text-sm leading-tight">{t(`orders.tabs.${statusKey(status.value)}`)}</span>
-                <span className="hidden text-xs font-normal leading-snug text-muted-foreground lg:block">
-                  {help(status.value)}
-                </span>
+                {t(`orders.tabs.${statusKey(status.value)}`, { count: posProfile?.paid_limit ?? 0 })}
               </Button>
             );
           })}
         </div>
-        <p className="px-3 pt-1 text-xs text-muted-foreground lg:hidden">
-          {help(selectedStatus)}
-        </p>
       </nav>
     </div>
   );
