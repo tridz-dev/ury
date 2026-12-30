@@ -16,6 +16,7 @@ from frappe.utils import (
 )
 from datetime import datetime, timedelta, time
 from ury.ury.api.table_occupancy import publish_table_occupancy_updates
+from ury.ury.utils.branch_access import check_staff_branch
 from ury.ury.report.average_table_time.average_table_time import (
     get_branch_last_day_avg_time,
     get_branch_last_week_avg_time,
@@ -55,8 +56,28 @@ def parse_to_datetime(val, default_now=None):
     return get_datetime(val)
 
 
+def _require_reservation_access(ptype, *branches):
+    """Refuse callers without this right on reservations, or outside one of these branches."""
+    frappe.has_permission("URY Table Reservation", ptype, throw=True)
+    for branch in branches:
+        check_staff_branch(branch)
+
+
+def _table_branch(table):
+    row = frappe.db.get_value("URY Table", table, ["branch", "restaurant_room"], as_dict=True) if table else None
+    if not row:
+        return None
+    return row.branch or frappe.db.get_value("URY Room", row.restaurant_room, "branch")
+
+
 @frappe.whitelist()
 def get_branch_reservation_settings(branch):
+    """Staff endpoint for :func:`read_branch_reservation_settings`."""
+    _require_reservation_access("read", *([branch] if branch else []))
+    return read_branch_reservation_settings(branch)
+
+
+def read_branch_reservation_settings(branch):
     """
     Returns reservation configuration and metrics for the specified branch.
     """
@@ -140,7 +161,7 @@ def validate_reservation_conflicts(table, branch, reserved_at, exclude_name=None
     if not branch:
         branch = frappe.db.get_value("URY Table", table, "branch")
 
-    settings = get_branch_reservation_settings(branch)
+    settings = read_branch_reservation_settings(branch)
     duration_val = settings.get("avg_table_time_last_day")
     if not duration_val or flt(duration_val) < 15:
         duration_val = settings.get("calculated_duration", 60)
@@ -165,7 +186,7 @@ def validate_reservation_conflicts(table, branch, reserved_at, exclude_name=None
     for ex in existing_reservations:
         ex_start = parse_to_datetime(ex.reserved_at, current_now)
         ex_branch = ex.branch or branch
-        ex_settings = get_branch_reservation_settings(ex_branch)
+        ex_settings = read_branch_reservation_settings(ex_branch)
         ex_duration_val = ex_settings.get("avg_table_time_last_day")
         if not ex_duration_val or flt(ex_duration_val) < 15:
             ex_duration_val = ex_settings.get("calculated_duration", 90)
@@ -276,6 +297,13 @@ def table_reservation_memo():
 
 
 @frappe.whitelist()
+def check_table_reservation_for_staff(table):
+    """What the POS reaches as `check_table_reservation` (see override_whitelisted_methods)."""
+    branch = frappe.db.get_value("URY Table", table, "branch") if table else None
+    _require_reservation_access("read", *([branch] if branch else []))
+    return check_table_reservation(table)
+
+
 def check_table_reservation(table):
     """
     Fetches the current active/protecting reservation or upcoming reservation for a table.
@@ -304,7 +332,7 @@ def _check_table_reservation(table):
         if not branch or not cint(frappe.db.get_value("Branch", branch, "custom_enable_reservation")):
             return None
 
-        settings = get_branch_reservation_settings(branch)
+        settings = read_branch_reservation_settings(branch)
         buffer_mins = cint(settings.get("buffer_time", 0))
         grace_mins = cint(settings.get("grace_period", 0))
         duration_mins = cint(settings.get("calculated_duration", 60))
@@ -382,7 +410,6 @@ def _check_table_reservation(table):
         return None
 
 
-@frappe.whitelist()
 def get_completed_reservation_for_table(table, branch=None):
     """
     Returns the recent completed reservation for a table ONLY IF the table is currently
@@ -464,6 +491,9 @@ def create_table_reservation(
     Creates a new table reservation with status 'Confirmed' after validating conflicts.
     Associates the reservation with the active POS session if one exists.
     """
+    table_branch = _table_branch(table)
+    _require_reservation_access("create", table_branch, *([branch] if branch else []))
+
     if isinstance(reserved_at, str) and "T" in reserved_at:
         reserved_at = reserved_at.replace("T", " ")
 
@@ -518,6 +548,12 @@ def update_table_reservation(
         frappe.throw(_("Reservation ID is required."))
 
     doc = frappe.get_doc("URY Table Reservation", reservation_name)
+    _require_reservation_access(
+        "write",
+        doc.branch,
+        *([_table_branch(table)] if table else []),
+        *([branch] if branch else []),
+    )
 
     if doc.status not in ("Requested", "Confirmed", "Active"):
         frappe.throw(_("Cannot edit reservation in {0} status.").format(doc.status))
@@ -598,6 +634,7 @@ def update_reservation_status(reservation_name, status, pos_invoice=None):
         frappe.throw(_("Reservation ID is required."))
 
     doc = frappe.get_doc("URY Table Reservation", reservation_name)
+    _require_reservation_access("write", doc.branch)
 
     # Validate role permissions for critical status changes
     if status in ("Completed", "Cancelled"):
@@ -635,7 +672,6 @@ def update_reservation_status(reservation_name, status, pos_invoice=None):
     return True
 
 
-@frappe.whitelist()
 def sync_branch_table_occupancy(branch=None):
     """
     Ensures table occupied flags in `tabURY Table` accurately reflect active state.
@@ -718,6 +754,7 @@ def get_active_reservations(branch=None, date=None):
     Auto-processes past-due Confirmed reservations to 'No Show' server-side.
     Cleans up stale table occupied flags if no open invoice/reservation exists.
     """
+    _require_reservation_access("read", *([branch] if branch else []))
     try:
         from ury.ury.api.reservation_scheduler import process_reservation_no_shows
         process_reservation_no_shows()
@@ -772,7 +809,7 @@ def get_active_reservations(branch=None, date=None):
         for res in reservations:
             b = res.branch or branch
             if b not in branch_settings_cache:
-                branch_settings_cache[b] = get_branch_reservation_settings(b)
+                branch_settings_cache[b] = read_branch_reservation_settings(b)
 
             b_settings = branch_settings_cache[b]
             buf = cint(b_settings.get("buffer_time", 0))
@@ -809,6 +846,7 @@ def get_available_tables_for_reservation(branch=None, reserved_at=None, exclude_
        selection; existing orders remain available through their direct workflow).
     (Excludes exclude_reservation so editing a reservation does not conflict with itself).
     """
+    _require_reservation_access("read", *([branch] if branch else []))
     if not branch or not reserved_at:
         return []
 
@@ -838,7 +876,7 @@ def get_available_tables_for_reservation(branch=None, reserved_at=None, exclude_
             return []
 
         # 2. Get Branch reservation settings for duration calculation
-        settings = get_branch_reservation_settings(branch)
+        settings = read_branch_reservation_settings(branch)
         duration_val = settings.get("avg_table_time_last_day")
         if not duration_val or flt(duration_val) < 15:
             duration_val = settings.get("calculated_duration", 60)
@@ -893,7 +931,7 @@ def get_available_tables_for_reservation(branch=None, reserved_at=None, exclude_
             ex_branch = ex.get("branch") or branch
 
             if ex_branch not in branch_settings_cache:
-                branch_settings_cache[ex_branch] = get_branch_reservation_settings(ex_branch)
+                branch_settings_cache[ex_branch] = read_branch_reservation_settings(ex_branch)
             ex_settings = branch_settings_cache[ex_branch]
 
             ex_dur_val = ex_settings.get("avg_table_time_last_day")

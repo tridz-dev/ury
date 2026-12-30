@@ -500,7 +500,10 @@ before_tests = "ury.install.before_tests"
 # ------------------------------
 #
 override_whitelisted_methods = {
-	"erpnext.setup.demo.clear_demo_data": "ury.setup.demo.clear_demo_data"
+	"erpnext.setup.demo.clear_demo_data": "ury.setup.demo.clear_demo_data",
+	# Server code imports check_table_reservation and runs it for guest orders,
+	# so only the HTTP call goes through the staff check.
+	"ury.ury.api.table_reservation.check_table_reservation": "ury.ury.api.table_reservation.check_table_reservation_for_staff",
 }
 #
 # each overriding function accepts a `data` argument;

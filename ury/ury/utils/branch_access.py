@@ -27,6 +27,12 @@ def check_permitted_branches(branches):
 		frappe.throw(_("You don't have access to this branch"), frappe.PermissionError)
 
 
+def check_staff_branch(branch):
+	"""Refuse a branch the signed-in staff user does not work in. URY Admin covers all branches."""
+	if "URY Admin" not in frappe.get_roles():
+		check_permitted_branches([branch])
+
+
 def get_branch_scope(branch=None):
 	"""Return the branches to report on: the given one, or all the user may see (None = no limit)."""
 	frappe.has_permission("POS Invoice", "read", throw=True)
