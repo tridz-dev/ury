@@ -264,15 +264,21 @@ describe('useOrderingSession portal mode', () => {
       expect(navMock.load).toHaveBeenCalledWith('/ury/order?mode=takeaway&branch=Main&view=status')
     })
 
-    it('does not send an idempotency key or fields for a QR order', async () => {
+    it.each(['QR Table', 'QR Pickup', 'Kiosk', 'Table Tablet'])('repeats a %s order with the same key after a lost reply, a next round gets a new one', async (source) => {
       setSearch('?t=abc')
-      api.bootstrap.mockResolvedValue({ ...webContext('QR-1'), source: 'QR Table', table: 'T1' })
-      api.addItems.mockResolvedValue(order)
+      api.bootstrap.mockResolvedValue({ ...webContext(`${source}-1`), source, table: 'T1' })
+      api.addItems.mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValue(order)
       const { result } = renderHook(() => useOrderingSession())
       await waitFor(() => expect(result.current.loading).toBe(false))
       act(() => result.current.addToCart(item('TEA')))
       await act(async () => { await result.current.submitCart() })
-      expect(api.addItems.mock.calls[0]).toHaveLength(2)
+      await act(async () => { await result.current.submitCart() })
+      act(() => result.current.addToCart(item('TEA')))
+      await act(async () => { await result.current.submitCart() })
+      const options = api.addItems.mock.calls.map((c) => c[2])
+      expect(options[0]).toEqual({ idempotencyKey: expect.any(String) })
+      expect(options[1]).toEqual(options[0])
+      expect(options[2].idempotencyKey).not.toBe(options[0].idempotencyKey)
     })
   })
 

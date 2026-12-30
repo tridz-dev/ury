@@ -315,7 +315,7 @@ describe('useOrderingSession', () => {
       expect(addItemsMock).toHaveBeenCalledWith('SESSION-1', [
         { item: 'COFFEE', qty: 1, comment: undefined },
         { item: 'TEA', qty: 1, comment: undefined },
-      ])
+      ], { idempotencyKey: expect.any(String) })
     })
 
     it('blocks submission and surfaces a message when live availability says not sellable, without calling addItems', async () => {

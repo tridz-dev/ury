@@ -59,6 +59,7 @@ from frappe.utils import add_to_date, getdate, now_datetime
 from ury.ury.api.self_ordering import (
 	WEB_ORDER_TYPES,
 	add_customer_items,
+	create_payment_request,
 	_lock_session,
 	_sign,
 	generate_qr_token,
@@ -1281,6 +1282,14 @@ class TestAddCustomerItemsConcurrency(SelfOrderPlacingFixtures):
 			add_customer_items(raw, [{"item": self.a["item"], "qty": 2}], idempotency_key="tap-1")
 		self.assertEqual(len(get_customer_order(raw)["items"]), 1)
 
+	def test_same_key_with_the_lines_in_another_order_is_the_same_order(self):
+		raw, _ctx = self.open_real_session(table=False)
+		lines = [{"item": self.a["item"], "qty": 1}, {"item": self.a["item"], "qty": 2, "comment": "no ice"}]
+		with patch("ury.ury.api.self_ordering.kot_execute"):
+			add_customer_items(raw, lines, idempotency_key="tap-1")
+			again = add_customer_items(raw, lines[::-1], idempotency_key="tap-1")
+		self.assertEqual(len(again["items"]), 2)
+
 	def test_key_longer_than_the_limit_is_refused_not_truncated(self):
 		raw, _ctx = self.open_real_session(table=False)
 		with self.assertRaises(frappe.ValidationError):
@@ -1862,6 +1871,26 @@ class TestResolveHook(HookFixtures):
 		rows = [t for t in self.invoice(out).taxes if t.account_head == self.fee_account]
 		self.assertEqual([(r.charge_type, r.tax_amount) for r in rows], [("Actual", 45)])
 
+	def test_charges_sharing_an_account_are_all_kept_and_replaced_together(self):
+		raw = self.web_session("Delivery")
+
+		def charges(tip):
+			return {"charges": [
+				self.fee(10),
+				{"account_head": self.fee_account, "amount": 2, "description": "Packaging"},
+				{"account_head": self.fee_account, "amount": tip, "description": "Tip"},
+			]}
+
+		for tip in (5, 7):
+			with self.subTest(tip=tip):
+				with self.hook(lambda *a: charges(tip)):
+					out, _kot = self.order(raw)
+				invoice = self.invoice(out)
+				rows = [(t.description, t.tax_amount) for t in invoice.taxes if t.charge_type == "Actual"]
+				self.assertEqual(rows, [("Delivery fee", 10), ("Packaging", 2), ("Tip", tip)])
+				self.assertEqual(out["charges_total"], 12 + tip)
+				self.assertEqual(invoice.grand_total, invoice.total + 12 + tip)
+
 	def test_charges_with_different_accounts_are_kept_side_by_side(self):
 		if not self.other_account:
 			self.skipTest("needs a second income account")
@@ -1968,6 +1997,12 @@ class TestResolveHook(HookFixtures):
 					with self.hook(lambda *a, m=configured: {"min_total": m}):
 						out, _kot = self.order(raw)
 					self.assertTrue(out["invoice"])
+
+	def test_an_unpaid_order_with_a_minimum_does_not_look_paid(self):
+		with self.hook(lambda *a: {"min_total": 1, "charges": [self.fee(10)]}):
+			invoice = self.invoice(self.order(self.web_session("Delivery"))[0])
+		self.assertEqual([row.amount for row in invoice.payments], [0])
+		self.assertEqual(invoice.paid_amount, 0)
 
 	def test_minimum_ignores_the_charge(self):
 		"""The minimum is on the net total, so a fee cannot make up for it."""
@@ -2077,6 +2112,182 @@ class TestParallelBillRequests(SelfOrderPlacingFixtures):
 		self.assertEqual(sorted(r.get("status", "") for r in results), ["Already Requested", "Requested"], results)
 		self.assertEqual(len({r["request"] for r in results}), 1, results)
 		self.assertEqual(frappe.db.count("URY Service Request", {"invoice": invoice, "request_type": "Bill"}), 1)
+
+
+# One "Pay Online" tap in its own process. Making the request takes a while, so
+# both taps look for an open one before either has saved its own.
+_PAY_WORKER = """
+import json, sys, time
+import frappe
+from unittest.mock import patch
+site, sites_path, raw, start_at = sys.argv[1:5]
+frappe.init(site=site, sites_path=sites_path)
+frappe.connect()
+frappe.set_user("Guest")
+from ury.ury.api.self_ordering import create_payment_request
+from ury.ury.api.test_self_ordering_session_endpoints import online_gateway
+from erpnext.accounts.doctype.payment_request import payment_request as pr
+real = pr.make_payment_request
+def slow(**kwargs):
+    time.sleep(1.5)
+    return real(**kwargs)
+try:
+    time.sleep(max(0, float(start_at) - time.time()))
+    with online_gateway(), patch.object(pr, "make_payment_request", slow):
+        out = create_payment_request(raw)
+    frappe.db.commit()
+except Exception as e:
+    frappe.db.rollback()
+    out = {"error": repr(e)}
+print("RESULT " + json.dumps(out))
+"""
+
+
+def online_gateway():
+	"""A gateway that answers every request with a payment link."""
+	controller = MagicMock(spec=["get_payment_url", "validate_transaction_currency", "request_for_payment"])
+	controller.get_payment_url.side_effect = lambda **kwargs: f"https://pay.example/{kwargs['order_id']}"
+	return patch(
+		"erpnext.accounts.doctype.payment_request.payment_request._get_payment_gateway_controller",
+		return_value=controller,
+	)
+
+
+class TestPayOnline(HookFixtures):
+	"""Pay Online asks for all that is left to pay, whatever ERPNext reads."""
+
+	MODE = "SelfOrd Online"
+
+	@classmethod
+	def setUpClass(cls):
+		super().setUpClass()
+		abbr = frappe.get_cached_value("Company", cls.company, "abbr")
+		cls.bank = f"SelfOrd Gateway - {abbr}"
+		if not frappe.db.exists("Account", cls.bank):
+			frappe.get_doc({
+				"doctype": "Account", "account_name": "SelfOrd Gateway", "company": cls.company, "account_type": "Bank",
+				"parent_account": frappe.db.get_value(
+					"Account", {"company": cls.company, "is_group": 1, "root_type": "Asset", "account_type": "Bank"}
+				) or frappe.db.get_value("Account", {"company": cls.company, "is_group": 1, "root_type": "Asset"}),
+			}).insert(ignore_permissions=True)
+		if not frappe.db.exists("Mode of Payment", cls.MODE):
+			frappe.get_doc({
+				"doctype": "Mode of Payment", "mode_of_payment": cls.MODE, "type": "Phone", "enabled": 1,
+				"accounts": [{"company": cls.company, "default_account": cls.bank}],
+			}).insert(ignore_permissions=True)
+		if not frappe.db.exists("Payment Gateway", "SelfOrd Gateway"):
+			frappe.get_doc({"doctype": "Payment Gateway", "gateway": "SelfOrd Gateway"}).insert(ignore_permissions=True)
+		filters = {"payment_gateway": "SelfOrd Gateway", "payment_account": cls.bank}
+		cls.gateway_account = frappe.db.get_value("Payment Gateway Account", filters) or frappe.get_doc({
+			"doctype": "Payment Gateway Account", "company": cls.company, "is_default": 1, **filters,
+		}).insert(ignore_permissions=True).name
+		frappe.db.commit()
+
+	def setUp(self):
+		super().setUp()
+		self.use_channel("Email")
+		frappe.db.set_value("Payment Gateway Account", self.gateway_account, "is_default", 1)
+		self.addCleanup(self._no_gateway, frappe.get_all("POS Payment Method", {"parent": self.a["pos_profile"]}, pluck="name"))
+		profile = frappe.get_doc("POS Profile", self.a["pos_profile"])
+		profile.append("payments", {"mode_of_payment": self.MODE})  # after Cash, the usual order
+		profile.flags.ignore_mandatory = True
+		profile.save(ignore_permissions=True)
+		frappe.db.set_value("URY Self Ordering Profile", self.a["profile"], "enable_customer_payment", 1)
+		frappe.db.commit()
+
+	def use_channel(self, channel):
+		frappe.db.set_value("Payment Gateway Account", self.gateway_account, "payment_channel", channel)
+
+	def _no_gateway(self, modes):
+		frappe.db.delete("POS Payment Method", {"parent": self.a["pos_profile"], "name": ["not in", modes]})
+		frappe.clear_document_cache("POS Profile", self.a["pos_profile"])
+		frappe.db.set_value("Payment Gateway Account", self.gateway_account, "is_default", 0)
+		frappe.db.set_value("URY Self Ordering Profile", self.a["profile"], "enable_customer_payment", 0)
+		frappe.db.commit()
+
+	def pay(self, raw):
+		with online_gateway():
+			return create_payment_request(raw)
+
+	def requests(self, invoice, **filters):
+		return frappe.get_all("Payment Request", filters={
+			"reference_name": invoice, "docstatus": 1, "status": "Requested", **filters,
+		}, pluck="grand_total")
+
+	def test_asks_for_the_whole_bill_on_the_first_order_and_after_another_round(self):
+		raw = self.web_session("Delivery")
+		with self.hook(lambda *a: {"charges": [{"account_head": self.fee_account, "amount": 10, "description": "Fee"}]}):
+			for total in (130, 250):
+				with self.subTest(total=total):
+					out, _kot = self.order(raw)
+					self.assertEqual(self.pay(raw)["amount"], total)
+					self.assertEqual(self.requests(out["invoice"]), [total])
+		again = self.pay(raw)
+		self.assertEqual((again["amount"], self.requests(out["invoice"])), (250, [250]))
+		# asking is not paying: the bill still has only its empty placeholder
+		rows = self.invoice(out).payments
+		self.assertEqual([(r.mode_of_payment, r.type, r.amount) for r in rows], [(self.mode_of_payment, "Cash", 0)])
+
+	def test_answers_with_data_not_a_redirect(self):
+		raw = self.web_session()
+		self.order(raw)
+		frappe.local.response.pop("type", None)
+		out = self.pay(raw)
+		self.assertNotEqual(frappe.local.response.get("type"), "redirect")
+		self.assertNotIn("location", frappe.local.response)
+		self.assertEqual(out["payment_url"], f"https://pay.example/{out['payment_request']}")
+
+	def test_money_already_received_is_not_asked_for_again(self):
+		raw = self.web_session()
+		out, _kot = self.order(raw)
+		first = self.pay(raw)["payment_request"]
+		frappe.db.set_value("Payment Request", first, {"status": "Paid", "outstanding_amount": 0})
+		with self.assertRaises(frappe.ValidationError) as refused:
+			self.pay(raw)
+		self.assertEqual(refused.exception.code, "ALREADY_PAID")
+		self.order(raw)
+		self.assertEqual(self.pay(raw)["amount"], 120)
+		# the same with a payment another app recorded on the bill
+		frappe.db.set_value("Payment Request", {"reference_name": out["invoice"]}, "docstatus", 2)
+		row = self.invoice(out).payments[0].name
+		frappe.db.set_value("Sales Invoice Payment", row, {"amount": 120, "reference_no": "gateway:1"})
+		invoice = self.invoice(out)
+		invoice.append("payments", {"mode_of_payment": self.mode_of_payment, "amount": 0})
+		invoice.save(ignore_permissions=True)
+		self.assertEqual(self.pay(raw)["amount"], 120)
+
+	def test_a_phone_prompt_is_sent_again_only_after_a_while(self):
+		self.use_channel("Phone")
+		raw = self.web_session()
+		self.order(raw)
+		first = self.pay(raw)["payment_request"]
+		self.assertEqual(self.pay(raw)["payment_request"], first)
+		frappe.db.set_value("Payment Request", first, "creation", add_to_date(now_datetime(), minutes=-1), update_modified=False)
+		self.assertNotEqual(self.pay(raw)["payment_request"], first)
+
+	def test_two_taps_at_once_make_one_request(self):
+		raw = self.web_session()
+		out, _kot = self.order(raw)
+		frappe.db.commit()
+		start_at = time.time() + 6
+		env = dict(os.environ, PYTHONPATH=os.pathsep.join(sys.path))
+		procs = [
+			subprocess.Popen(
+				[sys.executable, "-c", _PAY_WORKER, frappe.local.site, frappe.local.sites_path, raw, str(start_at)],
+				stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env,
+			)
+			for _ in range(2)
+		]
+		results = []
+		for proc in procs:
+			stdout, err = proc.communicate(timeout=120)
+			lines = [line for line in stdout.splitlines() if line.startswith("RESULT ")]
+			self.assertTrue(lines, f"worker gave no result: {err[-2000:]}")
+			results.append(json.loads(lines[-1][len("RESULT "):]))
+		frappe.db.commit()
+		self.assertEqual({r.get("amount") for r in results}, {120}, results)
+		self.assertEqual(len({r["payment_request"] for r in results}), 1, results)
+		self.assertEqual(self.requests(out["invoice"], status=["!=", ""]), [120])
 
 
 class TestOrderCaps(HookFixtures):

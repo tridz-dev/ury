@@ -28,6 +28,7 @@ import LinkOrderScreen from "./shared/LinkOrderScreen";
 import SavedAddressesScreen from "./shared/SavedAddressesScreen";
 import { buildReorder } from "../lib/reorder";
 import { formatMoney } from "../lib/cartLine";
+import { loadOrderExtras, saveOrderExtras } from "../lib/cartStorage";
 import { I18nProvider, useI18n, type Locale } from "../i18n";
 import MenuHome from "../menu/MenuHome";
 import { useMenuFacts } from "../menu/useMenuFacts";
@@ -110,6 +111,9 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
     if (orderError?.kind === "verification") verification.expire();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [orderError]);
+
+  // The order paid online on this page: nothing more can be added to it.
+  const [paidInvoice, setPaidInvoice] = useState<string | null>(null);
 
   // Account screens (portal only, and only when the server named the endpoints).
   const [accountView, setAccountView] = useState<
@@ -593,12 +597,17 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
     const canAddMore =
       context?.capabilities.add_to_running_table_enabled ?? false;
     if (isPortal) {
+      const session = context?.session;
+      const invoice = order?.invoice;
+      const extras = session && invoice ? loadOrderExtras(session, invoice) : null;
+      const paidOnline =
+        !!invoice && (paidInvoice === invoice || extras?.paid_total === order?.grand_total);
       return (
         <OrderStatusScreen
           status={tracking.status ?? orderStatus}
           isPickup={context?.order_type !== "Delivery"}
           pickupCode={order?.pickup_code}
-          canAddMore={canAddMore && tracking.stage !== "paid"}
+          canAddMore={canAddMore && tracking.stage !== "paid" && !paidOnline}
           onAddMore={() => {
             goToMenu();
             setSelectedCategory(null);
@@ -621,6 +630,12 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
                 config={context.portal.payment}
                 session={context.session}
                 invoice={order.invoice}
+                paid={paidOnline}
+                onPaid={() => {
+                  if (!session || !invoice) return;
+                  saveOrderExtras(session, { ...extras, invoice, paid_total: order.grand_total });
+                  setPaidInvoice(invoice);
+                }}
               />
             ) : undefined
           }
