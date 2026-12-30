@@ -119,9 +119,10 @@ def read_branch_reservation_settings(branch):
         else:
             grace_period = max(0, cint(grace_period_raw))
 
-        last_day_avg = get_branch_last_day_avg_time(branch)
-        last_week_avg = get_branch_last_week_avg_time(branch)
-        calc_duration = get_branch_reservation_duration(branch)
+        # Reads only: shift close stores the averages on the Branch.
+        last_day_avg = get_branch_last_day_avg_time(branch, update_branch=False)
+        last_week_avg = get_branch_last_week_avg_time(branch, update_branch=False)
+        calc_duration = get_branch_reservation_duration(branch, update_branch=False)
 
         return {
             "enable_reservation": enable_reservation,
@@ -256,7 +257,7 @@ def validate_reservation_rules(table, branch, reserved_at, no_of_pax=1, exclude_
         occupied_start_raw = active_inv_creation or table_data.get("latest_invoice_time") or current_now
         occupied_start_dt = parse_to_datetime(occupied_start_raw, current_now)
 
-        expected_duration = get_branch_reservation_duration(branch)
+        expected_duration = get_branch_reservation_duration(branch, update_branch=False)
         expected_finish = occupied_start_dt + timedelta(minutes=expected_duration)
 
         if expected_finish > res_start:
@@ -881,7 +882,7 @@ def get_available_tables_for_reservation(branch=None, reserved_at=None, exclude_
         duration_mins = flt(duration_val)
         res_end = res_start + timedelta(minutes=duration_mins)
 
-        expected_duration = get_branch_reservation_duration(branch)
+        expected_duration = get_branch_reservation_duration(branch, update_branch=False)
 
         # 3. Check current occupancy conflicts
         occupied_tables = {t.name: t for t in tables if cint(t.get("occupied") or 0) == 1}

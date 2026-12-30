@@ -27,7 +27,9 @@ class TestReservationListRead(FrappeTestCase):
 		self.reservation.db_insert()
 
 	def test_read_reports_the_no_show_without_writing(self):
-		with patch.object(frappe.db, "set_value") as set_value, patch.object(frappe.db, "commit") as commit:
+		real_sql = frappe.db.sql
+		with patch.object(frappe.db, "set_value") as set_value, patch.object(frappe.db, "commit") as commit, \
+			patch.object(frappe.db, "sql", side_effect=real_sql) as sql:
 			rows = tr.get_active_reservations(BRANCH, str(self.reservation.reserved_at)[:10])
 
 		row = next(r for r in rows if r.name == self.reservation.name)
@@ -35,6 +37,9 @@ class TestReservationListRead(FrappeTestCase):
 		self.assertFalse(row.is_lock_window_active)
 		set_value.assert_not_called()
 		commit.assert_not_called()
+		for call in sql.call_args_list:
+			query = str(call.args[0] if call.args else call.kwargs.get("query")).lstrip().lower()
+			self.assertFalse(query.startswith(("update", "insert", "delete")), query)
 		self.assertEqual(
 			frappe.db.get_value("URY Table Reservation", self.reservation.name, "status"), "Confirmed"
 		)
