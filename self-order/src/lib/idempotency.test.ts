@@ -34,6 +34,13 @@ describe('idempotency key', () => {
     expect(getIdempotencyKey('S1', [lines[0], { item: 'CAKE', qty: 1, comment: 'nuts ok' }])).not.toBe(first)
   })
 
+  it('makes a new key when the variant or the add-ons change', () => {
+    const keys = [{}, { variant: 'TEA-L' }, { addons: ['MILK'] }, { variant: 'TEA-L', addons: ['MILK'] }].map(
+      (options) => getIdempotencyKey('S1', [{ item: 'TEA', qty: 1, ...options }]),
+    )
+    expect(new Set(keys).size).toBe(4)
+  })
+
   it('makes a new key after the previous one is cleared', () => {
     const first = getIdempotencyKey('S1', lines)
     clearIdempotencyKey('S1')

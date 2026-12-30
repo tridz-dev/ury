@@ -5,12 +5,14 @@
  * page reload during a slow request retries with the same key.
  *
  * The signature covers exactly what the server fingerprints with the key
- * (item, qty, comment), so a reused key never meets different items.
+ * (item, options, qty, comment), so a reused key never meets different items.
  */
 export interface KeyedLine {
   item: string
   qty: number
   comment?: string | null
+  variant?: string | null
+  addons?: string[] | null
 }
 
 import { sha256Hex } from './sha256'
@@ -19,9 +21,9 @@ const PREFIX = 'ury_order_idem:'
 
 export function cartSignature(lines: KeyedLine[]): string {
   return JSON.stringify(
-    [...lines]
-      .map((l) => [l.item, l.qty, l.comment ?? ''])
-      .sort((a, b) => String(a[0]).localeCompare(String(b[0])) || String(a[2]).localeCompare(String(b[2]))),
+    lines
+      .map((l) => JSON.stringify([l.item, l.qty, l.comment ?? '', l.variant ?? '', l.addons ?? []]))
+      .sort(),
   )
 }
 

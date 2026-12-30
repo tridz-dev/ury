@@ -379,14 +379,13 @@ export function useOrderingSession(initialContext?: OrderingContext) {
         ...(entry.variant ? { variant: entry.variant } : {}),
         ...(entry.addons && entry.addons.length > 0 ? { addons: entry.addons } : {}),
       }))
-      // Portal checkouts carry an idempotency key: the same cart retried (slow
+      // Every order carries an idempotency key: the same cart retried (slow
       // network, double tap, reload) reuses it, a changed cart gets a new one.
-      const updated = portal
-        ? await addItems(context.session, payload, {
-            idempotencyKey: getIdempotencyKey(context.session, payload),
-            fields,
-          })
-        : await addItems(context.session, payload)
+      const updated = await addItems(context.session, payload, {
+        idempotencyKey: getIdempotencyKey(context.session, payload),
+        ...(portal ? { fields } : {}),
+      })
+      clearIdempotencyKey(context.session)
       setOrder(updated)
       setCart({})
       if (portal) {
@@ -398,7 +397,6 @@ export function useOrderingSession(initialContext?: OrderingContext) {
             min_total: updated.min_total,
           })
         }
-        clearIdempotencyKey(context.session)
         clearCartLines(context.session)
       }
       return true

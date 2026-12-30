@@ -1281,6 +1281,14 @@ class TestAddCustomerItemsConcurrency(SelfOrderPlacingFixtures):
 			add_customer_items(raw, [{"item": self.a["item"], "qty": 2}], idempotency_key="tap-1")
 		self.assertEqual(len(get_customer_order(raw)["items"]), 1)
 
+	def test_same_key_with_the_lines_in_another_order_is_the_same_order(self):
+		raw, _ctx = self.open_real_session(table=False)
+		lines = [{"item": self.a["item"], "qty": 1}, {"item": self.a["item"], "qty": 2, "comment": "no ice"}]
+		with patch("ury.ury.api.self_ordering.kot_execute"):
+			add_customer_items(raw, lines, idempotency_key="tap-1")
+			again = add_customer_items(raw, lines[::-1], idempotency_key="tap-1")
+		self.assertEqual(len(again["items"]), 2)
+
 	def test_key_longer_than_the_limit_is_refused_not_truncated(self):
 		raw, _ctx = self.open_real_session(table=False)
 		with self.assertRaises(frappe.ValidationError):

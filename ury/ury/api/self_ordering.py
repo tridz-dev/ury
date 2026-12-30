@@ -1653,7 +1653,10 @@ def _key_on_session_hash(fn):
 
 def _idempotency_fingerprint(key, items):
     """`<sha256 of key>:<sha256 of key and the canonical items>`: the first
-    half says which key was used, the second which order it was used for."""
+    half says which key was used, the second which order it was used for. The
+    order of the lines does not matter: the same cart may list them differently."""
+    if isinstance(items, list):
+        items = sorted(items, key=lambda row: json.dumps(row, sort_keys=True, default=str))
     canonical = json.dumps(items, sort_keys=True, separators=(",", ":"), default=str)
     return (
         f"{hashlib.sha256(key.encode()).hexdigest()}:"
