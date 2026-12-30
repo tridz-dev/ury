@@ -76,6 +76,7 @@ const mockPosStore: {
     name: string;
     enable_payment_without_printing?: number;
     enable_kot_reprint?: number;
+    role_allowed_for_billing?: { role: string }[];
   } | null;
   resetOrderState: ReturnType<typeof vi.fn>;
   setSelectedOrderType: ReturnType<typeof vi.fn>;
