@@ -186,7 +186,8 @@ const OrderPanel = ({ open = false, onClose }: OrderPanelProps) => {
           {t('cart.pay_now')}
         </Button>
       </div>,
-      { toastId: `saved-${bill}`, autoClose: 8000, closeOnClick: false },
+      // Centred, so it does not cover the order types of the next order.
+      { toastId: `saved-${bill}`, position: 'top-center', autoClose: 6000, closeOnClick: false },
     );
 
   /** Both save paths end here. */
@@ -408,7 +409,7 @@ const OrderPanel = ({ open = false, onClose }: OrderPanelProps) => {
         open ? 'absolute inset-y-0 end-0 z-30 flex w-full max-w-md shadow-xl' : 'hidden',
       )}
     >
-      <div className="p-4 border-b border-border flex-shrink-0 space-y-3">
+      <div className="p-3 border-b border-border flex-shrink-0 space-y-2">
         <div className="flex justify-end lg:hidden">
           <Button ref={closeRef} variant="ghost" size="icon" onClick={onClose} aria-label={t('common.close')}>
             <X className="w-5 h-5" />
@@ -466,7 +467,7 @@ const OrderPanel = ({ open = false, onClose }: OrderPanelProps) => {
         <EmptyCartUI />
       ) : (
         <>
-          <div className="flex-1 min-h-0 overflow-y-auto px-4">
+          <div className="flex-1 min-h-0 overflow-y-auto px-3">
             {activeOrders.map((item) => {
               const headroom = remainingHeadroom(
                 availabilityByItem[item.item],
@@ -478,7 +479,7 @@ const OrderPanel = ({ open = false, onClose }: OrderPanelProps) => {
                 <div
                   key={item.uniqueId}
                   data-testid="cart-line"
-                  className={cn('flex flex-col py-3 border-b border-border', isInteractionDisabled && 'opacity-50')}
+                  className={cn('flex flex-col py-2 border-b border-border', isInteractionDisabled && 'opacity-50')}
                 >
                   <button
                     type="button"
@@ -510,7 +511,7 @@ const OrderPanel = ({ open = false, onClose }: OrderPanelProps) => {
                     {item.comment && <span className="text-sm text-warning-700">{item.comment}</span>}
                   </button>
 
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex items-center gap-2">
                     <Button
                       onClick={() => {
                         const newQuantity = Math.max(0, Math.round((item.quantity - 1) * 1000) / 1000);
@@ -540,7 +541,7 @@ const OrderPanel = ({ open = false, onClose }: OrderPanelProps) => {
                     <Button
                       onClick={() => handleEdit(item)}
                       variant="ghost"
-                      className="h-11 px-2 text-primary"
+                      className="h-11 flex-col gap-1 px-1 text-xs text-primary"
                       title={t('cart.edit_item')}
                       disabled={isInteractionDisabled}
                     >
@@ -550,7 +551,7 @@ const OrderPanel = ({ open = false, onClose }: OrderPanelProps) => {
                     <Button
                       onClick={() => removeFromOrder(item.uniqueId!)}
                       variant="ghost"
-                      className="h-11 px-2 text-destructive"
+                      className="h-11 flex-col gap-1 px-1 text-xs text-destructive"
                       disabled={isInteractionDisabled}
                     >
                       <Trash2 className="w-4 h-4" />
@@ -573,7 +574,7 @@ const OrderPanel = ({ open = false, onClose }: OrderPanelProps) => {
             </Button>
           </div>
 
-          <div className="p-4 border-t border-border flex-shrink-0 bg-card space-y-2">
+          <div className="px-3 py-2 border-t border-border flex-shrink-0 bg-card space-y-2">
             <div className="flex justify-between items-center">
               <div className="flex items-center gap-2">
                 <Button

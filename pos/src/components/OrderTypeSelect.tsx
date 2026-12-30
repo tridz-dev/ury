@@ -118,18 +118,18 @@ const OrderTypeSelect = ({ disabled }: OrderTypeSelectProps) => {
             </Button>
           );
         })}
+        {/* The chosen table takes the sixth place, so dine-in is no taller than the other types. */}
+        {selectedOrderType === DINE_IN && selectedTable && (
+          <Button
+            onClick={() => setShowTableDialog(true)}
+            variant="ghost"
+            className="h-auto min-h-11 gap-1.5 whitespace-normal px-1.5 py-1 leading-tight text-primary"
+            disabled={disabled}
+          >
+            <HandPlatter className="w-4 h-4" /> {tableDisplayLabel}
+          </Button>
+        )}
       </div>
-
-      {selectedOrderType === DINE_IN && selectedTable && (
-        <Button
-          onClick={() => setShowTableDialog(true)}
-          variant="ghost"
-          className="h-11 gap-x-2 mt-1 text-primary"
-          disabled={disabled}
-        >
-          <HandPlatter className="w-4 h-4" /> {tableDisplayLabel}
-        </Button>
-      )}
 
       <Dialog open={pendingType !== null} onOpenChange={(next) => !next && setPendingType(null)}>
         <DialogContent showCloseButton={false}>
