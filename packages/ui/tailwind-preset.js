@@ -139,6 +139,13 @@ export default {
         sans: ['Geist', 'URY SAR Sign', 'ui-sans-serif', 'system-ui', '-apple-system', 'sans-serif'],
         mono: ['Geist Mono', 'URY SAR Sign', 'ui-monospace', 'SFMono-Regular', 'monospace'],
       },
+      // Steps the type scale lacks: helper text (13) and the kitchen display (28, 32, 40).
+      fontSize: {
+        13: ['13px', '18px'],
+        28: ['28px', '34px'],
+        32: ['32px', '38px'],
+        40: ['40px', '44px'],
+      },
       borderRadius: {
         xl: "calc(var(--radius) + 4px)",
         lg: "var(--radius)",

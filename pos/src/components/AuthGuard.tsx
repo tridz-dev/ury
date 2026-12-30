@@ -4,6 +4,7 @@ import { Button } from '@ury/ui';
 import { Spinner } from '@ury/ui';
 import { RefreshCw } from 'lucide-react';
 import { t } from '../i18n'
+import ErrorState from './common/ErrorState';
 
 interface Props {
   children: React.ReactNode;
@@ -49,13 +50,12 @@ const AuthGuard: React.FC<Props> = ({ children }) => {
 
   if (authError || configError) {
     return (
-      <div className="flex items-center justify-center min-h-screen">
-        <div className="text-center">
-          <div className="text-red-600 text-xl mb-4">⚠️</div>
-          <h2 className="text-xl font-semibold text-gray-800 mb-2">{t('auth.access_denied')}</h2>
-          <p className="text-gray-600">{authError || configError}</p>
-        </div>
-      </div>
+      <ErrorState
+        title={t('auth.access_denied')}
+        description={authError || configError || undefined}
+        onRetry={() => void (user ? fetchPosProfile(true) : checkAuth())}
+        className="flex min-h-screen items-center justify-center"
+      />
     );
   }
 
@@ -68,9 +68,9 @@ const AuthGuard: React.FC<Props> = ({ children }) => {
     return (
       <div className="flex items-center justify-center min-h-screen">
         <div className="text-center">
-          <div className="text-amber-600 text-xl mb-4">⚠️</div>
-          <h2 className="text-xl font-semibold text-gray-800 mb-2">{t('auth.configuration_error')}</h2>
-          <p className="text-gray-600">{t('auth.profile_not_found')}</p>
+          <div className="text-warning text-xl mb-4">⚠️</div>
+          <h2 className="text-xl font-semibold text-foreground mb-2">{t('auth.configuration_error')}</h2>
+          <p className="text-muted-foreground">{t('auth.profile_not_found')}</p>
         </div>
       </div>
     );
@@ -80,12 +80,13 @@ const AuthGuard: React.FC<Props> = ({ children }) => {
     return (
       <div className="flex items-center justify-center min-h-screen">
         <div className="text-center">
-          <div className="text-amber-600 text-xl mb-4">🔒</div>
-          <h2 className="text-xl font-semibold text-gray-800 mb-2">{t('auth.permission_required')}</h2>
-          <p className="text-gray-600">{t('auth.no_permission')}</p>
-          <p className="text-sm text-gray-500 mt-2">{t('auth.required_roles', { roles: allowedRoles.join(', ') })}</p>
+          <div className="text-warning text-xl mb-4">🔒</div>
+          <h2 className="text-xl font-semibold text-foreground mb-2">{t('auth.permission_required')}</h2>
+          <p className="text-muted-foreground">{t('auth.no_permission')}</p>
+          <p className="text-sm text-muted-foreground mt-2">{t('auth.required_roles', { roles: allowedRoles.join(', ') })}</p>
           <Button 
             variant="outline"
+            size="lg"
             className="mt-4"
             onClick={async () => {
               setIsRechecking(true);

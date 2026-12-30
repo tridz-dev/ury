@@ -1,0 +1,508 @@
+{
+  "cash, exact, printing": [
+    {
+      "method": "make_invoice",
+      "body": {
+        "additionalDiscount": null,
+        "discountType": "percentage",
+        "cashier": "cashier@x",
+        "customer": "Walk-in",
+        "invoice": "INV-1",
+        "owner": "cashier@x",
+        "payments": [
+          {
+            "mode_of_payment": "Cash",
+            "amount": 125
+          }
+        ],
+        "pos_profile": "Main",
+        "table": null,
+        "submit_invoice": 0
+      }
+    },
+    {
+      "method": "print",
+      "body": null
+    },
+    {
+      "method": "submit_order_invoice",
+      "body": {
+        "invoice": "INV-1"
+      }
+    }
+  ],
+  "cash, exact, not printing": [
+    {
+      "method": "make_invoice",
+      "body": {
+        "additionalDiscount": null,
+        "discountType": "percentage",
+        "cashier": "cashier@x",
+        "customer": "Walk-in",
+        "invoice": "INV-1",
+        "owner": "cashier@x",
+        "payments": [
+          {
+            "mode_of_payment": "Cash",
+            "amount": 125
+          }
+        ],
+        "pos_profile": "Main",
+        "table": null,
+        "submit_invoice": 1
+      }
+    }
+  ],
+  "cash with change, printing": [
+    {
+      "method": "make_invoice",
+      "body": {
+        "additionalDiscount": null,
+        "discountType": "percentage",
+        "cashier": "cashier@x",
+        "customer": "Walk-in",
+        "invoice": "INV-1",
+        "owner": "cashier@x",
+        "payments": [
+          {
+            "mode_of_payment": "Cash",
+            "amount": 200
+          }
+        ],
+        "pos_profile": "Main",
+        "table": null,
+        "submit_invoice": 0
+      }
+    },
+    {
+      "method": "print",
+      "body": null
+    },
+    {
+      "method": "submit_order_invoice",
+      "body": {
+        "invoice": "INV-1"
+      }
+    }
+  ],
+  "cash with change, not printing": [
+    {
+      "method": "make_invoice",
+      "body": {
+        "additionalDiscount": null,
+        "discountType": "percentage",
+        "cashier": "cashier@x",
+        "customer": "Walk-in",
+        "invoice": "INV-1",
+        "owner": "cashier@x",
+        "payments": [
+          {
+            "mode_of_payment": "Cash",
+            "amount": 200
+          }
+        ],
+        "pos_profile": "Main",
+        "table": null,
+        "submit_invoice": 1
+      }
+    }
+  ],
+  "card in full, printing": [
+    {
+      "method": "make_invoice",
+      "body": {
+        "additionalDiscount": null,
+        "discountType": "percentage",
+        "cashier": "cashier@x",
+        "customer": "Walk-in",
+        "invoice": "INV-1",
+        "owner": "cashier@x",
+        "payments": [
+          {
+            "mode_of_payment": "Credit Card",
+            "amount": 125
+          }
+        ],
+        "pos_profile": "Main",
+        "table": null,
+        "submit_invoice": 0
+      }
+    },
+    {
+      "method": "print",
+      "body": null
+    },
+    {
+      "method": "submit_order_invoice",
+      "body": {
+        "invoice": "INV-1"
+      }
+    }
+  ],
+  "card in full, not printing": [
+    {
+      "method": "make_invoice",
+      "body": {
+        "additionalDiscount": null,
+        "discountType": "percentage",
+        "cashier": "cashier@x",
+        "customer": "Walk-in",
+        "invoice": "INV-1",
+        "owner": "cashier@x",
+        "payments": [
+          {
+            "mode_of_payment": "Credit Card",
+            "amount": 125
+          }
+        ],
+        "pos_profile": "Main",
+        "table": null,
+        "submit_invoice": 1
+      }
+    }
+  ],
+  "split, printing": [
+    {
+      "method": "make_invoice",
+      "body": {
+        "additionalDiscount": null,
+        "discountType": "percentage",
+        "cashier": "cashier@x",
+        "customer": "Walk-in",
+        "invoice": "INV-1",
+        "owner": "cashier@x",
+        "payments": [
+          {
+            "mode_of_payment": "Cash",
+            "amount": 25
+          },
+          {
+            "mode_of_payment": "Credit Card",
+            "amount": 100
+          }
+        ],
+        "pos_profile": "Main",
+        "table": null,
+        "submit_invoice": 0
+      }
+    },
+    {
+      "method": "print",
+      "body": null
+    },
+    {
+      "method": "submit_order_invoice",
+      "body": {
+        "invoice": "INV-1"
+      }
+    }
+  ],
+  "split, not printing": [
+    {
+      "method": "make_invoice",
+      "body": {
+        "additionalDiscount": null,
+        "discountType": "percentage",
+        "cashier": "cashier@x",
+        "customer": "Walk-in",
+        "invoice": "INV-1",
+        "owner": "cashier@x",
+        "payments": [
+          {
+            "mode_of_payment": "Cash",
+            "amount": 25
+          },
+          {
+            "mode_of_payment": "Credit Card",
+            "amount": 100
+          }
+        ],
+        "pos_profile": "Main",
+        "table": null,
+        "submit_invoice": 1
+      }
+    }
+  ],
+  "percentage discount, printing": [
+    {
+      "method": "make_invoice",
+      "body": {
+        "additionalDiscount": 10,
+        "discountType": "percentage",
+        "cashier": "cashier@x",
+        "customer": "Walk-in",
+        "invoice": "INV-1",
+        "owner": "cashier@x",
+        "payments": [
+          {
+            "mode_of_payment": "Cash",
+            "amount": 112.5
+          }
+        ],
+        "pos_profile": "Main",
+        "table": null,
+        "submit_invoice": 0
+      }
+    },
+    {
+      "method": "print",
+      "body": null
+    },
+    {
+      "method": "submit_order_invoice",
+      "body": {
+        "invoice": "INV-1"
+      }
+    }
+  ],
+  "percentage discount, not printing": [
+    {
+      "method": "make_invoice",
+      "body": {
+        "additionalDiscount": 10,
+        "discountType": "percentage",
+        "cashier": "cashier@x",
+        "customer": "Walk-in",
+        "invoice": "INV-1",
+        "owner": "cashier@x",
+        "payments": [
+          {
+            "mode_of_payment": "Cash",
+            "amount": 112.5
+          }
+        ],
+        "pos_profile": "Main",
+        "table": null,
+        "submit_invoice": 1
+      }
+    }
+  ],
+  "amount discount, printing": [
+    {
+      "method": "make_invoice",
+      "body": {
+        "additionalDiscount": 15,
+        "discountType": "amount",
+        "cashier": "cashier@x",
+        "customer": "Walk-in",
+        "invoice": "INV-1",
+        "owner": "cashier@x",
+        "payments": [
+          {
+            "mode_of_payment": "Cash",
+            "amount": 110
+          }
+        ],
+        "pos_profile": "Main",
+        "table": null,
+        "submit_invoice": 0
+      }
+    },
+    {
+      "method": "print",
+      "body": null
+    },
+    {
+      "method": "submit_order_invoice",
+      "body": {
+        "invoice": "INV-1"
+      }
+    }
+  ],
+  "amount discount, not printing": [
+    {
+      "method": "make_invoice",
+      "body": {
+        "additionalDiscount": 15,
+        "discountType": "amount",
+        "cashier": "cashier@x",
+        "customer": "Walk-in",
+        "invoice": "INV-1",
+        "owner": "cashier@x",
+        "payments": [
+          {
+            "mode_of_payment": "Cash",
+            "amount": 110
+          }
+        ],
+        "pos_profile": "Main",
+        "table": null,
+        "submit_invoice": 1
+      }
+    }
+  ],
+  "a discount already on the bill, printing": [
+    {
+      "method": "make_invoice",
+      "body": {
+        "additionalDiscount": 25,
+        "discountType": "amount",
+        "cashier": "cashier@x",
+        "customer": "Walk-in",
+        "invoice": "INV-1",
+        "owner": "cashier@x",
+        "payments": [
+          {
+            "mode_of_payment": "Cash",
+            "amount": 100
+          }
+        ],
+        "pos_profile": "Main",
+        "table": null,
+        "submit_invoice": 0
+      }
+    },
+    {
+      "method": "print",
+      "body": null
+    },
+    {
+      "method": "submit_order_invoice",
+      "body": {
+        "invoice": "INV-1"
+      }
+    }
+  ],
+  "a discount already on the bill, not printing": [
+    {
+      "method": "make_invoice",
+      "body": {
+        "additionalDiscount": 25,
+        "discountType": "amount",
+        "cashier": "cashier@x",
+        "customer": "Walk-in",
+        "invoice": "INV-1",
+        "owner": "cashier@x",
+        "payments": [
+          {
+            "mode_of_payment": "Cash",
+            "amount": 100
+          }
+        ],
+        "pos_profile": "Main",
+        "table": null,
+        "submit_invoice": 1
+      }
+    }
+  ],
+  "points, printing": [
+    {
+      "method": "make_invoice",
+      "body": {
+        "additionalDiscount": null,
+        "discountType": "percentage",
+        "cashier": "cashier@x",
+        "customer": "MEMBER",
+        "invoice": "INV-1",
+        "owner": "cashier@x",
+        "payments": [
+          {
+            "mode_of_payment": "Cash",
+            "amount": 105
+          }
+        ],
+        "pos_profile": "Main",
+        "table": null,
+        "submit_invoice": 0,
+        "extension_payload": {
+          "pos_loyalty": {
+            "points": 200,
+            "customer": "MEMBER"
+          }
+        }
+      }
+    },
+    {
+      "method": "print",
+      "body": null
+    },
+    {
+      "method": "submit_order_invoice",
+      "body": {
+        "invoice": "INV-1"
+      }
+    }
+  ],
+  "points, not printing": [
+    {
+      "method": "make_invoice",
+      "body": {
+        "additionalDiscount": null,
+        "discountType": "percentage",
+        "cashier": "cashier@x",
+        "customer": "MEMBER",
+        "invoice": "INV-1",
+        "owner": "cashier@x",
+        "payments": [
+          {
+            "mode_of_payment": "Cash",
+            "amount": 105
+          }
+        ],
+        "pos_profile": "Main",
+        "table": null,
+        "submit_invoice": 1,
+        "extension_payload": {
+          "pos_loyalty": {
+            "points": 200,
+            "customer": "MEMBER"
+          }
+        }
+      }
+    }
+  ],
+  "a table bill, printing": [
+    {
+      "method": "make_invoice",
+      "body": {
+        "additionalDiscount": null,
+        "discountType": "percentage",
+        "cashier": "cashier@x",
+        "customer": "Walk-in",
+        "invoice": "INV-1",
+        "owner": "cashier@x",
+        "payments": [
+          {
+            "mode_of_payment": "Cash",
+            "amount": 125
+          }
+        ],
+        "pos_profile": "Main",
+        "table": "T2",
+        "submit_invoice": 0
+      }
+    },
+    {
+      "method": "print",
+      "body": null
+    },
+    {
+      "method": "submit_order_invoice",
+      "body": {
+        "invoice": "INV-1"
+      }
+    }
+  ],
+  "a table bill, not printing": [
+    {
+      "method": "make_invoice",
+      "body": {
+        "additionalDiscount": null,
+        "discountType": "percentage",
+        "cashier": "cashier@x",
+        "customer": "Walk-in",
+        "invoice": "INV-1",
+        "owner": "cashier@x",
+        "payments": [
+          {
+            "mode_of_payment": "Cash",
+            "amount": 125
+          }
+        ],
+        "pos_profile": "Main",
+        "table": "T2",
+        "submit_invoice": 1
+      }
+    }
+  ]
+}

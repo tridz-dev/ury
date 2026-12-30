@@ -2,6 +2,7 @@ import { DOCTYPES } from '../data/doctypes';
 import { call, db } from '@ury/core';
 import { OrderStatusType, OrderType } from '../data/order-types';
 import type { Filter } from 'frappe-js-sdk/lib/db/types';
+import { readTotals } from './prepaid';
 
 export interface POSInvoice {
   name: string;
@@ -31,6 +32,8 @@ export interface POSInvoice {
   custom_merged_total?: number | null;
   discount_amount?: number;
   additional_discount_percentage?: number;
+  /** Money already received online and still held, with that of a merged bill. List and search rows carry it; split-group rows do not. */
+  paid_online?: number;
 }
 
 export interface SplitGroupInvoice extends POSInvoice {
@@ -45,6 +48,13 @@ export interface SplitGroupResponse {
   invoices: SplitGroupInvoice[];
   current: string;
   group: string | null;
+}
+
+/** What was paid online on an open bill, asked of the server now. Throws when it cannot say. */
+export async function getPaidOnline(invoice: string, table: string | null = null): Promise<number> {
+  const profile = JSON.parse(sessionStorage.getItem('posProfile') || '{}') as { name?: string };
+  const totals = await readTotals({ invoice, pos_profile: profile.name || '', table, additionalDiscount: null });
+  return totals.paid_online;
 }
 
 export interface POSInvoiceItem {

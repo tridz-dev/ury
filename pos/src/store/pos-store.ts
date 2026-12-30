@@ -628,7 +628,7 @@ export const usePOSStore = create<POSStore>((set, get) => ({
     if (get().cartError) set({ cartError: null });
     try {
       if (!get().validateQuantity(item.quantity)) {
-        throw new CartError(`Quantity must be between ${MIN_QUANTITY} and ${MAX_QUANTITY}`);
+        throw new CartError(t('cart.quantity_range', { min: MIN_QUANTITY, max: MAX_QUANTITY }));
       }
 
       const { orderId, selectedTable, selectedOrderType } = get();
@@ -665,7 +665,7 @@ export const usePOSStore = create<POSStore>((set, get) => ({
         const newComment = item.comment !== undefined ? item.comment : existingItem?.comment || "";
 
         if (!get().validateQuantity(newQuantity)) {
-          throw new CartError(`Cannot add item. Total quantity would exceed ${MAX_QUANTITY}`);
+          throw new CartError(t('cart.quantity_max', { max: MAX_QUANTITY }));
         }
 
         const newOrders = [...cartLines];
@@ -691,7 +691,7 @@ export const usePOSStore = create<POSStore>((set, get) => ({
       if (error instanceof CartError) {
         set({ cartError: error.message });
       } else {
-        set({ cartError: 'Failed to add item to cart' });
+        set({ cartError: t('cart.add_failed') });
       }
       return false;
     }
@@ -707,7 +707,7 @@ export const usePOSStore = create<POSStore>((set, get) => ({
       const newOrders = get().activeOrders.filter(item => item.uniqueId !== uniqueId);
       set({ activeOrders: newOrders });
     } catch (error) {
-      set({ cartError: 'Failed to remove item from cart' });
+      set({ cartError: t('cart.remove_failed') });
     }
   },
 
@@ -715,7 +715,7 @@ export const usePOSStore = create<POSStore>((set, get) => ({
     if (get().cartError) set({ cartError: null });
     try {
       if (!get().validateQuantity(quantity)) {
-        throw new CartError(`Quantity must be between ${MIN_QUANTITY} and ${MAX_QUANTITY}`);
+        throw new CartError(t('cart.quantity_range', { min: MIN_QUANTITY, max: MAX_QUANTITY }));
       }
 
       const line = get().activeOrders.find(item => item.uniqueId === uniqueId);
@@ -732,7 +732,7 @@ export const usePOSStore = create<POSStore>((set, get) => ({
       if (error instanceof CartError) {
         set({ cartError: error.message });
       } else {
-        set({ cartError: 'Failed to update quantity' });
+        set({ cartError: t('cart.update_failed') });
       }
     }
   },
@@ -750,7 +750,7 @@ export const usePOSStore = create<POSStore>((set, get) => ({
     try {
       set({ activeOrders: [], cartError: null });
     } catch (error) {
-      set({ cartError: 'Failed to clear cart' });
+      set({ cartError: t('cart.clear_failed') });
     }
   },
 

@@ -60,10 +60,8 @@
     "empty_title": "Votre panier est vide",
     "empty_subtitle": "Ajoutez des articles pour commencer votre commande",
     "click_to_add": "Cliquez sur les articles pour les ajouter",
-    "double_click_hint": "Double-cliquez pour les options de personnalisation",
     "clear_cart": "Vider le panier",
     "total": "Total",
-    "add_new_order": "Nouvelle commande",
     "update_order": "Mettre à jour la commande",
     "updating_order": "Mise à jour...",
     "processing_order": "Traitement en cours...",
@@ -86,7 +84,13 @@
     "remove_item": "Retirer l’article",
     "view_order": "Voir la commande",
     "total_before_tax": "Total hors taxes",
-    "cleared": "Panier vidé"
+    "cleared": "Panier vidé",
+    "quantity_range": "La quantité doit être comprise entre {{min}} et {{max}}",
+    "quantity_max": "Impossible d'ajouter l'article. La quantité totale dépasserait {{max}}",
+    "add_failed": "Impossible d'ajouter l'article au panier",
+    "update_failed": "Impossible de modifier la quantité",
+    "remove_failed": "Impossible de retirer l'article du panier",
+    "clear_failed": "Impossible de vider le panier"
   },
   "order": {
     "select_to_view": "Sélectionnez une commande pour voir les détails",
@@ -155,7 +159,12 @@
     "paid_amount": "Payé : {{amount}}",
     "new_order": "Nouvelle commande",
     "back_to_orders": "Retour aux commandes",
-    "back_to_tables": "Retour aux tables"
+    "back_to_tables": "Retour aux tables",
+    "total_changed": "Le total a changé. Vérifiez le nouveau montant, puis encaissez.",
+    "nothing_to_collect": "Rien à encaisser",
+    "closed": "Addition clôturée",
+    "includes_tax": "{{tax}} incluse",
+    "not_allowed": "Vous n'êtes pas autorisé à encaisser. Demandez à un caissier ou à un responsable."
   },
   "pos": {
     "not_opened_title": "PDV non ouvert",
@@ -202,7 +211,8 @@
     "select_territory": "Sélectionner un territoire",
     "adding": "Ajout du client...",
     "add_button": "Ajouter le client",
-    "failed_create": "Échec de la création du client. Veuillez réessayer."
+    "failed_create": "Échec de la création du client. Veuillez réessayer.",
+    "phone_invalid": "Saisissez un numéro de téléphone valide pour {{country}}"
   },
   "comment": {
     "title": "Commentaires de la commande",
@@ -260,7 +270,6 @@
     "not_sent_to_kitchen": "Commande enregistrée. Non envoyé en cuisine : {{items}}. Prévenez la cuisine maintenant.",
     "printed": "Imprimé avec succès",
     "payment_successful": "Paiement réussi",
-    "order_moved_to_draft": "Commande déplacée en brouillon après impression.",
     "kot_reprinted": "KOT réimprimé."
   },
   "orders": {
@@ -275,16 +284,16 @@
     "tabs": {
       "draft": "À encaisser",
       "unbilled": "Tables, addition non imprimée",
-      "recently_paid": "Payées, les plus récentes",
-      "paid": "Payées",
+      "recently_paid": "Derniers paiements",
+      "paid": "Toutes les payées",
       "consolidated": "Services clôturés",
       "return": "Remboursements"
     },
     "tab_help": {
       "draft": "Additions en attente de paiement.",
       "unbilled": "Commandes de table ouvertes, addition pas encore imprimée.",
-      "recently_paid": "Additions payées récemment.",
-      "paid": "Additions déjà payées.",
+      "recently_paid": "Seulement les dernières additions payées ({{count}}), sur une page.",
+      "paid": "Toutes les additions payées qui ne sont pas encore dans un service clôturé, page par page.",
       "consolidated": "Additions de services déjà clôturés.",
       "return": "Additions remboursées."
     },
@@ -298,7 +307,8 @@
     "reprint_kot_failed": "Impossible de réimprimer le bon de cuisine.",
     "change_mode": "Changer de mode",
     "collect": "Remettre la commande",
-    "attach_member": "Associer un membre"
+    "attach_member": "Associer un membre",
+    "reduce_qty_of": "Réduire la quantité de {{item}}"
   },
   "tables": {
     "layout_view": "Vue de mise en page",
@@ -595,7 +605,7 @@
   },
   "pos_closing": {
     "title": "Clôturer la session PDV",
-    "description": "Vérifiez les ventes de votre session et saisissez les montants réels de clôture.",
+    "description": "Vérifiez les ventes, puis saisissez les montants comptés.",
     "loading": "Chargement des détails de clôture...",
     "unpaid_bills": "Additions impayées : {{count}}",
     "unpaid_unknown": "Impossible de vérifier les additions impayées. Vérifiez-les avant de clôturer.",
@@ -629,7 +639,10 @@
     "not_counted": "Pas encore compté",
     "open_bills": "Additions ouvertes : {{count}}",
     "open_bills_unknown": "Impossible de vérifier les additions ouvertes. Vérifiez-les avant de clôturer.",
-    "view_open_bills": "Voir les additions ouvertes"
+    "view_open_bills": "Voir les additions ouvertes",
+    "choose_shift": "Choisissez le service à clôturer",
+    "shift_of": "Service de {{cashier}}",
+    "uncounted_saved_zero": "{{mode}} : non compté, sera enregistré à 0"
   },
   "checklist": {
     "pass": "PASS",
@@ -818,7 +831,8 @@
     "closed": "Addition clôturée. Payée en ligne.",
     "just_paid": "Le client vient de payer en ligne.",
     "edit_warning": "Déjà payé en ligne. Si le total change, encaissez ou remboursez la différence.",
-    "action_blocked": "Indisponible : cette addition a été payée en ligne."
+    "action_blocked": "Indisponible : cette addition a été payée en ligne.",
+    "part_badge": "Payée en partie en ligne"
   },
   "screen_size": {
     "title": "Ordinateur ou tablette requis",

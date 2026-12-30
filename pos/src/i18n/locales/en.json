@@ -75,10 +75,8 @@
     "empty_title": "Your cart is empty",
     "empty_subtitle": "Add items to get started with your order",
     "click_to_add": "Click items to add them",
-    "double_click_hint": "Double-click for customization options",
     "clear_cart": "Clear cart",
     "total": "Total",
-    "add_new_order": "Add New Order",
     "update_order": "Update Order",
     "updating_order": "Updating Order...",
     "processing_order": "Processing Order...",
@@ -101,7 +99,13 @@
     "remove_item": "Remove item",
     "view_order": "View order",
     "total_before_tax": "Total before tax",
-    "cleared": "Cart cleared"
+    "cleared": "Cart cleared",
+    "quantity_range": "Quantity must be between {{min}} and {{max}}",
+    "quantity_max": "Cannot add item. Total quantity would exceed {{max}}",
+    "add_failed": "Failed to add item to cart",
+    "update_failed": "Failed to update quantity",
+    "remove_failed": "Failed to remove item from cart",
+    "clear_failed": "Failed to clear cart"
   },
   "order": {
     "select_to_view": "Select an order to view details",
@@ -177,7 +181,12 @@
     "paid_amount": "Paid {{amount}}",
     "new_order": "New order",
     "back_to_orders": "Back to orders",
-    "back_to_tables": "Back to tables"
+    "back_to_tables": "Back to tables",
+    "total_changed": "The total changed. Check the new amount, then pay.",
+    "nothing_to_collect": "Nothing to collect",
+    "closed": "Bill closed",
+    "includes_tax": "Includes {{tax}}",
+    "not_allowed": "You are not allowed to take payment. Ask a cashier or manager."
   },
   "pos": {
     "not_opened_title": "POS Not Opened",
@@ -209,7 +218,7 @@
   },
   "pos_closing": {
     "title": "Close POS",
-    "description": "Review sales for your session and enter the actual closing amounts.",
+    "description": "Check the sales, then enter the amounts counted.",
     "loading": "Loading closing details...",
     "unpaid_bills": "Unpaid bills: {{count}}",
     "unpaid_unknown": "Unpaid bills could not be checked. Check for unpaid bills before closing.",
@@ -243,7 +252,10 @@
     "not_counted": "Not counted yet",
     "open_bills": "Open bills: {{count}}",
     "open_bills_unknown": "Open bills could not be checked. Check for open bills before closing.",
-    "view_open_bills": "View open bills"
+    "view_open_bills": "View open bills",
+    "choose_shift": "Choose the shift to close",
+    "shift_of": "{{cashier}}'s shift",
+    "uncounted_saved_zero": "{{mode}}: not counted, will be saved as 0"
   },
   "checklist": {
     "title_opening": "Opening Checklist",
@@ -284,7 +296,8 @@
     "select_territory": "Select territory",
     "adding": "Adding Customer...",
     "add_button": "Add Customer",
-    "failed_create": "Failed to create customer. Please try again."
+    "failed_create": "Failed to create customer. Please try again.",
+    "phone_invalid": "Enter a valid phone number for {{country}}"
   },
   "comment": {
     "title": "Order Comments",
@@ -342,7 +355,6 @@
     "not_sent_to_kitchen": "Order saved. Not sent to the kitchen: {{items}}. Tell the kitchen now.",
     "printed": "Printed successfully",
     "payment_successful": "Payment successful",
-    "order_moved_to_draft": "Order moved to Draft after printing.",
     "kot_reprinted": "KOT reprinted."
   },
   "orders": {
@@ -364,16 +376,16 @@
     "tabs": {
       "draft": "To pay",
       "unbilled": "Tables, bill not printed",
-      "recently_paid": "Paid, newest first",
-      "paid": "Paid",
+      "recently_paid": "Latest paid",
+      "paid": "All paid",
       "consolidated": "Closed shifts",
       "return": "Refunds"
     },
     "tab_help": {
       "draft": "Bills waiting for payment.",
       "unbilled": "Table orders still open, with no bill printed yet.",
-      "recently_paid": "Recently paid bills.",
-      "paid": "Bills already paid.",
+      "recently_paid": "Only the newest {{count}} paid bills, on one page.",
+      "paid": "Every paid bill not yet in a closed shift, page by page.",
       "consolidated": "Bills from shifts that are already closed.",
       "return": "Bills that were refunded."
     },
@@ -387,7 +399,8 @@
     "reprint_kot_failed": "Could not reprint the kitchen ticket.",
     "change_mode": "Change mode",
     "collect": "Collect",
-    "attach_member": "Attach member"
+    "attach_member": "Attach member",
+    "reduce_qty_of": "Reduce quantity of {{item}}"
   },
   "tables": {
     "layout_view": "Layout View",
@@ -1023,6 +1036,7 @@
     "closed": "Bill closed. Paid online.",
     "just_paid": "The customer has just paid online.",
     "edit_warning": "Already paid online. If the total changes, collect or refund the difference.",
-    "action_blocked": "Not available: this bill was paid online."
+    "action_blocked": "Not available: this bill was paid online.",
+    "part_badge": "Part paid online"
   }
 }

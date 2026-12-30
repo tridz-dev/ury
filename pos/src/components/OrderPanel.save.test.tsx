@@ -223,7 +223,7 @@ describe('the cart itself', () => {
     act(() => {
       void usePOSStore.getState().updateQuantity('u1', 120);
     });
-    expect(screen.getByRole('alert')).toHaveTextContent('Quantity must be between');
+    expect(screen.getByRole('alert')).toHaveTextContent('cart.quantity_range');
     expect(usePOSStore.getState().error).toBeNull();
     fireEvent.click(screen.getByLabelText('common.dismiss'));
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();

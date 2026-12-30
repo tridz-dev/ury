@@ -63,16 +63,16 @@ const POSOpeningDialog = ({
 
   const stateConfig: Record<OpeningBlockingState, StateConfig> = {
     permissionDenied: {
-      icon: <ShieldAlert className="h-8 w-8 text-red-600" />,
-      iconBg: 'bg-red-100',
-      iconColor: 'text-red-600',
+      icon: <ShieldAlert className="h-8 w-8 text-destructive" />,
+      iconBg: 'bg-destructive/10',
+      iconColor: 'text-destructive',
       title: t('errors.posOpening.permission_denied'),
       description: t('pos.opening.contact_manager'),
     },
     dailyClosePending: {
-      icon: <CalendarX className="h-8 w-8 text-orange-600" />,
-      iconBg: 'bg-orange-100',
-      iconColor: 'text-orange-600',
+      icon: <CalendarX className="h-8 w-8 text-warning" />,
+      iconBg: 'bg-warning-tint',
+      iconColor: 'text-warning',
       title: t('errors.posOpening.daily_close_pending'),
       description: onCloseNow
         ? t('pos.opening.daily_close_pending_actionable')
@@ -86,9 +86,9 @@ const POSOpeningDialog = ({
         : undefined,
     },
     mainCashierNotOpen: {
-      icon: <UserX className="h-8 w-8 text-amber-600" />,
-      iconBg: 'bg-amber-100',
-      iconColor: 'text-amber-600',
+      icon: <UserX className="h-8 w-8 text-warning" />,
+      iconBg: 'bg-warning-tint',
+      iconColor: 'text-warning',
       title: t('errors.posOpening.main_cashier_not_open'),
       description: message || t('pos.opening.contact_manager'),
       primaryAction: {
@@ -98,9 +98,9 @@ const POSOpeningDialog = ({
       },
     },
     crossCompanyOpen: {
-      icon: <MapPin className="h-8 w-8 text-blue-600" />,
-      iconBg: 'bg-blue-100',
-      iconColor: 'text-blue-600',
+      icon: <MapPin className="h-8 w-8 text-primary" />,
+      iconBg: 'bg-primary-tint',
+      iconColor: 'text-primary',
       title: t('pos.opening.session_elsewhere_title'),
       description: t('pos.opening.session_elsewhere_message', {
         location: existingEntry
@@ -114,9 +114,9 @@ const POSOpeningDialog = ({
       },
     },
     genericError: {
-      icon: <AlertTriangle className="h-8 w-8 text-red-600" />,
-      iconBg: 'bg-red-100',
-      iconColor: 'text-red-600',
+      icon: <AlertTriangle className="h-8 w-8 text-destructive" />,
+      iconBg: 'bg-destructive/10',
+      iconColor: 'text-destructive',
       title: t('errors.posOpening.generic', {
         message: message || t('errors.posOpening.load_failed'),
       }),
@@ -133,7 +133,7 @@ const POSOpeningDialog = ({
 
   return (
     <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-      <div className="bg-white rounded-lg p-8 max-w-md w-full mx-4 shadow-xl">
+      <div className="bg-card rounded-lg p-8 max-w-md w-full mx-4 shadow-xl">
         <div className="text-center">
           <div
             className={`mx-auto flex items-center justify-center h-16 w-16 rounded-full mb-6 ${config.iconBg}`}
@@ -141,16 +141,13 @@ const POSOpeningDialog = ({
             {config.icon}
           </div>
 
-          <h2 className="text-2xl font-bold text-gray-900 mb-4">{config.title}</h2>
+          <h2 className="text-2xl font-bold text-foreground mb-4">{config.title}</h2>
 
-          <p className="text-gray-600 mb-8 text-lg">{config.description}</p>
+          <p className="text-muted-foreground mb-8 text-lg">{config.description}</p>
 
           <div className="space-y-3">
             {config.primaryAction && (
-              <Button
-                onClick={config.primaryAction.onClick}
-                className="w-full bg-blue-600 hover:bg-blue-700 text-white font-medium py-3 px-6 rounded-lg transition-colors duration-200"
-              >
+              <Button onClick={config.primaryAction.onClick} size="lg" className="w-full">
                 {config.primaryAction.icon}
                 {config.primaryAction.label}
               </Button>
@@ -160,7 +157,8 @@ const POSOpeningDialog = ({
               <Button
                 onClick={handleSwitchToDesk}
                 variant="outline"
-                className="w-full border-border text-gray-700 hover:bg-gray-50 font-medium py-3 px-6 rounded-lg transition-colors duration-200"
+                size="lg"
+                className="w-full"
               >
                 <Monitor className="w-5 h-5 me-2" />
                 {t('pos.switch_to_desk')}

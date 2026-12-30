@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { call } from '@ury/core';
+import { Button } from '@ury/ui';
 import ModeBadge from './ModeBadge';
 import ChangeServiceModeDialog, { ALLOWED_TARGETS } from './ChangeServiceModeDialog';
 import CollectOrderDialog from './CollectOrderDialog';
@@ -94,16 +95,15 @@ const OrderServiceActions = ({ invoice, editable, load = fetchOrderServiceInfo, 
     refresh();
     onChanged?.();
   };
-  const btn = 'rounded-md bg-gray-100 px-2 py-1 text-xs font-medium text-gray-700 hover:bg-gray-200';
 
   return (
     <div className="mt-2 flex flex-wrap items-center gap-2" data-testid="order-service-actions">
       {mode && <ModeBadge mode={mode} changed={changed} />}
-      {state && <span className="text-xs text-gray-500" data-testid="fulfilment-state">{state.replace(/_/g, ' ')}</span>}
-      {canChange && <button type="button" className={btn} onClick={() => setDialog('mode')}>Change mode</button>}
-      {canCollect && <button type="button" className={btn} onClick={() => setDialog('collect')}>Collect</button>}
-      {canRelease && <button type="button" className={btn} onClick={() => setDialog('release')}>{t('release_held.action')}</button>}
-      {canAttach && <button type="button" className={btn} onClick={() => setDialog('member')}>Attach member</button>}
+      {state && <span className="text-xs text-muted-foreground" data-testid="fulfilment-state">{state.replace(/_/g, ' ')}</span>}
+      {canChange && <Button variant="outline" className="h-11" onClick={() => setDialog('mode')}>{t('orders.change_mode')}</Button>}
+      {canCollect && <Button variant="outline" className="h-11" onClick={() => setDialog('collect')}>{t('orders.collect')}</Button>}
+      {canRelease && <Button variant="outline" className="h-11" onClick={() => setDialog('release')}>{t('release_held.action')}</Button>}
+      {canAttach && <Button variant="outline" className="h-11" onClick={() => setDialog('member')}>{t('orders.attach_member')}</Button>}
       <ChangeServiceModeDialog
         open={dialog === 'mode'}
         invoice={invoice}
