@@ -1,8 +1,7 @@
 import { useState } from 'react';
 import { usePOSStore } from '../store/pos-store';
 import { useRootStore } from '../store/root-store';
-import { cn } from '@ury/ui';
-import { Button } from '@ury/ui';
+import { Button, cn, selectedClass } from '@ury/ui';
 import ClearCartDialog from './common/ClearCartDialog';
 import TableSelectionDialog from './TableSelectionDialog';
 import { DEFAULT_ORDER_TYPE, DINE_IN, ORDER_TYPES, orderTypeLabel, type OrderType} from '../data/order-types';
@@ -94,43 +93,47 @@ const OrderTypeSelect = ({ disabled }: OrderTypeSelectProps) => {
       : selectedTable;
 
   return (
-    <div>
-      <div className="grid grid-cols-3 gap-2">
-        {ORDER_TYPES.map(({ value, icon: Icon }) => {
+    <div className="contents">
+      {/* One control: every type in one row, each as wide as its name needs, so none wraps or scrolls away. */}
+      <div className="col-span-2 flex rounded-lg bg-muted p-1">
+        {ORDER_TYPES.map(({ value }) => {
           const isDineIn = value === DINE_IN;
           const lockedWhileUpdating = isUpdatingOrder && !canEditExistingOrderType;
           const isDisabled = disabled || (isDineIn && isRestrictedFromTableOrders) || lockedWhileUpdating;
+          const selected = selectedOrderType === value;
 
           return (
             <Button
               key={value}
               onClick={() => handleOrderTypeSelect(value)}
-              variant="outline"
-              aria-pressed={selectedOrderType === value}
+              variant="ghost"
+              aria-pressed={selected}
               className={cn(
-                'h-auto min-h-11 gap-1.5 whitespace-normal px-1.5 py-1 leading-tight',
-                selectedOrderType === value && 'border-primary bg-primary-tint text-primary hover:bg-primary-tint',
+                'h-12 flex-auto whitespace-normal border border-transparent px-1 text-center font-semibold leading-tight',
+                selected ? cn(selectedClass, 'hover:bg-primary-tint hover:text-primary') : 'text-muted-foreground',
+                // The type of a locked order is still the one thing here worth reading.
+                selected && lockedWhileUpdating && 'disabled:opacity-100',
               )}
               disabled={isDisabled}
               title={isDineIn && isRestrictedFromTableOrders ? t('errors.dine_in_restricted') || 'Dine In is not available for your role' : undefined}
             >
-              <Icon className="w-4 h-4" />
               {orderTypeLabel(value)}
             </Button>
           );
         })}
-        {/* The chosen table takes the sixth place, so dine-in is no taller than the other types. */}
-        {selectedOrderType === DINE_IN && selectedTable && (
-          <Button
-            onClick={() => setShowTableDialog(true)}
-            variant="ghost"
-            className="h-auto min-h-11 gap-1.5 whitespace-normal px-1.5 py-1 leading-tight text-primary"
-            disabled={disabled}
-          >
-            <HandPlatter className="w-4 h-4" /> {tableDisplayLabel}
-          </Button>
-        )}
       </div>
+      {selectedOrderType === DINE_IN && (
+        <Button
+          onClick={() => setShowTableDialog(true)}
+          variant="chrome"
+          size="touch"
+          className="min-w-0 justify-start gap-2 px-3"
+          disabled={disabled}
+        >
+          <HandPlatter className="h-4 w-4 text-muted-foreground" />
+          <span className="truncate">{selectedTable ? tableDisplayLabel : t('common.select_table_title')}</span>
+        </Button>
+      )}
 
       <ClearCartDialog
         to={pendingType ? orderTypeLabel(pendingType) : null}
@@ -149,4 +152,4 @@ const OrderTypeSelect = ({ disabled }: OrderTypeSelectProps) => {
   );
 };
 
-export default OrderTypeSelect; 
+export default OrderTypeSelect;

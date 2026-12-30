@@ -130,7 +130,7 @@ describe('ProductConfigurator mobile image sizing', () => {
     submit: 'Add to order',
   }
 
-  it('uses constrained mobile image height instead of min-h-96', () => {
+  it('shows the photo as a thumbnail, never as a banner', () => {
     render(
       <ProductConfigurator
         open
@@ -158,7 +158,7 @@ describe('ProductConfigurator mobile image sizing', () => {
     const img = screen.getByRole('img', { name: 'Mutton Rogan Josh' })
     expect(img.className).toMatch(/h-full/)
     expect(img.className).not.toMatch(/min-h-96/)
-    expect(img.parentElement?.className).toMatch(/h-40/)
+    expect(img.parentElement?.className).toMatch(/h-16/)
     expect(img.parentElement?.className).not.toMatch(/min-h-96/)
   })
 

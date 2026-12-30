@@ -1,11 +1,11 @@
-import { memo, useEffect, useMemo } from 'react';
+import { memo, useEffect, useMemo, useRef } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { usePOSStore, type MenuItem } from '../store/pos-store';
+import CartCount from './CartCount';
 import MenuCard from './MenuCard';
 import ErrorState from './common/ErrorState';
 import type { ItemAvailability } from '../lib/availability-api';
-import { Spinner } from '@ury/ui';
-import { cn } from '@ury/ui';
+import { Button, cn, Spinner } from '@ury/ui';
 import { t } from '../i18n';
 import { useMenuAvailability, sortMenuItemsByAvailability } from '../lib/use-menu-availability';
 
@@ -35,6 +35,7 @@ const Tile = memo(function Tile({ item, onItemClick, onItemOptions, disabled, ..
       item={item.item}
       onClick={() => onItemClick(item)}
       onOptions={onItemOptions && (() => onItemOptions(item))}
+      count={<CartCount id={item.id} />}
       disabled={disabled}
       {...rest}
     />
@@ -50,6 +51,7 @@ const MenuList: React.FC<MenuListProps> = ({ onItemClick, onItemOptions }) => {
     searchQuery,
     quickFilter,
     fetchMenuItems,
+    setSelectedCategory,
     isMenuInteractionDisabled,
     isOrderInteractionDisabled,
     posProfile
@@ -62,6 +64,7 @@ const MenuList: React.FC<MenuListProps> = ({ onItemClick, onItemOptions }) => {
       searchQuery: s.searchQuery,
       quickFilter: s.quickFilter,
       fetchMenuItems: s.fetchMenuItems,
+      setSelectedCategory: s.setSelectedCategory,
       isMenuInteractionDisabled: s.isMenuInteractionDisabled,
       isOrderInteractionDisabled: s.isOrderInteractionDisabled,
       posProfile: s.posProfile,
@@ -96,11 +99,21 @@ const MenuList: React.FC<MenuListProps> = ({ onItemClick, onItemOptions }) => {
     return sortMenuItemsByAvailability(filtered, availabilityMap);
   }, [menuItems, selectedCategory, searchQuery, quickFilter, availabilityMap]);
 
+  // A new category starts at its first dish.
+  const scroller = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (scroller.current) scroller.current.scrollTop = 0;
+  }, [selectedCategory, quickFilter, searchQuery]);
+
+  // Dishes with a photo need a wider tile. Without any photo, more fit in a row.
+  const showImage = Boolean(posProfile?.show_image);
+  const hasPhotos = showImage && menuItems.some((item) => item.image);
+
   const isInteractionDisabled = isMenuInteractionDisabled() || isOrderInteractionDisabled();
 
   return (
-    <div className="flex-1 min-h-0 overflow-auto bg-muted [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
-      <div className="max-w-screen-xl mx-auto p-3 pb-8">
+    <div ref={scroller} className="flex-1 min-h-0 overflow-y-auto bg-muted">
+      <div className="p-3">
         {menuLoading ? (
           <div className="h-96">
             <Spinner message={t('common.loading_menu_items')} />
@@ -112,16 +125,22 @@ const MenuList: React.FC<MenuListProps> = ({ onItemClick, onItemOptions }) => {
             onRetry={() => fetchMenuItems()}
           />
         ) : filteredItems.length === 0 ? (
-          <div className="flex items-center justify-center h-96">
-            <div className="text-muted-foreground text-center">
-              <p className="text-lg font-medium">{t('common.no_items_found')}</p>
-              <p className="text-sm mt-2">{t('common.try_adjusting_filters')}</p>
-            </div>
+          <div className="flex h-96 flex-col items-center justify-center text-center text-muted-foreground">
+            <p className="text-base font-semibold text-foreground">{t('common.no_items_found')}</p>
+            <p className="mt-1 text-sm">{t('common.try_adjusting_filters')}</p>
+            {selectedCategory && (
+              <Button variant="outline" size="touch" className="mt-4" onClick={() => setSelectedCategory('')}>
+                {t('pos_sidebar.all_items')}
+              </Button>
+            )}
           </div>
         ) : (
           <div className={cn(
             // As many columns as fit, so names stay readable beside the cart.
-            "grid grid-cols-[repeat(auto-fill,minmax(theme(spacing.36),1fr))] gap-3",
+            'grid gap-2',
+            hasPhotos
+              ? 'grid-cols-[repeat(auto-fill,minmax(theme(spacing.48),1fr))]'
+              : 'grid-cols-[repeat(auto-fill,minmax(theme(spacing.36),1fr))]',
             isInteractionDisabled && "opacity-50 pointer-events-none"
           )}>
             {filteredItems.map((item) => (
@@ -134,7 +153,7 @@ const MenuList: React.FC<MenuListProps> = ({ onItemClick, onItemOptions }) => {
                 branch={posProfile?.branch}
                 company={posProfile?.company}
                 availability={availabilityMap[item.item]}
-                showImage={Boolean(posProfile?.show_image)}
+                showImage={showImage}
               />
             ))}
           </div>

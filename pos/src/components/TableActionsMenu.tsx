@@ -31,27 +31,30 @@ const TableActionsMenu = ({
   const canUnmerge = isMergedTable(table) && isAvailable;
 
   return (
-    <SharedTableActionsMenu
-      isOpen={isOpen}
-      onOpenChange={onOpenChange}
-      isAvailable={isAvailable}
-      isOccupied={isOccupied}
-      canUnmerge={canUnmerge}
-      onMerge={onMerge}
-      onUnmerge={onUnmerge}
-      onTransferTable={onTransferTable}
-      onTransferCaptain={onTransferCaptain}
-      onReserve={onReserve}
-      showCaptainTransfer={showCaptainTransfer}
-      labels={{
-        tableActions: t('tables.table_actions'),
-        mergeTables: t('tables.merge_tables'),
-        unmergeTables: t('tables.unmerge_tables'),
-        transferTable: t('tables.transfer_table'),
-        transferCaptain: t('tables.transfer_captain'),
-        reserveTable: t('tables.reserve_table'),
-      }}
-    />
+    // The shared menu's trigger and rows are smaller than a finger.
+    <div className="[&_button]:min-h-11 [&_button[aria-label]]:min-w-11 empty:hidden">
+      <SharedTableActionsMenu
+        isOpen={isOpen}
+        onOpenChange={onOpenChange}
+        isAvailable={isAvailable}
+        isOccupied={isOccupied}
+        canUnmerge={canUnmerge}
+        onMerge={onMerge}
+        onUnmerge={onUnmerge}
+        onTransferTable={onTransferTable}
+        onTransferCaptain={onTransferCaptain}
+        onReserve={onReserve}
+        showCaptainTransfer={showCaptainTransfer}
+        labels={{
+          tableActions: t('tables.table_actions'),
+          mergeTables: t('tables.merge_tables'),
+          unmergeTables: t('tables.unmerge_tables'),
+          transferTable: t('tables.transfer_table'),
+          transferCaptain: t('tables.transfer_captain'),
+          reserveTable: t('tables.reserve_table'),
+        }}
+      />
+    </div>
   );
 };
 
