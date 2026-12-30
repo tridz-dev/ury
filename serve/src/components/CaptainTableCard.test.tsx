@@ -34,7 +34,8 @@ describe('CaptainTableCard', () => {
         order={{
           invoiceName: 'INV',
           waiter: 'captain1',
-          grandTotal: 250,
+          payable: 250,
+          paidOnline: 0,
           invoicePrinted: false,
         }}
         onTap={() => undefined}
@@ -59,7 +60,8 @@ describe('CaptainTableCard', () => {
         order={{
           invoiceName: 'INV',
           waiter: 'captain1',
-          grandTotal: 250,
+          payable: 250,
+          paidOnline: 0,
           invoicePrinted: false,
         }}
         onTap={() => undefined}
@@ -93,7 +95,8 @@ describe('CaptainTableCard', () => {
         order={{
           invoiceName: 'INV',
           waiter: 'sam',
-          grandTotal: 90,
+          payable: 90,
+          paidOnline: 0,
           invoicePrinted: false,
         }}
         onTap={() => undefined}
@@ -119,7 +122,8 @@ describe('CaptainTableCard', () => {
         order={{
           invoiceName: 'INV',
           waiter: 'captain1',
-          grandTotal: 250,
+          payable: 250,
+          paidOnline: 0,
           invoicePrinted: false,
         }}
         onTap={() => undefined}
@@ -142,7 +146,8 @@ describe('CaptainTableCard', () => {
         order={{
           invoiceName: 'INV',
           waiter: 'captain1',
-          grandTotal: 250,
+          payable: 250,
+          paidOnline: 0,
           invoicePrinted: false,
         }}
         onTap={() => undefined}
@@ -170,7 +175,8 @@ describe('CaptainTableCard', () => {
         order={{
           invoiceName: 'INV',
           waiter: 'captain1',
-          grandTotal: 250,
+          payable: 250,
+          paidOnline: 0,
           invoicePrinted: false,
         }}
         onTap={() => undefined}
@@ -214,7 +220,8 @@ describe('CaptainTableCard attention badge', () => {
         order={{
           invoiceName: 'INV',
           waiter: 'captain1',
-          grandTotal: 250,
+          payable: 250,
+          paidOnline: 0,
           invoicePrinted: props.invoicePrinted ?? false,
         }}
         onTap={() => undefined}
@@ -286,5 +293,23 @@ describe('CaptainTableCard attention badge', () => {
     const card = screen.getByRole('button', { name: /T12/i })
     expect(card.className).toMatch(/bg-sky-50/)
     expect(card.className).not.toMatch(/bg-red-600/)
+  })
+
+  it.each([
+    [184, '₹20', '₹184 paid online. ₹20 left to pay.'],
+    [204, '₹0', 'Paid online, ₹204. Nothing to collect.'],
+    [240, '₹0', 'Paid online ₹240, bill is ₹204. ₹36 to refund.'],
+    [null, '₹204', 'Online payment not checked'],
+  ])('shows what is still due when %s was paid online', (paidOnline, amount, text) => {
+    render(
+      <CaptainTableCard
+        table={table}
+        ownership="mine"
+        order={{ invoiceName: 'INV', waiter: 'captain1', payable: 204, paidOnline, invoicePrinted: false }}
+        onTap={() => undefined}
+      />
+    )
+    expect(screen.getByText(amount)).toBeInTheDocument()
+    expect(screen.getByText(text)).toBeInTheDocument()
   })
 })

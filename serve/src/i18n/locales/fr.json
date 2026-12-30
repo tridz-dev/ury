@@ -21,7 +21,8 @@
     "cancelling": "Annulation en cours...",
     "confirm_cancel": "Confirmer l'annulation",
     "loading_ury_pos": "Chargement de URY POS...",
-    "please_wait_setup": "Veuillez patienter pendant que nous préparons tout"
+    "please_wait_setup": "Veuillez patienter pendant que nous préparons tout",
+    "retry": "Réessayer"
   },
   "header": {
     "search_placeholder_default": "Rechercher commandes, articles ou clients...",
@@ -434,6 +435,23 @@
     "sign_in": "Connexion",
     "signing_in": "Connexion en cours...",
     "error_empty": "Veuillez saisir votre identifiant et votre mot de passe."
+  },
+  "paid_online": {
+    "badge": "Payé en ligne",
+    "part_badge": "Payée en partie en ligne",
+    "nothing_to_collect": "Payé en ligne : {{amount}}. Rien à encaisser.",
+    "partial": "{{paid}} payés en ligne. Reste à payer : {{left}}.",
+    "over": "Payé en ligne : {{paid}}, addition : {{total}}. À rembourser : {{refund}}.",
+    "refund_first": "Demandez d’abord à un responsable de rembourser la différence.",
+    "edit_warning": "Déjà payé en ligne. Si le total change, encaissez ou remboursez la différence.",
+    "action_blocked": "Indisponible : cette addition a été payée en ligne.",
+    "checking": "Vérification des paiements en ligne…",
+    "not_checked": "Paiement en ligne non vérifié",
+    "not_checked_help": "Impossible de vérifier ce qui a été payé en ligne. N’encaissez pas encore.",
+    "left_to_pay": "Reste à payer",
+    "total_with_changes": "Total avec les modifications",
+    "to_refund": "À rembourser",
+    "print_full": "L’addition imprimée affiche le montant total. {{paid}} payés en ligne. Reste à payer : {{left}}.",
+    "print_unknown": "L’addition imprimée n’affiche pas les paiements en ligne et ils n’ont pas pu être vérifiés. Vérifiez dans le POS avant d’encaisser."
   }
 }
-

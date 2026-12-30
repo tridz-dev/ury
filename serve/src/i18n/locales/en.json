@@ -21,7 +21,8 @@
     "cancelling": "Cancelling...",
     "confirm_cancel": "Confirm Cancel",
     "loading_ury_pos": "Loading URY POS...",
-    "please_wait_setup": "Please wait while we set things up"
+    "please_wait_setup": "Please wait while we set things up",
+    "retry": "Try again"
   },
   "header": {
     "search_placeholder_default": "Search orders, menu items, or customers...",
@@ -458,6 +459,23 @@
     "sign_in": "Login",
     "signing_in": "Logging in...",
     "error_empty": "Please enter both username and password."
+  },
+  "paid_online": {
+    "badge": "Paid online",
+    "part_badge": "Part paid online",
+    "nothing_to_collect": "Paid online, {{amount}}. Nothing to collect.",
+    "partial": "{{paid}} paid online. {{left}} left to pay.",
+    "over": "Paid online {{paid}}, bill is {{total}}. {{refund}} to refund.",
+    "refund_first": "Ask a manager to refund the difference first.",
+    "edit_warning": "Already paid online. If the total changes, collect or refund the difference.",
+    "action_blocked": "Not available: this bill was paid online.",
+    "checking": "Checking online payments…",
+    "not_checked": "Online payment not checked",
+    "not_checked_help": "Could not check what was paid online. Do not take payment yet.",
+    "left_to_pay": "Left to pay",
+    "total_with_changes": "Total with changes",
+    "to_refund": "To refund",
+    "print_full": "The printed bill shows the full amount. {{paid}} was paid online. Left to pay: {{left}}.",
+    "print_unknown": "The printed bill does not show online payments, and they could not be checked. Check in the POS before taking payment."
   }
 }
-

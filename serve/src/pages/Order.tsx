@@ -9,6 +9,7 @@ import {
   Spinner,
   TablePickerDialog,
   UserPickerDialog,
+  Alert,
   ConfirmDialog,
   cn,
   showToast,
@@ -41,6 +42,10 @@ import ServeMenu from '../components/ServeMenu'
 import AttachLoyaltyMember from '../components/AttachLoyaltyMember'
 import type { LoyaltyMemberInfo } from '../lib/loyalty-member-api'
 import CaptainOrderLine from '../components/CaptainOrderLine'
+import { OrderTotals } from '../components/OrderTotals'
+import { usePaidOnline } from '../hooks/usePaidOnline'
+import { billDue, billPayable } from '../lib/prepaid'
+import { t } from '../i18n'
 import CaptainActionsMenu from '../components/CaptainActionsMenu'
 import { canCancelOrder, cancelOrder } from '../lib/cancel-api'
 import { getCustomerFavouriteItems } from '../lib/serve-extras-api'
@@ -230,6 +235,25 @@ export default function OrderPage() {
   const canReduce = isTakeaway ? profileAllowsRemove : (permissions?.reduce_items ?? false)
   const canRemove = isTakeaway ? profileAllowsRemove : (permissions?.remove_items ?? false)
   const invoiceId = orderId ?? context?.order?.name ?? null
+  const openBill = context?.order && context.order.name === invoiceId ? context.order : null
+  const {
+    paidOnline,
+    check: checkPaidOnline,
+    retry: retryPaidOnline,
+  } = usePaidOnline(invoiceId, posProfile?.name, isTakeaway ? null : (table ?? null))
+  const [paidOnlineBlock, setPaidOnlineBlock] = useState<string | null>(null)
+
+  /**
+   * Cancelling or splitting a bill the guest already paid online leaves money without a bill, so the
+   * server is asked first, as the POS does. When it cannot say, the action waits too.
+   */
+  const isPaidOnlineClear = async (): Promise<boolean> => {
+    setPaidOnlineBlock(null)
+    const paid = await checkPaidOnline()
+    if (paid === 0) return true
+    setPaidOnlineBlock(paid === null ? t('paid_online.not_checked') : t('paid_online.action_blocked'))
+    return false
+  }
 
   // A network bill print ends after the request returns (PrintResultListener).
   // Refresh this order quietly so its billed state and actions are current.
@@ -249,7 +273,7 @@ export default function OrderPage() {
   const splitEligible =
     Boolean(invoiceId) && canSplitBill(context?.order, splitServerItems, invoiceId)
 
-  const handleOpenSplit = () => {
+  const handleOpenSplit = async () => {
     if (submitting || needsReconcile || !invoiceId) return
     if (hasUnsentDraft()) {
       showToast.error('Update the order before splitting.')
@@ -259,6 +283,7 @@ export default function OrderPage() {
       showToast.error('This bill cannot be split')
       return
     }
+    if (!(await isPaidOnlineClear())) return
     setSplitOpen(true)
     // Silent refresh so the open Split dialog is not unmounted by isContextLoading.
     void refreshContext().then((fresh) => {
@@ -762,6 +787,8 @@ export default function OrderPage() {
             onPrintBill={async () => {
               if (!invoiceId || !posProfile || submitting) return
               setIsPrintingBill(true)
+              // The print format does not show online payments, so the captain is told what is left.
+              const paidCheck = checkPaidOnline()
               clearBillPrintFailure(table, invoiceId)
               try {
                 const transport = await printOrder({
@@ -771,6 +798,19 @@ export default function OrderPage() {
                 })
                 // Network: CUPS only accepted the job; the table frees when it prints.
                 showToast.success(transport === 'network' ? 'Bill sent to printer' : 'Printed')
+                void paidCheck.then((paid) => {
+                  if (paid === 0) return
+                  const due = billDue(openBill ? billPayable(openBill) : 0, openBill ? paid : null)
+                  showToast.warning(
+                    due.state === 'unknown'
+                      ? t('paid_online.print_unknown')
+                      : t('paid_online.print_full', {
+                          paid: formatCurrency(due.paidOnline),
+                          left: formatCurrency(due.toCollect),
+                        }),
+                    { autoClose: false }
+                  )
+                })
                 // Back to the floor so the captain sees the table state; a failed print
                 // is reported by the realtime toast and the table stays occupied.
                 navigate('/')
@@ -782,10 +822,12 @@ export default function OrderPage() {
             }}
             isPrintingBill={isPrintingBill}
             showCancel={showCancelAction}
-            onCancel={() => setCancelOpen(true)}
+            onCancel={async () => {
+              if (await isPaidOnlineClear()) setCancelOpen(true)
+            }}
             cancelDisabled={submitting}
             showSplit={showSplitAction}
-            onSplit={handleOpenSplit}
+            onSplit={() => void handleOpenSplit()}
             splitDisabled={submitting || needsReconcile || !splitEligible}
           />
         </div>
@@ -858,10 +900,16 @@ export default function OrderPage() {
               </div>
             )
           })()}
-          <div className="flex items-center justify-between px-1">
-            <span className="text-sm font-semibold text-gray-700">Total</span>
-            <span className="text-lg font-semibold">{formatCurrency(total)}</span>
-          </div>
+          {paidOnlineBlock && <Alert variant="danger">{paidOnlineBlock}</Alert>}
+          <OrderTotals
+            cartTotal={total}
+            bill={
+              invoiceId ? { payable: openBill ? billPayable(openBill) : total } : null
+            }
+            paidOnline={paidOnline}
+            hasChanges={hasUnsentDraft()}
+            onRetry={retryPaidOnline}
+          />
           <div className="flex gap-2">
             <Button
               variant="outline"
@@ -1021,6 +1069,11 @@ export default function OrderPage() {
           if (!invoiceId || submitting) return
           setSubmitting(true)
           try {
+            // The guest may have paid while the dialog was open.
+            if (!(await isPaidOnlineClear())) {
+              setCancelOpen(false)
+              return
+            }
             await cancelOrder(invoiceId, 'Cancelled from Serve')
             clearTableOrder()
             showToast.success('Order cancelled')

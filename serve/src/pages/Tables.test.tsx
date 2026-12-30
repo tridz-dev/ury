@@ -402,7 +402,8 @@ describe('TablesPage room selection + ownership', () => {
           {
             invoiceName: 'INV-1',
             waiter: 'other-captain',
-            grandTotal: 100,
+            payable: 100,
+          paidOnline: 0,
             invoicePrinted: false,
           },
         ],
@@ -705,7 +706,8 @@ describe('TablesPage actions menu', () => {
           {
             invoiceName: 'INV-9',
             waiter: 'captain1',
-            grandTotal: 40,
+            payable: 40,
+          paidOnline: 0,
             invoicePrinted: false,
           },
         ],
@@ -746,7 +748,8 @@ describe('TablesPage actions menu', () => {
           {
             invoiceName: 'INV-9',
             waiter: 'captain1',
-            grandTotal: 40,
+            payable: 40,
+          paidOnline: 0,
             invoicePrinted: false,
           },
         ],
@@ -786,7 +789,8 @@ describe('TablesPage actions menu', () => {
           {
             invoiceName: 'INV-9',
             waiter: 'captain1',
-            grandTotal: 40,
+            payable: 40,
+          paidOnline: 0,
             invoicePrinted: false,
           },
         ],
@@ -924,7 +928,8 @@ describe('TablesPage actions menu', () => {
           {
             invoiceName: 'INV-9',
             waiter: 'captain1',
-            grandTotal: 40,
+            payable: 40,
+          paidOnline: 0,
             invoicePrinted: false,
           },
         ],
@@ -1218,7 +1223,8 @@ describe('TablesPage disabled tables', () => {
           {
             invoiceName: 'INV-9',
             waiter: 'captain1',
-            grandTotal: 40,
+            payable: 40,
+          paidOnline: 0,
             invoicePrinted: false,
           },
         ],

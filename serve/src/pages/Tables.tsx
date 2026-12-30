@@ -10,7 +10,9 @@ import {
   showToast,
   TablePickerDialog,
   UserPickerDialog,
+  Alert,
 } from '@ury/ui'
+import { t } from '../i18n'
 import { useRootStore } from '../store/root-store'
 import { useCaptainContext } from '../hooks/useCaptainContext'
 import { useServeStore } from '../store/serve-store'
@@ -82,6 +84,7 @@ export default function TablesPage() {
   const [roomsReloadKey, setRoomsReloadKey] = useState(0)
   const [tables, setTables] = useState<Table[]>([])
   const [activeOrders, setActiveOrders] = useState<Map<string, ActiveTableOrder>>(new Map())
+  const [ordersFailed, setOrdersFailed] = useState(false)
   const [ownerNames, setOwnerNames] = useState<Map<string, string>>(new Map())
   const [tablesLoading, setTablesLoading] = useState(false)
   const [tablesError, setTablesError] = useState<string | null>(null)
@@ -193,6 +196,7 @@ export default function TablesPage() {
       const orders = await getActiveTableOrders(branchName)
       if (requestId !== ordersRequestIdRef.current) return
       setActiveOrders(orders)
+      setOrdersFailed(false)
       const waiters = Array.from(orders.values()).map((order) => order.waiter)
       const names = await getUserFullNames(waiters)
       if (requestId !== ordersRequestIdRef.current) return
@@ -200,6 +204,11 @@ export default function TablesPage() {
     } catch (err) {
       if (requestId !== ordersRequestIdRef.current) return
       console.error(err)
+      setOrdersFailed(true)
+      // The amounts on screen may be old, and a guest may have paid online since.
+      setActiveOrders(
+        (current) => new Map([...current].map(([name, order]) => [name, { ...order, paidOnline: null }]))
+      )
     }
   }, [])
 
@@ -467,6 +476,10 @@ export default function TablesPage() {
       .map((table) => ({ name: table.name, occupied: table.occupied }))
   }, [mergeSource, tables])
 
+  const paidOnlineUnchecked =
+    ordersFailed ||
+    tables.some((table) => table.occupied === 1 && activeOrders.get(table.name)?.paidOnline === null)
+
   const isLoading = contextLoading || (roomsLoading && selectableRooms.length === 0 && !roomsError)
 
   if (isLoading) {
@@ -575,6 +588,21 @@ export default function TablesPage() {
       </div>
 
       <div className="flex-1 p-3">
+        {paidOnlineUnchecked && !tablesError && (
+          <Alert variant="warning" className="mb-3" icon={<AlertTriangle className="h-5 w-5" aria-hidden />}>
+            <div className="flex items-center justify-between gap-3">
+              <span>{t('paid_online.not_checked_help')}</span>
+              <Button
+                variant="outline"
+                size="touch"
+                className="shrink-0"
+                onClick={() => branch && void loadActiveOrders(branch)}
+              >
+                {t('common.retry')}
+              </Button>
+            </div>
+          </Alert>
+        )}
         {selectableRooms.length === 0 ? (
           <div className="flex flex-col items-center gap-2 py-16 text-gray-500">
             <AlertTriangle className="h-8 w-8" />

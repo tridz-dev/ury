@@ -2,6 +2,8 @@ import { db } from '@ury/core';
 import { getCaptainTransferCandidates } from './order-api';
 import { DOCTYPES } from '../data/doctypes';
 import { parseMergedWith } from './table-utils';
+import { billPayable } from './prepaid';
+import { getOpenBillsPaidOnline } from './prepaid-api';
 
 /**
  * Bulk data needed to render the Captain table grid: which table is
@@ -30,7 +32,10 @@ import { parseMergedWith } from './table-utils';
 export interface ActiveTableOrder {
   invoiceName: string;
   waiter: string;
-  grandTotal: number;
+  /** The bill before online payments. */
+  payable: number;
+  /** Already paid online, or null when it could not be checked (never the same as 0). */
+  paidOnline: number | null;
   invoicePrinted: boolean;
 }
 
@@ -40,19 +45,28 @@ interface ActiveInvoiceRow {
   custom_merged_tables: string | null;
   waiter: string;
   grand_total: number;
+  rounded_total?: number | null;
+  custom_merged_total?: number | null;
+  redeem_loyalty_points?: number | null;
+  loyalty_amount?: number | null;
   invoice_printed: number;
 }
 
 export async function getActiveTableOrders(
   branch: string
 ): Promise<Map<string, ActiveTableOrder>> {
-  const rows = (await db.getDocList(DOCTYPES.POS_INVOICE, {
+  const [rowsReply, paidOnline] = await Promise.all([
+    db.getDocList(DOCTYPES.POS_INVOICE, {
     fields: [
       'name',
       'restaurant_table',
       'custom_merged_tables',
       'waiter',
       'grand_total',
+      'rounded_total',
+      'custom_merged_total',
+      'redeem_loyalty_points',
+      'loyalty_amount',
       'invoice_printed',
     ],
     filters: [
@@ -61,7 +75,13 @@ export async function getActiveTableOrders(
     ],
     limit: '*' as unknown as number,
     asDict: true,
-  } as unknown as Parameters<typeof db.getDocList>[1])) as ActiveInvoiceRow[];
+  } as unknown as Parameters<typeof db.getDocList>[1]),
+    getOpenBillsPaidOnline().catch((error) => {
+      console.error('Could not check the online payments', error);
+      return new Map<string, number>();
+    }),
+  ]);
+  const rows = rowsReply as unknown as ActiveInvoiceRow[];
 
   const map = new Map<string, ActiveTableOrder>();
 
@@ -69,7 +89,8 @@ export async function getActiveTableOrders(
     const info: ActiveTableOrder = {
       invoiceName: row.name,
       waiter: row.waiter,
-      grandTotal: row.grand_total,
+      payable: billPayable(row),
+      paidOnline: paidOnline.get(row.name) ?? null,
       invoicePrinted: row.invoice_printed === 1,
     };
 

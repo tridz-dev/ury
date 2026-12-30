@@ -3,6 +3,8 @@ import { cn, Badge, TableActionsMenu, type TableActionsMenuLabels } from '@ury/u
 import { formatCurrency } from '@ury/core'
 import type { Table } from '../lib/table-api'
 import type { ActiveTableOrder } from '../lib/captain-table-api'
+import { billDue } from '../lib/prepaid'
+import { t } from '../i18n'
 import { formatElapsedMinutes, minutesSinceTableTime, resolveAttentionThresholdMinutes } from '../lib/table-attention'
 
 export type CaptainTableOwnership = 'free' | 'mine' | 'other' | 'occupied-unknown'
@@ -82,6 +84,7 @@ const CaptainTableCard = ({
   const needsAttention =
     isOccupied && attentionMinutes !== null && minutesOpen !== null && minutesOpen >= attentionMinutes
   const attentionLabel = `Needs attention — open ${elapsed}`
+  const due = isOccupied && order ? billDue(order.payable, order.paidOnline) : null
   const showOwner = isOccupied && ownership !== 'mine' && Boolean(ownerName)
   const showMenu = Boolean(onMenuOpenChange)
 
@@ -215,11 +218,27 @@ const CaptainTableCard = ({
         <div className="flex min-h-[1.25rem] items-center justify-between text-sm font-semibold opacity-90">
           <span>{isOccupied && elapsed ? elapsed : '—'}</span>
           <span>
-            {isOccupied && typeof order?.grandTotal === 'number'
-              ? formatCurrency(order.grandTotal)
-              : '\u00a0'}
+            {order && due ? formatCurrency(due.toCollect ?? order.payable) : '\u00a0'}
           </span>
         </div>
+        {due && due.state !== 'none' && (
+          <p className="text-sm font-semibold">
+            {due.state === 'unknown'
+              ? t('paid_online.not_checked')
+              : due.state === 'part'
+                ? t('paid_online.partial', {
+                    paid: formatCurrency(due.paidOnline),
+                    left: formatCurrency(due.toCollect),
+                  })
+                : due.state === 'over'
+                  ? t('paid_online.over', {
+                      paid: formatCurrency(due.paidOnline),
+                      total: formatCurrency(order!.payable),
+                      refund: formatCurrency(due.toRefund),
+                    })
+                  : t('paid_online.nothing_to_collect', { amount: formatCurrency(due.paidOnline) })}
+          </p>
+        )}
 
         {typeof table.no_of_seats === 'number' && (
           <span className="flex items-center gap-1.5 text-sm opacity-70">

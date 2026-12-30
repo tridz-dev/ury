@@ -124,6 +124,8 @@ const {
         custom_merged_tables?: string
         status?: string
         invoice_printed?: number
+        rounded_total?: number
+        grand_total?: number
       },
       assignment: { waiter: 'captain1', is_mine: true },
       permissions: {
@@ -382,6 +384,11 @@ vi.mock('../lib/captain-context-api', () => ({
   getCaptainContext: (...args: unknown[]) => getCaptainContext(...args),
 }))
 
+const getPaidOnline = vi.hoisted(() => vi.fn())
+vi.mock('../lib/prepaid-api', () => ({
+  getPaidOnline: (...args: unknown[]) => getPaidOnline(...args),
+}))
+
 vi.mock('../lib/cancel-api', () => ({
   canCancelOrder: (...args: unknown[]) => canCancelOrder(...args),
   cancelOrder: (...args: unknown[]) => cancelOrder(...args),
@@ -480,6 +487,9 @@ function resetFixtures(opts: {
   canCancelOrder.mockReset()
   canCancelOrder.mockResolvedValue(Boolean(opts.cancelAllowed))
   cancelOrder.mockReset()
+  getPaidOnline.mockReset()
+  getPaidOnline.mockResolvedValue(0)
+  showToastWarning.mockReset()
   showToastError.mockReset()
   showToastSuccess.mockReset()
   splitDialogState.open = false
@@ -1246,5 +1256,106 @@ describe('Order page flow', () => {
     await user.click(screen.getByRole('button', { name: 'Add order note' }))
     expect(screen.getByTestId('comment-dialog')).toBeInTheDocument()
     expect(screen.getByTestId('comment-dialog')).toHaveAttribute('data-initial', '')
+  })
+
+  describe('a bill with money already paid online', () => {
+    const openBill = (paid: number | Error, extra: Parameters<typeof resetFixtures>[0] = {}) => {
+      resetFixtures({ existingOrder: true, withCart: true, ...extra })
+      contextState.context.order!.rounded_total = 204
+      if (paid instanceof Error) getPaidOnline.mockRejectedValue(paid)
+      else getPaidOnline.mockResolvedValue(paid)
+    }
+    const totals = () => screen.findByTestId('order-totals')
+
+    it('shows what is left to pay, not the whole bill as due', async () => {
+      openBill(184)
+      render(<OrderPage />)
+      await screen.findByText('Left to pay')
+      expect(await totals()).toHaveTextContent('Total₹204Paid online₹184Left to pay₹20')
+      expect(getPaidOnline).toHaveBeenCalledWith('INV-1', 'POS-Main', 'T-101')
+    })
+
+    it('shows zero left on a bill paid in full and a refund on one paid above its total', async () => {
+      openBill(204)
+      const { unmount } = render(<OrderPage />)
+      await screen.findByText('Left to pay')
+      expect(await totals()).toHaveTextContent('Left to pay₹0')
+      unmount()
+
+      openBill(240)
+      render(<OrderPage />)
+      await screen.findByText('To refund')
+      expect(await totals()).toHaveTextContent('To refund₹36')
+    })
+
+    it('says so when it could not be checked, and asks again on Try again', async () => {
+      const user = userEvent.setup()
+      openBill(new Error('offline'))
+      render(<OrderPage />)
+      expect(
+        await screen.findByText('Could not check what was paid online. Do not take payment yet.')
+      ).toBeInTheDocument()
+
+      getPaidOnline.mockResolvedValue(184)
+      await user.click(screen.getByRole('button', { name: 'Try again' }))
+      expect(await screen.findByText('Left to pay')).toBeInTheDocument()
+    })
+
+    it('does not give an amount left while there are unsent changes', async () => {
+      openBill(184)
+      store.hasUnsentDraft = vi.fn(() => true)
+      render(<OrderPage />)
+      expect(await screen.findByText(/^Already paid online/)).toBeInTheDocument()
+      expect(screen.queryByText('Left to pay')).not.toBeInTheDocument()
+    })
+
+    it.each([
+      [184, 'The printed bill shows the full amount. ₹184 was paid online. Left to pay: ₹20.'],
+      [new Error('offline'), 'The printed bill does not show online payments, and they could not be checked. Check in the POS before taking payment.'],
+    ])('warns after printing, because the paper shows the full amount (%s)', async (paid, message) => {
+      const user = userEvent.setup()
+      openBill(paid, { printBill: true })
+      printOrder.mockResolvedValue('network')
+      render(<OrderPage />)
+      await user.click(screen.getByRole('button', { name: 'Print Bill' }))
+      await waitFor(() => expect(showToastWarning).toHaveBeenCalledWith(message, { autoClose: false }))
+    })
+
+    it('does not warn after printing a bill without online payments', async () => {
+      const user = userEvent.setup()
+      openBill(0, { printBill: true })
+      printOrder.mockResolvedValue('network')
+      render(<OrderPage />)
+      await user.click(screen.getByRole('button', { name: 'Print Bill' }))
+      await waitFor(() => expect(navigate).toHaveBeenCalledWith('/'))
+      expect(showToastWarning).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      ['Cancel', 184, 'Not available: this bill was paid online.'],
+      ['Split', 184, 'Not available: this bill was paid online.'],
+      ['Cancel', new Error('offline'), 'Online payment not checked'],
+      ['Split', new Error('offline'), 'Online payment not checked'],
+    ])('refuses %s (%s)', async (action, paid, message) => {
+      const user = userEvent.setup()
+      openBill(paid, { cancelAllowed: true })
+      render(<OrderPage />)
+      await user.click(await screen.findByRole('button', { name: action }))
+      expect(await screen.findByText(message)).toBeInTheDocument()
+      expect(screen.queryByTestId('confirm-dialog')).not.toBeInTheDocument()
+      expect(splitDialogState.open).toBe(false)
+    })
+
+    it('refuses the cancel when the guest pays while the dialog is open', async () => {
+      const user = userEvent.setup()
+      openBill(0, { cancelAllowed: true })
+      render(<OrderPage />)
+      await user.click(await screen.findByRole('button', { name: 'Cancel' }))
+      await screen.findByTestId('confirm-dialog')
+      getPaidOnline.mockResolvedValue(184)
+      await user.click(screen.getByRole('button', { name: 'Confirm cancel' }))
+      expect(await screen.findByText('Not available: this bill was paid online.')).toBeInTheDocument()
+      expect(cancelOrder).not.toHaveBeenCalled()
+    })
   })
 })
