@@ -313,6 +313,9 @@ export default {
         .filter((ticket) => ticket.production === this.production)
         .sort((a, b) => String(a.creation).localeCompare(String(b.creation)));
     },
+    knownOrders() {
+      return this.lastOkAt ? this.tickets.length : null;
+    },
     status() {
       if (this.lostSince) return "lost";
       if (this.socketDown) return "off";
@@ -333,7 +336,8 @@ export default {
         kitchenStatus.state = state;
       },
     },
-    "tickets.length": {
+    // Unknown until a reply has arrived: "0" would read as an empty kitchen.
+    knownOrders: {
       immediate: true,
       handler(count) {
         kitchenStatus.orders = count;

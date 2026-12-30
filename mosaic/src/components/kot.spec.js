@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { enableAutoUnmount, flushPromises, mount } from "@vue/test-utils";
+import { kitchenStatus } from "../composables/kitchenStatus";
 
 const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), listeners: {} }));
 
@@ -318,6 +319,7 @@ describe("a lost connection on the kitchen screen", () => {
     expect(find(wrapper, "connection-lost").text()).toContain("Connection lost since");
     expect(find(wrapper, "connection-lost").text()).toContain("Orders could not be loaded.");
     expect(find(wrapper, "orders-unknown").exists()).toBe(true);
+    expect(kitchenStatus.orders).toBeNull();
 
     api.get.mockImplementation(() => Promise.resolve(reply([])));
     await wait(5000);
