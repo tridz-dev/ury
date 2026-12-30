@@ -1,14 +1,47 @@
-import { useState, useRef } from 'react';
+import { useCallback, useState } from 'react';
 import { t } from '../i18n';
-import { Star, TrendingUp } from 'lucide-react';
+import { ShoppingBag, Star, TrendingUp } from 'lucide-react';
+import { useShallow } from 'zustand/react/shallow';
+import { cn, Button, Spinner } from '@ury/ui';
+import { formatCurrency } from '@ury/core';
 import Sidebar from '../components/Sidebar';
 import OrderPanel from '../components/OrderPanel';
 import ProductDialog from '../components/ProductDialog';
 import MenuList from '../components/MenuList';
-import { usePOSStore } from '../store/pos-store';
-import { cn } from '@ury/ui';
-import { Spinner } from '@ury/ui';
+import ErrorState from '../components/common/ErrorState';
+import { usePOSStore, type MenuItem } from '../store/pos-store';
+import { orderTypeLabel } from '../data/order-types';
 import InitialLoader from '../components/InitialLoader';
+
+/** Under 1024px the cart is a drawer: this bar shows what is in it and opens it. */
+function CartBar({ onOpen }: { onOpen: () => void }) {
+  const { activeOrders, selectedOrderType, getItemPrice } = usePOSStore(
+    useShallow((s) => ({
+      activeOrders: s.activeOrders,
+      selectedOrderType: s.selectedOrderType,
+      getItemPrice: s.getItemPrice,
+    })),
+  );
+  const lines = activeOrders ?? [];
+  const count = Math.round(lines.reduce((sum, line) => sum + line.quantity, 0) * 1000) / 1000;
+  const total = lines.reduce((sum, line) => sum + getItemPrice(line) * line.quantity, 0);
+  const items = t(count === 1 ? 'common.item_count_one' : 'common.item_count_other', { count });
+
+  return (
+    <div className="flex-shrink-0 border-t border-border bg-card p-2 lg:hidden">
+      <Button size="lg" variant="outline" className="w-full justify-between gap-3" onClick={onOpen} data-testid="cart-bar">
+        <span className="flex min-w-0 items-center gap-2">
+          <ShoppingBag className="w-5 h-5" />
+          <span className="truncate">
+            {t('common.items_total', { items, amount: formatCurrency(total) })}
+            {selectedOrderType && ` · ${orderTypeLabel(selectedOrderType)}`}
+          </span>
+        </span>
+        <span className="font-semibold text-primary">{t('cart.view_order')}</span>
+      </Button>
+    </div>
+  );
+}
 
 export default function POS() {
   const {
@@ -20,53 +53,61 @@ export default function POS() {
     error,
     isMenuInteractionDisabled,
     isInitializing,
-  } = usePOSStore();
-  
+  } = usePOSStore(
+    // Only what this page draws: a tap on a dish must not redraw the menu.
+    useShallow((s) => ({
+      quickFilter: s.quickFilter,
+      setQuickFilter: s.setQuickFilter,
+      setSelectedItem: s.setSelectedItem,
+      addToOrder: s.addToOrder,
+      loading: s.loading,
+      error: s.error,
+      isMenuInteractionDisabled: s.isMenuInteractionDisabled,
+      menuLoading: s.menuLoading,
+      profileLoading: s.profileLoading,
+      isInitializing: s.isInitializing,
+    })),
+  );
+
   const [isDialogOpen, setIsDialogOpen] = useState(false);
-  const clickTimerRef = useRef<NodeJS.Timeout | null>(null);
-  const clickCountRef = useRef(0);
+  const [isCartOpen, setIsCartOpen] = useState(false);
+  const closeCart = useCallback(() => setIsCartOpen(false), []);
 
-  const handleItemClick = (item: any) => {
-    if (isMenuInteractionDisabled()) return;
-    
-    clickCountRef.current += 1;
-    
-    if (clickTimerRef.current) {
-      clearTimeout(clickTimerRef.current);
-    }
+  const handleItemClick = useCallback(
+    (item: MenuItem) => {
+      if (isMenuInteractionDisabled()) return;
+      addToOrder({ ...item, quantity: 1 });
+    },
+    [addToOrder, isMenuInteractionDisabled],
+  );
 
-    clickTimerRef.current = setTimeout(() => {
-      if (clickCountRef.current === 1) {
-        // Single click - add to cart
-        addToOrder({ ...item, quantity: 1 });
-      } else if (clickCountRef.current === 2) {
-        // Double click - open dialog
-        setSelectedItem(item);
-        setIsDialogOpen(true);
-      }
-      clickCountRef.current = 0;
-    }, 250); // 250ms threshold for double click
-  };
+  const handleItemOptions = useCallback(
+    (item: MenuItem) => {
+      if (isMenuInteractionDisabled()) return;
+      setSelectedItem(item);
+      setIsDialogOpen(true);
+    },
+    [setSelectedItem, isMenuInteractionDisabled],
+  );
 
-  const QuickFilterButton = ({ filter, icon: Icon, label }: { 
+  const QuickFilterButton = ({ filter, icon: Icon, label }: {
     filter: 'all' | 'special';
     icon: React.ElementType;
     label: string;
   }) => (
-    <button
+    <Button
+      variant="outline"
       onClick={() => setQuickFilter(filter)}
+      aria-pressed={quickFilter === filter}
       className={cn(
-        'flex items-center gap-2 px-3 py-1.5 rounded-full text-sm font-medium transition-colors',
-        quickFilter === filter
-          ? 'bg-blue-100 text-blue-700'
-          : 'bg-gray-100 text-gray-700 hover:bg-gray-200',
-        isMenuInteractionDisabled() && 'opacity-50 cursor-not-allowed pointer-events-none'
+        'h-11 flex-shrink-0 rounded-full px-4',
+        quickFilter === filter && 'border-primary bg-primary-tint text-primary',
       )}
       disabled={isMenuInteractionDisabled()}
     >
       <Icon className="w-4 h-4" />
       {label}
-    </button>
+    </Button>
   );
 
   if (isInitializing) {
@@ -75,17 +116,8 @@ export default function POS() {
 
   if (error) {
     return (
-      <div className="flex items-center justify-center h-screen">
-        <div className="text-center">
-          <p className="text-xl font-semibold text-red-600 mb-2">{t('pos.failed_to_load')}</p>
-          <p className="text-gray-600">{error}</p>
-          <button 
-            onClick={() => window.location.reload()}
-            className="mt-4 px-4 py-2 bg-primary-600 text-white rounded-md hover:bg-primary-700"
-          >
-            {t('common.retry')}
-          </button>
-        </div>
+      <div className="flex flex-1 items-center justify-center">
+        <ErrorState title={t('pos.failed_to_load')} description={error} onRetry={() => window.location.reload()} />
       </div>
     );
   }
@@ -98,41 +130,25 @@ export default function POS() {
     );
   }
 
-  if (error) {
-    return (
-      <div className="flex-1 flex items-center justify-center">
-        <div className="text-center">
-          <p className="text-lg font-medium text-red-600">{t('common.error_loading_menu_items')}</p>
-          <p className="text-sm text-gray-500 mt-2">{error}</p>
-        </div>
-      </div>
-    );
-  }
-
   return (
-    <div className="flex flex-1 h-full min-h-0 overflow-hidden">
+    <div className="relative flex flex-1 h-full min-h-0 overflow-hidden">
       <Sidebar disabled={isMenuInteractionDisabled()} />
-      <div className="flex-1 flex flex-col h-full min-h-0 overflow-hidden pe-96">
-        <div className="p-4 bg-white border-b border-border">
-          <div className="max-w-screen-xl mx-auto space-y-3">
-            <div className="flex items-center gap-2 overflow-x-auto overflow-y-hidden">
-              {/* <SearchBar
-                value={searchQuery}
-                onChange={setSearchQuery}
-                onVisibilityChange={setShowSearch}
-                isVisible={showSearch}
-                disabled={isMenuInteractionDisabled()}
-              /> */}
-              
-              <QuickFilterButton filter="all" icon={Star} label={t('common.all')} />
-              <QuickFilterButton filter="special" icon={TrendingUp} label={t('menu.special_items')} />
-            </div>
+      <div className="flex-1 min-w-0 flex flex-col h-full min-h-0 overflow-hidden">
+        <div className="p-2 bg-card border-b border-border flex-shrink-0 space-y-2">
+          <Sidebar variant="chips" disabled={isMenuInteractionDisabled()} />
+          <div className="flex items-center gap-2 overflow-x-auto">
+            <QuickFilterButton filter="all" icon={Star} label={t('common.all')} />
+            <QuickFilterButton filter="special" icon={TrendingUp} label={t('menu.special_items')} />
           </div>
         </div>
 
-        <MenuList onItemClick={handleItemClick} />
+        <MenuList onItemClick={handleItemClick} onItemOptions={handleItemOptions} />
+        <CartBar onOpen={() => setIsCartOpen(true)} />
       </div>
-      <OrderPanel />
+      {isCartOpen && (
+        <div className="absolute inset-0 z-20 bg-foreground/40 lg:hidden" onClick={closeCart} aria-hidden />
+      )}
+      <OrderPanel open={isCartOpen} onClose={closeCart} />
       {isDialogOpen && <ProductDialog onClose={() => setIsDialogOpen(false)} />}
     </div>
   );

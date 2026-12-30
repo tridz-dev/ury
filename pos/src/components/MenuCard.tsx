@@ -1,5 +1,6 @@
 import { FC, useEffect, useState } from 'react';
-import { MenuItemCard } from '@ury/ui';
+import { SlidersHorizontal } from 'lucide-react';
+import { Button, MenuItemCard } from '@ury/ui';
 import { formatCurrency } from '@ury/core';
 import { t } from '../i18n';
 import {
@@ -16,6 +17,8 @@ interface MenuCardProps {
   course?: string;
   item: string;
   onClick?: () => void;
+  /** Opens notes, variants and add-ons; adds the button for it. */
+  onOptions?: () => void;
   disabled?: boolean;
   branch?: string;
   company?: string;
@@ -30,6 +33,7 @@ const MenuCard: FC<MenuCardProps> = ({
   course,
   item,
   onClick,
+  onOptions,
   disabled,
   branch,
   company,
@@ -111,7 +115,7 @@ const MenuCard: FC<MenuCardProps> = ({
 
   const availabilityTag = getAvailabilityTag();
 
-  return (
+  const card = (
     <MenuItemCard
       name={name}
       priceLabel={formatCurrency(price)}
@@ -121,6 +125,26 @@ const MenuCard: FC<MenuCardProps> = ({
       disabled={disabled || isUnavailable}
       availabilityTag={availabilityTag}
     />
+  );
+
+  if (!onOptions) return card;
+
+  return (
+    <div className="relative">
+      {card}
+      {/* Beside the card, not inside it: a press here must not also add the dish. */}
+      <Button
+        variant="outline"
+        size="icon"
+        className="absolute bottom-2 end-2"
+        onClick={onOptions}
+        disabled={disabled || isUnavailable}
+        aria-label={`${t('cart.item_options')}: ${name}`}
+        title={t('cart.item_options')}
+      >
+        <SlidersHorizontal className="w-4 h-4" />
+      </Button>
+    </div>
   );
 };
 
