@@ -154,7 +154,7 @@
                   v-if="!isCancelTicket(ticket) && kotitem.state && kotitem.state !== 'QUEUED'"
                   data-testid="kot-item-status"
                   :title="itemStatusLabel(kotitem.state)"
-                  class="flex h-8 w-8 shrink-0 items-center justify-center rounded border"
+                  class="relative flex h-8 w-8 shrink-0 items-center justify-center rounded border"
                   :class="itemStatusClass(kotitem.state)"
                 >
                   <svg class="h-6 w-6" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path :d="itemStatusIcon(kotitem.state)" /></svg>
@@ -588,10 +588,9 @@ export default {
           .map((card) => card.dataset.ticket)
       );
       kitchenStatus.hidden = hidden.size;
-      kitchenStatus.lateHidden = this.tickets
-        .filter((ticket) => hidden.has(ticket.name) && this.isLate(ticket))
-        .map(this.shortName)
-        .join(", ");
+      const late = this.tickets.filter((ticket) => hidden.has(ticket.name) && this.isLate(ticket)).map(this.shortName);
+      // The header has room for two names; the rest are counted.
+      kitchenStatus.lateHidden = late.slice(0, 2).join(", ") + (late.length > 2 ? ` +${late.length - 2}` : "");
     },
     // Shows the next columns; from the last ones, goes back to the oldest.
     showMore() {
@@ -627,7 +626,10 @@ export default {
     },
     shortName(ticket) {
       // Two takeaways share a title, so they go by their number.
-      return ticket.tableortakeaway === "Takeaway" ? `#${this.orderNumber(ticket)}` : ticket.tableortakeaway;
+      if (ticket.tableortakeaway !== "Takeaway") return ticket.tableortakeaway;
+      const number = `#${this.orderNumber(ticket)}`;
+      // Isolated, or Arabic moves the # to the other end.
+      return isRTL ? `\u2066${number}\u2069` : number;
     },
     age(ticket) {
       return this.calculateTimeRemaining(ticket.creation).label;
