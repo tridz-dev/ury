@@ -123,10 +123,7 @@ const MenuCard: FC<MenuCardProps> = ({
       className={cn(
         inList
           ? 'me-auto truncate text-base font-medium'
-          : large && !showPhoto
-            ? // Without a photo the name takes its place, so the tile is full either way.
-              cn('text-base font-semibold leading-snug', compact ? 'line-clamp-4' : 'line-clamp-5')
-            : 'line-clamp-2 min-h-10 text-sm font-semibold leading-5',
+          : cn('min-h-10 text-sm font-semibold leading-5', view === 'no-pictures' ? 'line-clamp-3' : 'line-clamp-2'),
       )}
     >
       {name}
@@ -149,7 +146,7 @@ const MenuCard: FC<MenuCardProps> = ({
         inList
           ? cn('items-center gap-2 border-b border-e border-border px-3 hover:bg-muted', compact ? 'h-11' : 'h-12')
           : 'rounded-lg border border-border hover:border-hair2',
-        !inList && (large ? cn('flex-col', compact ? 'h-40' : 'h-48') : !compact && 'h-20'),
+        !inList && (large ? cn('flex-col', compact ? 'h-40' : 'h-48') : !compact && 'min-h-20'),
         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
         isUnavailable && 'bg-transparent text-muted-foreground',
       )}
@@ -201,6 +198,8 @@ const MenuCard: FC<MenuCardProps> = ({
           onError={() => setImageFailed(true)}
         />
       )}
+      {/* A quiet surface where the photo would be, so names line up across a row. */}
+      {large && !showPhoto && <span aria-hidden className="h-0 w-full flex-1 bg-secondary" />}
       {inList ? (
         <>
           {nameText}
@@ -216,8 +215,7 @@ const MenuCard: FC<MenuCardProps> = ({
             'flex min-w-0 flex-col justify-between',
             compact ? 'py-1' : 'py-2',
             view === 'no-pictures' ? 'px-2' : 'px-3',
-            large && showPhoto ? 'w-full flex-shrink-0' : 'w-full flex-1',
-            large && !showPhoto && 'pt-3',
+            large ? 'w-full flex-shrink-0' : 'flex-1',
           )}
         >
           {nameText}
