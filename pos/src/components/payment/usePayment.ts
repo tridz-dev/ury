@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { call, derivePOSCapabilities, parseFrappeError } from '@ury/core';
+import { call, parseFrappeError } from '@ury/core';
 import { showToast } from '@ury/ui';
 import { usePOSStore } from '../../store/pos-store';
 import { useRootStore } from '../../store/root-store';
@@ -9,6 +9,7 @@ import { resolvePrintFormat } from '../../lib/invoice-api';
 import type { PaymentTotals } from '../../lib/payment-api';
 import { getRegisteredPaymentPanels } from '../../lib/payment-panels';
 import { loyaltyConfig } from '../../lib/pos-loyalty-api';
+import { mayTakePayment } from '../../lib/may-take-payment';
 import { prepaidOf, readTotals, roundMoney, savedDiscountFields } from '../../lib/prepaid';
 import { printOrder } from '../../lib/print';
 import { savedDiscount, type Bill, type Discount } from './bill';
@@ -46,14 +47,7 @@ export function usePayment({ bill, refreshBill, onPaid }: Options) {
   const profileName = posProfile?.name || '';
   const cashier = posProfile?.cashier || '';
   const table = bill.restaurant_table || null;
-  // The server decides; this only avoids offering a payment it will refuse. Same rule: a billing role of the profile
-  // (a profile that names none limits nobody), or Administrator or System Manager.
-  const mayBill =
-    !user ||
-    !posProfile?.role_allowed_for_billing?.length ||
-    user.name === 'Administrator' ||
-    user.roles.includes('System Manager') ||
-    derivePOSCapabilities(user, posProfile).canSettlePayment;
+  const mayBill = mayTakePayment(user, posProfile);
   const invoice = bill.name;
 
   // Printing

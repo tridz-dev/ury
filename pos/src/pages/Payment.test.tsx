@@ -481,7 +481,7 @@ describe('nothing to collect', () => {
     withLoyalty();
     await openPage();
     await ready('Close bill');
-    expect(screen.getByTestId('payment-due')).toHaveTextContent('payment.nothing_to_collect');
+    expect(screen.getByTestId('payment-due')).toHaveTextContent('Nothing to collect');
     expect(screen.queryByRole('radiogroup')).toBeNull();
     expect(screen.queryByLabelText('Cash received')).toBeNull();
     expect(screen.getByTestId('payment-loyalty-row')).toBeInTheDocument();
@@ -501,14 +501,14 @@ describe('nothing to collect', () => {
     await press('Close bill');
     await settle();
     expect(makeInvoice()[0]).toMatchObject({ additionalDiscount: 100, discountType: 'percentage', payments: [{ mode_of_payment: 'Cash', amount: 0 }] });
-    expect(await screen.findByRole('heading', { name: 'payment.closed' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Bill closed' })).toBeInTheDocument();
   });
 
   it('cannot close it without any payment method', async () => {
     server.points = 125;
     env.modes = [];
     await openPage();
-    await screen.findByText('payment.nothing_to_collect');
+    await screen.findByText('Nothing to collect');
     expect(button('Close bill')).toBeDisabled();
   });
 });
@@ -520,7 +520,7 @@ describe('the bill adds up', () => {
   it('says tax in the prices is included, after the total', async () => {
     await openPage();
     await ready(/^Pay /);
-    expect(figures()).toEqual([expect.stringMatching(/^Total to pay.*125$/), expect.stringMatching(/^payment.includes_tax.*5.95$/)]);
+    expect(figures()).toEqual([expect.stringMatching(/^Total to pay.*125$/), expect.stringMatching(/^Includes VAT 5%.*5.95$/)]);
   });
 
   it('puts the included tax under the bill total, not under what is left to pay', async () => {
@@ -529,7 +529,7 @@ describe('the bill adds up', () => {
     await ready(/^Pay /);
     expect(figures()).toEqual([
       expect.stringMatching(/^Bill total.*125$/),
-      expect.stringMatching(/^payment.includes_tax.*5.95$/),
+      expect.stringMatching(/^Includes VAT 5%.*5.95$/),
       expect.stringMatching(/^Paid online-.*100$/),
       expect.stringMatching(/^Total to pay.*25$/),
     ]);

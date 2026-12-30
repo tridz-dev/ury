@@ -5,7 +5,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, Di
 import { showToast } from '@ury/ui';
 import OrderStatusSidebar from '../components/OrderStatusSidebar';
 import { useRootStore } from '../store/root-store';
-import { derivePOSCapabilities, formatCurrency, normalizeFrappeTime } from '@ury/core';
+import { formatCurrency, normalizeFrappeTime } from '@ury/core';
 import { Spinner } from '@ury/ui';
 import { Textarea } from '@ury/ui';
 import { usePOSStore } from '../store/pos-store';
@@ -38,6 +38,7 @@ import {
   isOrderTypeNotAllowedError,
   isLastItemCannotBeRemovedError,
 } from '../lib/order-api';
+import { mayTakePayment } from '../lib/may-take-payment';
 import { parseFrappeError } from '@ury/core';
 import { formatMergedTableLabel } from '../lib/table-utils';
 import { prepaidOf } from '../lib/prepaid';
@@ -170,16 +171,7 @@ export default function Orders() {
   } = useRootStore();
 
   const posStore = usePOSStore();
-  // The server's rule, as on the payment page: a billing role of the profile (a profile that names none limits
-  // nobody), or Administrator or System Manager. Nothing is offered until the profile is known.
-  const billingProfile = posStore.posProfile;
-  const canSettle = Boolean(
-    billingProfile &&
-      (!billingProfile.role_allowed_for_billing?.length ||
-        user?.name === 'Administrator' ||
-        user?.roles?.includes('System Manager') ||
-        derivePOSCapabilities(user, billingProfile).canSettlePayment),
-  );
+  const canSettle = mayTakePayment(user, posStore.posProfile);
   const [params, setParams] = useSearchParams();
   const printWarningMinutes = posStore.posProfile?.custom_invoice_warning_time ?? 0;
   const [clockNow, setClockNow] = React.useState(() => Date.now());
@@ -297,9 +289,15 @@ export default function Orders() {
       if (!wanted || state.ordersError) return;
       // Read the bill afresh: it may have been paid or printed since it was selected.
       const match = (rows?: POSInvoice[]) => rows?.find((o) => o.name === wanted);
-      const found =
-        match(state.orders) ??
-        (await searchPosInvoice(wanted, state.selectedStatus).then((res) => match(res?.data), () => undefined));
+      const search = (tab: string) => searchPosInvoice(wanted, tab).then((res) => match(res?.data), () => undefined);
+      let found = match(state.orders) ?? (await search(state.selectedStatus));
+      // Printing moves a table bill from Unbilled to Draft, and the address the browser goes back to still
+      // names the old tab. Look in the other open tab before dropping the bill.
+      const other = ({ Unbilled: 'Draft', Draft: 'Unbilled' } as const)[state.selectedStatus as 'Unbilled' | 'Draft'];
+      if (!found && other) {
+        found = await search(other);
+        if (found) await setSelectedStatus(other);
+      }
       const current = useRootStore.getState().selectedOrder?.name;
       if (current && current !== wanted) return;
       if (found) await openOrder(found);
@@ -376,24 +374,7 @@ export default function Orders() {
       if (!res.ok) throw new Error('Failed to fetch order details');
       const data = await res.json();
       const order = data.message;
-      // Fill POS store
-      posStore.resetOrderState();
-      posStore.setSelectedOrderType(order.order_type);
-      posStore.setOrderForUpdate(order.name, order.modified);
-      if (order.restaurant_table) {
-        posStore.setSelectedTable(order.restaurant_table, order.custom_restaurant_room || null,true);
-      }
-      posStore.setSelectedCustomer({ id: order.customer, name: order.customer_name, phone: order.mobile_number });
-      if (order.order_type === 'Aggregators') {
-        const aggregator = order.custom_aggregator_id || order.customer;
-        posStore.setSelectedAggregator({ customer: aggregator });
-        void posStore.fetchAggregatorMenu(aggregator);
-      }
-      // Saving sends both, so the edit must start from the saved values.
-      posStore.setNoOfPax(Number(order.no_of_pax) || 1);
-      posStore.setOrderComment(order.custom_comments || '');
-      // Fill cart
-      posStore.loadOrderItems(order.items || []);
+      posStore.restoreOrderForEdit(order);
       if (Number(selectedOrder.paid_online) > 0) showToast.warning(t('paid_online.edit_warning'));
       // Redirect to POS page
       navigate('/register');

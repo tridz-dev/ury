@@ -3,7 +3,7 @@ import { describe, expect, it, vi, beforeEach } from "vitest";
 import { showToast } from "@ury/ui";
 import Orders from "./Orders";
 import { cancelOrder, reprintKot } from "../lib/order-api";
-import { getPaidOnline } from "../lib/invoice-api";
+import { getPaidOnline, searchPosInvoice } from "../lib/invoice-api";
 import { MemoryRouter } from "react-router-dom";
 
 // Mock UI components first
@@ -88,6 +88,7 @@ const mockPosStore: {
   setNoOfPax: ReturnType<typeof vi.fn>;
   setOrderComment: ReturnType<typeof vi.fn>;
   loadOrderItems: ReturnType<typeof vi.fn>;
+  restoreOrderForEdit: ReturnType<typeof vi.fn>;
 } = {
   posProfile: { name: "POS-001" },
   resetOrderState: vi.fn(),
@@ -100,6 +101,7 @@ const mockPosStore: {
   setNoOfPax: vi.fn(),
   setOrderComment: vi.fn(),
   loadOrderItems: vi.fn(),
+  restoreOrderForEdit: vi.fn(),
 };
 
 vi.mock("../store/pos-store", () => ({
@@ -381,6 +383,25 @@ describe("Orders Page", () => {
       await waitFor(() => expect(mockRootStoreState.selectOrder).toHaveBeenCalledWith(bill));
     });
 
+    it("finds a bill that printing moved to the other open tab, after the browser's Back", async () => {
+      mockRootStoreState.orders = [];
+      mockRootStoreState.selectedOrder = null;
+      mockRootStoreState.selectOrder.mockClear();
+      mockRootStoreState.clearSelectedOrder.mockClear();
+      const printed = { ...bill, status: "Draft", invoice_printed: 1 };
+      vi.mocked(searchPosInvoice).mockImplementation((async (_q: string, tab: string) => ({
+        data: tab === "Draft" ? [printed] : [],
+      })) as never);
+      try {
+        renderPage("/orders?status=Unbilled&order=ACC-PSINV-0001");
+        await waitFor(() => expect(mockRootStoreState.selectOrder).toHaveBeenCalledWith(printed));
+        expect(mockRootStoreState.setSelectedStatus).toHaveBeenCalledWith("Draft");
+        expect(mockRootStoreState.clearSelectedOrder).not.toHaveBeenCalled();
+      } finally {
+        vi.mocked(searchPosInvoice).mockResolvedValue({ data: [] } as never);
+      }
+    });
+
     it("drops a selected bill that is no longer in the tab", async () => {
       mockRootStoreState.orders = [];
       mockRootStoreState.selectedOrder = bill as never;
@@ -521,13 +542,9 @@ describe("Orders Page", () => {
         await waitFor(() => {
           expect(navigateMock).toHaveBeenCalledWith("/register");
         });
-        expect(mockPosStore.loadOrderItems).toHaveBeenCalledWith(rows);
-        expect(mockPosStore.setOrderForUpdate).toHaveBeenCalledWith(
-          "ACC-PSINV-0002",
-          "2026-12-28 10:00:00.000001"
+        expect(mockPosStore.restoreOrderForEdit).toHaveBeenCalledWith(
+          expect.objectContaining({ name: "ACC-PSINV-0002", no_of_pax: "4", custom_comments: "Birthday", items: rows }),
         );
-        expect(mockPosStore.setNoOfPax).toHaveBeenCalledWith(4);
-        expect(mockPosStore.setOrderComment).toHaveBeenCalledWith("Birthday");
         expect(fetchSpy).toHaveBeenCalledWith(
           expect.stringContaining("name=ACC-PSINV-0002")
         );
@@ -537,7 +554,7 @@ describe("Orders Page", () => {
       }
     });
 
-    it("restores the aggregator", async () => {
+    it("hands an aggregator order to the same restore", async () => {
       mockRootStoreState.selectedOrder = { ...bill, name: "ACC-PSINV-0003" } as never;
       const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce({
         ok: true,
@@ -556,8 +573,9 @@ describe("Orders Page", () => {
         openMenu();
         fireEvent.click(screen.getByRole("button", { name: "orders.edit_order" }));
         await waitFor(() => expect(navigateMock).toHaveBeenCalledWith("/register"));
-        expect(mockPosStore.setSelectedAggregator).toHaveBeenCalledWith({ customer: "Talabat" });
-        expect(mockPosStore.fetchAggregatorMenu).toHaveBeenCalledWith("Talabat");
+        expect(mockPosStore.restoreOrderForEdit).toHaveBeenCalledWith(
+          expect.objectContaining({ order_type: "Aggregators", custom_aggregator_id: "Talabat" }),
+        );
       } finally {
         fetchSpy.mockRestore();
         mockRootStoreState.selectedOrder = null;
