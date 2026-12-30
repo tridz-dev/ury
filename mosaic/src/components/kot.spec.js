@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { flushPromises, mount } from "@vue/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { enableAutoUnmount, flushPromises, mount } from "@vue/test-utils";
 
 const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), listeners: {} }));
 
@@ -16,7 +16,7 @@ vi.mock("frappe-js-sdk", () => ({
 vi.mock("socket.io-client", () => ({
   default: () => ({ on: (event, handler) => (api.listeners[event] = handler) }),
 }));
-vi.mock("masonry-layout", () => ({ default: class { layout() {} } }));
+enableAutoUnmount(afterEach);
 
 const RESOLVE = "ury.ury.api.ury_kot_cancellation_service.resolve_cancellation_disposition";
 
@@ -57,12 +57,11 @@ describe("cancel tickets on the kitchen screen", () => {
     api.post.mockReset();
   });
 
-  it("has no Confirm button and does not open the Serve overlay", async () => {
+  it("has no Confirm and no Serve button", async () => {
     const wrapper = await mountKot([ticket("Partially cancelled", [item("R1")])]);
-    await wrapper.find(".flex.justify-between.items-start").trigger("click");
 
     expect(button(wrapper, "Confirm")).toBeUndefined();
-    expect(button(wrapper, "Serve").classes()).toContain("hidden");
+    expect(button(wrapper, "Serve")).toBeUndefined();
   });
 
   it("shows a note instead of the buttons to a non-manager", async () => {
@@ -114,7 +113,6 @@ describe("cancel tickets on the kitchen screen", () => {
   });
 
   it("keeps the ticket and its buttons when saving fails", async () => {
-    window.alert = vi.fn();
     api.post.mockRejectedValue({
       message: "There was an error.",
       _server_messages: JSON.stringify([JSON.stringify({ message: "<b>Salad</b> is not allowed" })]),
@@ -124,27 +122,204 @@ describe("cancel tickets on the kitchen screen", () => {
     await wrapper.find('[data-testid="disposition-yes"]').trigger("click");
     await flushPromises();
 
-    expect(window.alert).toHaveBeenCalledWith("Salad is not allowed");
+    expect(wrapper.find('[data-testid="action-error"]').text()).toContain("Salad is not allowed");
     expect(button(wrapper, "Mark as Wasted")).toBeDefined();
   });
+});
 
-  it("keeps an order ticket on screen when serving fails", async () => {
-    window.alert = vi.fn();
-    api.post.mockRejectedValue(new Error("Network Error"));
-    const wrapper = await mountKot([ticket("New Order", [item("R1")])]);
+const SERVE = "ury.ury.api.ury_kot_display.serve_kot";
+const find = (wrapper, id) => wrapper.find(`[data-testid="${id}"]`);
+const order = (extra = {}) => ({ ...ticket("New Order", [item("R1", { cancelled_qty: 0 })]), ...extra });
+const reply = (KOT, extra = {}) => ({ message: { KOT, Branch: "URY", audio_alert: 0, ...extra } });
 
-    await button(wrapper, "Serve").trigger("click");
+async function serve(wrapper) {
+  await find(wrapper, "serve").trigger("click");
+  await find(wrapper, "serve-yes").trigger("click");
+  await flushPromises();
+}
+
+function quiet() {
+  global.fetch = vi.fn().mockResolvedValue({ json: async () => ({ message: { site_name: "test" } }) });
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  api.get.mockReset();
+  api.post.mockReset();
+  localStorage.clear();
+}
+
+describe("serving a ticket", () => {
+  beforeEach(quiet);
+
+  it("has a visible Serve button that asks once before anything is sent", async () => {
+    const wrapper = await mountKot([order()]);
+    await find(wrapper, "serve").trigger("click");
+    expect(wrapper.text()).toContain("Serve this order?");
+
+    await find(wrapper, "serve-no").trigger("click");
+
+    expect(api.post).not.toHaveBeenCalled();
+    expect(find(wrapper, "serve").exists()).toBe(true);
+  });
+
+  it("removes the ticket after the server has served it", async () => {
+    api.post.mockResolvedValue({ message: {} });
+    const wrapper = await mountKot([order()]);
+    await serve(wrapper);
+
+    expect(api.post.mock.calls.map(([method]) => method.split(".").pop())).toEqual([
+      "mark_item_ready",
+      "serve_item_execution",
+      "serve_kot",
+    ]);
+    expect(find(wrapper, "ticket").exists()).toBe(false);
+  });
+
+  it("cannot be sent twice", async () => {
+    api.post.mockReturnValue(new Promise(() => {}));
+    const wrapper = await mountKot([order()]);
+    await serve(wrapper);
+
+    expect(find(wrapper, "serve").attributes("disabled")).toBeDefined();
+    expect(api.post).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the ticket and says why when serving fails", async () => {
+    api.post.mockRejectedValue({ httpStatus: 0, message: "Network Error" });
+    const wrapper = await mountKot([order()]);
+    await serve(wrapper);
+
+    expect(find(wrapper, "action-error").text()).toContain("Takeaway, Order 3165");
+    expect(find(wrapper, "action-error").text()).toContain("Not served. Try again.");
+    expect(find(wrapper, "action-error").text()).toContain("No connection.");
+    expect(wrapper.text()).toContain("Chicken Biryani");
+    expect(find(wrapper, "serve").attributes("disabled")).toBeUndefined();
+  });
+
+  it("is not undone by a reply requested before it", async () => {
+    api.post.mockResolvedValue({ message: {} });
+    const wrapper = await mountKot([order()]);
+    let answer;
+    api.get.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    wrapper.vm.fetchKOT();
+    await serve(wrapper);
+    expect(api.post).toHaveBeenLastCalledWith(SERVE, expect.anything());
+
+    answer(reply([order()]));
     await flushPromises();
 
-    expect(window.alert).toHaveBeenCalledWith("Network Error");
+    expect(find(wrapper, "ticket").exists()).toBe(false);
+  });
+
+  it("keeps the open question while the tickets refresh", async () => {
+    const wrapper = await mountKot([order()]);
+    await find(wrapper, "serve").trigger("click");
+    api.get.mockResolvedValue(reply([order()]));
+    await wrapper.vm.fetchKOT();
+
+    expect(find(wrapper, "serve-yes").exists()).toBe(true);
+  });
+});
+
+describe("a lost connection on the kitchen screen", () => {
+  beforeEach(() => {
+    quiet();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
+    vi.setSystemTime(new Date(2026, 11, 31, 12, 0));
+  });
+  afterEach(() => vi.useRealTimers());
+
+  async function open() {
+    const { default: Kot } = await import("./kot.vue");
+    const wrapper = mount(Kot, { props: { production: "Kitchen" } });
+    await flushPromises();
+    return wrapper;
+  }
+  async function wait(ms) {
+    await vi.advanceTimersByTimeAsync(ms);
+    await flushPromises();
+  }
+
+  it.each([
+    ["no network", () => Promise.reject({ httpStatus: 0 })],
+    ["a server error", () => Promise.reject({ httpStatus: 500 })],
+    ["a reply that is not a ticket list", () => Promise.resolve("<html>")],
+  ])("never says there are no orders after %s, and retries", async (_, fail) => {
+    api.get.mockImplementation(fail);
+    const wrapper = await open();
+
+    expect(wrapper.text()).not.toContain("No active orders");
+    expect(find(wrapper, "connection-lost").text()).toContain("Connection lost since");
+    expect(find(wrapper, "connection-lost").text()).toContain("Orders could not be loaded.");
+    expect(find(wrapper, "orders-unknown").exists()).toBe(true);
+
+    api.get.mockImplementation(() => Promise.resolve(reply([])));
+    await wait(5000);
+
+    expect(find(wrapper, "connection-lost").exists()).toBe(false);
+    expect(find(wrapper, "no-orders").exists()).toBe(true);
+  });
+
+  it("keeps the last tickets and says how old they are", async () => {
+    api.get.mockResolvedValue(reply([order()]));
+    const wrapper = await open();
+    api.get.mockRejectedValue({ httpStatus: 0 });
+    await wait(30000);
+    await wait(60000);
+
+    const banner = find(wrapper, "connection-lost").text();
+    expect(banner).toContain("Connection lost since 12:00");
+    expect(banner).toContain("Orders shown are from 12:00");
     expect(wrapper.text()).toContain("Chicken Biryani");
   });
 
-  it("still lets an order ticket be served", async () => {
-    const wrapper = await mountKot([ticket("New Order", [item("R1", { cancelled_qty: 0 })])]);
-    await wrapper.find(".flex.justify-between.items-start").trigger("click");
+  it("treats a request that never answers as lost", async () => {
+    api.get.mockReturnValue(new Promise(() => {}));
+    const wrapper = await open();
+    expect(wrapper.text()).toContain("Loading orders...");
 
-    expect(button(wrapper, "Serve").classes()).not.toContain("hidden");
+    await wait(15000);
+
+    expect(find(wrapper, "connection-lost").exists()).toBe(true);
+  });
+
+  it("shows the loss as soon as the device goes offline", async () => {
+    api.get.mockResolvedValue(reply([]));
+    const wrapper = await open();
+    window.dispatchEvent(new Event("offline"));
+    await flushPromises();
+
+    expect(find(wrapper, "connection-lost").exists()).toBe(true);
+    expect(wrapper.text()).not.toContain("No active orders");
+  });
+
+  it("offers Login when the session has ended", async () => {
+    api.get.mockRejectedValue({ httpStatus: 403 });
+    const wrapper = await open();
+
+    expect(button(wrapper, "Login")).toBeDefined();
+    expect(wrapper.text()).not.toContain("No active orders");
+  });
+
+  it("keeps refreshing by itself, and faster when live updates are off", async () => {
+    api.get.mockResolvedValue(reply([]));
+    api.listeners = {};
+    const wrapper = await open();
+    await wait(30000);
+    expect(api.get).toHaveBeenCalledTimes(2);
+
+    api.listeners.disconnect();
+    await flushPromises();
+    expect(find(wrapper, "live-off").exists()).toBe(true);
+    await wait(10000);
+    expect(api.get).toHaveBeenCalledTimes(3);
+  });
+
+  it("asks again when the header refresh button is used", async () => {
+    api.get.mockResolvedValue(reply([]));
+    await open();
+    window.dispatchEvent(new CustomEvent("mosaic:refresh"));
+    await flushPromises();
+
+    expect(api.get).toHaveBeenCalledTimes(2);
   });
 });
 
