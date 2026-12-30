@@ -47,7 +47,8 @@ export async function getPaymentTotals(params: {
   pos_profile: string;
   table: string | null;
   additionalDiscount: number | null;
-  discountType: DiscountType;
+  /** Left out when a payment panel's discount is already on the draft and must be kept. */
+  discountType?: DiscountType;
 }): Promise<PaymentTotals> {
   const res = await call.get('ury.ury.doctype.ury_order.ury_order.get_payment_totals', params);
   return res.message;

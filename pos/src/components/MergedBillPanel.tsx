@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'react';
 import { Link2 } from 'lucide-react';
 import { formatCurrency } from '@ury/core';
-import { getPOSInvoiceItems, type POSInvoice, type POSInvoiceItem } from '../lib/invoice-api';
+import { getPOSInvoiceItems, payableTotal, type POSInvoice, type POSInvoiceItem } from '../lib/invoice-api';
 import { t } from '../i18n';
 import { Spinner } from '@ury/ui';
 import { Button } from '@ury/ui';
 
 interface MergedBillPanelProps {
-  order: Pick<POSInvoice, 'name' | 'custom_merged_pos_invoice' | 'custom_merged_total' | 'rounded_total'>;
+  order: Pick<POSInvoice, 'name' | 'custom_merged_pos_invoice' | 'custom_merged_total' | 'rounded_total'> & { grand_total?: number | null };
   onOpenSecondary?: (invoiceName: string) => void;
 }
 
@@ -46,7 +46,7 @@ const MergedBillPanel = ({ order, onOpenSecondary }: MergedBillPanelProps) => {
   }
 
   const combinedTotal =
-    (order.rounded_total ?? 0) + (order.custom_merged_total ?? 0);
+    payableTotal(order) + (order.custom_merged_total ?? 0);
 
   return (
     <div className="mb-6 rounded-lg border-2 border-primary-200 bg-primary-50/60 p-4">

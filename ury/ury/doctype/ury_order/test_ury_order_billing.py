@@ -1076,6 +1076,13 @@ class TestMakeInvoice(FrappeTestCase):
                 [("Cash", 990)], printed_total=100, other_total=1000, discount=10, discount_type="percentage"
             )
 
+    def test_single_bill_pays_grand_total_when_rounding_is_disabled(self):
+        invoice = self._invoice(rounded_total=0, grand_total=250)
+        with ExitStack() as stack:
+            stack.enter_context(patch(f"{MODULE}._free_tables_if_no_open_invoices"))
+            self._run(invoice, [{"mode_of_payment": "Cash", "amount": 250}], stack)
+        self.assertEqual([row.amount for row in invoice.payments], [250])
+
     def test_settlement_gives_the_invoice_to_the_closing_user_before_saving(self):
         """POS closing only consolidates invoices owned by the closing user. The
         client-supplied `owner` must be ignored, and the write must precede

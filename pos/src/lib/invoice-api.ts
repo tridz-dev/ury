@@ -303,11 +303,15 @@ export interface MergeBillsResponse {
 //     roundedTotal: order.rounded_total + mergedTotal,
 //   };
 // }
+/** What the bill asks for: the rounded total, or the grand total when rounding is off (rounded_total is then 0). */
+export function payableTotal(order: { rounded_total?: number | null; grand_total?: number | null }): number {
+  return Number(order.rounded_total) || Number(order.grand_total) || 0;
+}
+
 export function getCombinedOrderTotals(
-  order: Pick<POSInvoice, 'rounded_total' | 'custom_merged_total'>
+  order: Pick<POSInvoice, 'rounded_total' | 'custom_merged_total'> & { grand_total?: number | null }
 ) {
-  const roundedTotal =
-    (order.rounded_total ?? 0) + Math.round(order.custom_merged_total ?? 0);
+  const roundedTotal = payableTotal(order) + Math.round(order.custom_merged_total ?? 0);
 
   return {
     grandTotal: roundedTotal,

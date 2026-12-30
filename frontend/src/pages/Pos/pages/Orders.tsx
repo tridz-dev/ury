@@ -273,6 +273,8 @@ export default function Orders() {
         id: item.item_code,
         name: item.item_name,
         price: item.rate,
+        savedPrice: item.rate,
+        priceSetByHand: !item.pricing_rules && item.rate !== (item.price_list_rate ?? item.rate),
         quantity: item.qty,
         amount: item.amount,
         image: item.image || null,

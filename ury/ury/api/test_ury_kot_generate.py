@@ -423,7 +423,7 @@ class TestCreateKotDoc(FrappeTestCase):
 
         self.assertEqual(result, "KOT-002")
         # Menu comes from the invoice's own branch (Branch default menu).
-        mock_branch_menu.assert_called_once_with("Branch-1")
+        mock_branch_menu.assert_called_once_with("Branch-1", order_type="Takeaway", cashier=True)
         self.assertEqual(mock_get_all.call_args.kwargs["filters"]["parent"], "MENU-1")
         self._assert_production_job_enqueued(mock_enqueue, "KOT-002")
 

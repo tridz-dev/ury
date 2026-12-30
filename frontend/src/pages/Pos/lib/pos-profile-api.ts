@@ -23,6 +23,8 @@ export interface PosProfileLimited {
   multiple_cashier: number;
   owner: string;
   edit_order_type?: number;
+  /** 1 when rooms or order types have a menu of their own on this branch. */
+  separate_menus?: number;
   /** Computed server-side from printer rows opted in to KOT reprint. */
   enable_kot_reprint?: number;
   custom_invoice_warning_time?: number;
@@ -100,6 +102,8 @@ export interface PosProfileCombined extends PosProfileFull {
   enable_discount: number;
   multiple_cashier: number;
   edit_order_type?: number;
+  /** 1 when rooms or order types have a menu of their own on this branch. */
+  separate_menus?: number;
   /** Computed server-side from printer rows opted in to KOT reprint. */
   enable_kot_reprint?: number;
   view_all_status?: number;
@@ -170,6 +174,7 @@ export async function getCombinedPosProfile(): Promise<PosProfileCombined> {
     enable_discount: limitedProfile.enable_discount,
     multiple_cashier: limitedProfile.multiple_cashier,
     edit_order_type: limitedProfile.edit_order_type,
+    separate_menus: limitedProfile.separate_menus,
     enable_kot_reprint: limitedProfile.enable_kot_reprint,
     custom_invoice_warning_time: limitedProfile.custom_invoice_warning_time ?? 0,
     enable_payment_without_printing: enablePaymentWithoutPrinting,

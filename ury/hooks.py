@@ -79,6 +79,10 @@ website_route_rules = [
     # staff muscle memory on a system that may already be in real use;
     # renaming those needs its own deliberate, communicated migration.
     {"from_route": "/order/<path:app_path>", "to_route": "order"},
+    {"from_route": "/ury/order", "to_route": "order"},
+    {"from_route": "/ury/order/", "to_route": "order"},
+    # Self-order service worker: more specific than the SPA catch-all below.
+    {"from_route": "/ury/order/sw.js", "to_route": "order-sw.js"},
     {"from_route": "/ury/order/<path:app_path>", "to_route": "order"},
     {"from_route": "/mosaic/<path:app_path>", "to_route": "mosaic"},
     # Staff Serve PWA — must precede the generic /ury/<path> catchall.
@@ -230,6 +234,7 @@ override_doctype_class = {
 	"POS Invoice": "ury.ury.class_overrides.pos_invoice.CustomPOSInvoice",
 	"Sales Invoice": "ury.ury.class_overrides.sales_invoice.CustomSalesInvoice",
 	"Report": "ury.ury.class_overrides.report.CustomReport",
+	"URY KOT": "ury.ury.api.fire_gate.FireGateKOT",
 }
 
 # HUF-optional: seeds/self-heals the "URY Dashboard Assistant" Agent record
@@ -253,6 +258,37 @@ before_migrate = ["ury.ury.workflow.ury_sales_plan.install.before_migrate"]
 # ---------------
 # Hook on document methods and events
 
+# Self ordering (ury.ury.api.self_ordering). An app may register one function
+# to shape web and QR orders: resolve(session, profile, payload, stage) -> dict | None.
+# stage is "open" (open_web_session) or "order" (add_customer_items). The last
+# registered hook wins. Without one, Delivery orders are refused.
+# Result keys: customer, order_type ("Take Away" | "Delivery"), charges
+# ([{account_head, amount, description}]) and min_total; other keys are errors.
+self_ordering_resolve_order = []
+
+# An app may also register one function that adds customer-safe extras to the
+# ordering context of a portal (Web) session: extras(session, profile) -> dict | None.
+# The last registered hook wins; the dict is returned as given under the
+# "portal" key of open_web_session's response. Without one nothing is added.
+self_ordering_context_extras = []
+# Member lookup an app offers to kiosks; see _kiosk_extras in self_ordering.py.
+self_ordering_member_lookup = {}
+
+# get_order_status call site (run_call_site "order_status"): order state
+# (state, lifecycle, order_number, eta_seconds, rounds) from the KOT roll-up.
+ury_self_ordering_order_status = ["ury.ury.api.order_state.order_status_extras"]
+
+# Service mode plug-ins (ury.ury.api.service_mode_plugins). A lifecycle id
+# resolves to a function returning its state-machine table
+# {"transitions": {state: [next, ...]}, "roles": {target: [role, ...]}}.
+# Apps add lifecycles here (the last registration of an id wins); a mode whose
+# lifecycle is not registered counts as disabled (SM_MODE_NOT_IMPLEMENTED).
+ury_service_mode_lifecycles = {
+	"sm.table.v1": "ury.ury.api.service_mode_plugins.table_lifecycle",
+	"sm.collect.v1": "ury.ury.api.service_mode_plugins.collect_lifecycle",
+	"sm.delivery.v1": "ury.ury.api.service_mode_plugins.delivery_lifecycle",
+}
+
 doc_events = {
     "WhatsApp Message": {
         "after_insert": "ury.ury.api.chairman_whatsapp.on_incoming",
@@ -273,9 +309,14 @@ doc_events = {
         "on_submit": [
             "ury.ury.hooks.ury_pos_invoice.on_submit",
             "ury.ury.api.ury_feature_flags.maybe_wire_fulfilment_on_submit",
+            "ury.ury.api.self_ordering.close_sessions_for_invoice",
+            "ury.ury.api.fire_gate.on_invoice_submit",
         ],
         "on_update": "ury.ury.hooks.ury_pos_invoice.on_update",
-        "on_cancel": "ury.ury.hooks.ury_pos_invoice.on_trash",
+        "on_cancel": [
+            "ury.ury.hooks.ury_pos_invoice.on_trash",
+            "ury.ury.api.self_ordering.close_sessions_for_invoice",
+        ],
         "on_trash": "ury.ury.hooks.ury_pos_invoice.on_trash",
     },
     "Material Request": {
@@ -335,6 +376,8 @@ doc_events = {
         "on_submit": [
             "ury.ury.hooks.ury_pos_closing_entry.submit_stock_correction",
             "ury.ury.hooks.ury_pos_closing_entry.update_branch_avg_times",
+            # waiting COUNTER/PICKUP orders become no_show at shift end.
+            "ury.ury.api.collect_order.mark_no_shows_on_closing",
         ],
         "on_change": "ury.ury.hooks.ury_pos_closing_entry.enqueue_stock_corrections",
         "on_cancel": [
@@ -348,6 +391,7 @@ doc_events = {
 		"validate": "ury.ury.api.ury_menu_course_validation.validate_priority",
 	},
     "URY KOT": {
+        "before_insert": "ury.ury.api.fire_gate.hold_kot",
         "on_submit": "ury.ury.api.ury_kot_item_execution_service.seed_kot_item_executions_on_submit",
     },
     "AI Provider": {"on_update": "ury.ury.ai_tools.agent_seeding.on_ai_provider_update"},
@@ -394,6 +438,8 @@ scheduler_events = {
 			"ury.ury.api.reservation_scheduler.process_reservation_no_shows",
 			"ury.ury.printing.print_job_poller.poll_active_print_jobs",
 			"ury.ury.printing.file_store.prune_expired_jobs",
+			"ury.ury.api.fire_gate.auto_cancel_unpaid",
+			"ury.ury.api.fire_gate.release_paid_held",
 		],
 		"0 0 * * *":[
 			"ury.ury.api.ury_expiry_wastage.run",
@@ -420,6 +466,7 @@ scheduler_events = {
 # 	],
 	"hourly": [
 		"ury.ury.printing.recovery.reconcile_active_print_jobs",
+		"ury.ury.api.self_ordering.purge_ordering_sessions",
 	],
 # 	"weekly": [
 # 		"ury.tasks.weekly"
@@ -479,7 +526,10 @@ before_request = [
     "ury.ury.api.wa_signature.guard_whatsapp_webhook",
     "ury.ury.api.chairman_link.guard_brief_only_session",
 ]
-after_request = ["ury.ury.controllers.serve_pwa.after_request"]
+after_request = [
+    "ury.ury.controllers.serve_pwa.after_request",
+    "ury.ury.controllers.order_pwa.after_request",
+]
 
 website_redirects = [
     {
@@ -490,6 +540,8 @@ website_redirects = [
     # /brief is the short link to URY Brief.
     {"source": "/brief", "target": "/ury/brief/", "redirect_http_status": 302},
     {"source": "/brief/", "target": "/ury/brief/", "redirect_http_status": 302},
+    # The Serve app routes under /ury/serve; at /serve its router matched nothing and showed a blank page.
+    {"source": "/serve", "target": "/ury/serve", "redirect_http_status": 302},
 ]
 
 extend_bootinfo = [
@@ -872,3 +924,12 @@ fixtures = [
     {"doctype": "Role Profile", "filters": [["name", "in", ["URY Cashier"]]]},
     {"doctype": "Module Profile", "filters": [["name", "in", ["URY Cashier"]]]},
 ]
+
+# Payment dialog extension points (for other apps)
+# ------------------------------------------------
+# ury_payment_panels: dotted paths to functions returning {"name": "<panel>", "script": "/assets/<app>/<file>.js"}
+#   (or None). The POS loads the script lazily, only when a panel is registered, and calls its `mount(el, ctx)` export.
+# ury_make_invoice_extension: dotted paths called as fn(invoice_doc, payload) from make_invoice, before the invoice is
+#   saved, with the opaque `extension_payload` the panel handed to the payment dialog.
+# ury_payment_panels = ["myapp.pos.payment_panel"]
+# ury_make_invoice_extension = ["myapp.pos.on_make_invoice"]

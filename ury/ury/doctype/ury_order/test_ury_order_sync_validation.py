@@ -234,7 +234,7 @@ class TestSyncOrderCommentClearB3(FrappeTestCase):
 
         mock_get_doc.side_effect = [
             _pos_profile(billing=["URY Cashier"]),
-            SimpleNamespace(mobile_number="999"),
+            SimpleNamespace(customer_name="Cust", mobile_number="999"),
         ]
 
         with patch("ury.ury.doctype.ury_order.ury_order.kot_execute"):
@@ -295,7 +295,7 @@ class TestSyncOrderCommentClearB3(FrappeTestCase):
 
         mock_get_doc.side_effect = [
             _pos_profile(billing=["URY Cashier"]),
-            SimpleNamespace(mobile_number="999"),
+            SimpleNamespace(customer_name="Cust", mobile_number="999"),
         ]
 
         with patch("ury.ury.doctype.ury_order.ury_order.kot_execute"):

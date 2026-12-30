@@ -64,7 +64,8 @@ vi.mock("@ury/ui", async (importOriginal) => {
   };
 });
 
-vi.mock("@ury/core", () => ({
+vi.mock("@ury/core", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@ury/core")>()),
   formatCurrency: (amount: number) => `Rs. ${amount}`,
   call: vi.fn().mockResolvedValue({}),
 }));

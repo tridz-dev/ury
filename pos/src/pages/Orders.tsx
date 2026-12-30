@@ -16,6 +16,7 @@ import BillMergeDialog from '../components/BillMergeDialog';
 import OrderActionsMenu from '../components/OrderActionsMenu';
 import SplitGroupPanel from '../components/SplitGroupPanel';
 import MergedBillPanel from '../components/MergedBillPanel';
+import OrderServiceActions from '../components/OrderServiceActions';
 import { printOrder } from '../lib/print';
 import { call } from '@ury/core';
 import { splitBill, cancelOrder, reprintKot } from '../lib/order-api';
@@ -23,6 +24,7 @@ import {
   getOrdersTabForInvoice,
   getSplitGroup,
   getCombinedOrderTotals,
+  payableTotal,
   isMergedBill,
   resolvePrintFormat,
   mapSplitGroupInvoiceToPOSInvoice,
@@ -465,8 +467,8 @@ export default function Orders() {
                 const splitBill = isSplitBill(order);
                 const mergedBill = isMergedBill(order);
                 const cardTotal = mergedBill
-                  ? order.rounded_total + Math.round(order.custom_merged_total ?? 0)
-                  : order.rounded_total;
+                  ? payableTotal(order) + Math.round(order.custom_merged_total ?? 0)
+                  : payableTotal(order);
 
                 return (
                 <Card 
@@ -644,6 +646,7 @@ export default function Orders() {
                   </Badge>
                 </div>
               </div>
+              <OrderServiceActions invoice={selectedOrder.name} editable={isOrderEditable(selectedOrder.status)} />
               {((selectedOrder.split_total ?? 0) >= 2 ||
                 isSplitBill(selectedOrder) ||
                 isMergedBill(selectedOrder)) && (
@@ -853,7 +856,7 @@ export default function Orders() {
                       <span>{formatCurrency(selectedOrderTotals.roundedTotal)}</span>
                     </span>
                   ) : (
-                    formatCurrency(selectedOrder.rounded_total)
+                    formatCurrency(payableTotal(selectedOrder))
                   )}
                 </span>
               </div>

@@ -335,9 +335,9 @@ class URYDailyPandL(Document):
 				ROUND(SUM(b.`net_total`),2) AS "Item Total",
 				ROUND(SUM(b.`grand_total` - b.`net_total`),2) AS "Tax",
 				ROUND(SUM(b.`grand_total`),2) AS "Grand Total",
-				ROUND(SUM(b.`grand_total` - b.`rounded_total`),2) AS "Round Off",
-				ROUND(SUM(b.`rounded_total`),2) AS "Rounded Total",
-				ROUND(SUM(b.`rounded_total` - b.`paid_amount` + b.`change_amount`),2) AS "Cash Discounts"
+				ROUND(SUM(b.`grand_total` - COALESCE(NULLIF(b.`rounded_total`, 0), b.`grand_total`)),2) AS "Round Off",
+				ROUND(SUM(COALESCE(NULLIF(b.`rounded_total`, 0), b.`grand_total`)),2) AS "Rounded Total",
+				ROUND(SUM(COALESCE(NULLIF(b.`rounded_total`, 0), b.`grand_total`) - b.`paid_amount` + b.`change_amount`),2) AS "Cash Discounts"
 			FROM `tabPOS Invoice` b
 			LEFT JOIN `tabURY Report Settings` rs ON (
 				rs.`branch` = %(branch)s

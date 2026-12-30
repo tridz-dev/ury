@@ -70,3 +70,10 @@ ury.patches.v3_63.grant_department_stock_entry_permissions
 ury.patches.v3_55.grant_report_permissions
 ury.patches.v3_64.seed_shift_order_numbers
 ury.patches.v3_65.rename_wastage_authorized_status
+ury.patches.v3_55.add_web_order_source
+ury.patches.v16_0.seed_service_modes
+ury.patches.v16_0.add_service_mode_fields
+ury.patches.v16_0.init_table_qr_epoch
+ury.patches.v16_0.add_collection_code_field
+ury.patches.v16_0.keep_existing_self_ordering_behaviour
+ury.patches.v16_0.add_daily_order_numbers_field

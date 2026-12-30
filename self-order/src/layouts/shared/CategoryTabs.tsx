@@ -38,12 +38,13 @@ function CategoryTabs({ categories, activeCourse, onSelect }: CategoryTabsProps)
   return (
     <nav
       aria-label="Menu categories"
-      className="sticky top-0 z-10 flex gap-2 overflow-x-auto bg-background/95 px-6 py-3 backdrop-blur"
+      className="sticky top-0 z-10 flex gap-2 overflow-x-auto bg-background/95 px-4 py-3 backdrop-blur [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
     >
       {/* "All" chip */}
       <button
         onClick={() => onSelect(null)}
-        className={`whitespace-nowrap rounded-full px-4 py-2 text-sm font-medium transition ${
+        aria-pressed={activeCourse === null}
+        className={`min-h-11 whitespace-nowrap rounded-full px-4 py-2 text-sm font-medium transition ${
           activeCourse === null
             ? 'bg-primary text-primary-foreground'
             : 'border bg-background text-foreground hover:bg-muted'
@@ -57,7 +58,8 @@ function CategoryTabs({ categories, activeCourse, onSelect }: CategoryTabsProps)
         <button
           key={category.course}
           onClick={() => onSelect(category.course)}
-          className={`whitespace-nowrap rounded-full px-4 py-2 text-sm font-medium transition ${
+          aria-pressed={activeCourse === category.course}
+          className={`min-h-11 whitespace-nowrap rounded-full px-4 py-2 text-sm font-medium transition ${
             activeCourse === category.course
               ? 'bg-primary text-primary-foreground'
               : 'border bg-background text-foreground hover:bg-muted'

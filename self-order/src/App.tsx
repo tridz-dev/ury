@@ -1,16 +1,28 @@
 import { useDeviceBootstrap } from './hooks/useDeviceBootstrap'
+import { lazy, Suspense, type ComponentType } from 'react'
 import MobileQRLayout from './layouts/MobileQRLayout'
-import TabletLayout from './layouts/TabletLayout'
-import LandscapeKioskLayout from './layouts/LandscapeKioskLayout'
-import PortraitKioskLayout from './layouts/PortraitKioskLayout'
-import type { OrderingLayout } from './lib/api'
+import type { OrderingContext, OrderingLayout } from './lib/api'
 
-const LAYOUTS: Record<OrderingLayout, typeof MobileQRLayout> = {
+// QR/mobile is the critical path and stays in the entry chunk; device
+// layouts (tablet, kiosks) load on demand in their own chunks.
+type LayoutComponent = ComponentType<{ initialContext?: OrderingContext }>
+const TabletLayout = lazy(() => import('./layouts/TabletLayout'))
+const LandscapeKioskLayout = lazy(() => import('./layouts/LandscapeKioskLayout'))
+const PortraitKioskLayout = lazy(() => import('./layouts/PortraitKioskLayout'))
+const KioskGate = lazy(() => import('./layouts/shared/KioskGate'))
+
+const LAYOUTS: Record<OrderingLayout, LayoutComponent> = {
   Mobile: MobileQRLayout,
-  Tablet: TabletLayout,
-  'Landscape Kiosk': LandscapeKioskLayout,
-  'Portrait Kiosk': PortraitKioskLayout,
+  Tablet: TabletLayout as LayoutComponent,
+  'Landscape Kiosk': LandscapeKioskLayout as LayoutComponent,
+  'Portrait Kiosk': PortraitKioskLayout as LayoutComponent,
 }
+
+const starting = (
+  <div className="flex min-h-screen items-center justify-center text-muted-foreground">Starting up…</div>
+)
+
+const KIOSK_LAYOUTS = new Set<OrderingLayout>(['Landscape Kiosk', 'Portrait Kiosk'])
 
 /**
  * Layout-shell selector. A provisioned device (kiosk/tablet, resolved via
@@ -25,13 +37,7 @@ function App() {
   const { isDevice, deviceContext, deviceLoading, deviceError } = useDeviceBootstrap()
 
   if (isDevice) {
-    if (deviceLoading) {
-      return (
-        <div className="flex min-h-screen items-center justify-center text-muted-foreground">
-          Starting up…
-        </div>
-      )
-    }
+    if (deviceLoading) return starting
     if (deviceError || !deviceContext) {
       return (
         <div className="flex min-h-screen items-center justify-center p-6 text-center text-destructive">
@@ -40,7 +46,13 @@ function App() {
       )
     }
     const Layout = LAYOUTS[deviceContext.layout] ?? MobileQRLayout
-    return <Layout initialContext={deviceContext} />
+    const screen = <Layout initialContext={deviceContext} />
+    // Kiosk layouts start with the service-mode / member steps (W01).
+    return (
+      <Suspense fallback={starting}>
+        {KIOSK_LAYOUTS.has(deviceContext.layout) ? <KioskGate context={deviceContext}>{screen}</KioskGate> : screen}
+      </Suspense>
+    )
   }
 
   return <MobileQRLayout />
