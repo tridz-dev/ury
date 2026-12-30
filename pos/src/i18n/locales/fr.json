@@ -58,7 +58,11 @@
     "all_items": "Tous les articles"
   },
   "cart": {
-    "empty_title": "Votre panier est vide",
+    "empty_title": "Touchez un plat pour commencer",
+    "options": "Options",
+    "one_less": "Un de moins",
+    "one_more": "Un de plus",
+    "empty_hint": "Maintenez un plat appuyé pour voir les options.",
     "empty_subtitle": "Ajoutez des articles pour commencer votre commande",
     "click_to_add": "Cliquez sur les articles pour les ajouter",
     "clear_cart": "Vider le panier",

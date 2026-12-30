@@ -72,7 +72,11 @@
     "all_items": "All Items"
   },
   "cart": {
-    "empty_title": "Your cart is empty",
+    "empty_title": "Tap a dish to start",
+    "options": "Options",
+    "one_less": "One less",
+    "one_more": "One more",
+    "empty_hint": "Press and hold a dish for options.",
     "empty_subtitle": "Add items to get started with your order",
     "click_to_add": "Click items to add them",
     "clear_cart": "Clear cart",
