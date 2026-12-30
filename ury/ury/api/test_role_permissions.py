@@ -68,7 +68,9 @@ class TestKitchenScreenRole(FrappeTestCase):
 
 		frappe.set_user(CHEF)
 		kot_list()
-		require_cancel_kot_access(frappe._dict(doctype="URY KOT", branch="_Test Kitchen Branch"))
+		require_cancel_kot_access(
+			frappe.get_doc({"doctype": "URY KOT", "name": "_Test KOT", "branch": "_Test Kitchen Branch"})
+		)
 
 	def test_a_user_without_the_role_is_refused(self):
 		frappe.set_user(STAFFLESS)
