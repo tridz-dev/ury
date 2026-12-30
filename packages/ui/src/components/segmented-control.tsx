@@ -1,5 +1,6 @@
 import { Button } from './button'
 import { cn } from '../lib/cn'
+import { selectedClass } from '../lib/selected'
 
 export interface SegmentedOption<T extends string = string> {
   value: T
@@ -42,8 +43,8 @@ export function SegmentedControl<T extends string = string>({
             disabled={disabled}
             onClick={() => onChange(option.value)}
             className={cn(
-              'h-8 rounded-md px-3',
-              selected && 'bg-white shadow-sm hover:bg-white'
+              'h-8 rounded-md border border-transparent px-3',
+              selected && cn(selectedClass, 'hover:bg-primary-tint hover:text-primary')
             )}
           >
             {option.label}

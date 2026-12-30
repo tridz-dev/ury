@@ -29,82 +29,40 @@ const toastContent = (message: string) => (
   <span dangerouslySetInnerHTML={{ __html: sanitizeMessageHtml(message) }} />
 );
 
-export const showToast = {
-  success: (message: string) => {
-    toast.success(toastContent(message), {
-      position: 'top-right',
-      autoClose: 2000,
-      hideProgressBar: false,
-      closeOnClick: true,
-      pauseOnHover: true,
-      draggable: true,
-      progress: undefined,
-      theme: 'colored',
-      icon: toastIcons.success,
-      className: 'toast-success',
-      toastId: getToastId(message),
-    });
-  },
-  error: (message: string, options?: { autoClose?: number | false }) => {
-    toast.error(toastContent(message), {
-      position: 'top-right',
-      autoClose: options?.autoClose ?? 2000,
-      hideProgressBar: false,
-      closeOnClick: true,
-      pauseOnHover: true,
-      draggable: true,
-      progress: undefined,
-      theme: 'colored',
-      icon: toastIcons.error,
-      className: 'toast-error',
-      toastId: getToastId(message),
-    });
-  },
-  warning: (message: string, options?: { autoClose?: number | false }) => {
-    toast.warning(toastContent(message), {
-      position: 'top-right',
-      autoClose: options?.autoClose ?? 2000,
-      hideProgressBar: false,
-      closeOnClick: true,
-      pauseOnHover: true,
-      draggable: true,
-      progress: undefined,
-      theme: 'colored',
-      icon: toastIcons.warning,
-      className: 'toast-warning',
-      toastId: getToastId(message),
-    });
-  },
-  info: (message: string) => {
-    toast.info(toastContent(message), {
-      position: 'top-right',
-      autoClose: 2000,
-      hideProgressBar: false,
-      closeOnClick: true,
-      pauseOnHover: true,
-      draggable: true,
-      progress: undefined,
-      theme: 'colored',
-      icon: toastIcons.info,
-      className: 'toast-info',
-      toastId: getToastId(message),
-    });
-  },
+const DURATION = 4000;
+
+type ToastKind = keyof typeof toastIcons;
+
+// Where and how a toast looks is set once on the container.
+const show = (kind: ToastKind, message: string, autoClose: number | false = DURATION) => {
+  toast[kind](toastContent(message), {
+    autoClose,
+    icon: toastIcons[kind],
+    className: `toast-${kind}`,
+    toastId: getToastId(message),
+  });
 };
 
+export const showToast = {
+  success: (message: string) => show('success', message),
+  error: (message: string, options?: { autoClose?: number | false }) => show('error', message, options?.autoClose),
+  warning: (message: string, options?: { autoClose?: number | false }) => show('warning', message, options?.autoClose),
+  info: (message: string) => show('info', message),
+};
+
+// Bottom centre, clear of the action bars (see toast.css): search, the user menu, tabs and order types are at the top.
 export const ToastProvider = () => {
   return (
     <ToastContainer
-      position="top-right"
-      autoClose={2000}
-      hideProgressBar={false}
+      position="bottom-center"
+      autoClose={DURATION}
+      hideProgressBar
       newestOnTop
       closeOnClick
-      rtl={false}
       pauseOnFocusLoss
       draggable
       pauseOnHover
-      theme="colored"
+      theme="light"
       limit={3}
     />
   );

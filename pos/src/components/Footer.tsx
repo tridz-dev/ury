@@ -9,7 +9,7 @@ import {
   BookLock,
   Settings,
 } from 'lucide-react';
-import { cn } from '@ury/ui';
+import { cn, selectedClass } from '@ury/ui';
 import { t } from '../i18n';
 import { usePOSStore } from '../store/pos-store';
 import { getBranchReservationSettings } from '../lib/table-api';
@@ -76,28 +76,17 @@ const Footer = () => {
               to={item.path}
               className={({ isActive }) =>
                 cn(
-                  // Same rhythm as the Reports rail: a 28px icon chip carrying
-                  // the active state, a 13px medium label, rounded-md hit area.
-                  'flex min-w-[4.5rem] flex-col items-center gap-1 rounded-md px-3 py-1.5 text-[13px] font-medium transition-colors',
+                  'flex min-w-[4.5rem] flex-col items-center gap-1 rounded-md border px-3 py-1.5 text-13 font-medium transition-colors',
                   isActive
-                    ? 'text-primary font-semibold'
-                    : 'text-gray-600 hover:bg-primary-50 hover:text-primary'
+                    ? cn(selectedClass, 'font-semibold')
+                    : 'border-transparent text-gray-600 hover:bg-primary-50 hover:text-primary'
                 )
               }
             >
-              {({ isActive }) => (
-                <>
-                  <span
-                    className={cn(
-                      'flex h-7 w-7 items-center justify-center rounded-md transition-colors',
-                      isActive ? 'bg-foreground text-background shadow-sm' : 'text-current'
-                    )}
-                  >
-                    <item.icon className="w-4 h-4 shrink-0" />
-                  </span>
-                  <span>{item.label}</span>
-                </>
-              )}
+              <span className="flex h-7 w-7 items-center justify-center">
+                <item.icon className="w-4 h-4 shrink-0" />
+              </span>
+              <span>{item.label}</span>
             </NavLink>
           ))}
         </div>
