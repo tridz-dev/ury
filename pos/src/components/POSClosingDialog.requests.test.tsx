@@ -159,3 +159,107 @@ describe('a cashier closing their own shift sends what it always sent', () => {
     );
   });
 });
+
+describe("a manager closing a shift a cashier left open", () => {
+  const theirs = entry('OPE-OTHER', 'other@x', '2026-12-30 08:00:00');
+  const mine = entry('OPE-MGR', 'manager@x', '2026-12-31 07:00:00');
+  const manager = { name: 'manager@x', full_name: 'Man Ager', roles: ['URY Manager'] };
+  const pick = async (cashier: string) =>
+    fireEvent.click(await screen.findByRole('button', { name: new RegExp(cashier) }));
+
+  beforeEach(() => {
+    session.user = manager;
+    server.entries = [theirs];
+  });
+
+  it('reads and sends nothing until a shift is chosen', async () => {
+    render(<POSClosingDialog open onOpenChange={() => {}} />);
+    await screen.findByRole('button', { name: /other@x/ });
+
+    expect(screen.getByRole('button', { name: 'pos_closing.submit' })).toBeDisabled();
+    expect(screen.queryByRole('spinbutton')).toBeNull();
+    expect(sent('pos_closing_entry.get_invoices')).toEqual([]);
+  });
+
+  it("uses the cashier's figures, shift and name", async () => {
+    render(<POSClosingDialog open onOpenChange={() => {}} />);
+    await pick('other@x');
+    await closeShift('700');
+
+    expect(sent('pos_closing_entry.get_invoices')).toEqual([
+      { start: theirs.period_start_date, end: '2026-12-31 21:30:15', pos_profile: 'Till', user: 'other@x' },
+    ]);
+    expect(writes[0]).toEqual([
+      'create',
+      'POS Closing Entry',
+      { ...mainBody('OPE-OTHER', 'other@x', theirs.period_start_date), ...closing(30, 700, 700) },
+    ]);
+  });
+
+  it('switching shifts drops what was counted for the other one', async () => {
+    server.entries = [mine, theirs];
+    render(<POSClosingDialog open onOpenChange={() => {}} />);
+    fireEvent.change(await screen.findByRole('spinbutton'), { target: { value: '999' } });
+    await pick('other@x');
+    await waitFor(() => expect(screen.getByRole('spinbutton')).toHaveValue(null));
+    await closeShift('1');
+
+    expect(writes[0][2]).toMatchObject({
+      pos_opening_entry: 'OPE-OTHER',
+      user: 'other@x',
+      ...closing(30, 700, 1),
+    });
+  });
+
+  it("chooses sub closing by the shift's cashier, not the manager", async () => {
+    profile.multiple_cashier = 1;
+    server.owner = 'manager@x';
+    render(<POSClosingDialog open onOpenChange={() => {}} />);
+    await pick('other@x');
+    await closeShift('700');
+
+    expect(writes[0]).toEqual([
+      'create',
+      'Sub POS Closing',
+      { ...subBody('OPE-OTHER', 'other@x', theirs.period_start_date), ...closing(30, 700, 700) },
+    ]);
+    expect(sent('sub_pos_closing.get_pos_invoices')).toMatchObject([{ user: 'other@x' }]);
+  });
+
+  it("chooses main closing for the main cashier's shift", async () => {
+    profile.multiple_cashier = 1;
+    server.owner = 'other@x';
+    render(<POSClosingDialog open onOpenChange={() => {}} />);
+    await pick('other@x');
+    await closeShift('700');
+
+    expect(writes[0][1]).toBe('POS Closing Entry');
+    expect(writes[0][2]).toMatchObject({ user: 'other@x' });
+  });
+
+  it('opens on the shift picked in Sessions', async () => {
+    server.entries = [mine, theirs];
+    render(<POSClosingDialog open onOpenChange={() => {}} openingEntryName="OPE-OTHER" />);
+    await closeShift('700');
+
+    expect(writes[0][2]).toMatchObject({ pos_opening_entry: 'OPE-OTHER', user: 'other@x' });
+  });
+
+  it('never falls back to another shift when the picked one is gone', async () => {
+    server.entries = [mine];
+    render(<POSClosingDialog open onOpenChange={() => {}} openingEntryName="OPE-OTHER" />);
+
+    await screen.findByText('pos_closing.no_open_entry');
+    expect(screen.getByRole('button', { name: 'pos_closing.submit' })).toBeDisabled();
+    expect(sent('pos_closing_entry.get_invoices')).toEqual([]);
+  });
+
+  it('a cashier only ever gets their own, even if more is returned', async () => {
+    session.user = { name: 'cashier@x', full_name: 'Cash Ier', roles: ['URY Cashier'] };
+    server.entries = [theirs, own];
+    render(<POSClosingDialog open onOpenChange={() => {}} openingEntryName="OPE-OTHER" />);
+
+    await screen.findByText('pos_closing.no_open_entry');
+    expect(screen.queryByRole('button', { name: /other@x/ })).toBeNull();
+  });
+});
