@@ -29,7 +29,7 @@ describe('readTotals', () => {
 
   it.each([undefined, null, '184', NaN, -1])('fails when paid_online is %s', async (paid_online) => {
     vi.mocked(call.get).mockResolvedValue({ message: { subtotal: 10, discount: 0, payable: 10, paid_online } });
-    await expect(readTotals(params)).rejects.toThrow('payment.total_load_failed');
+    await expect(readTotals(params)).rejects.toThrow('Could not load the total.');
   });
 
   it('fails on an empty reply', async () => {

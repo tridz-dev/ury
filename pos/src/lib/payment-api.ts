@@ -53,7 +53,8 @@ export async function getPaymentTotals(params: {
   invoice: string;
   pos_profile: string;
   table: string | null;
-  additionalDiscount: number | null;
+  /** Left out together with the type to keep the discount amount already on the bill. */
+  additionalDiscount?: number | null;
   /** Left out when a payment panel's discount is already on the draft and must be kept. */
   discountType?: DiscountType;
 }): Promise<PaymentTotals> {
