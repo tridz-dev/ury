@@ -1,18 +1,18 @@
 <template>
   <div class="relative pb-16 font-[family-name:var(--s)]">
     <!-- Everything the cook must not miss stays under the header while scrolling. -->
-    <div class="sticky top-16 z-30">
+    <div class="sticky top-[72px] z-30">
       <div
         v-if="lostSince"
         role="alert"
         data-testid="connection-lost"
-        class="flex flex-wrap items-center justify-between gap-3 bg-[var(--rd)] px-4 py-3 text-[var(--panel)]"
+        class="flex flex-wrap items-center justify-between gap-4 bg-[var(--rd)] px-4 py-3 text-[var(--panel)]"
       >
         <div>
-          <p class="text-3xl font-bold">
-            {{ signedOut ? __("Not Permitted") : __("Connection lost since {0}", clock(lostSince)) }}
+          <p class="text-kds-dish font-bold">
+            {{ signedOut ? __("Not permitted") : __("Connection lost since {0}", clock(lostSince)) }}
           </p>
-          <p class="text-xl font-semibold">
+          <p class="text-kds-small font-semibold">
             <span v-if="signedOut">{{ __("Log in to access this page.") }}</span>
             <span v-if="lastOkAt">{{ __("Orders shown are from {0} and may be out of date.", clock(lastOkAt)) }}</span>
             <span v-else>{{ __("Orders could not be loaded.") }}</span>
@@ -20,59 +20,43 @@
           </p>
         </div>
         <button
-          v-if="signedOut"
           type="button"
-          class="min-h-14 rounded-lg bg-[var(--panel)] px-6 text-xl font-bold text-[var(--rd)]"
-          @click="redirectToLogin"
+          class="min-h-touch rounded-lg bg-[var(--panel)] px-8 text-kds-note font-bold text-[var(--rd)]"
+          @click="signedOut ? redirectToLogin() : fetchKOT()"
         >
-          {{ __("Login") }}
-        </button>
-        <button
-          v-else
-          type="button"
-          class="min-h-14 rounded-lg bg-[var(--panel)] px-6 text-xl font-bold text-[var(--rd)]"
-          @click="fetchKOT"
-        >
-          {{ __("Retry now") }}
+          {{ signedOut ? __("Log in") : __("Retry now") }}
         </button>
       </div>
 
       <p
         v-else-if="socketDown"
         data-testid="live-off"
-        class="border-b border-[var(--am-b)] bg-[var(--am-t)] px-4 py-3 text-xl font-semibold text-[var(--am)]"
+        class="border-b border-[var(--am-b)] bg-[var(--am-t)] px-4 py-3 text-kds-small font-bold text-[var(--t1)]"
       >
-        {{ __("Live updates are off. Checking every 10 seconds; new orders may not make a sound.") }}
+        {{ __("Live updates are off. New orders may be silent.") }}
       </p>
 
       <div
         v-if="actionError"
         role="alert"
         data-testid="action-error"
-        class="flex items-center justify-between gap-3 border-b-4 border-[var(--rd)] bg-[var(--rd-t)] px-4 py-3 text-[var(--rd)]"
+        class="flex items-center justify-between gap-4 border-b-4 border-[var(--rd)] bg-[var(--rd-t)] px-4 py-3 text-[var(--rd)]"
       >
         <div class="min-w-0">
-          <p class="text-2xl font-bold">{{ actionError.title }}</p>
-          <p v-if="actionError.message" dir="auto" class="text-xl font-semibold">{{ actionError.message }}</p>
+          <p class="text-kds-note font-bold">{{ actionError.title }}</p>
+          <p v-if="actionError.message" dir="auto" class="text-kds-small font-semibold">{{ actionError.message }}</p>
         </div>
-        <button type="button" class="min-h-14 shrink-0 rounded-lg border-2 border-[var(--rd)] px-5 text-xl font-bold" @click="actionError = null">
+        <button type="button" class="min-h-touch shrink-0 rounded-lg border-2 border-[var(--rd)] px-6 text-kds-note font-bold" @click="actionError = null">
           {{ __("Close") }}
         </button>
       </div>
 
       <div
-        v-if="kotErrorAlert"
-        class="flex items-center justify-between gap-3 border-b-4 border-[var(--rd)] bg-[var(--rd-t)] px-4 py-3 text-[var(--rd)]"
+        v-if="delayed"
+        class="flex items-center justify-between gap-4 border-b-4 border-[var(--rd)] bg-[var(--rd-t)] px-4 py-3 text-[var(--rd)]"
       >
-        <div class="min-w-0">
-          <p class="text-2xl font-bold">{{ __("Order Delayed") }}</p>
-          <p class="text-xl font-semibold">
-            <span v-if="!daily_order_number">{{ __("Invoice: {0}", kotErrorAlert.invoice.slice(-4)) }}</span>
-            <span v-else>{{ __("Order #: {0}", kotErrorAlert.order_no) }}</span>
-            | {{ __("Table: {0}", kotErrorAlert.tableortakeaway) }} | {{ __("Time: {0}", kotErrorAlert.timestamp) }}
-          </p>
-        </div>
-        <button type="button" class="min-h-14 shrink-0 rounded-lg border-2 border-[var(--rd)] px-5 text-xl font-bold" @click="hideKotErrorAlert">
+        <p class="min-w-0 text-kds-note font-bold">{{ __("Late order") }}: {{ delayed }}</p>
+        <button type="button" class="min-h-touch shrink-0 rounded-lg border-2 border-[var(--rd)] px-6 text-kds-note font-bold" @click="hideKotErrorAlert">
           {{ __("Close") }}
         </button>
       </div>
@@ -80,186 +64,158 @@
       <button
         v-if="showAudioAlertMessage"
         type="button"
-        class="block min-h-14 w-full border-b border-[var(--am-b)] bg-[var(--am-t)] px-4 text-xl font-bold text-[var(--am)]"
+        class="block min-h-touch w-full border-b border-[var(--am-b)] bg-[var(--am-t)] px-4 text-kds-small font-bold text-[var(--t1)]"
         @click="hideAudioAlertMessage"
       >
         {{ __("Audio notifications disabled. Click anywhere to enable.") }}
       </button>
     </div>
 
-    <!-- "No active orders" is only said after a reply that is still current. -->
-    <div v-if="tickets.length === 0" class="px-4 py-16 text-center text-3xl font-semibold">
+    <!-- "No orders" is only said after a reply that is still current. -->
+    <div v-if="tickets.length === 0" class="px-4 py-24 text-center text-kds-title font-bold">
       <p v-if="lostSince" data-testid="orders-unknown" class="text-[var(--rd)]">
         {{ __("Do not assume the kitchen is clear. Check with the captain.") }}
       </p>
-      <p v-else-if="!lastOkAt" class="text-[var(--t3)]">{{ __("Loading orders...") }}</p>
-      <p v-else data-testid="no-orders" class="text-[var(--t3)]">{{ __("No active orders for {0}", production) }}</p>
+      <p v-else-if="!lastOkAt" class="text-[var(--t2)]">{{ __("Loading orders...") }}</p>
+      <div v-else data-testid="no-orders" class="text-[var(--t2)]">
+        <p>{{ __("No orders") }}</p>
+        <p class="text-kds-small font-semibold">{{ __("Last checked {0}", clock(lastOkAt)) }}</p>
+      </div>
     </div>
 
-    <div v-else class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,22rem),1fr))] items-start gap-5 p-4">
+    <div v-else class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,22rem),1fr))] items-start gap-4 p-4">
       <article
         v-for="ticket in tickets"
         :key="ticket.name"
         data-testid="ticket"
-        class="flex min-w-0 flex-col gap-3 rounded-lg border-2 p-4"
-        :class="ticket.color"
+        class="min-w-0 overflow-hidden rounded-lg border border-[var(--hair2)] bg-[var(--panel)]"
+        :class="{ 'md:col-span-2': isLong(ticket) }"
       >
-        <header class="flex items-start justify-between gap-3">
-          <div class="min-w-0">
-            <h2 class="break-words text-4xl font-bold text-[var(--t1)]">
+        <header data-testid="ticket-title" class="px-4 py-3" :class="titleClass(ticket)">
+          <div class="flex items-start justify-between gap-3">
+            <h2 class="min-w-0 break-words text-kds-title font-bold">
               <span v-if="ticket.tableortakeaway === 'Takeaway'">{{ __("Takeaway") }}</span>
               <span v-else>{{ __("Table") }} <bdi>{{ ticket.tableortakeaway }}</bdi></span>
             </h2>
-            <p class="text-2xl font-semibold text-[var(--t1)]">
-              {{ __("Order") }}
-              <bdi class="font-[family-name:var(--m)]">{{ orderNumber(ticket) }}</bdi>
+            <p data-testid="ticket-age" class="shrink-0 text-kds-dish font-bold tabular-nums">
+              {{ isLate(ticket) ? __("Late, {0}", age(ticket)) : age(ticket) }}
             </p>
-            <p class="break-words text-base font-medium text-[var(--t2)]"><bdi>{{ ticket.user }}</bdi></p>
           </div>
-          <div
-            dir="ltr"
-            data-testid="ticket-age"
-            class="shrink-0 whitespace-nowrap font-[family-name:var(--m)] text-4xl font-bold tabular-nums"
-            :class="isOverdue(ticket) ? 'text-[var(--rd)]' : 'text-[var(--t1)]'"
-          >
-            {{ calculateTimeRemaining(ticket.creation).label }}
-          </div>
+          <p class="flex flex-wrap items-center gap-x-3 text-kds-small font-semibold">
+            <bdi dir="ltr" class="tabular-nums">#{{ orderNumber(ticket) }}</bdi>
+            <span v-if="typeLabel(ticket)" data-testid="ticket-type" class="text-kds-note font-bold">{{ typeLabel(ticket) }}</span>
+          </p>
+          <p v-if="ticket.is_aggregator" class="text-kds-small font-semibold">
+            {{ __("Aggregator") }} <bdi>{{ ticket.customer_name }}</bdi><br />
+            {{ __("Aggregator ID") }} <bdi>{{ ticket.aggregator_id }}</bdi>
+          </p>
         </header>
 
-        <p v-if="ticket.is_aggregator" class="text-xl font-semibold text-[var(--t1)]">
-          {{ __("Aggregator") }} <bdi>{{ ticket.customer_name }}</bdi><br />
-          {{ __("Aggregator ID") }} <bdi>{{ ticket.aggregator_id }}</bdi>
-        </p>
-        <p v-if="ticket.type === 'Duplicate'" class="text-2xl font-bold text-[var(--rd)]">
-          {{ __("Duplicate KOT ( CHECK WITH CAPTAIN )") }}
-        </p>
-        <p
-          v-else-if="ticket.type !== 'New Order'"
-          class="text-2xl font-bold"
-          :class="isCancelTicket(ticket) ? 'text-[var(--rd)]' : 'text-[var(--am)]'"
-        >
-          {{ __(ticket.type) }}
-        </p>
-        <p v-if="ticket.comments" dir="auto" class="break-words text-xl font-bold text-[var(--t1)]">
-          {{ ticket.comments }}
-        </p>
-        <p v-if="ticket.order_note_changed" data-testid="order-note-changed" class="text-xl font-bold text-[var(--rd)]">
-          {{ ticket.comments ? __("Order note changed") : __("Order note removed") }}
-        </p>
+        <div class="px-4 pb-4">
+          <div v-if="ticket.comments || ticket.order_note_changed" class="mt-2 rounded bg-[var(--am-t)] p-2 text-kds-note font-bold text-[var(--t1)]">
+            <span v-if="ticket.order_note_changed" data-testid="order-note-changed" class="me-2 inline-block rounded border border-[var(--am)] px-2 text-kds-small">{{ ticket.comments ? __("Order note changed") : __("Order note removed") }}</span>
+            <bdi class="break-words">{{ ticket.comments }}</bdi>
+          </div>
 
-        <ul>
-          <li v-for="kotitem in sortedKotItems(ticket)" :key="kotitem.name" class="border-t border-[var(--hair2)] py-2">
-            <button
-              type="button"
-              data-testid="kot-item"
-              :aria-pressed="Boolean(kotitem.striked)"
-              class="flex min-h-14 w-full items-start gap-3 text-start"
-              :class="kotitem.striked ? 'text-[var(--gr)] line-through' : 'text-[var(--t1)]'"
-              @click="toggleItemStrikeThrough(kotitem, ticket)"
-            >
-              <span dir="ltr" class="min-w-[2ch] shrink-0 font-[family-name:var(--m)] text-3xl font-bold tabular-nums">{{ kotitem.qty }}</span>
-              <span class="min-w-0 flex-1">
-                <span class="block break-words text-2xl font-semibold"><bdi>{{ kotitem.item_name }}</bdi></span>
-                <span v-if="kotitem.indicate_course" class="block text-lg font-medium text-[var(--t3)]">{{ kotitem.course }}</span>
-                <span v-if="isCancelTicket(ticket)" class="block text-lg font-medium">{{ __("Old Qty = {0}", kotitem.quantity) }}</span>
-              </span>
-              <span
-                data-testid="kot-item-status"
-                class="shrink-0 rounded border px-2 py-1 text-base font-bold"
-                :class="itemStatusClass(kotitem.state)"
-              >{{ itemStatusLabel(kotitem.state) }}</span>
-            </button>
-            <p v-if="kotitem.comments" dir="auto" class="ms-12 break-words text-xl font-bold text-[var(--t1)]">{{ kotitem.comments }}</p>
-            <p v-if="kotitem.note_changed" data-testid="note-changed" class="ms-12 text-xl font-bold text-[var(--rd)]">
-              {{ kotitem.comments ? __("Note changed") : __("Note removed") }}
-            </p>
-
-            <!-- Cancellation disposition: return-to-stock vs waste -->
-            <div v-if="Number(kotitem.cancelled_qty) > 0 && (!kotitem.disposition || kotitem.disposition === 'Pending')" class="mt-2">
-              <p v-if="!can_clear_cancelled" data-testid="manager-note" class="text-xl font-semibold text-[var(--t2)]">{{ __("A manager must clear this") }}</p>
-              <template v-else-if="asking[rowKey(ticket, kotitem)]">
-                <p data-testid="disposition-question" class="mb-2 text-xl font-bold text-[var(--t1)]">{{ dispositionQuestion(ticket, kotitem) }}</p>
-                <div class="grid grid-cols-2 gap-3">
-                  <button
-                    type="button"
-                    data-testid="disposition-yes"
-                    :disabled="saving[rowKey(ticket, kotitem)]"
-                    class="min-h-14 rounded-lg bg-[var(--ac)] text-xl font-bold text-[var(--panel)] disabled:opacity-50"
-                    @click="resolveDisposition(ticket, kotitem)"
+          <ul :class="{ 'md:columns-2 md:gap-6': isLong(ticket) }">
+            <li v-for="kotitem in sortedKotItems(ticket)" :key="kotitem.name" class="break-inside-avoid border-b border-[var(--hair2)] py-2">
+              <button
+                type="button"
+                data-testid="kot-item"
+                :aria-pressed="Boolean(kotitem.striked)"
+                class="flex min-h-touch w-full items-start gap-3 text-start"
+                :class="kotitem.striked ? 'text-[var(--gr)]' : 'text-[var(--t1)]'"
+                @click="toggleItemStrikeThrough(kotitem, ticket)"
+              >
+                <span v-if="!isCancelTicket(ticket)" dir="ltr" class="min-w-[2ch] shrink-0 text-kds-title font-bold tabular-nums">{{ kotitem.qty }}</span>
+                <span class="flex min-w-0 flex-1 flex-col items-start gap-1">
+                  <span class="break-words text-kds-dish font-bold" :class="{ 'line-through': kotitem.striked }"><bdi>{{ kotitem.item_name }}</bdi></span>
+                  <span v-if="isCancelTicket(ticket)" data-testid="cancelled-count" class="text-kds-note font-bold text-[var(--rd)]">{{ __("Cancelled: {0} of {1}", Number(kotitem.cancelled_qty), Number(kotitem.quantity)) }}</span>
+                  <span
+                    v-if="kotitem.comments || kotitem.note_changed"
+                    data-testid="note"
+                    class="self-stretch rounded bg-[var(--am-t)] p-2 text-kds-note font-bold text-[var(--t1)]"
                   >
-                    {{ __("Yes") }}
+                    <span v-if="kotitem.note_changed" data-testid="note-changed" class="me-2 inline-block rounded border border-[var(--am)] px-2 text-kds-small">{{ kotitem.comments ? __("Note changed") : __("Note removed") }}</span>
+                    <bdi class="break-words">{{ kotitem.comments }}</bdi>
+                  </span>
+                  <span v-if="kotitem.indicate_course" class="text-kds-small font-semibold text-[var(--t2)]">{{ kotitem.course }}</span>
+                  <span
+                    data-testid="kot-item-status"
+                    class="rounded border px-2 text-kds-small font-semibold"
+                    :class="itemStatusClass(kotitem.state)"
+                  >{{ itemStatusLabel(kotitem.state) }}</span>
+                </span>
+              </button>
+
+              <!-- Cancellation disposition: return-to-stock vs waste -->
+              <div v-if="Number(kotitem.cancelled_qty) > 0 && (!kotitem.disposition || kotitem.disposition === 'Pending')" class="mt-3">
+                <p v-if="!can_clear_cancelled" data-testid="manager-note" class="text-kds-small font-semibold text-[var(--t2)]">{{ __("A manager must clear this") }}</p>
+                <template v-else-if="asking[rowKey(ticket, kotitem)]">
+                  <p data-testid="disposition-question" class="mb-2 text-kds-note font-bold text-[var(--t1)]">{{ dispositionQuestion(ticket, kotitem) }}</p>
+                  <div class="flex flex-col gap-4">
+                    <button
+                      type="button"
+                      data-testid="disposition-yes"
+                      :disabled="saving[rowKey(ticket, kotitem)]"
+                      class="min-h-touch rounded-lg text-kds-note font-bold bg-[var(--t1)] text-[var(--panel)] disabled:opacity-50"
+                      @click="resolveDisposition(ticket, kotitem)"
+                    >
+                      {{ asking[rowKey(ticket, kotitem)] === "waste" ? __("Yes, wasted") : __("Yes, back to stock") }}
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="disposition-no"
+                      :disabled="saving[rowKey(ticket, kotitem)]"
+                      class="min-h-touch rounded-lg text-kds-note font-bold border-2 border-[var(--t1)] bg-[var(--panel)] text-[var(--t1)] disabled:opacity-50"
+                      @click="askDisposition(ticket, kotitem, null)"
+                    >
+                      {{ __("No") }}
+                    </button>
+                  </div>
+                </template>
+                <div v-else class="flex flex-col gap-4">
+                  <button type="button" data-testid="to-stock" class="min-h-touch rounded-lg text-kds-note font-bold border-2 border-[var(--t1)] bg-[var(--panel)] text-[var(--t1)] whitespace-nowrap" @click="askDisposition(ticket, kotitem, 'return_to_stock')">
+                    {{ __("Back to stock") }}
                   </button>
-                  <button
-                    type="button"
-                    data-testid="disposition-no"
-                    :disabled="saving[rowKey(ticket, kotitem)]"
-                    class="min-h-14 rounded-lg border-2 border-[var(--hair2)] bg-[var(--panel)] text-xl font-bold text-[var(--t1)] disabled:opacity-50"
-                    @click="askDisposition(ticket, kotitem, null)"
-                  >
-                    {{ __("No") }}
+                  <button type="button" data-testid="to-waste" class="min-h-touch rounded-lg text-kds-note font-bold border-2 border-[var(--t1)] bg-[var(--panel)] text-[var(--t1)] whitespace-nowrap" @click="askDisposition(ticket, kotitem, 'waste')">
+                    {{ __("Wasted") }}
                   </button>
                 </div>
-              </template>
-              <div v-else class="flex flex-wrap gap-3">
-                <button
-                  type="button"
-                  class="min-h-14 flex-1 rounded-lg bg-[var(--gr)] px-3 text-lg font-bold text-[var(--panel)]"
-                  @click="askDisposition(ticket, kotitem, 'return_to_stock')"
-                >
-                  {{ __("Return to Stock") }}
-                </button>
-                <button
-                  type="button"
-                  class="min-h-14 flex-1 rounded-lg bg-[var(--rd)] px-3 text-lg font-bold text-[var(--panel)]"
-                  @click="askDisposition(ticket, kotitem, 'waste')"
-                >
-                  {{ __("Mark as Wasted") }}
-                </button>
               </div>
-            </div>
-            <p v-else-if="kotitem.disposition && kotitem.disposition !== 'Pending'" class="text-lg font-semibold text-[var(--t2)]">
-              {{ __("Disposition: {0}", __(kotitem.disposition)) }}
-            </p>
-          </li>
-        </ul>
+              <p v-else-if="kotitem.disposition && kotitem.disposition !== 'Pending'" class="text-kds-small font-semibold text-[var(--t2)]">
+                {{ kotitem.disposition === "Wasted" ? __("Wasted") : __("Back to stock") }}
+              </p>
+            </li>
+          </ul>
 
-        <!-- A cancel ticket cannot be served; its item buttons clear it. -->
-        <footer v-if="!isCancelTicket(ticket)">
-          <!-- The question takes the Serve button's place, so a double tap serves nothing. -->
-          <template v-if="confirming[ticket.name]">
-            <p class="flex min-h-16 items-center justify-center text-center text-2xl font-bold text-[var(--t1)]">
-              {{ __("Serve this order?") }}
+          <!-- A cancel ticket cannot be served; its item buttons clear it. -->
+          <footer v-if="!isCancelTicket(ticket)" class="mt-2">
+            <!-- The question's line is always there, so asking moves nothing. -->
+            <p class="h-12 truncate text-center text-kds-note font-bold leading-[48px] text-[var(--t1)]">
+              <template v-if="confirming[ticket.name]">{{ __("Serve {0}?", shortName(ticket)) }}</template>
             </p>
-            <div class="grid grid-cols-2 gap-4">
-              <button
-                type="button"
-                data-testid="serve-yes"
-                class="min-h-16 rounded-lg bg-[var(--gr)] px-3 text-2xl font-bold text-[var(--panel)]"
-                @click="serveOrder(ticket)"
-              >
+            <div v-if="confirming[ticket.name]" class="grid grid-cols-2 gap-4">
+              <button type="button" data-testid="serve-yes" class="min-h-touch rounded-lg text-kds-note font-bold bg-[var(--t1)] text-[var(--panel)]" @click="confirmServe(ticket)">
                 {{ __("Yes, serve") }}
               </button>
-              <button
-                type="button"
-                data-testid="serve-no"
-                class="min-h-16 rounded-lg border-2 border-[var(--hair2)] bg-[var(--panel)] px-3 text-2xl font-bold text-[var(--t1)]"
-                @click="confirming[ticket.name] = false"
-              >
+              <button type="button" data-testid="serve-no" class="min-h-touch rounded-lg text-kds-note font-bold border-2 border-[var(--t1)] bg-[var(--panel)] text-[var(--t1)]" @click="confirming[ticket.name] = 0">
                 {{ __("No") }}
               </button>
             </div>
-          </template>
-          <button
-            v-else
-            type="button"
-            data-testid="serve"
-            :disabled="serving[ticket.name]"
-            class="min-h-16 w-full rounded-lg bg-[var(--ac)] text-2xl font-bold text-[var(--panel)] disabled:opacity-50"
-            @click="confirming[ticket.name] = true"
-          >
-            {{ serving[ticket.name] ? __("Serving...") : __("Serve") }}
-          </button>
-        </footer>
+            <button
+              v-else
+              type="button"
+              data-testid="serve"
+              :disabled="serving[ticket.name]"
+              class="min-h-touch rounded-lg text-kds-note font-bold w-full truncate px-3 disabled:opacity-50"
+              :class="allReady(ticket) ? 'bg-[var(--t1)] text-[var(--panel)]' : 'border-2 border-[var(--t1)] bg-[var(--panel)] text-[var(--t1)]'"
+              @click="confirming[ticket.name] = Date.now()"
+            >
+              {{ serving[ticket.name] ? __("Serving...") : __("Serve {0}", shortName(ticket)) }}
+            </button>
+          </footer>
+        </div>
       </article>
     </div>
   </div>
@@ -268,7 +224,8 @@
 <script>
 import { FrappeApp } from "frappe-js-sdk";
 import io from "socket.io-client";
-import { lang, t } from "../i18n";
+import { t } from "../i18n";
+import { clock, kitchenStatus } from "../composables/kitchenStatus";
 
 let host = window.location.hostname;
 let port = window.location.port;
@@ -280,19 +237,18 @@ const POLL_MS = 30000;
 const POLL_WITHOUT_SOCKET_MS = 10000;
 const RETRY_MS = 5000;
 
-// Same semantics as POS badges: queued=red, preparing=amber, ready=info(blue), served=green.
+// Waiting work is normal, so it is quiet. Red is kept for late, cancelled and failed.
 const ITEM_STATUS = {
-  QUEUED: { label: "Queued", classes: "border-[var(--rd-b)] bg-[var(--rd-t)] text-[var(--rd)]" },
+  QUEUED: { label: "Queued", classes: "border-[var(--hair2)] bg-[var(--sunk)] text-[var(--t2)]" },
   IN_PREPARATION: { label: "Preparing", classes: "border-[var(--am-b)] bg-[var(--am-t)] text-[var(--am)]" },
-  READY: { label: "Ready", classes: "border-[var(--ac-b)] bg-[var(--ac-t)] text-[var(--ac)]" },
+  READY: { label: "Ready", classes: "border-[var(--gr-b)] bg-[var(--gr-t)] text-[var(--gr)]" },
   SERVED: { label: "Served", classes: "border-[var(--gr-b)] bg-[var(--gr-t)] text-[var(--gr)]" },
 };
 
-// Only English and Arabic have catalogues; an unexpected language tag would throw here.
-const clockFormat = new Intl.DateTimeFormat(lang === "ar" ? "ar-u-nu-latn" : "en", {
-  hour: "numeric",
-  minute: "2-digit",
-});
+// A tap this soon after the question opened is the second half of a double tap.
+const CONFIRM_ARM_MS = 600;
+// More dishes than this take two columns, so the ticket stays on screen longer.
+const LONG_TICKET = 6;
 
 function withTimeout(promise, ms) {
   let timer;
@@ -350,11 +306,38 @@ export default {
     };
   },
   computed: {
+    // Oldest first; the server sends newest first.
     tickets() {
-      return this.kot.filter((ticket) => ticket.production === this.production);
+      return this.kot
+        .filter((ticket) => ticket.production === this.production)
+        .sort((a, b) => String(a.creation).localeCompare(String(b.creation)));
+    },
+    status() {
+      if (this.lostSince) return "lost";
+      if (this.socketDown) return "off";
+      return this.lastOkAt ? "live" : "";
+    },
+    delayed() {
+      const alert = this.kotErrorAlert;
+      if (!alert) return "";
+      const ticket = this.kot.find((item) => item.name === alert.kot);
+      if (ticket) return this.ticketName(ticket);
+      return this.daily_order_number ? t("Unknown table") : `#${String(alert.invoice).slice(-4)}`;
     },
   },
   watch: {
+    status: {
+      immediate: true,
+      handler(state) {
+        kitchenStatus.state = state;
+      },
+    },
+    "tickets.length": {
+      immediate: true,
+      handler(count) {
+        kitchenStatus.orders = count;
+      },
+    },
     production() {
       this.kot = [];
       this.lastOkAt = null;
@@ -367,9 +350,7 @@ export default {
       const audio = new Audio(window.location.origin + path);
       audio.play()?.catch(() => (this.showAudioAlertMessage = true));
     },
-    clock(date) {
-      return clockFormat.format(date);
-    },
+    clock,
     // Never rejects: a failure is shown on screen and retried.
     async fetchKOT() {
       const seq = ++this.fetchSeq;
@@ -471,15 +452,7 @@ export default {
       localStorage.setItem("kot_time", doc.kot.time);
     },
     onKotDelayed(doc) {
-      // Look up the matching KOT in the local array to get table/order info
-      const matching = this.kot.find((ticket) => ticket.name === doc.kot);
-      const table = matching?.tableortakeaway;
-      this.kotErrorAlert = {
-        invoice: doc.invoice,
-        tableortakeaway: table ? (table === "Takeaway" ? t("Takeaway") : table) : t("Unknown table"),
-        order_no: matching?.order_no || "-",
-        timestamp: this.clock(new Date()),
-      };
+      this.kotErrorAlert = { kot: doc.kot, invoice: doc.invoice };
       clearTimeout(this.delayTimer);
       this.delayTimer = setTimeout(this.hideKotErrorAlert, 8000);
     },
@@ -491,6 +464,34 @@ export default {
     },
     isCancelTicket(kot) {
       return kot.type === "Cancelled" || kot.type === "Partially cancelled";
+    },
+    typeLabel(ticket) {
+      if (ticket.type === "New Order") return "";
+      if (ticket.type === "Duplicate") return t("Repeat ticket. Check with the captain.");
+      return t(ticket.type === "Order Modified" ? "Order changed" : ticket.type);
+    },
+    // Only the title strip is coloured: late or cancelled is red, changed or repeated is amber.
+    titleClass(ticket) {
+      if (this.isCancelTicket(ticket) || this.isLate(ticket)) return "bg-[var(--rd)] text-[var(--panel)]";
+      if (ticket.type !== "New Order") return "bg-[var(--am-b)] text-[var(--t1)]";
+      return "text-[var(--t1)]";
+    },
+    isLong(ticket) {
+      return ticket.kot_items.length > LONG_TICKET;
+    },
+    allReady(ticket) {
+      return ticket.kot_items.every((item) => item.state === "READY" || item.state === "SERVED");
+    },
+    shortName(ticket) {
+      // Two takeaways share a title, so they go by their number.
+      return ticket.tableortakeaway === "Takeaway" ? `#${this.orderNumber(ticket)}` : ticket.tableortakeaway;
+    },
+    age(ticket) {
+      return this.calculateTimeRemaining(ticket.creation).label;
+    },
+    confirmServe(ticket) {
+      if (Date.now() - this.confirming[ticket.name] < CONFIRM_ARM_MS) return;
+      this.serveOrder(ticket);
     },
     orderNumber(ticket) {
       return this.daily_order_number ? ticket.order_no : ticket.invoice.slice(-4);
@@ -519,7 +520,7 @@ export default {
     },
     async serveOrder(kot) {
       if (this.serving[kot.name]) return;
-      this.confirming[kot.name] = false;
+      this.confirming[kot.name] = 0;
       this.serving[kot.name] = true;
       this.actionError = null;
 
@@ -615,7 +616,7 @@ export default {
         else this.discardPending();
       } catch (error) {
         console.error(error);
-        this.showFailure(kot, t("Failed to resolve item disposition."), error);
+        this.showFailure(kot, t("Not saved. Try again."), error);
       } finally {
         this.saving[key] = false;
         this.asking[key] = null;
@@ -634,7 +635,7 @@ export default {
       );
     },
 
-    updateColorandTable(kot, restaurant_table, type, table_takeaway, custom_merged_tables) {
+    updateTable(kot, restaurant_table, table_takeaway, custom_merged_tables) {
       if (restaurant_table === undefined) {
         kot.tableortakeaway = "Takeaway";
       } else {
@@ -654,21 +655,11 @@ export default {
           kot.tableortakeaway = label;
         }
       }
-      if (type == "Order Modified") {
-        kot.color = "bg-[var(--am-t)] border-[var(--am-b)]";
-      } else if (type == "Partially cancelled" || type == "Cancelled") {
-        kot.color = "bg-[var(--rd-t)] border-[var(--rd-b)]";
-      } else if (restaurant_table === undefined || table_takeaway == 1) {
-        kot.color = "bg-[var(--ac-t)] border-[var(--ac-b)]";
-      } else {
-        kot.color = "bg-[var(--panel)] border-[var(--hair2)]";
-      }
     },
     prepareTicket(kot) {
-      this.updateColorandTable(
+      this.updateTable(
         kot,
         kot.restaurant_table,
-        kot.type,
         kot.table_takeaway,
         kot.custom_merged_tables
       );
@@ -707,8 +698,9 @@ export default {
       });
     },
 
-    isOverdue(ticket) {
-      return Boolean(this.kot_alert_time) && this.calculateTimeRemaining(ticket.creation).totalMinutes >= this.kot_alert_time;
+    isLate(ticket) {
+      if (this.isCancelTicket(ticket) || !this.kot_alert_time) return false;
+      return this.calculateTimeRemaining(ticket.creation).totalMinutes >= this.kot_alert_time;
     },
     updateTimeRemaining() {
       this.now = Date.now();
@@ -730,17 +722,10 @@ export default {
       // Clamp at 0 (e.g. clock skew) so a ticket never shows a negative age.
       const elapsedMs = Math.max(0, this.now - created.getTime());
       const totalMinutes = Math.floor(elapsedMs / 60000);
-      const hoursElapsed = Math.floor(totalMinutes / 60);
-      const minutesElapsed = totalMinutes % 60;
-      const formattedMinutes = String(minutesElapsed).padStart(2, "0");
-
-      // Once overdue, prefix with "+" so "overdue by" is unambiguous at a
-      // glance from the plain elapsed reading below the alert threshold —
-      // the existing red text colour reinforces this further.
-      const isOverdue = this.kot_alert_time && totalMinutes >= this.kot_alert_time;
-      const label = isOverdue
-        ? `+${hoursElapsed}:${formattedMinutes}`
-        : `${hoursElapsed}:${formattedMinutes}`;
+      // Always with a unit: "0:04" reads as four seconds.
+      const hours = Math.floor(totalMinutes / 60);
+      const minutes = totalMinutes % 60;
+      const label = hours ? t("{0} h {1}", hours, String(minutes).padStart(2, "0")) : t("{0} min", minutes);
 
       return { totalMinutes, label };
     },
@@ -780,6 +765,7 @@ export default {
   },
   beforeUnmount() {
     this.gone = true;
+    kitchenStatus.state = "";
     this.fetchSeq++;
     clearTimeout(this.pollTimer);
     clearTimeout(this.reloadTimer);

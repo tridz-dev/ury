@@ -61,20 +61,20 @@ describe("cancel tickets on the kitchen screen", () => {
     const wrapper = await mountKot([ticket("Partially cancelled", [item("R1")])]);
 
     expect(button(wrapper, "Confirm")).toBeUndefined();
-    expect(button(wrapper, "Serve")).toBeUndefined();
+    expect(wrapper.find('[data-testid="serve"]').exists()).toBe(false);
   });
 
   it("shows a note instead of the buttons to a non-manager", async () => {
     const wrapper = await mountKot([ticket("Partially cancelled", [item("R1")])], false);
 
     expect(wrapper.find('[data-testid="manager-note"]').text()).toBe("A manager must clear this");
-    expect(button(wrapper, "Return to Stock")).toBeUndefined();
-    expect(button(wrapper, "Mark as Wasted")).toBeUndefined();
+    expect(button(wrapper, "Back to stock")).toBeUndefined();
+    expect(button(wrapper, "Wasted")).toBeUndefined();
   });
 
   it("asks before saving, and No saves nothing", async () => {
     const wrapper = await mountKot([ticket("Partially cancelled", [item("R1")])]);
-    await button(wrapper, "Return to Stock").trigger("click");
+    await button(wrapper, "Back to stock").trigger("click");
 
     expect(wrapper.find('[data-testid="disposition-question"]').text()).toBe(
       "Return 1 x Chicken Biryani to stock?"
@@ -82,13 +82,13 @@ describe("cancel tickets on the kitchen screen", () => {
     await wrapper.find('[data-testid="disposition-no"]').trigger("click");
 
     expect(api.post).not.toHaveBeenCalled();
-    expect(button(wrapper, "Return to Stock")).toBeDefined();
+    expect(button(wrapper, "Back to stock")).toBeDefined();
   });
 
   it("removes the ticket once the server closes it", async () => {
     api.post.mockResolvedValue({ message: { kot_closed: true } });
     const wrapper = await mountKot([ticket("Cancelled", [item("R1")])]);
-    await button(wrapper, "Mark as Wasted").trigger("click");
+    await button(wrapper, "Wasted").trigger("click");
     await wrapper.find('[data-testid="disposition-yes"]').trigger("click");
     await flushPromises();
 
@@ -104,12 +104,12 @@ describe("cancel tickets on the kitchen screen", () => {
   it("keeps the ticket while another item is undecided", async () => {
     api.post.mockResolvedValue({ message: { kot_closed: false } });
     const wrapper = await mountKot([ticket("Cancelled", [item("R1"), item("R2", { item_name: "Naan" })])]);
-    await button(wrapper, "Return to Stock").trigger("click");
+    await button(wrapper, "Back to stock").trigger("click");
     await wrapper.find('[data-testid="disposition-yes"]').trigger("click");
     await flushPromises();
 
     expect(wrapper.text()).toContain("Naan");
-    expect(button(wrapper, "Return to Stock")).toBeDefined();
+    expect(button(wrapper, "Back to stock")).toBeDefined();
   });
 
   it("keeps the ticket and its buttons when saving fails", async () => {
@@ -118,12 +118,12 @@ describe("cancel tickets on the kitchen screen", () => {
       _server_messages: JSON.stringify([JSON.stringify({ message: "<b>Salad</b> is not allowed" })]),
     });
     const wrapper = await mountKot([ticket("Partially cancelled", [item("R1")])]);
-    await button(wrapper, "Mark as Wasted").trigger("click");
+    await button(wrapper, "Wasted").trigger("click");
     await wrapper.find('[data-testid="disposition-yes"]').trigger("click");
     await flushPromises();
 
     expect(wrapper.find('[data-testid="action-error"]').text()).toContain("Salad is not allowed");
-    expect(button(wrapper, "Mark as Wasted")).toBeDefined();
+    expect(button(wrapper, "Wasted")).toBeDefined();
   });
 });
 
@@ -132,9 +132,14 @@ const find = (wrapper, id) => wrapper.find(`[data-testid="${id}"]`);
 const order = (extra = {}) => ({ ...ticket("New Order", [item("R1", { cancelled_qty: 0 })]), ...extra });
 const reply = (KOT, extra = {}) => ({ message: { KOT, Branch: "URY", audio_alert: 0, ...extra } });
 
+// Past the moment in which a second tap counts as part of a double tap.
+const later = () => vi.spyOn(Date, "now").mockReturnValue(new Date().getTime() + 1000);
+
 async function serve(wrapper) {
   await find(wrapper, "serve").trigger("click");
+  const clock = later();
   await find(wrapper, "serve-yes").trigger("click");
+  clock.mockRestore();
   await flushPromises();
 }
 
@@ -152,7 +157,7 @@ describe("serving a ticket", () => {
   it("has a visible Serve button that asks once before anything is sent", async () => {
     const wrapper = await mountKot([order()]);
     await find(wrapper, "serve").trigger("click");
-    expect(wrapper.text()).toContain("Serve this order?");
+    expect(wrapper.text()).toContain("Serve #3165?");
 
     await find(wrapper, "serve-no").trigger("click");
 
@@ -219,6 +224,69 @@ describe("serving a ticket", () => {
   });
 });
 
+describe("reading the board from across the kitchen", () => {
+  beforeEach(quiet);
+  const ago = (minutes) => {
+    const date = new Date(Date.now() - minutes * 60000);
+    const pad = (n) => String(n).padStart(2, "0");
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+  };
+  const title = (wrapper) => find(wrapper, "ticket-title").classes();
+
+  it("ignores the second half of a double tap on Serve", async () => {
+    const wrapper = await mountKot([order()]);
+    await find(wrapper, "serve").trigger("click");
+    await find(wrapper, "serve-yes").trigger("click");
+    await flushPromises();
+
+    expect(api.post).not.toHaveBeenCalled();
+  });
+
+  it("puts the oldest ticket first", async () => {
+    const wrapper = await mountKot([
+      order({ name: "NEW", invoice: "INV-0002", creation: ago(1) }),
+      order({ name: "OLD", invoice: "INV-0001", creation: ago(9) }),
+    ]);
+
+    expect(wrapper.findAll('[data-testid="ticket-age"]').map((age) => age.text())).toEqual(["9 min", "1 min"]);
+  });
+
+  it("colours a title red only when late or cancelled", async () => {
+    const normal = await mountKot([order({ creation: ago(4) })]);
+    expect(title(normal)).not.toContain("bg-[var(--rd)]");
+    expect(find(normal, "kot-item-status").classes()).toContain("bg-[var(--sunk)]");
+
+    api.get.mockResolvedValue(reply([order({ creation: ago(22) })], { kot_alert_time: 15 }));
+    await normal.vm.fetchKOT();
+    expect(title(normal)).toContain("bg-[var(--rd)]");
+    expect(find(normal, "ticket-age").text()).toBe("Late, 22 min");
+
+    const changed = await mountKot([ticket("Order Modified", [item("R1", { cancelled_qty: 0 })])]);
+    expect(title(changed)).not.toContain("bg-[var(--rd)]");
+    expect(find(changed, "ticket-type").text()).toBe("Order changed");
+  });
+
+  it("makes Serve solid only when every dish is ready", async () => {
+    const waiting = await mountKot([order()]);
+    expect(find(waiting, "serve").classes()).not.toContain("bg-[var(--t1)]");
+
+    const ready = await mountKot([ticket("New Order", [item("R1", { cancelled_qty: 0, state: "READY" })])]);
+    expect(find(ready, "serve").classes()).toContain("bg-[var(--t1)]");
+  });
+
+  it("says how many of a dish were cancelled", async () => {
+    const wrapper = await mountKot([ticket("Partially cancelled", [item("R1")])]);
+
+    expect(find(wrapper, "cancelled-count").text()).toBe("Cancelled: 1 of 3");
+  });
+
+  it("gives a long ticket two columns", async () => {
+    const wrapper = await mountKot([ticket("New Order", Array.from({ length: 14 }, (_, i) => item(`R${i}`)))]);
+
+    expect(find(wrapper, "ticket").classes()).toContain("md:col-span-2");
+  });
+});
+
 describe("a lost connection on the kitchen screen", () => {
   beforeEach(() => {
     quiet();
@@ -246,7 +314,7 @@ describe("a lost connection on the kitchen screen", () => {
     api.get.mockImplementation(fail);
     const wrapper = await open();
 
-    expect(wrapper.text()).not.toContain("No active orders");
+    expect(wrapper.text()).not.toContain("No orders");
     expect(find(wrapper, "connection-lost").text()).toContain("Connection lost since");
     expect(find(wrapper, "connection-lost").text()).toContain("Orders could not be loaded.");
     expect(find(wrapper, "orders-unknown").exists()).toBe(true);
@@ -288,15 +356,15 @@ describe("a lost connection on the kitchen screen", () => {
     await flushPromises();
 
     expect(find(wrapper, "connection-lost").exists()).toBe(true);
-    expect(wrapper.text()).not.toContain("No active orders");
+    expect(wrapper.text()).not.toContain("No orders");
   });
 
   it("offers Login when the session has ended", async () => {
     api.get.mockRejectedValue({ httpStatus: 403 });
     const wrapper = await open();
 
-    expect(button(wrapper, "Login")).toBeDefined();
-    expect(wrapper.text()).not.toContain("No active orders");
+    expect(button(wrapper, "Log in")).toBeDefined();
+    expect(wrapper.text()).not.toContain("No orders");
   });
 
   it("keeps refreshing by itself, and faster when live updates are off", async () => {
@@ -345,7 +413,7 @@ describe("ticket age", () => {
     const pad = (n) => String(n).padStart(2, "0");
     const creation = `${created.getFullYear()}-${pad(created.getMonth() + 1)}-${pad(created.getDate())} ${pad(created.getHours())}:${pad(created.getMinutes())}:${pad(created.getSeconds())}.123456`;
 
-    expect(wrapper.vm.calculateTimeRemaining(creation).label).toBe("50:00");
+    expect(wrapper.vm.calculateTimeRemaining(creation).label).toBe("50 h 00");
     wrapper.unmount();
   });
 });
