@@ -117,6 +117,8 @@ export interface OrderExtras {
   charges?: { description: string; amount: number }[]
   charges_total?: number
   min_total?: number | null
+  /** Order total when it was paid online; any other total means more is due. */
+  paid_total?: number
 }
 
 const EXTRAS_PREFIX = 'ury_order_extras:'

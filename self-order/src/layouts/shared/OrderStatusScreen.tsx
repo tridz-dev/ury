@@ -54,8 +54,13 @@ function OrderStatusScreen({
   // Portal (tracked) orders show the currency; table orders keep bare numbers.
   const money = (n: number) => (tracking ? formatMoney(n, currency) : String(n))
   const cancelled = tracking?.stage === 'cancelled'
+  // A closed order is past the last step: every step is done, none is current.
   const currentIndex =
-    tracking?.stage && tracking.stage !== 'cancelled' ? ORDER_STAGES.indexOf(tracking.stage) : -1
+    tracking?.stage === 'paid'
+      ? ORDER_STAGES.length
+      : tracking?.stage && tracking.stage !== 'cancelled'
+        ? ORDER_STAGES.indexOf(tracking.stage)
+        : -1
   // The minimum order is shown where the portal checkout applies it: delivery.
   const isDelivery = (orderType ?? order?.order_type) === 'Delivery'
 
@@ -133,7 +138,7 @@ function OrderStatusScreen({
             </p>
           )}
           <p className="mt-4 rounded-md bg-muted p-2 text-center text-xs text-muted-foreground" data-testid="points-note">
-            Points are added after payment.
+            Points are added when your order is completed.
           </p>
         </section>
       )}

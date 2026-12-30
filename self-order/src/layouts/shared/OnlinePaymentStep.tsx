@@ -17,6 +17,9 @@ export interface OnlinePaymentStepProps {
   config: PortalPayment
   session: string
   invoice: string
+  /** The order was already paid here, before a reload. */
+  paid?: boolean
+  onPaid?: () => void
   /** Poll spacing and count while the provider confirms (delayed webhook). */
   pollMs?: number
   maxPolls?: number
@@ -32,8 +35,8 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
  * until the provider confirms. Paid, failed (retry), pending (check again)
  * and unavailable (pay at the counter) all have a visible state.
  */
-function OnlinePaymentStep({ config, session, invoice, pollMs = 1500, maxPolls = 8 }: OnlinePaymentStepProps) {
-  const [phase, setPhase] = useState<Phase>('idle')
+function OnlinePaymentStep({ config, session, invoice, paid = false, onPaid, pollMs = 1500, maxPolls = 8 }: OnlinePaymentStepProps) {
+  const [phase, setPhase] = useState<Phase>(paid ? 'paid' : 'idle')
   const [payment, setPayment] = useState<OnlinePayment | null>(null)
   const [challenge, setChallenge] = useState(false)
   const [message, setMessage] = useState<string | null>(null)
@@ -44,6 +47,7 @@ function OnlinePaymentStep({ config, session, invoice, pollMs = 1500, maxPolls =
     if (isPaid(p)) {
       keyRef.current = null
       setPhase('paid')
+      onPaid?.()
     } else if (isOpen(p)) {
       setPhase('pending')
     } else {
@@ -122,6 +126,7 @@ function OnlinePaymentStep({ config, session, invoice, pollMs = 1500, maxPolls =
     }
     if (err instanceof PaymentApiError && err.code === 'ALREADY_PAID') {
       setPhase('paid')
+      onPaid?.()
       return
     }
     keyRef.current = null
@@ -135,7 +140,7 @@ function OnlinePaymentStep({ config, session, invoice, pollMs = 1500, maxPolls =
     <section className="mt-6 w-full max-w-xs" aria-label="Payment" data-testid="online-payment">
       {phase === 'paid' && (
         <div className="rounded-lg border border-green-600/40 bg-green-50 p-3 text-sm font-medium text-green-800" data-testid="payment-paid">
-          Paid {amount}. Thank you!
+          {amount ? `Paid ${amount}.` : 'Paid.'} Thank you!
         </div>
       )}
       {phase === 'pending' && (

@@ -19,8 +19,16 @@ describe('OrderStatusScreen stepper', () => {
     expect(state('received')).toBe('done')
     expect(state('preparing')).toBe('current')
     expect(state('ready')).toBe('todo')
-    expect(state('paid')).toBe('todo')
+    expect([...document.querySelectorAll('[data-stage]')].map((el) => el.getAttribute('data-stage'))).toEqual([
+      'received', 'preparing', 'ready',
+    ])
     expect(document.querySelector('[aria-current="step"]')).toHaveTextContent('Preparing')
+  })
+
+  it('ticks every step once the bill is closed', () => {
+    render(<OrderStatusScreen {...base} tracking={{ stage: 'paid' }} />)
+    const states = [...document.querySelectorAll('[data-stage]')].map((el) => el.getAttribute('data-state'))
+    expect(states).toEqual(['done', 'done', 'done'])
   })
 
   it('shows no current stage before the order is read back', () => {
@@ -30,7 +38,7 @@ describe('OrderStatusScreen stepper', () => {
 
   it('shows the points placeholder and a refresh error', () => {
     render(<OrderStatusScreen {...base} tracking={{ stage: 'received', error: 'Connection problem.' }} />)
-    expect(screen.getByTestId('points-note')).toHaveTextContent('Points are added after payment.')
+    expect(screen.getByTestId('points-note')).toHaveTextContent('Points are added when your order is completed.')
     expect(screen.getByRole('status')).toHaveTextContent('Connection problem.')
   })
 

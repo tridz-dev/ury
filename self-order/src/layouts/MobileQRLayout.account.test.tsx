@@ -120,6 +120,37 @@ describe('MobileQRLayout account screens (portal)', () => {
     expect(screen.getByRole('button', { name: 'My orders' })).toBeInTheDocument()
   })
 
+  it('a paid order stays paid after a reload and takes no more items, until more is due', async () => {
+    const reply = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    const payment = { payment: 'PAY-1', provider: 'mock', amount: { amount: '25.00', currency: 'AED' } }
+    vi.stubGlobal('fetch', vi.fn(async (url: string) =>
+      reply({ message: { ...payment, state: url.includes('mock_checkout') ? 'CAPTURED' : 'CREATED' } })))
+    const show = (grand_total: number) => {
+      const h = hook({ order: { invoice: 'INV-1', items: [], grand_total, billed: false } })
+      h.context.capabilities = { add_to_running_table_enabled: true } as never
+      Object.assign(h.context.portal, {
+        payment: { provider: 'mock', environment: 'test', order_types: [], endpoints: { create: 'p.create', status: 'p.status', mock_checkout: 'p.mock_checkout' } },
+      })
+      session.mockReturnValue(h)
+      return render(<MobileQRLayout />)
+    }
+    const user = userEvent.setup()
+    const first = show(25)
+    expect(screen.getByRole('button', { name: 'Add more items' })).toBeInTheDocument()
+    await user.click(screen.getByTestId('payment-start'))
+    await user.click(await screen.findByTestId('mockpay-pay'))
+    expect(await screen.findByTestId('payment-paid')).toHaveTextContent('Paid AED 25.00.')
+    expect(screen.queryByRole('button', { name: 'Add more items' })).toBeNull()
+    first.unmount()
+    const second = show(25)
+    expect(screen.getByTestId('payment-paid')).toHaveTextContent('Paid. Thank you!')
+    expect(screen.queryByRole('button', { name: 'Add more items' })).toBeNull()
+    second.unmount()
+    show(40)
+    expect(screen.getByTestId('payment-start')).toBeInTheDocument()
+    vi.unstubAllGlobals()
+  })
+
   it('does not offer the account screens outside portal mode', () => {
     const h = hook({ isPortal: false })
     h.context.source = 'QR'
