@@ -429,6 +429,28 @@ describe('paying', () => {
     expect(server.posts).toEqual([]);
   });
 
+  it('in a split, only cash can be more than what is due', async () => {
+    await openPage();
+    noPrint();
+    fireEvent.click(await ready('Split payment'));
+    type(screen.getByLabelText('Credit Card'), '175');
+    expect(button(/^Pay /)).toBeDisabled();
+    expect(screen.queryByTestId('payment-change')).toBeNull();
+    expect(screen.getByText('payment.only_cash_over')).toBeInTheDocument();
+    type(screen.getByLabelText('Cash'), '10'); // cash does not excuse the card
+    expect(button(/^Pay /)).toBeDisabled();
+
+    type(screen.getByLabelText('Credit Card'), '100');
+    type(screen.getByLabelText('Cash'), '50');
+    expect(screen.getByTestId('payment-change')).toHaveTextContent('25');
+    await press(/^Pay /);
+    await settle();
+    expect(makeInvoice()[0].payments).toEqual([
+      { mode_of_payment: 'Cash', amount: 50 },
+      { mode_of_payment: 'Credit Card', amount: 100 },
+    ]);
+  });
+
   it('keeps an amount the cashier typed when the total changes', async () => {
     await openPage();
     await ready(/^Pay /);

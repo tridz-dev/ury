@@ -187,7 +187,10 @@ export function usePayment({ bill, openedByTap, refreshBill, onPaid }: Options) 
       : entries.filter((row) => row.amount > 0);
   const entered = roundMoney(rows.reduce((sum, row) => sum + row.amount, 0));
   const remaining = Math.max(0, roundMoney(due - entered));
-  const change = Math.max(0, roundMoney(entered - due));
+  // Change is given from cash only: the other methods together cannot take more than what is due.
+  const notCash = rows.reduce((sum, row) => (row.mode_of_payment === DEFAULT_PAYMENT_MODE ? sum : sum + row.amount), 0);
+  const overWithoutCash = Math.max(0, roundMoney(notCash - due));
+  const change = overWithoutCash > 0 ? 0 : Math.max(0, roundMoney(entered - due));
 
   const loyaltyOpen = loyaltyActive && !isPrepaid;
   const settled = totals !== null && !loadingTotals && !reloadingBill && working === null;
@@ -197,7 +200,7 @@ export function usePayment({ bill, openedByTap, refreshBill, onPaid }: Options) 
     !mustPrintFirst &&
     prepaid?.state !== 'over' &&
     !loyaltyOpen &&
-    (nothingToCollect || (rows.length > 0 && remaining === 0));
+    (nothingToCollect || (rows.length > 0 && remaining === 0 && overWithoutCash === 0));
 
   const restHere = (id: string) =>
     setSplitAmounts((amounts) => {
@@ -391,6 +394,7 @@ export function usePayment({ bill, openedByTap, refreshBill, onPaid }: Options) 
     due,
     entered,
     remaining,
+    overWithoutCash,
     change,
     // methods
     mode,

@@ -12,6 +12,9 @@ const statusOf = (payment: Payment): string | null => {
   if (!payment.totals || !payment.prepaid) return t('payment.updating_total');
   if (payment.prepaid.state === 'over') return null; // said in the notice
   if (payment.printed) return t('success.printed');
+  if (payment.overWithoutCash > 0) {
+    return t('payment.only_cash_over', { amount: formatCurrency(payment.overWithoutCash) });
+  }
   if (payment.remaining > 0) return t('payment.still_to_pay', { amount: formatCurrency(payment.remaining) });
   return null;
 };
