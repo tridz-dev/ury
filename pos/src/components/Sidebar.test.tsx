@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import Sidebar from "./Sidebar";
 
@@ -28,6 +28,7 @@ vi.mock("@ury/ui", () => ({
   SidebarActiveIndicator: () => <div data-testid="active-indicator" />,
   Button: ({ children, disabled, ...props }: any) => <button {...props} disabled={disabled}>{children}</button>,
   Badge: ({ children }: any) => <div>{children}</div>,
+  selectedClass: "selected",
   sidebarItemVariants: ({ active }: any) => active ? "active-sidebar-item" : "sidebar-item",
   cn: (...args: any[]) => args.filter(Boolean).join(" "),
 }));
