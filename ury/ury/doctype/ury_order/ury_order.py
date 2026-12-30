@@ -11,7 +11,7 @@ from contextlib import contextmanager
 import frappe
 from frappe import _
 from frappe.model.document import Document
-from frappe.utils import cint, flt, get_datetime
+from frappe.utils import add_days, cint, flt, get_datetime, today
 from erpnext.controllers.queries import item_query
 from ury.ury.utils.online_payments import keep_online_rows, online_rows, paid_online
 from ury.ury.utils.totals import amount_due, loyalty_amount, payable_total
@@ -3139,39 +3139,39 @@ def captain_transfer(currentCaptain, newCaptain, invoice):
     pos_invoice.save()
 
 
+FAVOURITE_ITEM_DAYS = 90
+
+
 @frappe.whitelist()
 def customer_favourite_item(customer_name):
     if not frappe.has_permission("Customer", "read", customer_name):
         frappe.throw(_("Not permitted to access this Customer"), frappe.PermissionError)
 
-    filters = {"customer": customer_name}
+    frappe.has_permission("POS Invoice", "read", throw=True)
+
+    values = {"customer": customer_name, "since": add_days(today(), -FAVOURITE_ITEM_DAYS)}
+    branch_condition = ""
     try:
-        branch = getBranch()
-        if branch:
-            filters["branch"] = branch
+        values["branch"] = getBranch()
+        branch_condition = "AND inv.branch = %(branch)s"
     except frappe.exceptions.ValidationError:
         pass
 
-    pos = frappe.db.get_list(
-        "POS Invoice", filters=filters, fields=["name"]
+    return frappe.db.sql(
+        f"""
+        SELECT item.item_name, SUM(item.qty) AS qty
+        FROM `tabPOS Invoice` inv
+        INNER JOIN `tabPOS Invoice Item` item
+            ON item.parent = inv.name AND item.parenttype = 'POS Invoice'
+        WHERE inv.customer = %(customer)s AND inv.posting_date >= %(since)s {branch_condition}
+        GROUP BY item.item_name
+        HAVING SUM(item.qty) > 1
+        ORDER BY SUM(item.qty) DESC, item.item_name
+        LIMIT 3
+        """,
+        values,
+        as_dict=True,
     )
-
-    item_qty = {}
-
-    for invoice in pos:
-        pos_invoice = frappe.get_doc("POS Invoice", invoice)
-        for item in pos_invoice.items:
-            item_name = item.item_name
-            item_qty[item_name] = item_qty.get(item_name, 0) + item.qty
-
-    result = [
-        {"item_name": item_name, "qty": qty}
-        for item_name, qty in item_qty.items()
-        if qty > 1
-    ]
-    result = sorted(result, key=lambda x: x["qty"], reverse=True)[:3]
-
-    return result
 
 
 @frappe.whitelist()
