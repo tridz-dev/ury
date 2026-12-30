@@ -6,6 +6,7 @@ from frappe.utils import flt, validate_phone_number
 
 from ury.ury_pos.default_customer import get_default_customer_config
 from ury.ury.api.ury_business_day import get_business_day_hours
+from ury.ury.utils.online_payments import paid_online_by_invoice
 from ury.ury.utils.totals import payable_total
 from ury.ury.utils.branch_settings import get_branch_menu, separate_menus_on
 
@@ -234,11 +235,21 @@ def _fill_payable_totals(invoices):
     return invoices
 
 
+def _fill_paid_online(invoices):
+    """Money already paid online on each bill, with that of the bill merged into it (as in get_payment_totals)."""
+    partner = {inv["name"]: inv.get("custom_merged_pos_invoice") for inv in invoices}
+    paid = paid_online_by_invoice({name for pair in partner.items() for name in pair if name})
+    for inv in invoices:
+        inv["paid_online"] = flt(paid.get(inv["name"], 0) + paid.get(partner[inv["name"]], 0), 6)
+    return invoices
+
+
 def _enrich_split_group_meta(invoices):
     if not invoices:
         return invoices
 
     _fill_payable_totals(invoices)
+    _fill_paid_online(invoices)
 
     _backfill_split_groups(invoices)
 

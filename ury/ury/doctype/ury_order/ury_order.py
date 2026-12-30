@@ -13,6 +13,7 @@ from frappe import _
 from frappe.model.document import Document
 from frappe.utils import cint, flt, get_datetime
 from erpnext.controllers.queries import item_query
+from ury.ury.utils.online_payments import paid_online
 from ury.ury.utils.totals import amount_due, loyalty_amount, payable_total
 from ury.ury_pos.api import getBranch, getBranchRoom, getRoom, posOpening
 from ury.ury.utils.branch_settings import (
@@ -3602,6 +3603,8 @@ def get_payment_totals(pos_profile, invoice, additionalDiscount=None, table=None
         "loyalty_points": sum(int(row.get("loyalty_points") or 0) for row in bills if loyalty_amount(row)),
         # What the payment rows must reach
         "payable": flt(sum(amount_due(row) for row in bills), precision),
+        # Already paid online and not refunded; the till collects `payable` less this
+        "paid_online": flt(sum(paid_online(row) for row in bills), precision),
     }
 
 
