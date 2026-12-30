@@ -6,7 +6,7 @@ from frappe.utils import flt, validate_phone_number
 
 from ury.ury_pos.default_customer import get_default_customer_config
 from ury.ury.api.ury_business_day import get_business_day_hours
-from ury.ury.utils.online_payments import paid_online_by_invoice
+from ury.ury.utils.online_payments import online_rows, paid_online_by_invoice
 from ury.ury.utils.totals import payable_total
 from ury.ury.utils.branch_settings import get_branch_menu, separate_menus_on
 
@@ -2048,6 +2048,9 @@ def merge_bills(primary_invoice, secondary_invoice):
             doc.custom_merged_total = payable_total(source_invoice)
 
             doc.flags.ignore_version = True
+            if online_rows(primary_doc) or online_rows(secondary_doc):
+                # Saving would copy this bill's payments over those of the other one.
+                doc.flags.ignore_payment_sync = True
 
             doc.save(
                 ignore_version=True,

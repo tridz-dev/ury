@@ -13,7 +13,7 @@ from frappe import _
 from frappe.model.document import Document
 from frappe.utils import cint, flt, get_datetime
 from erpnext.controllers.queries import item_query
-from ury.ury.utils.online_payments import paid_online
+from ury.ury.utils.online_payments import keep_online_rows, online_rows, paid_online
 from ury.ury.utils.totals import amount_due, loyalty_amount, payable_total
 from ury.ury_pos.api import getBranch, getBranchRoom, getRoom, posOpening
 from ury.ury.utils.branch_settings import (
@@ -744,6 +744,12 @@ def split_bill(source_invoice, items_to_move, customer=None):
         new_invoice.set_missing_values()
         new_invoice.run_method("set_missing_values")
         new_invoice.calculate_taxes_and_totals()
+
+        paid = paid_online(source)
+        if flt(paid - amount_due(source), source.precision("grand_total")) > 0:
+            frappe.throw(
+                _("{0} was paid online for this bill. Leave items for at least that amount on it.").format(paid)
+            )
 
         if payment_mode and new_invoice.invoice_created == 0:
             new_invoice.append(
@@ -2755,6 +2761,8 @@ def _sync_order(
             actor=frappe.session.user,
         )
 
+    _keep_merged_online_payment(invoice)
+
     invoice.items = []
     for item_dict in priced_items:
         item_dict.update(manual_prices.get(item_dict.get("reservation_line_key"), {}))
@@ -2816,6 +2824,13 @@ def _sync_order(
     publish_table_occupancy_updates(occupancy_changed_tables)
 
     return _order_reply(invoice, invoice.flags.items_not_sent_to_kitchen)
+
+
+def _keep_merged_online_payment(invoice):
+    """Saving a merged bill copies its payments to the other one. Not when either was paid online."""
+    partner = invoice.get("custom_merged_pos_invoice")
+    if partner and (online_rows(invoice) or online_rows(frappe.get_doc("POS Invoice", partner))):
+        invoice.flags.ignore_payment_sync = True
 
 
 @frappe.whitelist()
@@ -3473,9 +3488,9 @@ def _split_merged_payments(invoice, target, payments):
     rows = [(d["mode_of_payment"], flt(d["amount"])) for d in payments]
     rows.sort(key=lambda row: frappe.get_cached_value("Mode of Payment", row[0], "type") == "Cash")
 
-    # The other bill's own redeemed points already pay part of it.
-    target_due = amount_due(target)
-    target.set("payments", [])
+    # The other bill's own redeemed points and online payment already pay part of it.
+    keep_online_rows(target)
+    target_due = max(amount_due(target) - paid_online(target), 0)
     remaining = {}
     for mode, amount in rows:
         given = flt(min(amount, target_due), target.precision("grand_total"))
@@ -3491,6 +3506,44 @@ def _split_merged_payments(invoice, target, payments):
     if not invoice.payments and payments:
         # ERPNext needs a payment row even when nothing is left for this bill.
         invoice.append("payments", dict(mode_of_payment=payments[0]["mode_of_payment"], amount=0))
+
+
+def _check_left_to_collect(bills, payments):
+    """Refuse to collect again what the guest already paid online. Cash may be more than the rest: that is change.
+
+    Bills without an online payment are left to the checks they always had.
+    """
+    if not any(online_rows(bill) for bill in bills):
+        return
+
+    precision = bills[0].precision("grand_total")
+    left = 0
+    for bill in bills:
+        due, paid = amount_due(bill), paid_online(bill)
+        if flt(paid - due, precision) > 0:
+            frappe.throw(
+                _("{0} was paid online for bill {1}, but only {2} is due. Refund {3} or correct the bill first.").format(
+                    flt(paid, precision), bill.name, flt(due, precision), flt(paid - due, precision)
+                ),
+                title=_("Paid Too Much Online"),
+            )
+        left += due - paid
+
+    left = flt(left, precision)
+    cash = other = 0
+    for row in payments:
+        if frappe.get_cached_value("Mode of Payment", row.get("mode_of_payment"), "type") == "Cash":
+            cash += flt(row.get("amount"))
+        else:
+            other += flt(row.get("amount"))
+    other = flt(other, precision)
+    if other > left or (cash > 0 and other >= left):
+        frappe.throw(
+            _("{0} was already paid online. Only {1} is left to collect, but {2} was entered.").format(
+                flt(sum(paid_online(bill) for bill in bills), precision), left, flt(cash + other, precision)
+            ),
+            title=_("Already Paid Online"),
+        )
 
 
 def _refuse_settled(invoice, docstatus):
@@ -3616,9 +3669,15 @@ def make_invoice(customer, payments, cashier, pos_profile, owner, additionalDisc
     invoice.customer = customer
     closing_user = _get_closing_user(frappe.get_cached_doc("POS Profile", pos_profile))
 
-    invoice.set("payments", [])
+    payments = payments or []
+    # A payment made online is money received: it stays. Only what the till entered, or URY's placeholder, is replaced.
+    keep_online_rows(invoice)
+    paid_before = bool(invoice.payments)
+    # ERPNext works out the change only when none is saved, so what an earlier draft left would stay.
+    invoice.change_amount = invoice.base_change_amount = 0
 
     if target:
+        target.change_amount = target.base_change_amount = 0
         _split_merged_payments(invoice, target, payments)
         # The other bill shows this bill's total, which a discount may have changed.
         target.custom_merged_total = _payable_total(invoice)
@@ -3634,14 +3693,17 @@ def make_invoice(customer, payments, cashier, pos_profile, owner, additionalDisc
         invoice.flags.ignore_payment_sync = True
     else:
         for d in payments:
+            if paid_before and not flt(d["amount"]):
+                continue
             invoice.append(
                 "payments", dict(mode_of_payment=d["mode_of_payment"], amount=d["amount"])
             )
 
     _set_closing_owner(invoice, closing_user)
     _run_make_invoice_extensions(invoice, extension_payload)
-    # After the extensions: one may have put loyalty points on the bill (or taken them off), which ERPNext counts in
-    # the paid amount next to the payment rows.
+    # After the extensions: one may have put loyalty points on the bill (or taken them off), which changes what is left
+    # to collect, and which ERPNext counts in the paid amount next to the payment rows.
+    _check_left_to_collect([invoice, target] if target else [invoice], payments)
     invoice.set_paid_amount()
     invoice.save()
 
@@ -3689,6 +3751,17 @@ def submit_order_invoice(invoice):
     if doc.custom_merged_pos_invoice:
         # make_invoice already split payments across both merged bills when the draft was saved; skip re-sync on submit.
         doc.flags.ignore_payment_sync = True
+
+    # The guest may have paid online after the till saved its own payment on this bill.
+    bills = [doc]
+    if doc.custom_merged_pos_invoice:
+        bills.append(frappe.get_doc("POS Invoice", doc.custom_merged_pos_invoice))
+    online = [row for bill in bills for row in online_rows(bill)]
+    if flt(sum(flt(row.amount) for row in online) - sum(paid_online(bill) for bill in bills), 6) > 0:
+        frappe.throw(_("The online payment of bill {0} was refunded. Take the payment again.").format(doc.name))
+    _check_left_to_collect(
+        bills, [row for bill in bills for row in bill.get("payments") or [] if not row.get("reference_no")]
+    )
 
     _submit_and_release_tables(doc)
     return {"name": doc.name, "status": "Submitted"}

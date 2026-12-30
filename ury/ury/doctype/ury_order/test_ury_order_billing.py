@@ -1492,6 +1492,13 @@ class TestSplitBillGuards(FrappeTestCase):
         self._run(source, [{"name": "ITEM-ROW-A", "qty": 2}])
         self.assertEqual([item.name for item in source.items], ["ITEM-ROW-B"])
 
+    def test_the_online_payment_must_stay_covered_by_the_original_bill(self):
+        paid = lambda amount: [_FakeRow(mode_of_payment="Card", amount=amount, reference_no="urysquare:PAY-1")]  # noqa: E731
+        move = [{"name": "ITEM-ROW-B", "qty": 1}]
+        self.assertTrue(self._run(self._source(payments=paid(200)), move)["new_invoice"])
+        with self.assertRaisesRegex(frappe.ValidationError, "paid online"):
+            self._run(self._source(payments=paid(300)), move)
+
     def test_denies_a_caller_without_write_permission(self):
         source = self._source()
         with self.assertRaises(frappe.PermissionError):

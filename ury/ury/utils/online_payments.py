@@ -34,6 +34,15 @@ def paid_online(invoice):
 	return flt(sum(held_amounts(online_rows(invoice)).values()), 6)
 
 
+def keep_online_rows(invoice):
+	"""Leave only the online payments on the bill, each with the amount still held."""
+	rows = online_rows(invoice)
+	held = held_amounts(rows)
+	for row in rows:
+		row.amount = held[row.reference_no]
+	invoice.set("payments", [row for row in rows if row.amount > 0])
+
+
 def paid_online_by_invoice(names):
 	"""{invoice: amount} for many bills, in one query."""
 	if not names:
