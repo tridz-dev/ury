@@ -402,6 +402,9 @@
     "subtotal": "Subtotal"
   },
   "tables": {
+    "bill_printed": "Cuenta impresa",
+    "no_order_hint": "Sin pedido. Abre un pedido y cancélalo para liberar la mesa.",
+    "seated_minutes": "{{minutes}} min",
     "layout_view": "Vista de plano",
     "grid_view": "Vista de cuadrícula",
     "edit_layout": "Editar plano",
