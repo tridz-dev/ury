@@ -15,7 +15,7 @@ vi.mock('../i18n', () => ({ t: (key: string, p?: Record<string, unknown>) => (p 
 
 const makeApi = (over: Partial<PosLoyaltyApi> = {}): PosLoyaltyApi => ({
   lookup: vi.fn(async () => ({ found: true, customer: 'CUST-1', member_id: 'M-1', name: 'Asha', tier: 'Gold', has_points: true })),
-  sendCode: vi.fn(async () => ({ sent: true, channel: 'WhatsApp', expires_in: 300 })),
+  sendCode: vi.fn(async () => ({ sent: true, channel: 'whatsapp', expires_in: 300 })),
   verifyCode: vi.fn(async () => ({ ok: true, redeem_token: 'tok', balance: 800, point_value: 0.5, currency: 'INR', min_points: 100, max_points: 600 })),
   applyPoints: vi.fn(async () => ({ ok: true, discount_amount: 150, hold_id: 'H-1' })),
   removePoints: vi.fn(async () => ({ ok: true })),
@@ -46,6 +46,8 @@ describe('LoyaltyRedeemPanel', () => {
     const { onCustomer } = setup();
     await toMember();
     expect(onCustomer).toHaveBeenCalledWith('CUST-1');
+    fireEvent.click(screen.getByTestId('loyalty-send-code'));
+    expect(await screen.findByText(/"channel":"WhatsApp"/)).toBeTruthy();
     expect(screen.getByTestId('loyalty-tier').textContent).toBe('Gold');
   });
 

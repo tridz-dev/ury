@@ -62,6 +62,8 @@ interface PanelError {
 const errorOf = (err: unknown): PanelError =>
   err instanceof LoyaltyError ? { code: err.code, reason: err.reason } : { code: 'UNKNOWN' };
 const digits = (value: string) => value.replace(/\D/g, '');
+const CHANNELS: Record<string, string> = { whatsapp: 'WhatsApp', sms: 'SMS', email: 'email' };
+const channelName = (channel?: string | null) => (channel ? CHANNELS[channel.toLowerCase()] || channel : 'SMS');
 
 const LoyaltyRedeemPanel: React.FC<LoyaltyRedeemPanelProps> = ({
   invoice,
@@ -336,7 +338,7 @@ const LoyaltyRedeemPanel: React.FC<LoyaltyRedeemPanelProps> = ({
           {memberCard}
           <p className="text-sm text-gray-700">
             {t('loyalty.code_sent', {
-              channel: sentVia?.channel || 'SMS',
+              channel: channelName(sentVia?.channel),
               minutes: Math.max(1, Math.round((sentVia?.expires_in || 300) / 60)),
             })}
           </p>
