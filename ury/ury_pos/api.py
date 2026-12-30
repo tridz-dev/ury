@@ -5,6 +5,7 @@ from datetime import date, datetime, timedelta
 from frappe.utils import validate_phone_number
 
 from ury.ury_pos.default_customer import get_default_customer_config
+from ury.ury.utils.totals import payable_total
 from ury.ury.utils.branch_settings import get_branch_menu, separate_menus_on
 
 
@@ -223,9 +224,19 @@ def _backfill_split_groups(invoices):
             inv["custom_split_group"] = parent_group_map.get(inv["custom_split_from"])
 
 
+def _fill_payable_totals(invoices):
+    """With rounding disabled `rounded_total` is 0; report grand_total instead."""
+    for inv in invoices or []:
+        if "rounded_total" in inv and "grand_total" in inv:
+            inv["rounded_total"] = payable_total(inv)
+    return invoices
+
+
 def _enrich_split_group_meta(invoices):
     if not invoices:
         return invoices
+
+    _fill_payable_totals(invoices)
 
     _backfill_split_groups(invoices)
 
@@ -361,7 +372,7 @@ def get_split_group(invoice):
         if not frappe.has_permission("POS Invoice", "read", doc=inv.get("name")):
             continue
         valid_invoices.append(inv)
-    invoices = valid_invoices
+    invoices = _fill_payable_totals(valid_invoices)
 
     total = len(invoices)
     for index, inv in enumerate(invoices, start=1):
@@ -2032,7 +2043,7 @@ def merge_bills(primary_invoice, secondary_invoice):
                     },
                 )
 
-            doc.custom_merged_total = source_invoice.rounded_total
+            doc.custom_merged_total = payable_total(source_invoice)
 
             doc.flags.ignore_version = True
 

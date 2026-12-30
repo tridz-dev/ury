@@ -12,6 +12,7 @@ from frappe import _
 from frappe.model.document import Document
 from frappe.utils import cint, flt, get_datetime
 from erpnext.controllers.queries import item_query
+from ury.ury.utils.totals import payable_total
 from ury.ury_pos.api import getBranch, getBranchRoom, getRoom, posOpening
 from ury.ury.utils.branch_settings import (
 	get_branch_menu,
@@ -727,7 +728,7 @@ def split_bill(source_invoice, items_to_move, customer=None):
         if payment_mode and new_invoice.invoice_created == 0:
             new_invoice.append(
                 "payments",
-                dict(mode_of_payment=payment_mode, amount=new_invoice.rounded_total),
+                dict(mode_of_payment=payment_mode, amount=payable_total(new_invoice)),
             )
             new_invoice.invoice_created = 1
 
@@ -3122,7 +3123,7 @@ def _detach_merged_bill(invoice):
 
 def _fill_full_payment(invoice):
     """Record the invoice total as paid, so the submit before cancellation passes payment checks."""
-    total = flt(invoice.rounded_total or invoice.grand_total)
+    total = payable_total(invoice)
     if invoice.redeem_loyalty_points:
         total -= flt(invoice.loyalty_amount)
 
@@ -3314,8 +3315,8 @@ def make_invoice(customer, payments, cashier, pos_profile, owner, additionalDisc
         target = frappe.get_doc("POS Invoice", invoice.custom_merged_pos_invoice)
         target.calculate_taxes_and_totals()
         
-        doc_req = invoice.rounded_total
-        target_req = target.rounded_total
+        doc_req = payable_total(invoice)
+        target_req = payable_total(target)
         
         target.set("payments", [])
         
