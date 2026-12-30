@@ -254,6 +254,9 @@ after_migrate = [
 # too late on a fresh site -- before_migrate runs first, ahead of fixture sync.
 before_migrate = ["ury.ury.workflow.ury_sales_plan.install.before_migrate"]
 
+# A new site skips patches; this runs once its fixtures (and custom fields) exist.
+after_sync = ["ury.patches.v16_0.add_pos_invoice_list_index.execute"]
+
 # Document Events
 # ---------------
 # Hook on document methods and events

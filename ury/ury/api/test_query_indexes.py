@@ -26,3 +26,13 @@ class TestKotIndexes(FrappeTestCase):
 		# invoice: tracking, order list, cancel. The other: the kitchen screen.
 		for columns in (["invoice"], ["branch", "order_status", "creation"]):
 			self.assertIn(columns, indexes)
+
+
+class TestPosOrderListIndex(FrappeTestCase):
+	def test_order_lists(self):
+		from ury.patches.v16_0 import add_pos_invoice_list_index
+
+		add_pos_invoice_list_index.execute()
+		add_pos_invoice_list_index.execute()
+
+		self.assertIn(["branch", "status", "modified"], indexed_columns("POS Invoice"))
