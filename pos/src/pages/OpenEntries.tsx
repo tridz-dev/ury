@@ -61,7 +61,7 @@ export default function OpenEntries() {
         <h1 className="text-2xl font-semibold text-foreground mb-6">{t('open_entries.title')}</h1>
 
         <Card className="bg-card border border-border">
-          <CardContent className="p-6">
+          <CardContent className="p-3">
             {error ? (
               <ErrorState title={error} onRetry={() => void fetchEntries()} />
             ) : loading ? (
@@ -86,9 +86,9 @@ export default function OpenEntries() {
                   <tbody>
                     {entries.map((entry) => (
                       <tr key={entry.name} className="border-b border-border hover:bg-muted transition-colors">
-                        <td className="px-4 py-3 text-foreground text-sm">{entry.user}</td>
-                        <td className="px-4 py-3 text-muted-foreground text-sm">{formatShiftStart(entry.period_start_date)}</td>
-                        <td className="px-4 py-3 text-muted-foreground text-sm">{entry.pos_profile}</td>
+                        <td className="px-4 py-3 text-foreground text-sm break-all">{entry.user}</td>
+                        <td className="px-4 py-3 text-muted-foreground text-sm whitespace-nowrap">{formatShiftStart(entry.period_start_date)}</td>
+                        <td className="px-4 py-3 text-muted-foreground text-sm whitespace-nowrap">{entry.pos_profile}</td>
                         <td className="px-4 py-2 text-end">{closeButton(entry)}</td>
                       </tr>
                     ))}
