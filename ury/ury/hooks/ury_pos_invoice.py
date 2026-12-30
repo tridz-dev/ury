@@ -1,4 +1,5 @@
 import frappe
+from ury.ury.utils.totals import payable_total
 from ury.ury.utils.branch_settings import (
     get_branch_menu,
     get_branch_room_menu,
@@ -629,16 +630,17 @@ def sync_merged_invoice(doc):
         if doc.paid_amount > 0 and not getattr(doc.flags, "ignore_payment_sync", False):
 
             target.set("payments", [])
+            target_total = payable_total(target)
 
             for p in doc.payments:
                 target.append("payments", {
                     "mode_of_payment": p.mode_of_payment,
-                    "amount": target.rounded_total,
-                    "base_amount": target.rounded_total,
+                    "amount": target_total,
+                    "base_amount": target_total,
                     "account": getattr(p, "account", None)
                 })
 
-            target.paid_amount = target.rounded_total
+            target.paid_amount = target_total
 
         # sync submit/payment status
         if doc.docstatus == 1 and target.docstatus == 0:

@@ -940,6 +940,35 @@ class TestMakeInvoice(FrappeTestCase):
                 "owner", "cashier@example.com", update_modified=False
             )
 
+    def test_merged_pair_splits_tender_when_rounding_is_disabled(self):
+        """With rounding disabled site-wide rounded_total is 0; the split must
+        cap each bill at its grand_total instead of paying nothing."""
+        primary = self._invoice(
+            name="POS-INV-PRIMARY", restaurant_table="T1", rounded_total=0, grand_total=100
+        )
+        secondary = self._invoice(
+            name="POS-INV-SECONDARY",
+            restaurant_table=None,
+            custom_merged_pos_invoice="POS-INV-PRIMARY",
+            rounded_total=0,
+            grand_total=250,
+        )
+        with ExitStack() as stack:
+            stack.enter_context(patch(f"{MODULE}.frappe.get_doc", return_value=primary))
+            stack.enter_context(patch(f"{MODULE}._free_tables_if_no_open_invoices"))
+            self._run(
+                secondary, [{"mode_of_payment": "Cash", "amount": 400}], stack, table=None
+            )
+        self.assertEqual([row.amount for row in secondary.payments], [250])
+        self.assertEqual([row.amount for row in primary.payments], [100])
+
+    def test_single_bill_pays_grand_total_when_rounding_is_disabled(self):
+        invoice = self._invoice(rounded_total=0, grand_total=250)
+        with ExitStack() as stack:
+            stack.enter_context(patch(f"{MODULE}._free_tables_if_no_open_invoices"))
+            self._run(invoice, [{"mode_of_payment": "Cash", "amount": 250}], stack)
+        self.assertEqual([row.amount for row in invoice.payments], [250])
+
     def test_settlement_gives_the_invoice_to_the_closing_user_before_saving(self):
         """POS closing only consolidates invoices owned by the closing user. The
         client-supplied `owner` must be ignored, and the write must precede

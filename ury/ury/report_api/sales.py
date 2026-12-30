@@ -46,8 +46,8 @@ def get_today_sales(branch=None, date=None):
 			ROUND(SUM(b.`net_total`), 2) AS item_total,
 			ROUND(SUM(b.`total_taxes_and_charges`), 2) AS total_taxes_and_charges,
 			ROUND(SUM(b.`grand_total`), 2) AS grand_total,
-			ROUND(SUM(b.`grand_total` - b.`rounded_total`), 2) AS round_off,
-			ROUND(SUM(b.`rounded_total` - b.`paid_amount` + b.`change_amount`), 2) AS cash_discounts
+			ROUND(SUM(b.`grand_total` - COALESCE(NULLIF(b.`rounded_total`, 0), b.`grand_total`)), 2) AS round_off,
+			ROUND(SUM(COALESCE(NULLIF(b.`rounded_total`, 0), b.`grand_total`) - b.`paid_amount` + b.`change_amount`), 2) AS cash_discounts
 		FROM `tabPOS Invoice` b
 		{join}
 		WHERE
@@ -114,8 +114,8 @@ def get_daywise_sales(start_date, end_date, branch=None):
 			ROUND(SUM(b.`net_total`), 2) AS item_total,
 			ROUND(SUM(b.`total_taxes_and_charges`), 2) AS total_taxes,
 			ROUND(SUM(b.`grand_total`), 2) AS grand_total,
-			ROUND(SUM(b.`grand_total` - b.`rounded_total`), 2) AS round_off,
-			ROUND(SUM(b.`rounded_total` - b.`paid_amount` + b.`change_amount`), 2) AS cash_discount
+			ROUND(SUM(b.`grand_total` - COALESCE(NULLIF(b.`rounded_total`, 0), b.`grand_total`)), 2) AS round_off,
+			ROUND(SUM(COALESCE(NULLIF(b.`rounded_total`, 0), b.`grand_total`) - b.`paid_amount` + b.`change_amount`), 2) AS cash_discount
 		FROM {date_list}
 		LEFT JOIN `tabPOS Invoice` b ON ({invoice_join})
 		{join}
@@ -218,8 +218,8 @@ def get_daywise_invoices(start_date, end_date, branch=None, page=1, page_size=50
 			b.`net_total` AS item_total,
 			b.`total_taxes_and_charges` AS total_taxes,
 			b.`grand_total` AS grand_total,
-			(b.`grand_total` - b.`rounded_total`) AS round_off,
-			b.`rounded_total` AS rounded_total,
+			(b.`grand_total` - COALESCE(NULLIF(b.`rounded_total`, 0), b.`grand_total`)) AS round_off,
+			COALESCE(NULLIF(b.`rounded_total`, 0), b.`grand_total`) AS rounded_total,
 			CASE WHEN b.`customer_group` = 'Aggregators' THEN 0 ELSE b.`paid_amount` END AS received_amount,
 			CASE WHEN b.`customer_group` = 'Aggregators' THEN 0 ELSE b.`change_amount` END AS change_amount,
 			IFNULL(
