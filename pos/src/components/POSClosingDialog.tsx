@@ -767,9 +767,7 @@ const POSClosingDialog = ({
                     <span dir="auto" className="w-full break-all">
                       {cashierName(entry)}
                     </span>
-                    <span dir="ltr" className="text-sm text-muted-foreground">
-                      {formatShiftStart(entry.period_start_date)}
-                    </span>
+                    <bdi className="text-sm text-muted-foreground">{formatShiftStart(entry.period_start_date)}</bdi>
                   </Button>
                 ))}
               </div>

@@ -26,6 +26,8 @@ vi.mock("../store/pos-store", () => ({
 
 // Mock i18n
 vi.mock("../i18n", () => ({
+  getActiveLanguage: () => "en",
+  getActiveDirection: () => "ltr",
   t: (key: string, params?: Record<string, string>) =>
     params ? `${key} ${Object.values(params).join(" ")}` : key,
 }));
@@ -129,8 +131,8 @@ describe("OpenEntries", () => {
     render(<OpenEntries />);
 
     await waitFor(() => {
-      // The date should be formatted as "Jan 15, 2024, 10:30 AM"
-      const dateText = screen.getByText(/Jan 15, 2024/);
+      // The date should be formatted as "Jan 15, 10:30 AM": no year, in the screen's language.
+      const dateText = screen.getByText(/Jan 15, 10:30 AM/);
       expect(dateText).toBeInTheDocument();
     });
   });

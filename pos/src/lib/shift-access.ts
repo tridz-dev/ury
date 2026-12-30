@@ -1,4 +1,6 @@
 // Who may close whose shift. The server decides; this keeps the screen in step with it.
+import { getActiveDirection, getActiveLanguage } from '../i18n';
+
 const SUPERVISOR_ROLES = ['URY Manager', 'System Manager'];
 
 export const canCloseOthersShifts = (user: { name: string; roles?: string[] | null }): boolean =>
@@ -6,20 +8,17 @@ export const canCloseOthersShifts = (user: { name: string; roles?: string[] | nu
 
 const parseStart = (value: string) => new Date(value.replace(' ', 'T'));
 
-/** A shift's start: the time if it began today, with the date otherwise. */
+/** A shift's start: the time if it began today, with the date otherwise, in the screen's language. */
 export function formatShiftStart(value: string): string {
   const date = parseStart(value);
   if (Number.isNaN(date.getTime())) return value;
-  if (date.toDateString() === new Date().toDateString()) {
-    return date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
-  }
-  return date.toLocaleDateString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
+  const time: Intl.DateTimeFormatOptions = { hour: 'numeric', minute: '2-digit' };
+  const text =
+    date.toDateString() === new Date().toDateString()
+      ? date.toLocaleTimeString(getActiveLanguage(), time)
+      : date.toLocaleDateString(getActiveLanguage(), { month: 'short', day: 'numeric', ...time });
+  // Isolated (as <bdi> would), so it keeps its own order inside an Arabic sentence.
+  return getActiveDirection() === 'rtl' ? `\u2068${text}\u2069` : text;
 }
 
 /** How long a shift has been open, in whole minutes; null if the clocks disagree. */
