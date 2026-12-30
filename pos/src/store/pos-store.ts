@@ -9,7 +9,7 @@ import { getCurrencyInfo, PosProfileCombined, getCombinedPosProfile } from '../l
 import { getMenuCourses } from '../lib/menu-course-api';
 import { getCustomerGroups, getCustomerTerritories } from '../lib/customer-api';
 import { DEFAULT_ORDER_TYPE, OrderType } from '../data/order-types';
-import { getTableOrder, POSInvoiceItem, TableOrder } from '../lib/order-api';
+import { getTableOrder, POSInvoice, POSInvoiceItem, TableOrder } from '../lib/order-api';
 import { getPaymentModes } from '../lib/payment-api';
 import { getItemAvailability, ItemAvailability } from '../lib/availability-api';
 import { cartQtyByItem, cartQtyForItem, remainingHeadroom } from '../lib/cart-capacity';
@@ -157,6 +157,8 @@ interface POSState {
   orderLoading: boolean;
   profileLoading: boolean;
   error: string | null;
+  /** Why the last cart change was refused. Shown in the cart; `error` is for loads that failed. */
+  cartError: string | null;
   paymentModes: string[];
   orders: Order[];
   selectedAggregator: Aggregator | null;
@@ -244,6 +246,11 @@ interface POSStore extends POSState {
    * `OrderPanel`/`ProductDialog` behavior, which never calls this.
    */
   updateItemComment: (uniqueId: string, comment: string) => void;
+  clearCartError: () => void;
+  /** Puts back the lines of a cart that was just cleared. */
+  restoreCart: (lines: OrderItem[]) => void;
+  /** Opens a saved POS Invoice (as `frappe.client.get` returns it) for editing on the register. */
+  restoreOrderForEdit: (invoice: POSInvoice) => void;
   setShowVoluntaryClosing: (show: boolean) => void;
 }
 
@@ -408,6 +415,7 @@ export const usePOSStore = create<POSStore>((set, get) => ({
   orderLoading: false,
   profileLoading: false,
   error: null,
+  cartError: null,
   paymentModes: ['Cash'],
   orders: [],
   posProfile: null,
@@ -613,6 +621,7 @@ export const usePOSStore = create<POSStore>((set, get) => ({
   },
 
   addToOrder: async (item: OrderItem, replaceUniqueId?: string) => {
+    if (get().cartError) set({ cartError: null });
     try {
       if (!get().validateQuantity(item.quantity)) {
         throw new CartError(`Quantity must be between ${MIN_QUANTITY} and ${MAX_QUANTITY}`);
@@ -676,9 +685,9 @@ export const usePOSStore = create<POSStore>((set, get) => ({
       return true;
     } catch (error) {
       if (error instanceof CartError) {
-        set({ error: error.message });
+        set({ cartError: error.message });
       } else {
-        set({ error: 'Failed to add item to cart' });
+        set({ cartError: 'Failed to add item to cart' });
       }
       return false;
     }
@@ -694,11 +703,12 @@ export const usePOSStore = create<POSStore>((set, get) => ({
       const newOrders = get().activeOrders.filter(item => item.uniqueId !== uniqueId);
       set({ activeOrders: newOrders });
     } catch (error) {
-      set({ error: 'Failed to remove item from cart' });
+      set({ cartError: 'Failed to remove item from cart' });
     }
   },
 
   updateQuantity: async (uniqueId: string, quantity: number) => {
+    if (get().cartError) set({ cartError: null });
     try {
       if (!get().validateQuantity(quantity)) {
         throw new CartError(`Quantity must be between ${MIN_QUANTITY} and ${MAX_QUANTITY}`);
@@ -716,9 +726,9 @@ export const usePOSStore = create<POSStore>((set, get) => ({
       set({ activeOrders: newOrders });
     } catch (error) {
       if (error instanceof CartError) {
-        set({ error: error.message });
+        set({ cartError: error.message });
       } else {
-        set({ error: 'Failed to update quantity' });
+        set({ cartError: 'Failed to update quantity' });
       }
     }
   },
@@ -734,9 +744,9 @@ export const usePOSStore = create<POSStore>((set, get) => ({
 
   clearOrder: async () => {
     try {
-      set({ activeOrders: [] });
+      set({ activeOrders: [], cartError: null });
     } catch (error) {
-      set({ error: 'Failed to clear cart' });
+      set({ cartError: 'Failed to clear cart' });
     }
   },
 
@@ -1007,6 +1017,26 @@ export const usePOSStore = create<POSStore>((set, get) => ({
     });
   },
 
+  clearCartError: () => set({ cartError: null }),
+  restoreCart: (lines) => set({ activeOrders: lines }),
+  restoreOrderForEdit: (invoice) => {
+    get().resetOrderState();
+    get().setSelectedOrderType(invoice.order_type as OrderType);
+    get().setOrderForUpdate(invoice.name, invoice.modified ?? null);
+    const table = invoice.restaurant_table || null;
+    set({ tableOrder: table ? { message: invoice } : null });
+    if (table) get().setSelectedTable(table, invoice.custom_restaurant_room || null, true);
+    // An aggregator order's customer is the aggregator, and it has its own menu.
+    if (invoice.order_type === 'Aggregators') {
+      set({ selectedAggregator: { customer: invoice.customer } });
+      get().fetchAggregatorMenu(invoice.customer);
+    }
+    get().setSelectedCustomer({ id: invoice.customer, name: invoice.customer_name, phone: invoice.mobile_number });
+    // Saving sends both, so the edit must start from the saved values.
+    set({ noOfPax: Number(invoice.no_of_pax) || 1, orderComment: invoice.custom_comments || '' });
+    get().loadOrderItems(invoice.items || []);
+  },
+
   setOrderForUpdate: (orderId: string | null, modified: string | null = null) => {
     set({ 
       isUpdatingOrder: orderId !== null,
@@ -1033,6 +1063,7 @@ export const usePOSStore = create<POSStore>((set, get) => ({
       orderLoading: false,
       menuItems: [],
       error: null,
+      cartError: null,
       selectedOrderType: DEFAULT_ORDER_TYPE,
       orderComment: '',
       noOfPax: 1,
