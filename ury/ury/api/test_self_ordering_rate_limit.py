@@ -44,6 +44,14 @@ class TestSelfOrderingRateLimit(FrappeTestCase):
         other = self._call(self_ordering.get_ordering_context, token=frappe.generate_hash(length=20))
         self.assertIsNot(other, frappe.RateLimitExceededError)
 
+    def test_an_app_with_its_own_field_name_is_limited_per_link_too(self):
+        def open_link(qr_token):
+            return self_ordering.get_ordering_context(token=qr_token)
+
+        self._assert_limit(30, open_link, qr_token=frappe.generate_hash(length=20))
+        other = self._call(open_link, qr_token=frappe.generate_hash(length=20))
+        self.assertIsNot(other, frappe.RateLimitExceededError)
+
     def test_each_device_has_its_own_start_limit(self):
         first = {"device_id": frappe.generate_hash(length=10), "device_credential": "x"}
         self._assert_limit(30, self_ordering.get_ordering_context, **first)

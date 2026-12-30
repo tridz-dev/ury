@@ -1150,15 +1150,29 @@ def get_ordering_context(token=None, device_id=None, device_credential=None):
     frappe.throw(_("Missing ordering token or device credentials"), frappe.PermissionError)
 
 
+def _key_on_link_or_device(fn):
+    """Put a hash of the first argument (link token or device id) in form_dict
+    for rate_limit() to key on. The argument and not the request field: other
+    apps call this with their own field names, and guests behind one Wi-Fi
+    address would then all share one counter."""
+    @functools.wraps(fn)
+    def wrapper(opened_with, *args, **kwargs):
+        frappe.form_dict["_opened_with"] = hashlib.sha256(str(opened_with).encode()).hexdigest()[:32]
+        return fn(opened_with, *args, **kwargs)
+    return wrapper
+
+
 # Counted apart: a device sends no token, so one shared counter would put every
 # kiosk and tablet in the restaurant on the same limit.
-@rate_limit(key="token", limit=lambda: _limit("context_open_per_minute"), seconds=RATE_LIMIT_WINDOW_SECONDS)
+@_key_on_link_or_device
+@rate_limit(key="_opened_with", limit=lambda: _limit("context_open_per_minute"), seconds=RATE_LIMIT_WINDOW_SECONDS)
 def _context_from_link(token):
     profile, table, source = _verify_qr_token(token)
     return _open_context(profile, source, table, "Mobile")
 
 
-@rate_limit(key="device_id", limit=lambda: _limit("context_open_per_minute"), seconds=RATE_LIMIT_WINDOW_SECONDS)
+@_key_on_link_or_device
+@rate_limit(key="_opened_with", limit=lambda: _limit("context_open_per_minute"), seconds=RATE_LIMIT_WINDOW_SECONDS)
 def _context_from_device(device_id, device_credential):
     profile, table, source, device_name, layout = _resolve_device(device_id, device_credential)
     return _open_context(profile, source, table, layout, device_name)
