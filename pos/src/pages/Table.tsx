@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Layout, Square } from 'lucide-react';
 import { usePOSStore } from '../store/pos-store';
@@ -6,7 +6,6 @@ import { useRootStore } from '../store/root-store';
 import {
   getRooms,
   getTables,
-  getTableCount,
   getVacantTablesForBranch,
   mergeTablesBatch,
   unmergeTables,
@@ -22,7 +21,6 @@ import {
 import { getMergeGroupMembers, formatMergedTableLabelFromGroup, getTableRenderGroups, sortTablesByMergeGroups, isReservationLockWindowActive, filterOperationalTables } from '../lib/table-utils';
 import { Spinner } from '@ury/ui';
 import { Button } from '@ury/ui';
-import { Badge } from '@ury/ui';
 import { DINE_IN } from '../data/order-types';
 import { captainTransfer, getTableOrder, tableTransfer } from '../lib/order-api';
 import { printOrder } from '../lib/print';
@@ -38,7 +36,6 @@ import TableTransferDialog from '../components/TableTransferDialog';
 import CaptainTransferDialog from '../components/CaptainTransferDialog';
 import TableCard, { formatClockTime, type TableBill } from '../components/TableCard';
 import ErrorState from '../components/common/ErrorState';
-import MergeLinkConnector from '../components/MergeLinkConnector';
 import TableReservationDialog, { type ReservationFormData } from '../components/TableReservationDialog';
 
 // The order lists are paged; this many open table bills is far above what one floor holds.
@@ -105,7 +102,6 @@ const TableView = () => {
   const [tablesCache, setTablesCache] = useState<Record<string, Table[]>>({});
   const [loadingRooms, setLoadingRooms] = useState(false);
   const [loadingTables, setLoadingTables] = useState(false);
-  const [roomCounts, setRoomCounts] = useState<Record<string, number>>({});
 
   const [roomsError, setRoomsError] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -128,6 +124,8 @@ const TableView = () => {
   const [branchSettings, setBranchSettings] = useState<BranchReservationSettings | null>(null);
   const [activeReservationsList, setActiveReservationsList] = useState<TableReservation[]>([]);
   const [reservationTable, setReservationTable] = useState<Table | null>(null);
+  // Why the last tapped table did not open, shown on its card.
+  const [refusal, setRefusal] = useState<{ table: string; message: string } | null>(null);
 
   // Load branch reservation settings
   useEffect(() => {
@@ -175,25 +173,6 @@ const TableView = () => {
     };
   }, [branch]);
 
-  // Informational toast when a table enters its reservation buffer window
-  const notifiedLockReservationsRef = useRef<Set<string>>(new Set());
-  useEffect(() => {
-    if (!activeReservationsList || activeReservationsList.length === 0) return;
-
-    for (const res of activeReservationsList) {
-      if (res.is_lock_window_active && res.status === 'Confirmed' && res.reserved_table) {
-        const key = `${res.name || res.reserved_table}_${res.reserved_at}`;
-        if (!notifiedLockReservationsRef.current.has(key)) {
-          notifiedLockReservationsRef.current.add(key);
-          const timeStr = formatClockTime(res.reserved_at);
-          showToast.warning(
-            t('tables.reserved_choose_another', { table: res.reserved_table, time: timeStr })
-          );
-        }
-      }
-    }
-  }, [activeReservationsList]);
-
   // Derived reservation maps
   const { lockActiveReservationsByTable, upcomingReservationsByTable } = useMemo(() => {
     const lockMap = new Map<string, TableReservation>();
@@ -217,11 +196,6 @@ const TableView = () => {
       upcomingReservationsByTable: upcomingMap,
     };
   }, [activeReservationsList, branchSettings?.buffer_time]);
-
-  const persistRoomCounts = useCallback((counts: Record<string, number>) => {
-    if (!branch) return;
-    sessionStorage.setItem(`ury_room_counts_${branch}`, JSON.stringify(counts));
-  }, [branch]);
 
   // Amounts and printed bills come from the same lists the orders screen reads. Without them the cards still work:
   // Pay looks the bill up when tapped.
@@ -282,37 +256,6 @@ const TableView = () => {
   useEffect(() => {
     void fetchRooms();
   }, [fetchRooms]);
-
-  useEffect(() => {
-    if (!branch || rooms.length === 0) return;
-    const cacheKey = `ury_room_counts_${branch}`;
-    const cachedCounts = sessionStorage.getItem(cacheKey);
-    if (cachedCounts) {
-      try {
-        setRoomCounts(JSON.parse(cachedCounts) as Record<string, number>);
-      } catch {
-        sessionStorage.removeItem(cacheKey);
-      }
-    }
-
-    async function fetchRoomCounts() {
-      try {
-        const counts = await Promise.all(
-          rooms.map((room) => getTableCount(room.name, room.branch))
-        );
-        const nextCounts = rooms.reduce((acc, room, index) => {
-          acc[room.name] = counts[index];
-          return acc;
-        }, {} as Record<string, number>);
-        setRoomCounts(nextCounts);
-        persistRoomCounts(nextCounts);
-      } catch (error) {
-        console.error('Failed to load room counts', error);
-      }
-    }
-
-    fetchRoomCounts();
-  }, [branch, rooms, persistRoomCounts]);
 
   const loadTables = useCallback(
     async (roomName: string, options?: { useCache?: boolean }) => {
@@ -416,6 +359,12 @@ const TableView = () => {
 
   const handleNavigateToPOS = async (tableName: string) => {
     if (!selectedRoom) return;
+    setRefusal(null);
+    const refuseReserved = (reservedAt: string) =>
+      setRefusal({
+        table: tableName,
+        message: t('tables.reserved_choose_another', { table: tableName, time: formatClockTime(reservedAt) }),
+      });
 
     // Check if user is restricted from taking table orders
     if (isUserRestrictedFromTableOrders(user, posProfile)) {
@@ -452,8 +401,7 @@ const TableView = () => {
       activeLockRes.status === 'Confirmed';
 
     if (isActiveLockRes) {
-      const timeStr = formatClockTime(activeLockRes.reserved_at);
-      showToast.error(t('tables.reserved_choose_another', { table: tableName, time: timeStr }));
+      refuseReserved(activeLockRes.reserved_at);
       return;
     }
 
@@ -466,8 +414,7 @@ const TableView = () => {
         reservation.status === 'Confirmed';
 
       if (isResLocked) {
-        const timeStr = formatClockTime(reservation.reserved_at);
-        showToast.error(t('tables.reserved_choose_another', { table: tableName, time: timeStr }));
+        refuseReserved(reservation.reserved_at);
         return;
       }
 
@@ -701,55 +648,64 @@ const TableView = () => {
 
   const tableRenderGroups = useMemo(() => getTableRenderGroups(tablesToDisplay), [tablesToDisplay]);
 
-  const renderTableCard = (table: Table, className?: string) => {
-    const mergeMembers = getMergeGroupMembers(table, tables);
-    const mergeGroupLabel =
-      mergeMembers.length > 1 ? formatMergedTableLabelFromGroup(mergeMembers) : undefined;
-    const canTransferTable = hasTableTransferRole && table.occupied === 1 && mergeMembers.length <= 1;
-
-    const isReservedLock = lockActiveReservationsByTable.has(table.name);
-    const upcomingRes = upcomingReservationsByTable.get(table.name) || null;
-    const activeRes = lockActiveReservationsByTable.get(table.name) || null;
-
+  /** What a card shows. A merged group is one card, acting on the table that holds the order. */
+  const describeGroup = (group: Table[]) => {
+    const names = group.map((table) => table.name);
+    const held = group.find((table) => table.occupied === 1) ?? group[0];
+    const seats = group.every((table) => typeof table.no_of_seats === 'number')
+      ? group.reduce((sum, table) => sum + table.no_of_seats!, 0)
+      : held.no_of_seats;
+    const lockedName = names.find((name) => lockActiveReservationsByTable.has(name));
     // A merged group's bill is held by any one of its tables.
     const bills = [
       ...new Map(
-        (mergeMembers.length ? mergeMembers : [table.name])
-          .flatMap((name) => openBills?.byTable.get(name) ?? [])
-          .map((bill) => [bill.name, bill])
+        names.flatMap((name) => openBills?.byTable.get(name) ?? []).map((bill) => [bill.name, bill])
       ).values(),
     ];
+    return {
+      table: group.length > 1 ? { ...held, no_of_seats: seats } : held,
+      label: group.length > 1 ? formatMergedTableLabelFromGroup(names) : undefined,
+      names,
+      bills,
+      reservation: lockedName ? lockActiveReservationsByTable.get(lockedName)! : null,
+      busy: held.occupied === 1 || Boolean(lockedName) || bills.some((bill) => bill.printed),
+    };
+  };
+
+  const renderTableCard = ({ table, label, names, bills, reservation }: ReturnType<typeof describeGroup>) => {
+    const canTransferTable = hasTableTransferRole && table.occupied === 1 && names.length <= 1;
 
     return (
-    <TableCard
-      key={table.name}
-      table={table}
-      isReserved={isReservedLock}
-      upcomingReservation={upcomingRes}
-      activeReservation={activeRes}
-      reservationEnabled={isReservationEnabled}
-      mergeGroupLabel={mergeGroupLabel}
-      className={className}
-      menuOpen={menuOpenForTable === table.name}
-      onMenuOpenChange={(open) => setMenuOpenForTable(open ? table.name : null)}
-      onMerge={() => setMergeSourceTable(table)}
-      onUnmerge={() => setUnmergeSourceTable(table)}
-      onTransferTable={canTransferTable ? () => void handleOpenTransferTable(table) : undefined}
-      onTransferCaptain={() => void handleOpenCaptainTransfer(table)}
-      showCaptainTransfer={showCaptainTransfer}
-      onReserve={isReservationEnabled ? () => setReservationTable(table) : undefined}
-      onNavigate={() => handleNavigateToPOS(table.name)}
-      canOpen={canOpenTables}
-      bills={bills}
-      noOrder={table.occupied === 1 && Boolean(openBills?.complete) && bills.length === 0}
-      onPay={canSettle ? (bill) => void handlePayTable(table, bill) : undefined}
-      hideAmounts={hideAmounts}
-      onPrint={() => void handlePrintTable(table)}
-      isPrinting={printingTable === table.name}
-      attentionThresholdMinutes={attentionThresholdMinutes}
-      serverTimeOffsetMs={attentionClock.serverTimeOffsetMs}
-      nowMs={attentionClock.nowMs}
-    />
+      <TableCard
+        key={names.join('-')}
+        table={table}
+        isReserved={Boolean(reservation)}
+        upcomingReservation={upcomingReservationsByTable.get(table.name) || null}
+        activeReservation={reservation}
+        reservationEnabled={isReservationEnabled}
+        mergeGroupLabel={label}
+        notice={refusal && names.includes(refusal.table) ? refusal.message : undefined}
+        className={names.length > 1 ? 'col-span-2' : undefined}
+        menuOpen={menuOpenForTable === table.name}
+        onMenuOpenChange={(open) => setMenuOpenForTable(open ? table.name : null)}
+        onMerge={() => setMergeSourceTable(table)}
+        onUnmerge={() => setUnmergeSourceTable(table)}
+        onTransferTable={canTransferTable ? () => void handleOpenTransferTable(table) : undefined}
+        onTransferCaptain={() => void handleOpenCaptainTransfer(table)}
+        showCaptainTransfer={showCaptainTransfer}
+        onReserve={isReservationEnabled ? () => setReservationTable(table) : undefined}
+        onNavigate={() => handleNavigateToPOS(table.name)}
+        canOpen={canOpenTables}
+        bills={bills}
+        noOrder={table.occupied === 1 && Boolean(openBills?.complete) && bills.length === 0}
+        onPay={canSettle ? (bill) => void handlePayTable(table, bill) : undefined}
+        hideAmounts={hideAmounts}
+        onPrint={() => void handlePrintTable(table)}
+        isPrinting={printingTable === table.name}
+        attentionThresholdMinutes={attentionThresholdMinutes}
+        serverTimeOffsetMs={attentionClock.serverTimeOffsetMs}
+        nowMs={attentionClock.nowMs}
+      />
     );
   };
 
@@ -757,6 +713,7 @@ const TableView = () => {
   const showGridSkeleton = loadingTables || !selectedRoom;
 
   const handleRoomChange = (roomName: string) => {
+    setRefusal(null);
     if (roomName === selectedRoom) {
       loadTables(roomName, { useCache: false });
       return;
@@ -793,9 +750,11 @@ const TableView = () => {
     );
   }
 
-  // Cards of a merged group stay side by side and take that many columns.
-  const groupSpan = (size: number) =>
-    size === 2 ? 'col-span-2' : size === 3 ? 'col-span-2 md:col-span-3' : 'col-span-full';
+  const cards = tableRenderGroups.map(describeGroup);
+  // Tables in use come first; free ones are short and keep their own group.
+  const busyCards = cards.filter((card) => card.busy);
+  const freeCards = cards.filter((card) => !card.busy);
+  const gridClass = 'grid grid-cols-2 items-start gap-3 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5';
 
   return (
     <div className="flex flex-col h-full">
@@ -806,24 +765,20 @@ const TableView = () => {
               <Button
                 key={room.name}
                 variant="tab"
+                size="touch"
                 data-selected={selectedRoom === room.name}
                 aria-pressed={selectedRoom === room.name}
                 onClick={() => handleRoomChange(room.name)}
-                className="h-11 data-[selected=true]:font-semibold data-[selected=true]:underline underline-offset-4"
               >
                 <span dir="auto">{room.name}</span>
-                {typeof roomCounts[room.name] === 'number' ? (
-                  <Badge variant="outline" className="ms-2 bg-card">
-                    {roomCounts[room.name]}
-                  </Badge>
-                ) : null}
               </Button>
             ))}
           </div>
 
           <Button
             variant="tab"
-            className="h-11 shrink-0 gap-2"
+            size="touch"
+            className="shrink-0 gap-2"
             onClick={() => handleLayoutView()}
             disabled={!selectedRoom}
           >
@@ -836,7 +791,11 @@ const TableView = () => {
       <div className="flex-1 overflow-auto bg-muted p-3">
         <div className="mx-auto h-full max-w-screen-xl">
           {roomsError ? (
-            <ErrorState title={t('tables.failed_to_load_rooms')} onRetry={() => void fetchRooms()} />
+            <ErrorState
+              className="[&>div]:border-0"
+              title={t('tables.failed_to_load_rooms')}
+              onRetry={() => void fetchRooms()}
+            />
           ) : loadingRooms ? (
             <Spinner message={t('common.loading_rooms')} />
           ) : !hasRooms ? (
@@ -845,7 +804,11 @@ const TableView = () => {
               <p>{t('tables.no_rooms_for_branch')}</p>
             </div>
           ) : error && !loadingTables ? (
-            <ErrorState title={error} onRetry={() => selectedRoom && void loadTables(selectedRoom, { useCache: false })} />
+            <ErrorState
+              className="[&>div]:border-0"
+              title={error}
+              onRetry={() => selectedRoom && void loadTables(selectedRoom, { useCache: false })}
+            />
           ) : showGridSkeleton ? (
             <Spinner message={t('common.loading_tables')} />
           ) : tablesToDisplay.length === 0 ? (
@@ -854,28 +817,13 @@ const TableView = () => {
               <p>{t('tables.no_tables_found')}</p>
             </div>
           ) : (
-            <div className="grid grid-cols-2 gap-3 pb-3 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
-              {tableRenderGroups.map((group) =>
-                group.length === 1 ? (
-                  renderTableCard(group[0])
-                ) : (
-                  <div
-                    key={group.map((t) => t.name).join('-')}
-                    className={`flex flex-wrap items-stretch gap-y-2 rounded-lg outline outline-2 outline-offset-2 outline-primary-tint-border ${groupSpan(group.length)}`}
-                  >
-                    {group.map((table, index) => (
-                      <Fragment key={table.name}>
-                        {renderTableCard(table, 'min-w-40 flex-1 basis-0')}
-                        {index < group.length - 1 && (
-                          <MergeLinkConnector
-                            leftTable={table.name}
-                            rightTable={group[index + 1].name}
-                          />
-                        )}
-                      </Fragment>
-                    ))}
-                  </div>
-                )
+            <div className="flex flex-col gap-4 pb-3">
+              {busyCards.length > 0 && <div className={gridClass}>{busyCards.map(renderTableCard)}</div>}
+              {freeCards.length > 0 && (
+                <section aria-label={t('tables.available')} className="flex flex-col gap-2">
+                  <h2 className="text-13 font-semibold text-muted-foreground">{t('tables.available')}</h2>
+                  <div className={gridClass}>{freeCards.map(renderTableCard)}</div>
+                </section>
               )}
             </div>
           )}

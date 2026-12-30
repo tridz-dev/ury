@@ -1,11 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { X, Square, AlertTriangle, CalendarClock, Check, CircleDashed, Users } from 'lucide-react';
+import { X, Square, AlertTriangle, Check } from 'lucide-react';
 import { naturalCompare } from '@ury/core';
 import { usePOSStore } from '../store/pos-store';
-import { Dialog, DialogContent, Button, Badge, Spinner, showToast, cn } from '@ury/ui';
+import { Dialog, DialogContent, Button, Badge, Spinner, cn, selectedClass } from '@ury/ui';
 import { getRooms, getTables, getActiveReservations, checkTableReservation, Room, Table, TableReservation } from '../lib/table-api';
 import { getTableOrder } from '../lib/order-api';
-import { TableShapeIcon } from './TableShapeIcon';
 import { formatClockTime } from './TableCard';
 import { getMergeGroupMembers, formatMergedTableLabelFromGroup, isReservationLockWindowActive, filterOperationalTables } from '../lib/table-utils';
 import ErrorState from './common/ErrorState';
@@ -174,7 +173,7 @@ const TableSelectionDialog: React.FC<Props> = ({ onClose }) => {
                   variant="tab"
                   data-selected={selectedRoom === room.name}
                   aria-pressed={selectedRoom === room.name}
-                  className="h-11 data-[selected=true]:font-semibold data-[selected=true]:underline underline-offset-4"
+                  size="touch"
                 >
                   {room.name}
                 </Button>
@@ -239,7 +238,6 @@ const TableSelectionDialog: React.FC<Props> = ({ onClose }) => {
                         const timeStr = formatClockTime(currentActiveRes.reserved_at);
                         const warningMsg = t('tables.reserved_choose_another', { table: table.name, time: timeStr });
                         setTableWarning(warningMsg);
-                        showToast.error(warningMsg);
                         return;
                       }
                       setTableWarning(null);
@@ -249,21 +247,16 @@ const TableSelectionDialog: React.FC<Props> = ({ onClose }) => {
                     variant="outline"
                     aria-pressed={selectedTable === table.name}
                     className={cn(
-                      'h-fit min-h-28 p-3 rounded-lg flex flex-col items-center gap-2 whitespace-normal relative',
-                      table.occupied === 1
-                        ? 'border-2 border-solid border-warning-tint-border bg-warning-tint'
-                        : isReserved
-                        ? 'border-4 border-double border-primary bg-card'
-                        : 'border-2 border-dashed border-border bg-card',
-                      selectedTable === table.name && 'ring-2 ring-ring'
+                      'h-fit min-h-[4.5rem] p-3 rounded-lg border flex flex-col items-center justify-center gap-1 whitespace-normal relative',
+                      table.occupied === 1 ? 'border-warning-tint-border bg-warning-tint' : 'border-border bg-card',
+                      selectedTable === table.name && selectedClass
                     )}
                   >
                     {selectedTable === table.name && (
                       <Check aria-hidden="true" className="absolute end-2 top-2 h-4 w-4 text-foreground" />
                     )}
-                    <TableShapeIcon shape={table.table_shape} className="w-8 h-8 text-muted-foreground" />
                     <div className="text-center">
-                      <div dir="auto" className="font-medium">{table.name}</div>
+                      <div dir="auto" className="text-xl font-semibold leading-tight">{table.name}</div>
                       {(() => {
                         const members = getMergeGroupMembers(table, tables);
                         const label =
@@ -272,24 +265,19 @@ const TableSelectionDialog: React.FC<Props> = ({ onClose }) => {
                           <div className="mt-1 truncate text-xs text-muted-foreground">{label}</div>
                         ) : null;
                       })()}
-                      <div className="mt-2 flex flex-wrap justify-center gap-1">
-                        {table.occupied === 1 ? (
-                          <Badge variant="warning" className="gap-1">
-                            <Users aria-hidden="true" className="h-3.5 w-3.5" />
-                            {t('tables.occupied')}
-                          </Badge>
-                        ) : isReserved ? (
-                          <Badge variant="outline" className="h-auto gap-1 whitespace-normal py-1">
-                            <CalendarClock aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
-                            {formatReservedLabel(activeRes?.reserved_at)}
-                          </Badge>
-                        ) : (
-                          <Badge variant="success" className="gap-1">
-                            <CircleDashed aria-hidden="true" className="h-3.5 w-3.5" />
-                            {t('tables.available')}
-                          </Badge>
-                        )}
-                      </div>
+                      {table.occupied === 1 ? (
+                        <Badge variant="warning" className="text-13">
+                          {t('tables.occupied')}
+                        </Badge>
+                      ) : isReserved ? (
+                        <Badge variant="outline" className="h-auto whitespace-normal py-1 text-13">
+                          {formatReservedLabel(activeRes?.reserved_at)}
+                        </Badge>
+                      ) : typeof table.no_of_seats === 'number' ? (
+                        <div className="text-13 font-normal text-muted-foreground">
+                          {t('reservations.seats', { count: table.no_of_seats })}
+                        </div>
+                      ) : null}
                     </div>
                   </Button>
                 );

@@ -49,10 +49,6 @@ vi.mock("../i18n", () => ({
   t: (key: string) => key,
 }));
 
-vi.mock("./TableShapeIcon", () => ({
-  TableShapeIcon: () => <div>Table Icon</div>,
-}));
-
 describe("TableSelectionDialog", () => {
   const mockRooms = [
     { name: "Room-1", branch: "Main Branch" },
@@ -320,11 +316,13 @@ describe("TableSelectionDialog", () => {
     expect(await screen.findByText("Table-1")).toBeInTheDocument();
   });
 
-  it("names every state in words", async () => {
+  it("keeps free tables quiet and names only the exceptions", async () => {
     render(<TableSelectionDialog onClose={vi.fn()} />);
 
     await screen.findByText("Table-1");
-    expect(screen.getAllByText("tables.available")).toHaveLength(2);
-    expect(screen.getByText("tables.occupied")).toBeInTheDocument();
+    expect(screen.queryByText("tables.available")).not.toBeInTheDocument();
+    expect(screen.getByText("tables.occupied")).toHaveClass("text-13");
+    // No checkbox-like shape: a table's card holds words only.
+    expect(screen.getByText("Table-1").closest("button")!.querySelector("svg")).not.toBeInTheDocument();
   });
 });

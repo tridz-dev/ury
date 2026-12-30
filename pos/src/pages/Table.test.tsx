@@ -12,6 +12,9 @@ const subscribeTableOccupancyMock = vi.hoisted(() => vi.fn());
 const getRoomsMock = vi.fn();
 const getTablesMock = vi.fn();
 const getTableCountMock = vi.fn();
+const renderGroupsMock = vi.hoisted(() => vi.fn());
+const checkTableReservationMock = vi.fn();
+const showToastMock = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), warning: vi.fn() }));
 vi.mock("../lib/table-api", () => ({
   getRooms: (...args: any[]) => getRoomsMock(...args),
   getTables: (...args: any[]) => getTablesMock(...args),
@@ -20,7 +23,7 @@ vi.mock("../lib/table-api", () => ({
   mergeTablesBatch: vi.fn().mockResolvedValue(undefined),
   unmergeTables: vi.fn().mockResolvedValue(undefined),
   getActiveReservations: vi.fn().mockResolvedValue([]),
-  checkTableReservation: vi.fn().mockResolvedValue(null),
+  checkTableReservation: (...args: any[]) => checkTableReservationMock(...args),
   createTableReservation: vi.fn().mockResolvedValue({}),
   getBranchReservationSettings: vi.fn().mockResolvedValue({
     enable_reservation: 0,
@@ -36,7 +39,7 @@ vi.mock("../lib/table-api", () => ({
 vi.mock("../lib/table-utils", () => ({
   getMergeGroupMembers: vi.fn(() => []),
   formatMergedTableLabelFromGroup: vi.fn(() => ""),
-  getTableRenderGroups: (tables: any[]) => tables.map((t) => [t]),
+  getTableRenderGroups: (tables: any[]) => renderGroupsMock(tables),
   sortTablesByMergeGroups: (tables: any[]) => tables,
   formatReservationTime: vi.fn(() => ""),
   isReservationLockWindowActive: vi.fn(() => false),
@@ -115,10 +118,7 @@ vi.mock("@ury/ui", () => ({
     </button>
   ),
   Badge: ({ children }: any) => <span data-testid="badge">{children}</span>,
-  showToast: {
-    success: vi.fn(),
-    error: vi.fn(),
-  },
+  showToast: showToastMock,
   Card: ({ children }: any) => <div data-testid="card">{children}</div>,
   CardContent: ({ children }: any) => <div>{children}</div>,
   EmptyState: ({ title, action }: any) => (
@@ -147,13 +147,14 @@ vi.mock("../components/CaptainTransferDialog", () => ({
 }));
 
 vi.mock("../components/TableCard", () => ({
-  default: ({ table, onNavigate, canOpen, bills = [], noOrder, onPay, hideAmounts }: any) => (
+  default: ({ table, onNavigate, canOpen, bills = [], noOrder, onPay, hideAmounts, notice }: any) => (
     <div data-testid={`table-${table.name}`} onClick={onNavigate}>
       {table.name}
       <span>{table.occupied === 1 ? "Occupied" : "Available"}</span>
       {canOpen ? null : <span>cannot open</span>}
       {noOrder ? <span>no order</span> : null}
       {hideAmounts ? <span>amounts hidden</span> : null}
+      {notice ? <span role="alert">{notice}</span> : null}
       {onPay &&
         (bills.length ? bills : table.occupied === 1 && !noOrder ? [undefined] : []).map((bill: any) => (
           <button
@@ -193,6 +194,8 @@ vi.mock("../data/order-types", () => ({
 describe("Table View", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    checkTableReservationMock.mockResolvedValue(null);
+    renderGroupsMock.mockImplementation((tables: any[]) => tables.map((t) => [t]));
     getPOSInvoicesMock.mockResolvedValue({ invoices: [], hasMore: false });
     subscribeTableOccupancyMock.mockReturnValue(vi.fn());
     getRoomsMock.mockResolvedValue([
@@ -231,31 +234,50 @@ describe("Table View", () => {
     });
   });
 
-  it("displays room table count as badge", async () => {
+  it("shows no table count on the room tabs", async () => {
     render(<Table />);
 
-    await waitFor(() => {
-      const badges = screen.getAllByTestId("badge");
-      expect(badges.length).toBeGreaterThan(0);
-    });
+    await waitFor(() => expect(screen.getByRole("button", { name: "VIP" })).toBeInTheDocument());
+    expect(screen.queryByTestId("badge")).not.toBeInTheDocument();
+    expect(getTableCountMock).not.toHaveBeenCalled();
   });
 
-  it("refreshes cached room counts from the API", async () => {
-    sessionStorage.setItem(
-      "ury_room_counts_Kozhikode",
-      JSON.stringify({ "Main Hall": 7, VIP: 7 })
-    );
-    getTableCountMock.mockResolvedValue(9);
-
+  it("lists tables in use before free ones, which have their own group", async () => {
     render(<Table />);
 
-    await waitFor(() => {
-      expect(getTableCountMock).toHaveBeenCalledTimes(2);
+    const free = await screen.findByRole("region", { name: "tables.available" });
+    expect(free).toContainElement(screen.getByTestId("table-T1"));
+    expect(free).not.toContainElement(screen.getByTestId("table-T2"));
+    expect(screen.getByTestId("table-T2").compareDocumentPosition(free)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
+  it("shows a merged group as one card", async () => {
+    getTablesMock.mockResolvedValue([
+      { name: "T8", occupied: 0, restaurant_room: "Main Hall", merged_with: "T9" },
+      { name: "T9", occupied: 1, restaurant_room: "Main Hall", merged_with: "T8" },
+    ]);
+    renderGroupsMock.mockImplementation((tables: any[]) => (tables.length ? [tables] : []));
+    render(<Table />);
+
+    await waitFor(() => expect(screen.getByTestId("table-T9")).toBeInTheDocument());
+    expect(screen.queryByTestId("table-T8")).not.toBeInTheDocument();
+  });
+
+  it("says on the card why a reserved table did not open, without a toast", async () => {
+    checkTableReservationMock.mockResolvedValue({
+      status: "Confirmed",
+      is_lock_window_active: true,
+      reserved_at: "2026-12-02 01:00:00",
     });
-    expect(JSON.parse(sessionStorage.getItem("ury_room_counts_Kozhikode")!)).toEqual({
-      "Main Hall": 9,
-      VIP: 9,
-    });
+    render(<Table />);
+
+    await userEvent.click(await screen.findByTestId("table-T1"));
+
+    const card = screen.getByTestId("table-T1");
+    await waitFor(() => expect(card).toHaveTextContent("tables.reserved_choose_another"));
+    expect(navigateMock).not.toHaveBeenCalled();
+    expect(showToastMock.error).not.toHaveBeenCalled();
+    expect(showToastMock.warning).not.toHaveBeenCalled();
   });
 
   it("loads tables when a room is selected", async () => {

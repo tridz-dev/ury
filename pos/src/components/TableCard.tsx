@@ -1,17 +1,7 @@
-import {
-  CalendarClock,
-  CircleDashed,
-  Clock,
-  Loader2,
-  Printer,
-  ReceiptText,
-  Users,
-  type LucideIcon,
-} from 'lucide-react';
-import { Badge, Button, cn, type BadgeProps } from '@ury/ui';
+import { Loader2 } from 'lucide-react';
+import { Badge, Button, cn } from '@ury/ui';
 import { formatCurrency } from '@ury/core';
 import type { Table, TableReservation } from '../lib/table-api';
-import { TableShapeIcon } from './TableShapeIcon';
 import TableActionsMenu from './TableActionsMenu';
 import { isReservationLockWindowActive } from '../lib/table-utils';
 import { tableNeedsAttention } from '../lib/table-attention';
@@ -26,12 +16,12 @@ export interface TableBill {
   paidOnline: number;
 }
 
-/** Each state has its own border style, icon and words, so none depends on colour. */
+/** One thin border everywhere: the fill and the words say what state a table is in. */
 export const TABLE_STATE_STYLES = {
-  available: 'border-2 border-dashed border-border bg-card',
-  occupied: 'border-2 border-solid border-warning-tint-border bg-warning-tint',
-  billPrinted: 'border-4 border-solid border-primary-tint-border bg-primary-tint',
-  reserved: 'border-4 border-double border-primary bg-card',
+  available: 'border-border bg-card',
+  occupied: 'border-warning-tint-border bg-warning-tint',
+  billPrinted: 'border-primary-tint-border bg-primary-tint',
+  reserved: 'border-border bg-card',
 } as const;
 
 /** `latest_invoice_time` is a bare time of day; a full date and time is accepted too. */
@@ -63,7 +53,10 @@ interface TableCardProps {
   upcomingReservation?: TableReservation | null;
   activeReservation?: TableReservation | null;
   reservationEnabled?: boolean;
+  /** "T8 + T9" for a merged group, which is one card. */
   mergeGroupLabel?: string;
+  /** Why the last tap did not open the table. */
+  notice?: string;
   className?: string;
   menuOpen: boolean;
   onMenuOpenChange: (open: boolean) => void;
@@ -111,6 +104,7 @@ const TableCard = ({
   activeReservation = null,
   reservationEnabled = true,
   mergeGroupLabel,
+  notice,
   className,
   menuOpen,
   onMenuOpenChange,
@@ -146,20 +140,6 @@ const TableCard = ({
   const attentionNowMs = nowMs ?? Date.now() + serverTimeOffsetMs;
   const needsAttention = tableNeedsAttention(table, attentionThresholdMinutes, attentionNowMs);
 
-  const states: { key: string; label: string; icon: LucideIcon; variant: BadgeProps['variant'] }[] = [];
-  if (isOccupied) {
-    states.push({ key: 'occupied', label: t('tables.occupied'), icon: Users, variant: 'warning' });
-  }
-  if (hasPrintedBill) {
-    states.push({ key: 'printed', label: t('tables.bill_printed'), icon: ReceiptText, variant: 'info' });
-  }
-  if (isLockedByReservation) {
-    states.push({ key: 'reserved', label: t('tables.reserved_badge'), icon: CalendarClock, variant: 'outline' });
-  }
-  if (!states.length) {
-    states.push({ key: 'free', label: t('tables.available'), icon: CircleDashed, variant: 'success' });
-  }
-
   const seatedAt = isOccupied ? toDate(table.latest_invoice_time, attentionNowMs) : null;
   const reservedAt = isLockedByReservation ? toDate(activeReservation?.reserved_at, attentionNowMs) : null;
   const total = bills.reduce((sum, bill) => sum + bill.amount, 0);
@@ -177,14 +157,29 @@ const TableCard = ({
     return t('tables.pay');
   };
 
-  const stateText = states.map((state) => state.label).join(', ');
+  const title = mergeGroupLabel ?? table.name;
+  const isFree = !isOccupied && !hasPrintedBill && !isLockedByReservation;
+  const reserved = reservedAt ? `${t('tables.reserved_badge')} ${formatTime(reservedAt)}` : t('tables.reserved_badge');
+  const badges = [
+    isOccupied && { key: 'occupied', label: t('tables.occupied'), variant: 'warning' as const },
+    hasPrintedBill && { key: 'printed', label: t('tables.bill_printed'), variant: 'info' as const },
+    isLockedByReservation && { key: 'reserved', label: reserved, variant: 'outline' as const },
+    paidOnline && { key: 'paid', label: t('paid_online.badge'), variant: 'success' as const },
+    table.is_take_away === 1 && { key: 'takeaway', label: t('pos_ui.take_away'), variant: 'pending' as const },
+  ].filter((badge) => !!badge);
+  const stateText = isFree ? t('tables.available') : badges.map((badge) => badge.label).join(', ');
+  const seats =
+    typeof table.no_of_seats === 'number' ? t('reservations.seats', { count: table.no_of_seats }) : null;
+  const showPay = Boolean(onPay) && payable.length > 0;
+  const showPrint = isOccupied && !noOrder;
 
   return (
     <div
       role="group"
-      aria-label={table.name}
+      aria-label={title}
       className={cn(
-        'relative flex min-h-40 flex-col gap-2 rounded-lg p-3',
+        'relative flex flex-col gap-2 rounded-lg border p-3',
+        isFree && 'min-h-[4.5rem] justify-center py-1',
         isOccupied
           ? TABLE_STATE_STYLES.occupied
           : hasPrintedBill
@@ -201,32 +196,24 @@ const TableCard = ({
         <button
           type="button"
           onClick={onNavigate}
-          aria-label={`${t('tables.open_order')}: ${table.name}, ${stateText}`}
-          className="absolute inset-0 rounded-md hover:bg-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+          aria-label={`${t('tables.open_order')}: ${title}, ${stateText}`}
+          className="absolute inset-0 rounded-lg hover:bg-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
         />
       )}
 
-      <div className="pointer-events-none relative flex items-start justify-between gap-1">
-        <div className="flex min-h-11 min-w-0 flex-1 items-center gap-2">
-          <TableShapeIcon
-            shape={table.table_shape || 'Rectangle'}
-            className="h-5 w-5 shrink-0 text-muted-foreground"
-          />
-          <span
-            dir="auto"
-            className="min-w-0 break-words text-lg font-semibold leading-tight text-foreground"
-            title={mergeGroupLabel ?? table.name}
-          >
-            {table.name}
-          </span>
-          {typeof table.no_of_seats === 'number' && (
-            <span className="shrink-0 text-xs text-muted-foreground">
-              <span className="sr-only">{t('tables.seats')}: </span>
-              <span aria-hidden="true">· </span>
-              {table.no_of_seats}
-              <Users aria-hidden="true" className="ms-0.5 inline h-3 w-3" />
+      <div className="pointer-events-none relative flex items-center justify-between gap-2">
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-baseline justify-between gap-x-2">
+            <span dir="auto" className="min-w-0 break-words text-xl font-semibold leading-tight text-foreground">
+              {title}
             </span>
-          )}
+            {bills.length > 0 && !hideAmounts && (
+              <span className="shrink-0 text-lg font-semibold tabular-nums text-foreground">
+                {formatCurrency(total)}
+              </span>
+            )}
+          </div>
+          {isFree && seats && <div className="text-13 text-muted-foreground">{seats}</div>}
         </div>
         <div className="pointer-events-auto -me-2 shrink-0">
           <TableActionsMenu
@@ -243,88 +230,64 @@ const TableCard = ({
         </div>
       </div>
 
-      <div className="pointer-events-none relative flex flex-wrap items-center gap-1">
-        {states.map(({ key, label, icon: Icon, variant }) => (
-          <Badge key={key} variant={variant} className="gap-1 whitespace-nowrap">
-            <Icon aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
-            {label}
-          </Badge>
-        ))}
-        {paidOnline && <Badge variant="success">{t('paid_online.badge')}</Badge>}
-        {table.is_take_away === 1 && <Badge variant="pending">{t('pos_ui.take_away')}</Badge>}
-        {needsAttention && (
-          <span
-            role="img"
-            aria-label={t('tables.attention_badge_label')}
-            title={t('tables.attention_badge_tooltip', { minutes: attentionThresholdMinutes ?? 0 })}
-            className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-destructive text-xs font-bold leading-none text-destructive-foreground"
-          >
-            !
-          </span>
-        )}
-      </div>
+      {(badges.length > 0 || seatedAt || needsAttention) && (
+        <div className="pointer-events-none relative flex flex-wrap items-center gap-1">
+          {badges.map(({ key, label, variant }) => (
+            <Badge key={key} variant={variant} className="whitespace-nowrap text-13">
+              {label}
+            </Badge>
+          ))}
+          {needsAttention && (
+            <span
+              role="img"
+              aria-label={t('tables.attention_badge_label')}
+              title={t('tables.attention_badge_tooltip', { minutes: attentionThresholdMinutes ?? 0 })}
+              className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-destructive text-13 font-bold leading-none text-destructive-foreground"
+            >
+              !
+            </span>
+          )}
+          {seatedAt && (
+            <span className="ms-auto text-sm tabular-nums text-muted-foreground">
+              {t('tables.seated_minutes', { minutes: minutesSeated(seatedAt, attentionNowMs) })}
+            </span>
+          )}
+        </div>
+      )}
 
-      <div className="pointer-events-none relative flex flex-col gap-1 text-sm text-muted-foreground">
-        {(seatedAt || (bills.length > 0 && !hideAmounts)) && (
-          <div className="flex items-center justify-between gap-2">
-            {seatedAt ? (
-              <span className="flex min-w-0 items-center gap-1">
-                <Clock aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
-                <span className="sr-only">{t('tables.started_at')}</span>
-                <span>{formatTime(seatedAt)}</span>
-                <span>· {t('tables.seated_minutes', { minutes: minutesSeated(seatedAt, attentionNowMs) })}</span>
-              </span>
-            ) : (
-              <span />
-            )}
-            {bills.length > 0 && !hideAmounts && (
-              <span className="shrink-0 text-base font-semibold tabular-nums text-foreground">
-                {formatCurrency(total)}
-              </span>
-            )}
-          </div>
-        )}
-        {mergeGroupLabel && mergeGroupLabel !== table.name && (
-          <p className="break-words text-xs font-medium" title={mergeGroupLabel}>
-            {t('tables.merged_with_list', { tables: mergeGroupLabel })}
-          </p>
-        )}
-        {isLockedByReservation && (
-          <p className="text-xs font-medium text-foreground">
-            {reservedAt ? t('tables.reserved_for', { time: formatTime(reservedAt) }) : t('tables.reserved_badge')}
-          </p>
-        )}
-        {noOrder && <p className="text-xs">{t('tables.no_order_hint')}</p>}
-      </div>
+      {noOrder && <p className="pointer-events-none relative text-13 text-foreground">{t('tables.no_order_hint')}</p>}
+      {notice && (
+        <p role="alert" className="pointer-events-none relative text-13 text-foreground">
+          {notice}
+        </p>
+      )}
 
-      {(isOccupied || payable.length > 0) && (
-        <div className="pointer-events-none relative mt-auto flex flex-wrap gap-2">
-          {onPay &&
+      {(showPay || showPrint) && (
+        <div className="pointer-events-none relative flex flex-wrap gap-2">
+          {showPay &&
             payable.map((bill) => (
               <Button
                 key={bill?.name ?? 'pay'}
                 type="button"
                 variant="outline"
-                className="pointer-events-auto h-11 min-w-0 flex-1 px-2"
-                onClick={() => onPay(bill)}
+                size="touch"
+                className="pointer-events-auto min-w-0 flex-[3] px-2 font-semibold"
+                onClick={() => onPay?.(bill)}
               >
                 {payLabel(bill)}
               </Button>
             ))}
-          {isOccupied && !noOrder && (
+          {showPrint && (
             <Button
               type="button"
               variant="outline"
-              className="pointer-events-auto h-11 min-w-0 flex-1 gap-1 px-2"
+              size="touch"
+              className="pointer-events-auto min-w-0 flex-[2] whitespace-normal px-1 font-semibold leading-tight"
               onClick={onPrint}
               disabled={isPrinting}
             >
-              {isPrinting ? (
-                <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />
-              ) : (
-                <Printer aria-hidden="true" className="h-4 w-4" />
-              )}
-              {isPrinting ? t('pos_ui.printing') : t('pos_ui.print')}
+              {isPrinting && <Loader2 aria-hidden="true" className="h-4 w-4 shrink-0 animate-spin" />}
+              {isPrinting ? t('pos_ui.printing') : t('payment.print_bill')}
             </Button>
           )}
         </div>

@@ -4,10 +4,6 @@ import { describe, expect, it, vi } from "vitest";
 import TableCard from "./TableCard";
 import type { Table } from "../lib/table-api";
 
-vi.mock("./TableShapeIcon", () => ({
-  TableShapeIcon: ({ shape }: any) => <div data-testid="shape-icon">{shape}</div>,
-}));
-
 vi.mock("./TableActionsMenu", () => ({
   default: () => <div data-testid="actions-menu">Menu</div>,
 }));
@@ -16,6 +12,7 @@ vi.mock("../i18n", () => ({
   getActiveLanguage: () => "en",
   t: (key: string, params?: any) => {
     if (params?.amount) return `${key} ${params.amount}`;
+    if (params?.count !== undefined) return `${key} ${params.count}`;
     if (params?.minutes !== undefined) return `${key} ${params.minutes}`;
     if (params?.tables) return `Merged with ${params.tables}`;
     return key;
@@ -64,24 +61,16 @@ describe("TableCard", () => {
     );
 
     expect(screen.getByText("Table-1")).toBeInTheDocument();
-    expect(screen.getByText("4")).toBeInTheDocument();
+    expect(screen.getByText("reservations.seats 4")).toHaveClass("text-13");
   });
 
-  it("shows available badge for available table", () => {
-    render(
-      <TableCard
-        table={mockTable}
-        menuOpen={false}
-        onMenuOpenChange={() => {}}
-        onMerge={() => {}}
-        onUnmerge={() => {}}
-        onNavigate={() => {}}
-        onPrint={() => {}}
-        isPrinting={false}
-      />
-    );
+  it("keeps a free table quiet and short: name and seats, no badge", () => {
+    const { container } = render(<TableCard {...props} table={mockTable} />);
 
-    expect(screen.getByText(/tables.available/i)).toBeInTheDocument();
+    expect(screen.queryByText("tables.available")).not.toBeInTheDocument();
+    expect(container.firstElementChild).toHaveClass("min-h-[4.5rem]", "border", "border-border", "bg-card");
+    expect(screen.getByRole("button", { name: /tables.open_order: Table-1, tables.available/ })).toBeInTheDocument();
+    expect(container.querySelector("svg")).not.toBeInTheDocument();
   });
 
   it("shows occupied badge for occupied table", () => {
@@ -105,15 +94,15 @@ describe("TableCard", () => {
   it("shows pay and print buttons for occupied table", () => {
     render(<TableCard {...props} table={{ ...mockTable, occupied: 1 }} onPay={() => {}} />);
 
-    expect(screen.getByRole("button", { name: "tables.pay" })).toHaveClass("h-11");
-    expect(screen.getByRole("button", { name: "pos_ui.print" })).toHaveClass("h-11");
+    expect(screen.getByRole("button", { name: "tables.pay" })).toHaveClass("h-11", "text-sm", "flex-[3]");
+    expect(screen.getByRole("button", { name: "payment.print_bill" })).toHaveClass("h-11", "flex-[2]");
   });
 
   it("does not show pay and print buttons for available table", () => {
     render(<TableCard {...props} table={mockTable} onPay={() => {}} />);
 
     expect(screen.queryByText("tables.pay")).not.toBeInTheDocument();
-    expect(screen.queryByText("pos_ui.print")).not.toBeInTheDocument();
+    expect(screen.queryByText("payment.print_bill")).not.toBeInTheDocument();
   });
 
   it("calls onNavigate when available table is clicked", async () => {
@@ -221,36 +210,33 @@ describe("TableCard", () => {
 
     expect(screen.getByText("tables.no_order_hint")).toBeInTheDocument();
     expect(screen.queryByText("tables.pay")).not.toBeInTheDocument();
-    expect(screen.queryByText("pos_ui.print")).not.toBeInTheDocument();
+    expect(screen.queryByText("payment.print_bill")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: /tables.open_order/ })).toBeInTheDocument();
   });
 
-  it("tells the states apart by border and icon, not only colour", () => {
-    const { container, rerender } = render(<TableCard {...props} table={mockTable} />);
-    const free = container.firstElementChild!.className;
-    expect(free).toContain("border-dashed");
+  it("tells the states apart by fill and words on the same thin border", () => {
+    const { container, rerender } = render(<TableCard {...props} table={{ ...mockTable, occupied: 1 }} />);
+    expect(container.firstElementChild).toHaveClass("border", "bg-warning-tint");
+    expect(screen.getByText("tables.occupied")).toHaveClass("text-13");
 
-    rerender(<TableCard {...props} table={{ ...mockTable, occupied: 1 }} />);
-    expect(container.firstElementChild!.className).toContain("border-solid");
-    expect(container.querySelector("svg.lucide-users")).toBeInTheDocument();
+    rerender(
+      <TableCard {...props} table={mockTable} bills={[{ name: "I", amount: 1, printed: true, paidOnline: 0 }]} />
+    );
+    expect(container.firstElementChild).toHaveClass("border", "bg-primary-tint");
+    expect(container.firstElementChild!.className).not.toMatch(/border-(2|4|double|dashed)/);
   });
 
-  it("renders merge group label when provided", () => {
-    render(
-      <TableCard
-        table={mockTable}
-        mergeGroupLabel="Table-1, Table-2"
-        menuOpen={false}
-        onMenuOpenChange={() => {}}
-        onMerge={() => {}}
-        onUnmerge={() => {}}
-        onNavigate={() => {}}
-        onPrint={() => {}}
-        isPrinting={false}
-      />
-    );
+  it("says why it did not open", () => {
+    render(<TableCard {...props} table={mockTable} notice="Reserved, pick another" />);
 
-    expect(screen.getByText(/Merged with Table-1, Table-2/i)).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("Reserved, pick another");
+  });
+
+  it("titles a merged group with its tables", () => {
+    render(<TableCard {...props} table={mockTable} mergeGroupLabel="Table-1 + Table-2" />);
+
+    expect(screen.getByText("Table-1 + Table-2")).toHaveClass("text-xl");
+    expect(screen.queryByText("Table-1")).not.toBeInTheDocument();
   });
 
   it("shows printing state in print button", () => {
@@ -323,6 +309,6 @@ describe("TableCard", () => {
       />
     );
 
-    expect(screen.getByText("· tables.seated_minutes 45")).toBeInTheDocument();
+    expect(screen.getByText("tables.seated_minutes 45")).toBeInTheDocument();
   });
 });
