@@ -167,6 +167,15 @@ describe('MobileQRLayout account screens (portal)', () => {
     expect(screen.queryByRole('button', { name: 'Add more items' })).toBeNull()
   })
 
+  it.each([true, false])('the order page follows an Arabic browser (portal: %s)', (isPortal) => {
+    vi.stubGlobal('navigator', { ...navigator, language: 'ar-AE' })
+    session.mockReturnValue(hook({ isPortal }))
+    render(<MobileQRLayout />)
+    expect(screen.getByTestId('status-heading')).toHaveTextContent('تم تأكيد طلبك')
+    expect(screen.getByTestId('status-heading').closest('[dir]')).toHaveAttribute('dir', 'rtl')
+    vi.unstubAllGlobals()
+  })
+
   it('does not offer the account screens outside portal mode', () => {
     const h = hook({ isPortal: false })
     h.context.source = 'QR'

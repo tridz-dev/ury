@@ -608,6 +608,7 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
           paidInvoice === invoice ||
           extras?.paid_total === order?.grand_total);
       return (
+        <I18nProvider locale={pageLocale()}>
         <OrderStatusScreen
           status={tracking.status ?? orderStatus}
           receivedNotice={receivedNotice}
@@ -646,9 +647,11 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
             ) : undefined
           }
         />
+        </I18nProvider>
       );
     }
     return (
+      <I18nProvider locale={pageLocale()}>
       <OrderStatusScreen
         status={orderStatus}
         receivedNotice={receivedNotice}
@@ -662,6 +665,7 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
         }}
         onDone={resetSession}
       />
+      </I18nProvider>
     );
   }
 
