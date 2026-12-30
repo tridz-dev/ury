@@ -1,0 +1,132 @@
+/**
+ * Cashier loyalty redemption. Optional: the POS shows the Loyalty action only when an installed app
+ * sets `frappe.boot.ury_pos_loyalty` (truthy; `{ method_root: "<dotted.module>" }` overrides the API path).
+ *
+ * Contract (whitelisted POST methods under the method root, default `urysquare.api.v1.pos_loyalty`):
+ *   lookup(phone)                          -> {found, customer, member_id, name, tier, has_points}
+ *   send_code(phone)                       -> {sent, channel, expires_in}
+ *   verify_code(phone, code)               -> {ok, redeem_token, balance, point_value, currency, min_points, max_points}
+ *   apply_points(redeem_token, points, order) -> {ok, discount_amount, hold_id}   (order = POS Invoice name)
+ *   remove_points(order)                   -> {ok}
+ * A refusal is either a thrown Frappe error or `{ok: false, error: {code, message}}`; see `loyaltyErrorCode`.
+ */
+import { call } from '@ury/core';
+
+export const DEFAULT_LOYALTY_ROOT = 'urysquare.api.v1.pos_loyalty';
+
+export interface LoyaltyMember {
+  found: boolean;
+  customer?: string | null;
+  member_id?: string | null;
+  name?: string | null;
+  tier?: string | null;
+  has_points?: boolean;
+}
+
+export interface LoyaltyCodeSent {
+  sent: boolean;
+  channel?: string | null;
+  expires_in?: number | null;
+}
+
+export interface LoyaltyWallet {
+  ok: boolean;
+  redeem_token: string;
+  balance: number;
+  point_value: number;
+  currency?: string | null;
+  min_points: number;
+  max_points: number;
+}
+
+export interface LoyaltyApplied {
+  ok: boolean;
+  discount_amount: number;
+  hold_id: string;
+}
+
+export type LoyaltyErrorCode =
+  | 'NOT_A_MEMBER'
+  | 'WRONG_CODE'
+  | 'ATTEMPTS_EXCEEDED'
+  | 'CODE_EXPIRED'
+  | 'RATE_LIMITED'
+  | 'INSUFFICIENT_POINTS'
+  | 'TOKEN_EXPIRED'
+  | 'UNKNOWN';
+
+export class LoyaltyError extends Error {
+  constructor(public code: LoyaltyErrorCode, message: string) {
+    super(message);
+  }
+}
+
+export function loyaltyConfig(): { root: string } | null {
+  const boot = (window as unknown as { frappe?: { boot?: { ury_pos_loyalty?: unknown } } }).frappe?.boot;
+  const cfg = boot?.ury_pos_loyalty;
+  if (!cfg) return null;
+  const root = (cfg as { method_root?: unknown }).method_root;
+  return { root: typeof root === 'string' && /^[\w.]+$/.test(root) ? root : DEFAULT_LOYALTY_ROOT };
+}
+
+const KNOWN: LoyaltyErrorCode[] = [
+  'NOT_A_MEMBER', 'WRONG_CODE', 'ATTEMPTS_EXCEEDED', 'CODE_EXPIRED', 'RATE_LIMITED', 'INSUFFICIENT_POINTS', 'TOKEN_EXPIRED',
+];
+
+/** Map a refusal (server body or thrown error) to a code; matches explicit codes first, then common wording. */
+export function loyaltyErrorCode(err: unknown): LoyaltyErrorCode {
+  const e = err as { code?: string; error?: { code?: string; message?: string } | string; message?: string; exc_type?: string; _server_messages?: string };
+  const explicit = (typeof e?.error === 'object' ? e.error?.code : undefined) || e?.code || e?.exc_type;
+  const up = String(explicit || '').toUpperCase();
+  const hit = KNOWN.find((k) => up === k);
+  if (hit) return hit;
+  const text = [typeof e?.error === 'string' ? e.error : (e?.error as { message?: string })?.message, e?.message, e?._server_messages]
+    .filter(Boolean).join(' ').toLowerCase();
+  if (/attempt|locked|too many tries/.test(text)) return 'ATTEMPTS_EXCEEDED';
+  if (/expired/.test(text)) return text.includes('token') ? 'TOKEN_EXPIRED' : 'CODE_EXPIRED';
+  if (/(wrong|invalid|incorrect).*(code|otp)/.test(text)) return 'WRONG_CODE';
+  if (/rate|too many/.test(text)) return 'RATE_LIMITED';
+  if (/not (a )?member|no member/.test(text)) return 'NOT_A_MEMBER';
+  if (/insufficient|not enough points/.test(text)) return 'INSUFFICIENT_POINTS';
+  return 'UNKNOWN';
+}
+
+function messageOf(err: unknown): string {
+  const e = err as { error?: { message?: string } | string; message?: string };
+  if (typeof e?.error === 'string') return e.error;
+  return e?.error?.message || e?.message || '';
+}
+
+async function post<T>(method: string, args: Record<string, unknown>): Promise<T> {
+  const cfg = loyaltyConfig();
+  const root = cfg?.root || DEFAULT_LOYALTY_ROOT;
+  let body: (T & { ok?: boolean; error?: unknown }) | undefined;
+  try {
+    const res = (await call.post(`${root}.${method}`, args)) as { message?: T & { ok?: boolean; error?: unknown } };
+    body = res?.message;
+  } catch (err) {
+    throw new LoyaltyError(loyaltyErrorCode(err), messageOf(err));
+  }
+  if (!body || body.error || body.ok === false) {
+    throw new LoyaltyError(loyaltyErrorCode(body ?? {}), messageOf(body ?? {}));
+  }
+  return body as T;
+}
+
+export const posLoyaltyApi = {
+  lookup: (phone: string) => post<LoyaltyMember>('lookup', { phone }),
+  sendCode: (phone: string) => post<LoyaltyCodeSent>('send_code', { phone }),
+  verifyCode: (phone: string, code: string) => post<LoyaltyWallet>('verify_code', { phone, code }),
+  applyPoints: (redeem_token: string, points: number, order: string) =>
+    post<LoyaltyApplied>('apply_points', { redeem_token, points, order }),
+  removePoints: (order: string) => post<{ ok: boolean }>('remove_points', { order }),
+};
+
+export type PosLoyaltyApi = typeof posLoyaltyApi;
+
+/** Largest redeemable whole points: wallet max, balance, and the bill (never discount more than the bill). */
+export function maxRedeemable(wallet: Pick<LoyaltyWallet, 'balance' | 'max_points' | 'point_value'>, billTotal: number): number {
+  const byBill = wallet.point_value > 0 ? Math.floor(billTotal / wallet.point_value + 1e-9) : 0;
+  const cap = wallet.max_points > 0 ? wallet.max_points : wallet.balance;
+  return Math.max(0, Math.min(wallet.balance, cap, byBill));
+}
