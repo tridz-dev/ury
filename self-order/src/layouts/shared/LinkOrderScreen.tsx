@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { loadWaSession, WA_READONLY_OTP } from '../../lib/waLink'
+import { useI18n } from '../../i18n'
 import type { VerifiedAccount } from './AccountGate'
 import MyOrdersScreen from './MyOrdersScreen'
 
@@ -20,6 +21,7 @@ const noReorder = () => ({ cart: {}, added: 0, unavailable: [] })
  * shown straight away, read-only, instead of the branch and mode pickers.
  */
 function LinkOrderScreen({ orderRef, onDone }: Props) {
+  const { t, dir, locale } = useI18n()
   const [account, setAccount] = useState<VerifiedAccount | null | undefined>(undefined)
 
   useEffect(() => {
@@ -37,11 +39,11 @@ function LinkOrderScreen({ orderRef, onDone }: Props) {
   }, [account, onDone])
 
   return (
-    <div className="flex min-h-screen flex-col" data-testid="link-order-screen">
+    <div className="flex min-h-screen flex-col" dir={dir} lang={locale} data-testid="link-order-screen">
       <header className="sticky top-0 z-20 flex items-center gap-2 border-b bg-background/95 px-4 py-3 backdrop-blur">
-        <h1 className="min-w-0 flex-1 truncate text-lg font-semibold">My orders</h1>
+        <h1 className="min-w-0 flex-1 truncate text-lg font-semibold">{t('checkout.my_orders')}</h1>
         <button onClick={() => onDone(true)} className="rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground">
-          Start an order
+          {t('account.startOrder')}
         </button>
       </header>
       <main className="mx-4 mt-4 pb-10">
@@ -56,7 +58,7 @@ function LinkOrderScreen({ orderRef, onDone }: Props) {
           />
         ) : (
           <p className="p-4 text-center text-sm text-muted-foreground" role="status" data-testid="account-restoring">
-            Signing you in…
+            {t('account.restoring')}
           </p>
         )}
       </main>
