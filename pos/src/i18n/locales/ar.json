@@ -428,6 +428,9 @@
     "subtotal": "المجموع الفرعي"
   },
   "tables": {
+    "bill_printed": "طُبعت الفاتورة",
+    "no_order_hint": "لا يوجد طلب. افتح طلبًا ثم ألغِه لتحرير الطاولة.",
+    "seated_minutes": "{{minutes}} د",
     "layout_view": "عرض المخطط",
     "grid_view": "عرض الشبكة",
     "edit_layout": "تعديل المخطط",
