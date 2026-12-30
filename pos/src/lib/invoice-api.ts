@@ -51,7 +51,8 @@ export interface SplitGroupResponse {
 }
 
 /** What was paid online on an open bill, asked of the server now. Throws when it cannot say. */
-export async function getPaidOnline(invoice: string, table: string | null = null): Promise<number> {
+/** A table bill needs its table: without it the server answers 0. */
+export async function getPaidOnline(invoice: string, table: string | null): Promise<number> {
   const profile = JSON.parse(sessionStorage.getItem('posProfile') || '{}') as { name?: string };
   const totals = await readTotals({ invoice, pos_profile: profile.name || '', table, additionalDiscount: null });
   return totals.paid_online;
