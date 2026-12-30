@@ -311,10 +311,3 @@ class TestMergeKeepsPayments(Case):
 		second = BillWithItems(bill(name="POS-2", payments=[row("Cash", 184.0)]))
 		self.assertEqual(self.merge(first, second), "success")
 		self.assertFalse(first.flags.ignore_payment_sync or second.flags.ignore_payment_sync)
-
-	def test_editing_a_merged_order_keeps_the_online_payment_of_the_other_bill(self):
-		for other, kept in ((bill(name="POS-2"), True), (bill(name="POS-2", payments=[row("Cash", 184.0)]), None)):
-			doc = bill(payments=[row("Cash", 184.0)], custom_merged_pos_invoice="POS-2")
-			with patch.object(frappe, "get_doc", return_value=other):
-				ury_order._keep_merged_online_payment(doc)
-			self.assertEqual(doc.flags.ignore_payment_sync, kept)

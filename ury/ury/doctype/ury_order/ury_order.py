@@ -2762,8 +2762,6 @@ def _sync_order(
             actor=frappe.session.user,
         )
 
-    _keep_merged_online_payment(invoice)
-
     invoice.items = []
     for item_dict in priced_items:
         item_dict.update(manual_prices.get(item_dict.get("reservation_line_key"), {}))
@@ -2825,13 +2823,6 @@ def _sync_order(
     publish_table_occupancy_updates(occupancy_changed_tables)
 
     return _order_reply(invoice, invoice.flags.items_not_sent_to_kitchen)
-
-
-def _keep_merged_online_payment(invoice):
-    """Saving a merged bill copies its payments to the other one. Not when either was paid online."""
-    partner = invoice.get("custom_merged_pos_invoice")
-    if partner and (online_rows(invoice) or online_rows(frappe.get_doc("POS Invoice", partner))):
-        invoice.flags.ignore_payment_sync = True
 
 
 @frappe.whitelist()
