@@ -3495,9 +3495,12 @@ def _split_merged_payments(invoice, target, payments):
         if remaining[mode] > 0:
             invoice.append("payments", dict(mode_of_payment=mode, amount=remaining[mode]))
 
-    if not invoice.payments and payments:
-        # ERPNext needs a payment row even when nothing is left for this bill.
-        invoice.append("payments", dict(mode_of_payment=payments[0]["mode_of_payment"], amount=0))
+    # ERPNext needs a payment row on each bill, even when nothing is left to pay on it. With nothing entered at the
+    # till, the mode of the other bill's online payment will do.
+    modes = [d["mode_of_payment"] for d in payments] or [p.mode_of_payment for p in invoice.payments + target.payments]
+    for bill in (invoice, target):
+        if modes and not bill.payments:
+            bill.append("payments", dict(mode_of_payment=modes[0], amount=0))
 
 
 def _check_left_to_collect(bills, payments):

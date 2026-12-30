@@ -233,6 +233,28 @@ class TestTakePayment(Case):
 		self.assertEqual(rows(other), [("Card", 40.0, "urysquare:PAY-2"), ("Cash", 10, None)])
 		self.refused(bill(204.0), [{"mode_of_payment": "Card", "amount": 71}], target=bill(50.0, name="POS-2", payments=[]))
 
+	def test_a_merged_bill_with_nothing_due_gets_a_payment_row_of_0(self):
+		free = lambda **values: bill(0, payments=[], **values)  # noqa: E731
+		zero = [("Cash", 0, None)]
+		doc, other = free(), free(name="POS-2")
+		self.pay(doc, self.cash(0), target=other)
+		self.assertEqual((rows(doc), rows(other)), (zero, zero))
+
+		doc, other = bill(payments=[]), free(name="POS-2")  # only the other bill has nothing due
+		self.pay(doc, self.cash(184), target=other)
+		self.assertEqual((rows(doc), rows(other)), ([("Cash", 184, None)], zero))
+
+		doc, other = free(), bill(name="POS-2")  # paid online: no row is added there
+		self.pay(doc, self.cash(0), target=other)
+		self.assertEqual((rows(doc), rows(other)), (zero, [("Card", 184.0, ONLINE)]))
+
+	def test_nothing_entered_when_one_merged_bill_is_prepaid_and_the_other_is_free(self):
+		for prepaid_first in (True, False):
+			prepaid, free = bill(), bill(0, name="POS-2", payments=[])
+			pair = (prepaid, free) if prepaid_first else (free, prepaid)
+			self.pay(pair[0], [], target=pair[1])
+			self.assertEqual((rows(prepaid), rows(free)), ([("Card", 184.0, ONLINE)], [("Card", 0, None)]))
+
 
 class TestSubmitSavedBill(Case):
 	def submit(self, doc, other=None):
