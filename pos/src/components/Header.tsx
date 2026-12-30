@@ -10,7 +10,16 @@ import {
   RefreshCw,
   Lock,
 } from 'lucide-react';
-import { Button, Input } from '@ury/ui';
+import {
+  Button,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  Input,
+} from '@ury/ui';
 import { isCashierOnly } from '../lib/roles';
 import { useRootStore } from '../store/root-store';
 import { usePOSStore } from '../store/pos-store';
@@ -22,6 +31,7 @@ import { PrinterStatusButton } from './PrinterWatch';
 const Header = () => {
   const [showUserMenu, setShowUserMenu] = useState(false);
   const userMenuRef = useRef<HTMLDivElement>(null);
+  const [confirmClearCache, setConfirmClearCache] = useState(false);
   const user = useRootStore((state: RootState) => state.user);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const location = useLocation();
@@ -117,7 +127,7 @@ const Header = () => {
   };
 
   return (
-    <header className="sticky top-0 z-40 bg-white border-b border-border">
+    <header className="sticky top-0 z-40 bg-card border-b border-border">
       <div className="flex items-center justify-between h-12 px-4 md:px-6">
         {/* Logo */}
         <div className="flex items-center">
@@ -148,7 +158,7 @@ const Header = () => {
 
         {/* Search Bar */}
         {location.pathname !== '/dashboard' ? (
-          <div className="px-3 py-1 h-7 flex-1 flex items-center max-w-2xl mx-8 bg-gray-50 hover:bg-gray-100 border border-input rounded-md text-sm">
+          <div className="px-3 py-1 h-7 flex-1 flex items-center max-w-2xl mx-8 bg-muted border border-input rounded-md text-sm">
             <Input
               ref={searchInputRef}
               placeholder={searchPlaceholder}
@@ -156,7 +166,7 @@ const Header = () => {
               value={searchValue}
               onChange={searchOnChange}
             />
-            <div className="flex items-center gap-2 text-gray-400">
+            <div className="flex items-center gap-2 text-muted-foreground">
               <Command className="w-4 h-4" />
               <span>K</span>
             </div>
@@ -174,10 +184,10 @@ const Header = () => {
             <Button
               onClick={handleUserMenuToggle}
               variant="ghost"
-              className="flex items-center gap-2 h-7 text-gray-600 hover:text-gray-900"
+              className="flex items-center gap-2 h-11 text-muted-foreground hover:text-foreground"
             >
-              <div className="w-6 h-6 bg-primary-500 rounded-full flex items-center justify-center">
-                <User className="w-3.5 h-3.5 text-white" />
+              <div className="w-6 h-6 bg-primary rounded-full flex items-center justify-center">
+                <User className="w-3.5 h-3.5 text-primary-foreground" />
               </div>
               <span className="text-sm font-medium">{tUser(user?.full_name) || t('header.user_fallback')}</span>
               <ChevronDown className="w-4 h-4" />
@@ -185,15 +195,15 @@ const Header = () => {
 
             {/* User dropdown */}
             {showUserMenu && (
-              <div className="absolute end-0 mt-2 w-56 bg-white rounded-lg shadow-lg border border-border z-50">
+              <div className="absolute end-0 mt-2 w-56 bg-card rounded-lg shadow-lg border border-border z-50">
                 <div className="p-4 border-b border-border">
-                  <p className="text-sm font-medium text-gray-900">{tUser(user?.full_name) || t('header.user_fallback')}</p>
-                  <p className="text-sm text-gray-500">{user?.name || ''}</p>
+                  <p className="text-sm font-medium text-foreground">{tUser(user?.full_name) || t('header.user_fallback')}</p>
+                  <p className="text-sm text-muted-foreground">{user?.name || ''}</p>
                 </div>
                 <div className="py-2">
                   <Button
                     variant="ghost"
-                    className="flex justify-start items-center w-full px-4 py-2 text-sm text-gray-700 hover:bg-gray-100 transition-colors"
+                    className="flex justify-start items-center w-full h-11 px-4 text-sm text-foreground hover:bg-muted transition-colors"
                     onClick={handleCloseShift}
                   >
                     <Lock className="w-4 h-4 me-3" />
@@ -201,7 +211,7 @@ const Header = () => {
                   </Button>
                   <Button
                     variant="ghost"
-                    className="flex justify-start items-center w-full px-4 py-2 text-sm text-gray-700 hover:bg-gray-100 transition-colors"
+                    className="flex justify-start items-center w-full h-11 px-4 text-sm text-foreground hover:bg-muted transition-colors"
                     onClick={() => window.location.href = '/ury/dashboard'}
                   >
                     <Monitor className="w-4 h-4 me-3" />
@@ -209,7 +219,7 @@ const Header = () => {
                   </Button>
                   <Button
                     variant="ghost"
-                    className="flex justify-start items-center w-full px-4 py-2 text-sm text-gray-700 hover:bg-gray-100 transition-colors"
+                    className="flex justify-start items-center w-full h-11 px-4 text-sm text-foreground hover:bg-muted transition-colors"
                     /* withReturnContext carries a return path so the desk shows
                        a floating "Back to POS" chip (return_to_app.js) --
                        otherwise a cashier who steps into the desk for a
@@ -234,15 +244,18 @@ const Header = () => {
                   </Button>
                   <Button
                     variant="ghost"
-                    className="flex justify-start items-center w-full px-4 py-2 text-sm text-gray-700 hover:bg-gray-100 transition-colors"
-                    onClick={handleClearCache}
+                    className="flex justify-start items-center w-full h-11 px-4 text-sm text-foreground hover:bg-muted transition-colors"
+                    onClick={() => {
+                      setShowUserMenu(false);
+                      setConfirmClearCache(true);
+                    }}
                   >
                     <RefreshCw className="w-4 h-4 me-3" />
                     {t('header.clear_cache')}
                   </Button>
                   <Button
                     variant="ghost"
-                    className="flex justify-start items-center w-full px-4 py-2 text-sm text-red-600 hover:bg-red-50 hover:text-red-700 transition-colors"
+                    className="flex justify-start items-center w-full h-11 px-4 text-sm text-destructive hover:bg-destructive/10 hover:text-destructive transition-colors"
                     onClick={handleLogout}
                   >
                     <LogOut className="w-4 h-4 me-3" />
@@ -254,6 +267,23 @@ const Header = () => {
           </div>
         </div>
       </div>
+
+      <Dialog open={confirmClearCache} onOpenChange={setConfirmClearCache}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t('header.clear_cache_title')}</DialogTitle>
+            <DialogDescription>{t('header.clear_cache_body')}</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" size="lg" onClick={() => setConfirmClearCache(false)}>
+              {t('common.cancel')}
+            </Button>
+            <Button size="lg" onClick={handleClearCache}>
+              {t('header.clear_cache')}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </header>
   );
 };

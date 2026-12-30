@@ -124,5 +124,26 @@ describe("POSOpeningScreen", () => {
     expect(window.location.href).toBe("/ury/dashboard");
     window.location = originalLocation as any;
   });
-});
 
+  it("offers Retry only when something failed", async () => {
+    vi.mocked(getPOSOpeningContext).mockResolvedValueOnce({
+      company: "Test Co",
+      allowed_profiles: [{ name: "Profile 1" }],
+      selected_profile: "Profile 1",
+      payment_modes: [{ mode_of_payment: "Cash" }],
+      user: "test@example.com",
+      branch: "Main",
+      daily_close_pending: false,
+      multi_cashier: { enabled: false, main_cashier_open: false, main_cashier_configured: false },
+      permissions: { create: true, submit: true },
+    } as any);
+    const ok = render(<POSOpeningScreen />);
+    await waitFor(() => expect(ok.getByText("pos_opening.open_session")).toBeTruthy());
+    expect(ok.queryByText("pos_opening.retry")).toBeNull();
+    ok.unmount();
+
+    vi.mocked(getPOSOpeningContext).mockRejectedValueOnce(new Error("offline"));
+    const failed = render(<POSOpeningScreen />);
+    await waitFor(() => expect(failed.getByText("pos_opening.retry")).toBeTruthy());
+  });
+});

@@ -33,26 +33,26 @@ const POSOpeningPaymentTable = ({
 
   return (
     <div className="space-y-3">
-      <p className="text-xs text-gray-500">
+      <p className="text-xs text-muted-foreground">
         {t('pos_opening.opening_balance_help')}
       </p>
 
       <div className="border border-border rounded-lg overflow-hidden">
         <table className="w-full text-sm">
-          <thead className="bg-gray-50">
+          <thead className="bg-muted">
             <tr>
-              <th className="text-start font-medium text-gray-700 px-4 py-3">
+              <th className="text-start font-medium text-foreground px-4 py-3">
                 {t('pos_opening.mode_of_payment')}
               </th>
-              <th className="text-end font-medium text-gray-700 px-4 py-3 w-44">
+              <th className="text-end font-medium text-foreground px-4 py-3 w-44">
                 {t('pos_opening.opening_amount')}
               </th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-gray-100">
+          <tbody className="divide-y divide-border">
             {payments.map((payment) => (
               <tr key={payment.mode_of_payment}>
-                <td className="px-4 py-3 text-gray-900">
+                <td className="px-4 py-3 text-foreground">
                   {payment.mode_of_payment}
                 </td>
                 <td className="px-4 py-3">
@@ -75,7 +75,7 @@ const POSOpeningPaymentTable = ({
                     }}
                     disabled={disabled || readOnly}
                     className="text-end"
-                    size="sm"
+                    size="lg"
                     placeholder="0"
                   />
                 </td>
@@ -86,10 +86,10 @@ const POSOpeningPaymentTable = ({
       </div>
 
       <div className="flex justify-between items-center text-sm px-1">
-        <span className="font-medium text-gray-700">
+        <span className="font-medium text-foreground">
           {t('pos_opening.total_opening_balance')}
         </span>
-        <span className="font-semibold text-gray-900">
+        <span className="font-semibold text-foreground">
           {formatCurrency(total)}
         </span>
       </div>

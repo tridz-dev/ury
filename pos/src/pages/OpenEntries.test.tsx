@@ -11,7 +11,15 @@ vi.mock("../lib/pos-closing-api", () => ({
 // Mock the store
 const mockPosStore = {
   posProfile: { name: "POS-001", branch: "Kozhikode" },
+  setShowVoluntaryClosing: vi.fn(),
 };
+const mockUser = { name: "user1@example.com", roles: ["URY Cashier"] };
+vi.mock("../store/root-store", () => ({
+  useRootStore: () => ({ user: mockUser }),
+}));
+vi.mock("../components/POSClosingDialog", () => ({
+  default: ({ openingEntryName }: any) => <div>closing {openingEntryName}</div>,
+}));
 vi.mock("../store/pos-store", () => ({
   usePOSStore: () => mockPosStore,
 }));
@@ -22,7 +30,9 @@ vi.mock("../i18n", () => ({
 }));
 
 // Mock UI components
-vi.mock("@ury/ui", () => ({
+vi.mock("@ury/ui", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  Button: ({ children, onClick }: any) => <button onClick={onClick}>{children}</button>,
   Card: ({ children }: any) => <div data-testid="card">{children}</div>,
   CardContent: ({ children }: any) => <div data-testid="card-content">{children}</div>,
   Spinner: ({ size }: any) => <div data-testid="spinner">{size}</div>,
@@ -138,5 +148,43 @@ describe("OpenEntries", () => {
 
     // Reset for other tests
     mockPosStore.posProfile = { name: "POS-001", branch: "Kozhikode" };
+  });
+
+  beforeEach(() => {
+    mockPosStore.posProfile = { name: "POS-001", branch: "Kozhikode" };
+  });
+
+  const twoShifts = [
+    { name: "entry-1", user: "user1@example.com", period_start_date: "2024-01-15T10:30:00", pos_profile: "POS-001" },
+    { name: "entry-2", user: "user2@example.com", period_start_date: "2024-01-15T14:45:00", pos_profile: "POS-001" },
+  ];
+
+  it("lets a cashier close only their own shift, through the shift gate", async () => {
+    getOpenPosOpeningEntriesMock.mockResolvedValueOnce(twoShifts);
+    render(<OpenEntries />);
+
+    const buttons = await screen.findAllByRole("button", { name: "header.close_shift" });
+    expect(buttons).toHaveLength(1);
+    buttons[0].click();
+    expect(mockPosStore.setShowVoluntaryClosing).toHaveBeenCalledWith(true);
+  });
+
+  it("lets a manager close another cashier's shift", async () => {
+    mockUser.roles = ["URY Manager"];
+    getOpenPosOpeningEntriesMock.mockResolvedValueOnce(twoShifts);
+    render(<OpenEntries />);
+
+    const buttons = await screen.findAllByRole("button", { name: "header.close_shift" });
+    buttons[1].click();
+    expect(await screen.findByText("closing entry-2")).toBeInTheDocument();
+    mockUser.roles = ["URY Cashier"];
+  });
+
+  it("retries a failed load", async () => {
+    getOpenPosOpeningEntriesMock.mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce(twoShifts);
+    render(<OpenEntries />);
+
+    (await screen.findByRole("button", { name: /common.retry/ })).click();
+    expect(await screen.findByText("user2@example.com")).toBeInTheDocument();
   });
 });
