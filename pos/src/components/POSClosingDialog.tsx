@@ -21,7 +21,7 @@ import ClosingPaymentTable from './ClosingPaymentTable';
 import ErrorState from './common/ErrorState';
 import ChecklistGateDialog from './ChecklistGateDialog';
 import { getChecklist } from '../lib/checklist-api';
-import { canCloseOthersShifts } from '../lib/shift-access';
+import { canCloseOthersShifts, formatShiftStart } from '../lib/shift-access';
 import {
   getOpenPosOpeningEntries,
   getSubCashierPosInvoices,
@@ -66,11 +66,6 @@ const MASKED = '—';
 
 /** The server's words when the profile blocks closing; an open bill may already be paid online. */
 const SERVER_OPEN_BILLS = /Unpaid bills: (\d+)\. Settle or cancel them before closing\./;
-
-function formatStarted(value: string): string {
-  const date = new Date(value.replace(' ', 'T'));
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
-}
 
 const pad = (value: number) => String(value).padStart(2, '0');
 
@@ -348,6 +343,8 @@ const POSClosingDialog = ({
   // Modes the cashier has explicitly entered a closing amount for (Fix 2:
   // a blank input must not silently count as "reviewed and zero").
   const [touchedModes, setTouchedModes] = useState<Set<string>>(new Set());
+  // Modes whose box was emptied again: not counted, although it was typed in once.
+  const [emptiedModes, setEmptiedModes] = useState<Set<string>>(new Set());
   // Tracks a create-but-not-yet-submitted Sub POS Closing / POS Closing
   // Entry doc name so a retry after a failed submit re-submits the same
   // doc instead of creating a duplicate draft (Fix 3). Cleared only on
@@ -458,7 +455,10 @@ const POSClosingDialog = ({
             }))
           : fresh
       );
-      if (!keepCounts) setTouchedModes(new Set());
+      if (!keepCounts) {
+        setTouchedModes(new Set());
+        setEmptiedModes(new Set());
+      }
       return invoices.length;
     } catch (error) {
       if (isStale()) return;
@@ -476,6 +476,7 @@ const POSClosingDialog = ({
     setOpeningEntry(null);
     setRows([]);
     setTouchedModes(new Set());
+    setEmptiedModes(new Set());
     setPendingCloseDoc(null);
     setShowConfirm(false);
     setPreCloseGate(false);
@@ -488,7 +489,13 @@ const POSClosingDialog = ({
     loadClosingDetails();
   }, [open, loadClosingDetails]);
 
-  const handleRowChange = (modeOfPayment: string, closingAmount: number) => {
+  const handleRowChange = (modeOfPayment: string, closingAmount: number, emptied: boolean) => {
+    setEmptiedModes((prev) => {
+      const next = new Set(prev);
+      if (emptied) next.add(modeOfPayment);
+      else next.delete(modeOfPayment);
+      return next;
+    });
     setRows((prev) =>
       prev.map((row) =>
         row.mode_of_payment === modeOfPayment ? { ...row, closing_amount: closingAmount } : row
@@ -697,6 +704,10 @@ const POSClosingDialog = ({
   const isOwnShift = openingEntry?.user === user?.name;
   const cashierName = (entry: OpenPosOpeningEntry) =>
     entry.user === user?.name ? user.full_name || entry.user : entry.user;
+  // Named before closing, which cannot be undone. Names only, so masked amounts stay hidden.
+  const uncountedRows = rows.filter(
+    (row) => !touchedModes.has(row.mode_of_payment) || emptiedModes.has(row.mode_of_payment)
+  );
   const showShiftPicker = shifts.some((entry) => entry.user !== user?.name);
 
   if (showClosingChecklist && posProfile?.name) {
@@ -764,7 +775,7 @@ const POSClosingDialog = ({
                   >
                     <span dir="auto">{cashierName(entry)}</span>
                     <span dir="ltr" className="text-xs text-muted-foreground">
-                      {formatStarted(entry.period_start_date)}
+                      {formatShiftStart(entry.period_start_date)}
                     </span>
                   </Button>
                 ))}
@@ -785,7 +796,7 @@ const POSClosingDialog = ({
               </p>
               <p className="text-sm text-muted-foreground">
                 {t('pos_closing.period_start')}:{' '}
-                <bdi dir="ltr">{formatStarted(openingEntry.period_start_date)}</bdi>
+                <bdi dir="ltr">{formatShiftStart(openingEntry.period_start_date)}</bdi>
               </p>
             </div>
           )}
@@ -843,6 +854,7 @@ const POSClosingDialog = ({
                 <ClosingPaymentTable
                   rows={rows}
                   touchedModes={touchedModes}
+                  emptiedModes={emptiedModes}
                   onChange={handleRowChange}
                   hideExpected={maskAmounts}
                 />
@@ -893,6 +905,18 @@ const POSClosingDialog = ({
             <p className="mt-2 text-base font-semibold text-foreground">
               {t('pos_closing.shift_of', { cashier: cashierName(openingEntry) })}
             </p>
+            {uncountedRows.length > 0 && (
+              <ul
+                data-testid="closing-uncounted"
+                className="mt-3 max-h-40 space-y-1 overflow-y-auto rounded-lg border border-warning bg-warning-tint px-3 py-2"
+              >
+                {uncountedRows.map((row) => (
+                  <li key={row.mode_of_payment} className="text-sm font-medium text-foreground">
+                    {t('pos_closing.uncounted_saved_zero', { mode: row.mode_of_payment })}
+                  </li>
+                ))}
+              </ul>
+            )}
             <p className="mt-2 text-sm text-muted-foreground">{t('pos_closing.confirm_message')}</p>
             <div className="mt-6 flex justify-end gap-3">
               <Button

@@ -7,7 +7,7 @@ const { gets, writes, profile, session, server } = vi.hoisted(() => ({
   gets: [] as [string, unknown][],
   writes: [] as unknown[][],
   profile: { name: 'Till', company: 'Co', owner: 'main@x', multiple_cashier: 0, role_allowed_for_billing: [] },
-  session: { user: { name: 'cashier@x', full_name: 'Cash Ier', roles: ['URY Cashier'] } },
+  session: { masked: false, user: { name: 'cashier@x', full_name: 'Cash Ier', roles: ['URY Cashier'] } },
   server: { entries: [] as unknown[], owner: 'main@x' },
 }));
 
@@ -24,7 +24,7 @@ const sales: Record<string, number> = { 'cashier@x': 250, 'other@x': 700, 'manag
 const openings: Record<string, number> = { 'OPE-OWN': 100, 'OPE-OTHER': 30, 'OPE-MGR': 5 };
 
 vi.mock('@ury/core', () => ({
-  shouldMaskAmounts: () => false,
+  shouldMaskAmounts: () => session.masked,
   formatCurrency: (n: number) => `AED ${n}`,
   call: {
     get: vi.fn(async (method: string, args?: Record<string, string>) => {
@@ -64,7 +64,9 @@ vi.mock('@ury/core', () => ({
 }));
 vi.mock('../store/pos-store', () => ({ usePOSStore: () => ({ posProfile: profile }) }));
 vi.mock('../store/root-store', () => ({ useRootStore: () => session }));
-vi.mock('../i18n', () => ({ t: (key: string) => key }));
+vi.mock('../i18n', () => ({
+  t: (key: string, params?: { mode?: string }) => (params?.mode ? `${key} ${params.mode}` : key),
+}));
 vi.mock('../lib/checklist-api', () => ({ getChecklist: async () => ({ logStatus: 'Complete' }) }));
 
 const closeShift = async (counted: string) => {
@@ -116,6 +118,7 @@ beforeEach(() => {
   gets.length = 0;
   writes.length = 0;
   profile.multiple_cashier = 0;
+  session.masked = false;
   session.user = { name: 'cashier@x', full_name: 'Cash Ier', roles: ['URY Cashier'] };
   server.entries = [own];
   server.owner = 'main@x';
@@ -262,4 +265,47 @@ describe("a manager closing a shift a cashier left open", () => {
     await screen.findByText('pos_closing.no_open_entry');
     expect(screen.queryByRole('button', { name: /other@x/ })).toBeNull();
   });
+});
+
+describe('the confirm step names every row nobody counted', () => {
+  const askToClose = () => {
+    fireEvent.click(screen.getByRole('button', { name: 'pos_closing.submit' }));
+    return screen.queryByTestId('closing-uncounted');
+  };
+  const goBack = () => fireEvent.click(screen.getByRole('button', { name: 'pos_closing.confirm_back' }));
+
+  it('lists a row never counted or emptied again, and still sends 0', async () => {
+    render(<POSClosingDialog open onOpenChange={() => {}} />);
+    const input = await screen.findByRole('spinbutton');
+    expect(askToClose()).toHaveTextContent('pos_closing.uncounted_saved_zero Cash');
+    goBack();
+
+    fireEvent.change(input, { target: { value: '340' } });
+    expect(askToClose()).toBeNull();
+    goBack();
+
+    fireEvent.change(input, { target: { value: '' } });
+    expect(askToClose()).toHaveTextContent('pos_closing.uncounted_saved_zero Cash');
+
+    fireEvent.click(screen.getByRole('button', { name: 'pos_closing.confirm_submit' }));
+    await waitFor(() => expect(writes).toHaveLength(2));
+    expect(writes[0][2]).toEqual({
+      ...mainBody('OPE-OWN', 'cashier@x', own.period_start_date),
+      ...closing(100, 250, 0),
+    });
+  });
+
+  it('shows no amount when the profile hides expected amounts', async () => {
+    session.masked = true;
+    render(<POSClosingDialog open onOpenChange={() => {}} />);
+    await screen.findByRole('spinbutton');
+
+    expect(askToClose()!.textContent).toBe('pos_closing.uncounted_saved_zero Cash');
+    expect(screen.queryByText(/AED 350/)).toBeNull();
+  });
+});
+
+it("shows a shift's start the way Sessions does", async () => {
+  render(<POSClosingDialog open onOpenChange={() => {}} />);
+  expect(await screen.findByText('Dec 31, 2026, 09:00 AM')).toBeInTheDocument();
 });

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { ClosingPaymentSummary } from '../lib/pos-closing-api';
 import { Input } from '@ury/ui';
 import { formatCurrency } from '@ury/core';
@@ -9,7 +9,9 @@ interface ClosingPaymentTableProps {
   rows: ClosingPaymentSummary[];
   /** Modes the cashier has explicitly entered a closing amount for (see Fix 2). */
   touchedModes: Set<string>;
-  onChange: (modeOfPayment: string, closingAmount: number) => void;
+  /** Modes whose box was emptied again, so they are not counted. */
+  emptiedModes?: Set<string>;
+  onChange: (modeOfPayment: string, closingAmount: number, emptied: boolean) => void;
   /** Mask Expected and Difference (display only; values are still computed and submitted). */
   hideExpected?: boolean;
 }
@@ -17,24 +19,16 @@ interface ClosingPaymentTableProps {
 const ClosingPaymentTable: React.FC<ClosingPaymentTableProps> = ({
   rows,
   touchedModes,
+  emptiedModes,
   onChange,
   hideExpected = false,
 }) => {
-  // Modes whose box was emptied again: not counted, although it was typed in once.
-  const [emptied, setEmptied] = useState<Set<string>>(new Set());
-
   const handleClosingAmountChange = (modeOfPayment: string, value: string) => {
-    setEmptied((prev) => {
-      const next = new Set(prev);
-      if (value === '') next.add(modeOfPayment);
-      else next.delete(modeOfPayment);
-      return next;
-    });
     const parsed = parseFloat(value);
     // Clamp to non-negative in JS -- the HTML `min="0"` attribute alone does
     // not stop programmatic or pasted negative input.
     const closingAmount = Number.isFinite(parsed) ? Math.max(0, parsed) : 0;
-    onChange(modeOfPayment, closingAmount);
+    onChange(modeOfPayment, closingAmount, value === '');
   };
 
   return (
@@ -100,7 +94,7 @@ const ClosingPaymentTable: React.FC<ClosingPaymentTableProps> = ({
             const difference = row.closing_amount - row.expected_amount;
             const hasDifference = Math.abs(difference) > 0.001;
             const isTouched = touchedModes.has(row.mode_of_payment);
-            const isCounted = isTouched && !emptied.has(row.mode_of_payment);
+            const isCounted = isTouched && !emptiedModes?.has(row.mode_of_payment);
 
             return (
               <tr

@@ -3,7 +3,7 @@ import { Button, Card, CardContent, Spinner } from '@ury/ui';
 import { usePOSStore } from '../store/pos-store';
 import { useRootStore } from '../store/root-store';
 import { getOpenPosOpeningEntries, type OpenPosOpeningEntry } from '../lib/pos-closing-api';
-import { canCloseOthersShifts } from '../lib/shift-access';
+import { canCloseOthersShifts, formatShiftStart } from '../lib/shift-access';
 import ErrorState from '../components/common/ErrorState';
 import POSClosingDialog from '../components/POSClosingDialog';
 import { t } from '../i18n';
@@ -39,21 +39,6 @@ export default function OpenEntries() {
   useEffect(() => {
     void fetchEntries();
   }, [fetchEntries]);
-
-  const formatDate = (dateString: string) => {
-    try {
-      const date = new Date(dateString);
-      return date.toLocaleDateString('en-US', {
-        month: 'short',
-        day: 'numeric',
-        year: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit',
-      });
-    } catch {
-      return dateString;
-    }
-  };
 
   const closeButton = (entry: OpenPosOpeningEntry) => {
     const own = entry.user === user?.name;
@@ -102,7 +87,7 @@ export default function OpenEntries() {
                     {entries.map((entry) => (
                       <tr key={entry.name} className="border-b border-border hover:bg-muted transition-colors">
                         <td className="px-4 py-3 text-foreground text-sm">{entry.user}</td>
-                        <td className="px-4 py-3 text-muted-foreground text-sm">{formatDate(entry.period_start_date)}</td>
+                        <td className="px-4 py-3 text-muted-foreground text-sm">{formatShiftStart(entry.period_start_date)}</td>
                         <td className="px-4 py-3 text-muted-foreground text-sm">{entry.pos_profile}</td>
                         <td className="px-4 py-2 text-end">{closeButton(entry)}</td>
                       </tr>
