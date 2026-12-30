@@ -20,6 +20,7 @@ export interface Bill {
   /** The dishes added up, before discount and before any tax that is added on top. */
   total: number;
   items: POSInvoiceItem[];
+  payments?: Array<{ mode_of_payment: string; amount: number }>;
   taxes?: Array<{
     description: string;
     included_in_print_rate?: number;

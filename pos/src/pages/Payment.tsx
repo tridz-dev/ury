@@ -57,7 +57,7 @@ interface OpenBillProps {
   openedByTap: boolean;
   notSent: string[];
   onDismissNotSent: () => void;
-  refreshBill: () => Promise<boolean>;
+  refreshBill: () => Promise<Bill | null>;
   onPaid: (result: PaymentResult) => void;
   onBack: () => void;
 }
@@ -194,9 +194,9 @@ const Payment = () => {
       if (selectedOrder?.name === invoice) {
         useRootStore.setState({ selectedOrder: { ...selectedOrder, invoice_printed: Number(fresh.invoice_printed) } });
       }
-      return fresh.docstatus === 0;
+      return fresh;
     } catch {
-      return true;
+      return null;
     }
   }, [invoice]);
 

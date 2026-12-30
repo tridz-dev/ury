@@ -6,7 +6,9 @@ import type { Payment } from './usePayment';
 
 /** The one line beside the button: why it is disabled, or what to know while it works. */
 const statusOf = (payment: Payment): string | null => {
-  if (payment.working) return t('payment.do_not_close');
+  if (payment.working) {
+    return `${payment.slow ? `${t('payment.still_working')} ` : ''}${t('payment.do_not_close')}`;
+  }
   if (!payment.mayBill) return t('payment.not_allowed');
   if (payment.totalsFailed) return null; // said with the error
   if (!payment.totals || !payment.prepaid) return t('payment.updating_total');

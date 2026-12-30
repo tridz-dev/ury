@@ -855,6 +855,111 @@ describe('getting in and out', () => {
     expect(screen.queryByRole('radiogroup')).toBeNull();
   });
 
+  const LOCKED = "(1205, 'Lock wait timeout exceeded; try restarting transaction')";
+  it.each([
+    ['saving', 'make_invoice', false, { httpStatus: 500, exc_type: 'QueryTimeoutError', exception: `frappe.exceptions.QueryTimeoutError: ${LOCKED}` }],
+    ['settling', 'submit_order_invoice', true, { httpStatus: 417, exc_type: 'ValidationError', _server_messages: JSON.stringify([JSON.stringify({ message: `Error while settling order: ${LOCKED}` })]) }],
+  ])('says the server is busy while %s, and a second try pays once', async (_step, failing, printing, error) => {
+    const usual = vi.mocked(call.post).getMockImplementation()!;
+    let busy = true;
+    vi.mocked(call.post).mockImplementation((async (method: string, body: any) => {
+      if (busy && last(method) === failing) {
+        busy = false;
+        throw error;
+      }
+      return usual(method, body);
+    }) as any);
+    await openPage();
+    if (!printing) noPrint();
+    fireEvent.click(await ready('200'));
+    await press(/^Pay /);
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('errors.server_busy Payment was not taken.');
+    expect(alert).not.toHaveTextContent('1205');
+    await ready(/^Pay /);
+    expect(screen.getByLabelText('Cash received')).toHaveValue(200); // nothing to type again
+    await press(/^Pay /);
+    expect(await screen.findByTestId('payment-change-due')).toHaveTextContent('75');
+    // Paper that came out is not printed twice.
+    expect(sequence()).toEqual(printing ? ['make_invoice', 'print', 'make_invoice'] : ['make_invoice']);
+    expect(makeInvoice().slice(-1)[0].submit_invoice).toBe(1);
+  });
+
+  describe('when the first payment went through but was answered with an error', () => {
+    const loseAnswer = (payments: object[], docstatus = 1) => {
+      const usual = vi.mocked(call.post).getMockImplementation()!;
+      vi.mocked(call.post).mockImplementation((async (method: string, body: any) => {
+        await usual(method, body);
+        if (last(method) !== 'make_invoice') return {};
+        Object.assign(server.bill, { docstatus, payments });
+        throw new TypeError('Failed to fetch');
+      }) as any);
+    };
+    const payWith200 = async () => {
+      await openPage();
+      noPrint();
+      fireEvent.click(await ready('200'));
+      await press(/^Pay /);
+    };
+
+    it('counts it as paid', async () => {
+      loseAnswer([{ mode_of_payment: 'Cash', amount: 200 }]);
+      await payWith200();
+      expect(await screen.findByTestId('payment-change-due')).toHaveTextContent('75');
+      expect(makeInvoice()).toHaveLength(1);
+    });
+
+    it('looks before it sends a second one', async () => {
+      loseAnswer([{ mode_of_payment: 'Cash', amount: 200 }]);
+      const usual = vi.mocked(call.get).getMockImplementation()!;
+      let down = false;
+      vi.mocked(call.get).mockImplementation((async (method: string, args: any) => {
+        if (down && last(method) === 'get') {
+          down = false; // cannot tell right after the payment
+          throw new TypeError('Failed to fetch');
+        }
+        return usual(method, args);
+      }) as any);
+      await openPage();
+      noPrint();
+      fireEvent.click(await ready('200'));
+      down = true;
+      await press(/^Pay /);
+      expect(await screen.findByRole('alert')).toBeInTheDocument();
+      await press(/^Pay /);
+      expect(await screen.findByTestId('payment-change-due')).toHaveTextContent('75');
+      expect(makeInvoice()).toHaveLength(1);
+    });
+
+    it.each([
+      ['someone else took another payment', [{ mode_of_payment: 'Credit Card', amount: 125 }], 1],
+      ['the bill was cancelled', [{ mode_of_payment: 'Cash', amount: 200 }], 2],
+    ])('does not call it paid when %s', async (_why, payments, docstatus) => {
+      loseAnswer(payments, docstatus);
+      await payWith200();
+      expect(await screen.findByText('This bill is already closed')).toBeInTheDocument();
+      expect(screen.queryByTestId('payment-change-due')).toBeNull();
+    });
+  });
+
+  it('says that it is still working when the server takes long', async () => {
+    await openPage();
+    noPrint();
+    await ready(/^Pay /);
+    vi.mocked(call.post).mockImplementation(() => new Promise(() => {}) as any);
+    vi.useFakeTimers();
+    try {
+      fireEvent.click(button(/^Pay /));
+      await act(() => vi.advanceTimersByTimeAsync(1000));
+      expect(screen.getByText('Do not close this page.')).toBeInTheDocument();
+      await act(() => vi.advanceTimersByTimeAsync(8000));
+      expect(screen.getByText('payment.still_working Do not close this page.')).toBeInTheDocument();
+      expect(button('Processing...')).toBeDisabled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('shows the message of a server refusal', async () => {
     const message = 'You are not allowed to take payment on this POS Profile.';
     vi.mocked(call.post).mockRejectedValue({ exc_type: 'PermissionError', _server_messages: JSON.stringify([JSON.stringify({ message })]) });
