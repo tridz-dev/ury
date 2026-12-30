@@ -7,7 +7,7 @@
  *   enrol(phone, name, consent=1)          -> {ok, member_id|null, customer, pending, already_member, tier_name}
  *   status(order)                          -> {applied, points, discount_amount, member_id, name, tier, tier_name, customer, hold_id, expires_at}
  *   send_code(phone)                       -> {sent, channel, expires_in}
- *   verify_code(phone, code)               -> {ok, redeem_token, balance, point_value, currency, min_points, max_points}
+ *   verify_code(phone, code)               -> {ok, redeem_token, balance, point_value, currency, min_points, max_points, step}
  *                                             (accepts any live pos_redeem code: cashier-sent, app card or WhatsApp "Hi")
  *   apply_points(redeem_token, points, order) -> {ok, discount_amount, hold_id}   (order = POS Invoice name)
  *   remove_points(order)                   -> {ok}
@@ -65,6 +65,8 @@ export interface LoyaltyWallet {
   currency?: string | null;
   min_points: number;
   max_points: number;
+  /** Points are used in multiples of this (1 when absent). */
+  step?: number | null;
 }
 
 export interface LoyaltyApplied {
@@ -88,6 +90,8 @@ export type LoyaltyErrorCode =
   | 'SEND_FAILED'
   | 'LOYALTY_UNAVAILABLE'
   | 'CONSENT_REQUIRED'
+  | 'OPTED_OUT'
+  | 'WRONG_BRANCH'
   | 'UNKNOWN';
 
 export class LoyaltyError extends Error {
@@ -101,6 +105,7 @@ export function loyaltyConfig(): { root: string } | null {
   const boot = (window as unknown as { frappe?: { boot?: { ury_pos_loyalty?: unknown } } }).frappe?.boot;
   const cfg = boot?.ury_pos_loyalty;
   if (!cfg) return null;
+  if ((cfg as { lookup_only?: unknown }).lookup_only) return null;
   const root = (cfg as { method_root?: unknown }).method_root;
   return { root: typeof root === 'string' && /^[\w.]+$/.test(root) ? root : DEFAULT_LOYALTY_ROOT };
 }
@@ -108,7 +113,7 @@ export function loyaltyConfig(): { root: string } | null {
 const KNOWN: LoyaltyErrorCode[] = [
   'NOT_A_MEMBER', 'WRONG_CODE', 'ATTEMPTS_EXCEEDED', 'CODE_EXPIRED', 'RATE_LIMITED', 'INSUFFICIENT_POINTS', 'TOKEN_EXPIRED',
   'INVALID_PHONE', 'INVALID_POINTS', 'ORDER_CLOSED', 'ORDER_NOT_FOUND', 'SEND_FAILED', 'LOYALTY_UNAVAILABLE',
-  'CONSENT_REQUIRED',
+  'CONSENT_REQUIRED', 'OPTED_OUT', 'WRONG_BRANCH',
 ];
 
 /** Map a refusal (server body or thrown error) to a code; matches explicit codes first, then common wording. */
@@ -172,9 +177,14 @@ export type PosLoyaltyApi = typeof posLoyaltyApi;
 
 /** Largest redeemable whole points: balance, the engine's limit for this bill and the bill itself.
  * max_points is the engine's real limit: 0 means nothing is redeemable, not "no cap". */
-export function maxRedeemable(wallet: Pick<LoyaltyWallet, 'balance' | 'max_points' | 'point_value'>, billTotal: number): number {
+export function maxRedeemable(
+  wallet: Pick<LoyaltyWallet, 'balance' | 'max_points' | 'point_value'> & { step?: number | null },
+  billTotal: number,
+): number {
   const byBill = wallet.point_value > 0 ? Math.floor(billTotal / wallet.point_value + 1e-9) : 0;
-  return Math.max(0, Math.floor(Math.min(wallet.balance, wallet.max_points || 0, byBill)));
+  const most = Math.max(0, Math.floor(Math.min(wallet.balance, wallet.max_points || 0, byBill)));
+  const step = Math.max(1, Math.floor(wallet.step || 1));
+  return most - (most % step);
 }
 
 /** Display name for a tier: the server's tier_name, else the code made readable ("URYSQ-PLATINUM" -> "Platinum"). */

@@ -891,6 +891,9 @@
     "quick_min": "Min {{n}}",
     "max_usable": "Max {{n}}",
     "error_consent": "The guest's consent is needed to enrol.",
+    "error_opted_out": "This guest opted out of loyalty. They can join again from the app.",
+    "error_wrong_branch": "This bill belongs to another branch.",
+    "step_hint": "Points are used in steps of {{n}}.",
     "apply_empty": "Choose points to apply"
   }
 }

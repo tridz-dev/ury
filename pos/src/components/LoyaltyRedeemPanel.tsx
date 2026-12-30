@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Gift, X, Check, Loader2 } from 'lucide-react';
 import { formatCurrency } from '@ury/core';
-import { Button, Input } from '@ury/ui';
+import { Button, Checkbox, Input } from '@ury/ui';
 import { t } from '../i18n';
 import {
   LoyaltyError,
@@ -29,6 +29,8 @@ export interface LoyaltyApplication {
 
 interface LoyaltyRedeemPanelProps {
   invoice: string;
+  /** The bill's currency (POS profile / invoice); every amount in the panel is shown in it. */
+  currency?: string | null;
   /** Bill total before any discount; caps the points that can be used. */
   billTotal: number;
   disabled?: boolean;
@@ -60,6 +62,8 @@ const errorKey: Record<LoyaltyErrorCode, string> = {
   SEND_FAILED: 'loyalty.error_send_failed',
   LOYALTY_UNAVAILABLE: 'loyalty.error_unavailable',
   CONSENT_REQUIRED: 'loyalty.error_consent',
+  OPTED_OUT: 'loyalty.error_opted_out',
+  WRONG_BRANCH: 'loyalty.error_wrong_branch',
   UNKNOWN: 'loyalty.error_unknown',
 };
 
@@ -76,6 +80,7 @@ const channelName = (channel?: string | null) => (channel ? CHANNELS[channel.toL
 
 const LoyaltyRedeemPanel: React.FC<LoyaltyRedeemPanelProps> = ({
   invoice,
+  currency,
   billTotal,
   disabled = false,
   api = posLoyaltyApi,
@@ -283,17 +288,22 @@ const LoyaltyRedeemPanel: React.FC<LoyaltyRedeemPanelProps> = ({
     else if (e.key === 'ArrowRight' && index < CODE_LENGTH - 1) codeRefs.current[index + 1]?.focus();
   };
 
+  // The bill's currency first; the server's (site default) only when the dialog gave none.
+  const money = (amount: number) => formatCurrency(amount, currency || wallet?.currency || undefined);
   const max = wallet ? maxRedeemable(wallet, billTotal) : 0;
+  const stepSize = Math.max(1, Math.floor(wallet?.step || 1));
+  const down = (n: number) => n - (n % stepSize);
   const pointsNum = Math.floor(Number(points) || 0);
-  const pointsValid = !!wallet && pointsNum > 0 && pointsNum >= (wallet.min_points || 0) && pointsNum <= max;
+  const pointsValid =
+    !!wallet && pointsNum > 0 && pointsNum >= (wallet.min_points || 0) && pointsNum <= max && pointsNum % stepSize === 0;
   const preview = wallet ? pointsNum * wallet.point_value : 0;
   // Quick amounts: the minimum, a quarter, a half and the most usable on this bill; each must be within the limits.
   const quickMin = Math.max(1, wallet?.min_points || 0);
   const quick = (
     [
       ...(wallet?.min_points ? [{ key: 'min', label: t('loyalty.quick_min', { n: quickMin }), value: quickMin }] : []),
-      { key: '25', label: '25%', value: Math.floor(max * 0.25) },
-      { key: '50', label: '50%', value: Math.floor(max * 0.5) },
+      { key: '25', label: '25%', value: down(Math.floor(max * 0.25)) },
+      { key: '50', label: '50%', value: down(Math.floor(max * 0.5)) },
       { key: 'max', label: t('loyalty.max_usable', { n: max }), value: max },
     ] as Array<{ key: string; label: string; value: number }>
   ).filter((q, i, all) => q.value >= quickMin && q.value <= max && all.findIndex((o) => o.value === q.value) === i);
@@ -336,10 +346,12 @@ const LoyaltyRedeemPanel: React.FC<LoyaltyRedeemPanelProps> = ({
           </span>
         )}
         <span
-          className={`flex items-center gap-1 text-xs font-medium ${member.has_points ? 'text-green-700' : 'text-gray-500'}`}
+          className={`flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-semibold ${
+            member.has_points ? 'bg-green-100 text-green-800' : 'bg-gray-200 text-gray-800'
+          }`}
           data-testid="loyalty-has-points"
         >
-          <span className={`h-2 w-2 rounded-full ${member.has_points ? 'bg-green-500' : 'bg-gray-300'}`} />
+          <span aria-hidden="true" className={`h-2 w-2 rounded-full ${member.has_points ? 'bg-green-600' : 'bg-gray-500'}`} />
           {member.has_points ? t('loyalty.has_points') : t('loyalty.no_points')}
         </span>
       </div>
@@ -463,9 +475,9 @@ const LoyaltyRedeemPanel: React.FC<LoyaltyRedeemPanelProps> = ({
             data-testid="loyalty-enrol-name"
           />
           <label className="flex items-start gap-2 text-sm text-gray-700">
-            <input
-              type="checkbox"
-              className="mt-0.5 h-4 w-4 rounded border-gray-300"
+            <Checkbox
+              size="sm"
+              className="mt-0.5"
               checked={consent}
               onChange={(e) => setConsent(e.target.checked)}
               data-testid="loyalty-enrol-consent"
@@ -525,7 +537,7 @@ const LoyaltyRedeemPanel: React.FC<LoyaltyRedeemPanelProps> = ({
           )}
           <div className="flex justify-center gap-2" dir="ltr" role="group" aria-label={t('loyalty.code_label')}>
             {code.map((c, i) => (
-              <input
+              <Input
                 key={i}
                 ref={(el) => {
                   codeRefs.current[i] = el;
@@ -536,14 +548,17 @@ const LoyaltyRedeemPanel: React.FC<LoyaltyRedeemPanelProps> = ({
                 aria-label={t('loyalty.code_digit', { n: i + 1 })}
                 maxLength={CODE_LENGTH}
                 disabled={busy}
-                onChange={(e) => setCodeFrom(i, e.target.value)}
-                onKeyDown={(e) => onCodeKey(i, e)}
-                onPaste={(e) => {
+                onChange={(e: React.ChangeEvent<HTMLInputElement>) => setCodeFrom(i, e.target.value)}
+                onKeyDown={(e: React.KeyboardEvent<HTMLInputElement>) => onCodeKey(i, e)}
+                onPaste={(e: React.ClipboardEvent<HTMLInputElement>) => {
                   e.preventDefault();
                   setCodeFrom(i, e.clipboardData.getData('text'));
                 }}
-                onFocus={(e) => e.target.select()}
-                className={`h-12 w-10 rounded-md border text-center text-xl font-semibold tabular-nums focus:outline-none focus:ring-2 focus:ring-gray-900 ${error ? 'border-red-400' : 'border-gray-300'}`}
+                onFocus={(e: React.FocusEvent<HTMLInputElement>) => e.target.select()}
+                size="lg"
+                variant={error ? 'error' : 'default'}
+                aria-invalid={error ? true : undefined}
+                className="h-12 w-11 px-0 text-center text-xl font-semibold tabular-nums"
                 data-testid={`loyalty-code-${i}`}
               />
             ))}
@@ -589,7 +604,7 @@ const LoyaltyRedeemPanel: React.FC<LoyaltyRedeemPanelProps> = ({
             </div>
             <div className="rounded-md bg-gray-50 px-3 py-2">
               <p className="text-xs text-gray-500">{t('loyalty.worth')}</p>
-              <p className="text-lg font-semibold tabular-nums" dir="ltr">{formatCurrency(wallet.balance * wallet.point_value)}</p>
+              <p className="text-lg font-semibold tabular-nums" dir="ltr">{money(wallet.balance * wallet.point_value)}</p>
             </div>
           </div>
           {max <= 0 || max < minPoints ? (
@@ -635,8 +650,11 @@ const LoyaltyRedeemPanel: React.FC<LoyaltyRedeemPanelProps> = ({
             ))}
           </div>
           <p className="text-xs text-gray-500">
-            {t('loyalty.limits', { min: wallet.min_points || 1, max })}
+            {t('loyalty.limits', { min: wallet.min_points || stepSize, max })}
           </p>
+          {stepSize > 1 && (
+            <p className="text-xs text-gray-500" data-testid="loyalty-step">{t('loyalty.step_hint', { n: stepSize })}</p>
+          )}
           </>
           )}
           {errorLine}
@@ -644,7 +662,7 @@ const LoyaltyRedeemPanel: React.FC<LoyaltyRedeemPanelProps> = ({
             {busy ? (
               <Loader2 className="h-4 w-4 animate-spin" />
             ) : pointsNum > 0 ? (
-              t('loyalty.apply', { amount: formatCurrency(preview) })
+              t('loyalty.apply', { amount: money(preview) })
             ) : (
               t('loyalty.apply_empty')
             )}
@@ -660,7 +678,7 @@ const LoyaltyRedeemPanel: React.FC<LoyaltyRedeemPanelProps> = ({
               <Check className="h-4 w-4" />
               {t('loyalty.applied', { n: applied.points })}
             </span>
-            <span className="font-semibold tabular-nums" dir="ltr">-{formatCurrency(applied.discount)}</span>
+            <span className="font-semibold tabular-nums" dir="ltr">-{money(applied.discount)}</span>
           </div>
           {member && <p className="text-xs text-gray-500">{member.name}{tierLabel(member) ? ` · ${tierLabel(member)}` : ''}</p>}
           {errorLine}

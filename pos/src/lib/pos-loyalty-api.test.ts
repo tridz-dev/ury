@@ -14,6 +14,20 @@ describe('pos-loyalty-api', () => {
     expect(post).toHaveBeenCalledWith('urysquare.api.v1.pos_loyalty.lookup', { phone: '123' });
   });
 
+  it('is off for a lookup-only (captain) boot', () => {
+    (window as unknown as { frappe?: unknown }).frappe = { boot: { ury_pos_loyalty: { method_root: 'a.b', lookup_only: true } } };
+    expect(loyaltyConfig()).toBeNull();
+    (window as unknown as { frappe?: unknown }).frappe = { boot: { ury_pos_loyalty: { method_root: 'a.b', lookup_only: false } } };
+    expect(loyaltyConfig()).toEqual({ root: 'a.b' });
+  });
+
+  it('knows the enrol and branch refusals', async () => {
+    post.mockResolvedValueOnce({ message: { ok: false, error: { code: 'OPTED_OUT', message: 'x' } } });
+    await expect(posLoyaltyApi.enrol('1', 'A')).rejects.toMatchObject({ code: 'OPTED_OUT' });
+    expect(loyaltyErrorCode({ error: { code: 'CONSENT_REQUIRED' } })).toBe('CONSENT_REQUIRED');
+    expect(loyaltyErrorCode({ error: { code: 'WRONG_BRANCH' } })).toBe('WRONG_BRANCH');
+  });
+
   it('turns ok:false bodies and thrown errors into coded errors', async () => {
     post.mockResolvedValueOnce({ message: { ok: false, error: { code: 'WRONG_CODE', message: 'x' } } });
     await expect(posLoyaltyApi.verifyCode('1', '2')).rejects.toMatchObject({ code: 'WRONG_CODE' });
@@ -27,6 +41,7 @@ describe('pos-loyalty-api', () => {
     expect(maxRedeemable({ balance: 800, max_points: 600, point_value: 0.5 }, 200)).toBe(400);
     expect(maxRedeemable({ balance: 100, max_points: 0, point_value: 1 }, 500)).toBe(0);
     expect(maxRedeemable({ balance: 100, max_points: 300, point_value: 1 }, 500)).toBe(100);
+    expect(maxRedeemable({ balance: 437, max_points: 600, point_value: 1, step: 50 }, 500)).toBe(400);
   });
 });
 

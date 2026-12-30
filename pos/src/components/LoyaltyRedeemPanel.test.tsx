@@ -3,12 +3,16 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import LoyaltyRedeemPanel from './LoyaltyRedeemPanel';
 import { LoyaltyError, type PosLoyaltyApi } from '../lib/pos-loyalty-api';
 
-vi.mock('@ury/core', () => ({ formatCurrency: (n: number) => `Rs. ${Number(n).toFixed(2)}`, call: { post: vi.fn() } }));
+vi.mock('@ury/core', () => ({
+  formatCurrency: (n: number, cur?: string) => `${cur || 'Rs.'} ${Number(n).toFixed(2)}`,
+  call: { post: vi.fn() },
+}));
 vi.mock('@ury/ui', async () => {
   const React = await import('react');
   return {
     Button: ({ children, ...props }: any) => <button {...props}>{children}</button>,
-    Input: React.forwardRef((props: any, ref: any) => <input ref={ref} {...props} />),
+    Input: React.forwardRef(({ variant: _v, size: _s, ...props }: any, ref: any) => <input ref={ref} {...props} />),
+    Checkbox: React.forwardRef(({ size: _s, ...props }: any, ref: any) => <input type="checkbox" ref={ref} {...props} />),
   };
 });
 vi.mock('../i18n', () => ({ t: (key: string, p?: Record<string, unknown>) => (p ? `${key}:${JSON.stringify(p)}` : key) }));
@@ -212,5 +216,36 @@ describe('LoyaltyRedeemPanel', () => {
     expect(onCustomer).toHaveBeenCalledWith('CUST-NEW');
     expect(screen.getByTestId('loyalty-earn-only')).toBeTruthy();
     expect(screen.queryByTestId('loyalty-send-code')).toBeNull();
+  });
+
+  it('says why an opted-out guest cannot be enrolled', async () => {
+    const enrol = vi.fn(async () => { throw new LoyaltyError('OPTED_OUT', 'x'); });
+    setup(makeApi({ lookup: vi.fn(async () => ({ found: false })), enrol }));
+    fireEvent.click(screen.getByTestId('loyalty-open'));
+    fireEvent.change(screen.getByLabelText('loyalty.phone_label'), { target: { value: '9876543210' } });
+    fireEvent.click(screen.getByText('loyalty.find'));
+    fireEvent.click(await screen.findByTestId('loyalty-enrol-open'));
+    fireEvent.change(screen.getByTestId('loyalty-enrol-name'), { target: { value: 'Ravi' } });
+    fireEvent.click(screen.getByTestId('loyalty-enrol-consent'));
+    fireEvent.click(screen.getByTestId('loyalty-enrol-submit'));
+    expect((await screen.findByTestId('loyalty-error')).textContent).toBe('loyalty.error_opted_out');
+  });
+
+  it('shows amounts in the bill currency and keeps points to the step', async () => {
+    const api = makeApi({
+      verifyCode: vi.fn(async () => ({ ok: true, redeem_token: 'tok', balance: 800, point_value: 0.5, currency: 'INR', min_points: 100, max_points: 600, step: 50 })),
+    });
+    const props = { onCustomer: vi.fn(), onDiscount: vi.fn(), onPayload: vi.fn() };
+    render(<LoyaltyRedeemPanel invoice="INV-1" currency="AED" billTotal={500} api={api} {...props} />);
+    await toCode();
+    fireEvent.paste(screen.getByTestId('loyalty-code-0'), { clipboardData: { getData: () => '123456' } });
+    await screen.findByTestId('loyalty-points');
+    expect(screen.getByText('AED 400.00')).toBeTruthy();
+    expect(screen.getByTestId('loyalty-step')).toBeTruthy();
+    fireEvent.change(screen.getByTestId('loyalty-points'), { target: { value: '125' } });
+    expect((screen.getByTestId('loyalty-apply') as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(screen.getByTestId('loyalty-points'), { target: { value: '150' } });
+    expect((screen.getByTestId('loyalty-apply') as HTMLButtonElement).disabled).toBe(false);
+    expect(screen.getByTestId('loyalty-apply').textContent).toContain('AED 75.00');
   });
 });

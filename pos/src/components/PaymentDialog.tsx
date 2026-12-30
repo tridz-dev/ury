@@ -51,7 +51,7 @@ const PaymentDialog: React.FC<PaymentDialogProps> = ({
   discountPercentage,
   discountAmount
 }) => {
-  const { paymentModes, fetchPaymentModes, posProfile: storePosProfile, currencySymbol } = usePOSStore();
+  const { paymentModes, fetchPaymentModes, posProfile: storePosProfile, currencySymbol, currency: posCurrency } = usePOSStore();
   const enablePaymentWithoutPrinting = Boolean(
     Number(storePosProfile?.enable_payment_without_printing) === 1 ||
     Number((storePosProfile as any)?.custom_enable_payment_without_printing) === 1
@@ -371,6 +371,7 @@ const PaymentDialog: React.FC<PaymentDialogProps> = ({
           {loyaltyEnabled && (
             <LoyaltyRedeemPanel
               invoice={invoice}
+              currency={posCurrency}
               billTotal={subtotal}
               disabled={isProcessing}
               onCustomer={setBillCustomer}

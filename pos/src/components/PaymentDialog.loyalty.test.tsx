@@ -5,12 +5,12 @@ import PaymentDialog from './PaymentDialog';
 const posts: Array<{ method: string; args: any }> = [];
 
 vi.mock('../store/pos-store', () => {
-  const store = { paymentModes: ['Cash'], fetchPaymentModes: () => {}, posProfile: { enable_discount: 1, enable_payment_without_printing: 0 } };
+  const store = { currency: 'AED', paymentModes: ['Cash'], fetchPaymentModes: () => {}, posProfile: { enable_discount: 1, enable_payment_without_printing: 0 } };
   return { usePOSStore: () => store };
 });
 vi.mock('../lib/print', () => ({ printOrder: vi.fn() }));
 vi.mock('@ury/core', () => ({
-  formatCurrency: (amount: number) => `Rs. ${Number(amount).toFixed(2)}`,
+  formatCurrency: (amount: number, cur?: string) => `${cur || 'Rs.'} ${Number(amount).toFixed(2)}`,
   parseFrappeError: (err: any, fallback: string) => err?.message || fallback,
   call: {
     get: vi.fn(async (method: string, args: any) => {
@@ -33,7 +33,8 @@ vi.mock('@ury/core', () => ({
 }));
 vi.mock('@ury/ui', () => ({
   Button: ({ children, ...props }: any) => <button {...props}>{children}</button>,
-  Input: ({ ...props }: any) => <input {...props} />,
+  Input: ({ variant: _v, size: _s, ...props }: any) => <input {...props} />,
+  Checkbox: ({ size: _s, ...props }: any) => <input type="checkbox" {...props} />,
   Dialog: ({ children, open }: any) => (open ? <div>{children}</div> : null),
   DialogContent: ({ children }: any) => <div>{children}</div>,
   showToast: { success: vi.fn(), error: vi.fn() },
@@ -84,6 +85,8 @@ describe('PaymentDialog loyalty', () => {
     fireEvent.click(await screen.findByTestId('loyalty-send-code'));
     fireEvent.paste(await screen.findByTestId('loyalty-code-0'), { clipboardData: { getData: () => '123456' } });
     fireEvent.change(await screen.findByTestId('loyalty-points'), { target: { value: '200' } });
+    // amounts are in the POS profile currency, never a hard-coded rupee
+    expect(screen.getByText('AED 100.00')).toBeTruthy(); // 400 points x 0.25
     fireEvent.click(screen.getByTestId('loyalty-apply'));
     const line = await screen.findByTestId('payment-panel-discount');
     // the draft is re-read after the apply, and the line says where the discount came from
@@ -103,13 +106,20 @@ describe('PaymentDialog loyalty', () => {
     fireEvent.change(screen.getByLabelText('loyalty.phone_label'), { target: { value: '9876543210' } });
     fireEvent.click(screen.getByText('loyalty.find'));
     await screen.findByTestId('loyalty-member');
-    expect(screen.getByTestId('pay-loyalty-hint').textContent).toBe('payment.finish_loyalty');
-    expect(payBtn().disabled).toBe(true);
+    // the panel reports mid-flow from an effect: wait for the dialog to re-render rather than reading it synchronously
+    expect((await screen.findByTestId('pay-loyalty-hint')).textContent).toBe('payment.finish_loyalty');
+    await waitFor(() => expect(payBtn().disabled).toBe(true));
     fireEvent.click(screen.getByTestId('loyalty-cancel'));
-    expect(screen.queryByTestId('pay-loyalty-hint')).toBeNull();
-    expect(payBtn().disabled).toBe(false);
+    await waitFor(() => expect(screen.queryByTestId('pay-loyalty-hint')).toBeNull());
+    await waitFor(() => expect(payBtn().disabled).toBe(false));
     const args = await pay();
     expect(args.customer).toBe('WALK-IN');
+  });
+
+  it('shows no loyalty action for a lookup-only captain', () => {
+    (window as any).frappe = { boot: { ury_pos_loyalty: { lookup_only: true } } };
+    render(dialog());
+    expect(screen.queryByTestId('loyalty-open')).toBeNull();
   });
 
   it('shows no loyalty action without the boot flag', () => {

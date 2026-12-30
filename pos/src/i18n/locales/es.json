@@ -669,7 +669,7 @@
     "points": "{{n}} pts",
     "points_to_use": "Points to use",
     "max": "Max",
-    "limits": "Use {{min}} to {{max}} points on this bill.",
+    "limits": "Use de {{min}} a {{max}} puntos en esta cuenta.",
     "apply": "Apply {{amount}}",
     "applied": "{{n}} points applied",
     "remove": "Remove points",
@@ -706,6 +706,9 @@
     "quick_min": "Mín. {{n}}",
     "max_usable": "Máx. {{n}}",
     "error_consent": "Se necesita el consentimiento del cliente para inscribirlo.",
+    "error_opted_out": "Este cliente se dio de baja del programa. Puede volver a unirse desde la app.",
+    "error_wrong_branch": "Esta cuenta pertenece a otra sucursal.",
+    "step_hint": "Los puntos se usan en múltiplos de {{n}}.",
     "apply_empty": "Elige los puntos que aplicar"
   }
 }
