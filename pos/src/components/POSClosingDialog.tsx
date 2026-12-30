@@ -329,16 +329,6 @@ const POSClosingDialog = ({
   const [rows, setRows] = useState<ClosingPaymentSummary[]>([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
-
-  // The footer can reach down to where toasts appear, so they go to the top meanwhile.
-  useEffect(() => {
-    if (!open) return;
-    const root = document.documentElement.style;
-    root.setProperty('--toast-bottom', 'calc(100dvh - 4.5rem)');
-    return () => {
-      root.removeProperty('--toast-bottom');
-    };
-  }, [open]);
   // Set once the close submission (Sub POS Closing / POS Closing Entry) has
   // succeeded. Per plan decision D8, the Closing checklist gate hangs off
   // this success -- not off validatePOSClose() -- so it renders in place of
