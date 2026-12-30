@@ -129,7 +129,7 @@ const MenuList: React.FC<MenuListProps> = ({ onItemClick, onItemOptions }) => {
             <p className="text-base font-semibold text-foreground">{t('common.no_items_found')}</p>
             <p className="mt-1 text-sm">{t('common.try_adjusting_filters')}</p>
             {selectedCategory && (
-              <Button variant="outline" className="mt-4 h-11" onClick={() => setSelectedCategory('')}>
+              <Button variant="outline" size="touch" className="mt-4" onClick={() => setSelectedCategory('')}>
                 {t('pos_sidebar.all_items')}
               </Button>
             )}

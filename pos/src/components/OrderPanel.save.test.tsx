@@ -119,6 +119,21 @@ describe('after saving', () => {
     expect(await screen.findByTestId('where')).toHaveTextContent('/orders/INV-9/pay');
   });
 
+  it('beside the menu, Save, pay later offers the bill in the empty cart and covers nothing', async () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true }));
+    try {
+      open(newTakeAway.state);
+      fireEvent.click(screen.getByText('cart.save_pay_later'));
+      await waitFor(() => expect(resetOrderState).toHaveBeenCalled());
+      act(() => usePOSStore.setState({ activeOrders: [] }));
+      expect(h.actionToast).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByText('cart.pay_now'));
+      expect(await screen.findByTestId('where')).toHaveTextContent('/orders/INV-9/pay');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('keeps the cart when the server refuses', async () => {
     h.syncOrder.mockResolvedValue({ message: { status: 'Failure' } });
     open(newTakeAway.state);
@@ -156,6 +171,18 @@ describe('who sees which button', () => {
     h.roles = ['URY Captain'];
     open(newTakeAway.state);
     expect(buttons()).toEqual(['cart.send_to_kitchen']);
+  });
+
+  it('a profile that names no billing role limits nobody', () => {
+    h.roles = ['URY Captain'];
+    open({ ...newTakeAway.state, posProfile: { ...newTakeAway.state.posProfile, role_allowed_for_billing: [] } });
+    expect(buttons()).toEqual(['cart.save_and_pay', 'cart.save_pay_later']);
+  });
+
+  it('a System Manager may take payment', () => {
+    h.roles = ['System Manager'];
+    open(newTakeAway.state);
+    expect(buttons()).toEqual(['cart.save_and_pay', 'cart.save_pay_later']);
   });
 
   it('an aggregator order is only sent', () => {

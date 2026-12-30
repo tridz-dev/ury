@@ -7,7 +7,6 @@ import { cn } from '@ury/ui';
 import {
   call,
   createSendGuard,
-  derivePOSCapabilities,
   formatCurrency,
   isServerAnswer,
   itemsNotSentToKitchen,
@@ -22,6 +21,7 @@ import { getOrderKotStatus, type KotItemState } from '../lib/kot-status-api';
 import { Spinner } from '@ury/ui';
 import { syncOrder, type POSInvoice, type SyncOrderRequest, type SyncOrderResponse } from '../lib/order-api';
 import { paymentPath, type PaymentRouteState } from '../lib/payment-route';
+import { mayTakePayment } from '../lib/may-take-payment';
 import { isReloadRefusal } from '../lib/order-reload';
 import { parseServiceModeRefusal, type ServiceModeRefusal } from '../lib/service-mode-refusal';
 import ServiceModeRefusalDialog from './ServiceModeRefusalDialog';
@@ -99,6 +99,8 @@ const OrderPanel = ({ open = false, onClose }: OrderPanelProps) => {
   const [reloading, setReloading] = useState(false);
   // The lines a "Clear cart" removed, and the order they belonged to.
   const [cleared, setCleared] = useState<{ lines: typeof activeOrders; context: string } | null>(null);
+  // The order just saved for later, until the next one starts.
+  const [savedBill, setSavedBill] = useState<string | null>(null);
   const context = `${orderId}|${selectedTable}|${selectedOrderType}`;
   const closeRef = useRef<HTMLButtonElement>(null);
 
@@ -119,7 +121,9 @@ const OrderPanel = ({ open = false, onClose }: OrderPanelProps) => {
   }, [openLine, activeOrders]);
 
   useEffect(() => {
-    if (activeOrders.length > 0) setCleared(null);
+    if (activeOrders.length === 0) return;
+    setCleared(null);
+    setSavedBill(null);
   }, [activeOrders.length]);
 
   useEffect(() => {
@@ -189,22 +193,30 @@ const OrderPanel = ({ open = false, onClose }: OrderPanelProps) => {
     setOrderComment(comment);
   };
 
-  /** Offers the bill of an order saved without paying. */
-  const offerPayment = (bill: string) =>
+  const openBill = (bill: string) =>
+    navigate(paymentPath(bill), { state: { from: '/register' } satisfies PaymentRouteState });
+
+  /** Offers the bill of an order saved without paying: in the empty cart, or in a toast where the cart is a drawer. */
+  const offerPayment = (bill: string) => {
+    if (window.matchMedia?.('(min-width: 1024px)').matches) {
+      setSavedBill(bill);
+      return;
+    }
     toast.success(
       <div className="flex items-center justify-between gap-3">
         <span>{t('cart.order_saved')}</span>
         <Button
           variant="outline"
-          className="h-11 flex-shrink-0 text-foreground"
-          onClick={() => navigate(paymentPath(bill), { state: { from: '/register' } satisfies PaymentRouteState })}
+          size="touch"
+          className="flex-shrink-0 text-foreground"
+          onClick={() => openBill(bill)}
         >
           {t('cart.pay_now')}
         </Button>
       </div>,
-      // Centred, so it does not cover the order types of the next order.
-      { toastId: `saved-${bill}`, position: 'top-center', autoClose: 6000, closeOnClick: false },
+      { toastId: `saved-${bill}`, autoClose: 8000, closeOnClick: false },
     );
+  };
 
   /** Both save paths end here. */
   const afterSave = (reply: SyncOrderResponse | undefined, order: SyncOrderRequest, intent: SaveIntent) => {
@@ -388,8 +400,14 @@ const OrderPanel = ({ open = false, onClose }: OrderPanelProps) => {
     <div className="flex-1 min-h-0 overflow-y-auto flex flex-col items-center justify-center p-6 text-center">
       <h3 className="text-base font-semibold text-foreground">{t('cart.empty_title')}</h3>
       <p className="mt-1 max-w-xs text-sm text-muted-foreground">{t('cart.empty_hint')}</p>
+      {savedBill && (
+        <Button variant="outline" size="touch" className="mt-6" onClick={() => openBill(savedBill)}>
+          <span role="status">{t('cart.order_saved')}</span>
+          <span className="text-primary">{t('cart.pay_now')}</span>
+        </Button>
+      )}
       {cleared?.context === context && (
-        <Button variant="outline" className="mt-6 h-11" onClick={() => restoreCart(cleared.lines)}>
+        <Button variant="outline" size="touch" className="mt-6" onClick={() => restoreCart(cleared.lines)}>
           <span role="status">{t('cart.cleared')}</span>
           <span className="text-primary">{t('common.undo')}</span>
         </Button>
@@ -406,8 +424,7 @@ const OrderPanel = ({ open = false, onClose }: OrderPanelProps) => {
   const isInteractionDisabled = isOrderInteractionDisabled() || isSubmitting || reloading;
 
   // Aggregator orders are settled elsewhere, and only billing roles take money.
-  const canPay =
-    selectedOrderType !== 'Aggregators' && derivePOSCapabilities(user, posProfile).canSettlePayment;
+  const canPay = selectedOrderType !== 'Aggregators' && mayTakePayment(user, posProfile ?? undefined);
   const dineIn = selectedOrderType === DINE_IN;
 
   // Saving again would only be refused again, so reloading is the one thing on offer.
@@ -419,7 +436,7 @@ const OrderPanel = ({ open = false, onClose }: OrderPanelProps) => {
       <p className="rounded-md border border-warning-tint-border bg-warning-tint px-3 py-2 text-sm text-foreground">
         {t('cart.reload_needed')}
       </p>
-      <Button className="mt-2 h-14 w-full text-base font-semibold" onClick={handleReload} disabled={reloading}>
+      <Button size="xl" className="mt-2 w-full" onClick={handleReload} disabled={reloading}>
         {reloading && <Loader2 className="w-4 h-4 animate-spin" />}
         {t('cart.reload_order')}
       </Button>
@@ -582,7 +599,8 @@ const OrderPanel = ({ open = false, onClose }: OrderPanelProps) => {
                       <Button
                         onClick={() => handleEdit(item)}
                         variant="chrome"
-                        className="h-11 min-w-0 flex-1 px-1 text-sm"
+                        size="touch"
+                        className="min-w-0 flex-1 px-1"
                         aria-label={`${t('cart.options')}: ${item.name}`}
                         disabled={isInteractionDisabled}
                       >
@@ -591,7 +609,8 @@ const OrderPanel = ({ open = false, onClose }: OrderPanelProps) => {
                       <Button
                         onClick={() => removeFromOrder(item.uniqueId!)}
                         variant="chrome"
-                        className="h-11 min-w-0 flex-1 px-1 text-sm"
+                        size="touch"
+                        className="min-w-0 flex-1 px-1"
                         aria-label={`${t('common.remove')}: ${item.name}`}
                         disabled={isInteractionDisabled}
                       >
@@ -606,7 +625,8 @@ const OrderPanel = ({ open = false, onClose }: OrderPanelProps) => {
               <Button
                 onClick={() => setShowCommentDialog(true)}
                 variant="ghost"
-                className="h-11 px-3 text-sm text-muted-foreground"
+                size="touch"
+                className="px-3 text-muted-foreground"
                 disabled={isInteractionDisabled}
               >
                 {orderComment ? t('cart.edit_comment') : t('cart.add_comment')}
@@ -617,7 +637,8 @@ const OrderPanel = ({ open = false, onClose }: OrderPanelProps) => {
                   clearOrder();
                 }}
                 variant="ghost"
-                className="h-11 px-3 text-sm text-muted-foreground"
+                size="touch"
+                className="px-3 text-muted-foreground"
                 disabled={isInteractionDisabled}
               >
                 {t('cart.clear_cart')}
@@ -644,9 +665,10 @@ const OrderPanel = ({ open = false, onClose }: OrderPanelProps) => {
                     key={intent}
                     onClick={() => handleSubmit(intent)}
                     variant={index === 0 ? 'default' : 'chrome'}
+                    size={index === 0 ? 'xl' : 'touch'}
                     className={cn(
                       'h-14 min-w-0 whitespace-normal px-2 leading-tight',
-                      index === 0 ? 'flex-[3] text-base font-semibold' : 'flex-[2] text-sm',
+                      index === 0 ? 'flex-[3]' : 'flex-[2]',
                     )}
                     title={buttons.length > 1 ? t('cart.both_send_kitchen') : undefined}
                     disabled={isInteractionDisabled}

@@ -23,7 +23,11 @@ export function CustomerSelect({ disabled }: CustomerSelectProps) {
   }, [changing, selectedCustomer]);
 
   if (selectedOrderType === 'Aggregators') {
-    return <AggregatorSelect />;
+    return (
+      <div className="pb-2">
+        <AggregatorSelect />
+      </div>
+    );
   }
 
   if (selectedCustomer) {
@@ -40,7 +44,8 @@ export function CustomerSelect({ disabled }: CustomerSelectProps) {
         </p>
         <Button
           variant="ghost"
-          className="-me-3 h-11 px-3 text-sm text-primary"
+          size="touch"
+          className="-me-3 px-3 text-primary"
           disabled={disabled}
           onClick={() => {
             setChanging(true);
@@ -54,7 +59,7 @@ export function CustomerSelect({ disabled }: CustomerSelectProps) {
   }
 
   return (
-    <div ref={picker}>
+    <div ref={picker} className="pb-2">
       <CustomerPicker
         value={selectedCustomer}
         onChange={setSelectedCustomer}

@@ -1,8 +1,7 @@
 import { useState } from 'react';
 import { usePOSStore } from '../store/pos-store';
 import { useRootStore } from '../store/root-store';
-import { cn } from '@ury/ui';
-import { Button } from '@ury/ui';
+import { Button, cn, selectedClass } from '@ury/ui';
 import ClearCartDialog from './common/ClearCartDialog';
 import TableSelectionDialog from './TableSelectionDialog';
 import { DEFAULT_ORDER_TYPE, DINE_IN, ORDER_TYPES, orderTypeLabel, type OrderType} from '../data/order-types';
@@ -111,9 +110,7 @@ const OrderTypeSelect = ({ disabled }: OrderTypeSelectProps) => {
               aria-pressed={selected}
               className={cn(
                 'h-12 flex-auto whitespace-normal border border-transparent px-1 text-center font-semibold leading-tight',
-                selected
-                  ? 'border-primary bg-primary-tint text-primary hover:bg-primary-tint hover:text-primary'
-                  : 'text-muted-foreground',
+                selected ? cn(selectedClass, 'hover:bg-primary-tint hover:text-primary') : 'text-muted-foreground',
                 // The type of a locked order is still the one thing here worth reading.
                 selected && lockedWhileUpdating && 'disabled:opacity-100',
               )}
@@ -129,7 +126,8 @@ const OrderTypeSelect = ({ disabled }: OrderTypeSelectProps) => {
         <Button
           onClick={() => setShowTableDialog(true)}
           variant="chrome"
-          className="h-11 min-w-0 justify-start gap-2 px-3 text-sm"
+          size="touch"
+          className="min-w-0 justify-start gap-2 px-3"
           disabled={disabled}
         >
           <HandPlatter className="h-4 w-4 text-muted-foreground" />

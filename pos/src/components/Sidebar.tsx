@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
-import { Button, cn } from '@ury/ui';
+import { Button, cn, selectedClass } from '@ury/ui';
 import { usePOSStore } from '../store/pos-store';
 import { t, tData } from '../i18n';
 
@@ -106,7 +106,7 @@ const Sidebar = ({ disabled }: SidebarProps) => {
             className={cn(
               'h-auto min-h-12 w-full justify-start whitespace-normal rounded-lg border border-transparent px-3 py-2 text-start text-sm leading-tight focus-visible:ring-inset focus-visible:ring-offset-0',
               entry.active
-                ? 'border-primary bg-primary-tint font-semibold text-primary hover:bg-primary-tint hover:text-primary'
+                ? cn(selectedClass, 'font-semibold hover:bg-primary-tint hover:text-primary')
                 : 'text-muted-foreground',
             )}
           >

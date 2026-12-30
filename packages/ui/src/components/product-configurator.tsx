@@ -4,6 +4,7 @@ import { Button } from './button'
 import { Dialog, DialogContent } from './dialog'
 import { Input } from './input'
 import { cn } from '../lib/cn'
+import { selectedClass } from '../lib/selected'
 
 export interface ProductOption {
   id: string
@@ -88,7 +89,7 @@ export function ProductConfigurator({
   const choice = (selected: boolean) =>
     cn(
       'h-auto min-h-12 w-full justify-between gap-3 whitespace-normal rounded-lg px-3 py-2 text-start text-sm leading-tight',
-      selected && 'border-primary bg-primary-tint text-primary hover:border-primary hover:bg-primary-tint hover:text-primary'
+      selected && cn(selectedClass, 'hover:border-primary hover:bg-primary-tint hover:text-primary')
     )
   const heading = 'mb-2 text-sm font-medium text-muted-foreground'
 
@@ -218,8 +219,8 @@ export function ProductConfigurator({
           <Button
             type="button"
             onClick={onSubmit}
-            size="lg"
-            className="h-14 flex-1 basis-48 font-semibold"
+            size="xl"
+            className="flex-1 basis-48"
             disabled={submitDisabled}
           >
             {labels.submit}

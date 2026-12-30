@@ -30,7 +30,8 @@ function CartBar({ onOpen }: { onOpen: () => void }) {
     <div className="flex-shrink-0 border-t border-border bg-card p-3 lg:hidden">
       <Button
         variant={count > 0 ? 'default' : 'outline'}
-        className="h-14 w-full justify-between gap-3 px-4 text-base"
+        size="xl"
+        className="w-full justify-between gap-3 px-4 text-base"
         onClick={onOpen}
         data-testid="cart-bar"
       >

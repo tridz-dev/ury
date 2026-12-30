@@ -164,7 +164,7 @@ const MenuCard: FC<MenuCardProps> = ({
           alt={name}
           draggable={false}
           loading="lazy"
-          className={cn('h-full w-16 flex-shrink-0 object-cover', isUnavailable && 'opacity-50 grayscale')}
+          className={cn('h-full w-14 flex-shrink-0 lg:w-16 object-cover', isUnavailable && 'opacity-50 grayscale')}
           onError={() => setImageFailed(true)}
         />
       )}

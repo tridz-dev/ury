@@ -57,6 +57,7 @@ export function AggregatorSelect({ disabled }: AggregatorSelectProps) {
         value={selectedAggregator?.customer || ''}
         onValueChange={handleAggregatorChange}
         disabled={disabled || loading}
+        size="lg"
         placeholder={loading ? 'Loading aggregators...' : 'Select an aggregator'}
       >
         {aggregators.map((aggregator) => (
