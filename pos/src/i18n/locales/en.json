@@ -425,6 +425,9 @@
     "subtotal": "Subtotal"
   },
   "tables": {
+    "bill_printed": "Bill printed",
+    "no_order_hint": "No order. Open an order and cancel it to free the table.",
+    "seated_minutes": "{{minutes}} min",
     "layout_view": "Layout View",
     "grid_view": "Grid View",
     "edit_layout": "Edit Layout",
