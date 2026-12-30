@@ -409,7 +409,7 @@ const OrderPanel = ({ open = false, onClose }: OrderPanelProps) => {
         open ? 'absolute inset-y-0 end-0 z-30 flex w-full max-w-md shadow-xl' : 'hidden',
       )}
     >
-      <div className="p-3 border-b border-border flex-shrink-0 space-y-2">
+      <div className="p-2 border-b border-border flex-shrink-0 space-y-2">
         <div className="flex justify-end lg:hidden">
           <Button ref={closeRef} variant="ghost" size="icon" onClick={onClose} aria-label={t('common.close')}>
             <X className="w-5 h-5" />
@@ -479,27 +479,26 @@ const OrderPanel = ({ open = false, onClose }: OrderPanelProps) => {
                 <div
                   key={item.uniqueId}
                   data-testid="cart-line"
-                  className={cn('flex flex-col py-2 border-b border-border', isInteractionDisabled && 'opacity-50')}
+                  className={cn('flex flex-col py-0.5 border-b border-border', isInteractionDisabled && 'opacity-50')}
                 >
+                  {/* Tapping the name is a shortcut; the 44px control for it is the options button below. */}
                   <button
                     type="button"
-                    className="flex min-h-11 w-full flex-col items-stretch justify-center text-start"
+                    className="flex w-full flex-col items-stretch text-start"
                     onClick={() => handleEdit(item)}
                     disabled={isInteractionDisabled}
                   >
-                    <span className="flex items-start justify-between gap-2">
-                      <span className="font-medium text-foreground text-sm">{item.name}</span>
+                    <span className="flex items-start gap-2">
+                      <span className="min-w-0 flex-1 font-medium text-foreground text-sm">{item.name}</span>
+                      {orderId && showKotStatus && !item.unsent && kotState[item.item] && (
+                        <Badge size="sm" variant={KOT_BADGE[kotState[item.item]].variant} data-testid="kot-status-badge">
+                          {t(KOT_BADGE[kotState[item.item]].label)}
+                        </Badge>
+                      )}
                       <span className="text-sm font-semibold tabular-nums text-foreground">
                         {formatCurrency(calculateItemTotal(item))}
                       </span>
                     </span>
-                    {orderId && showKotStatus && !item.unsent && kotState[item.item] && (
-                      <span>
-                        <Badge size="sm" variant={KOT_BADGE[kotState[item.item]].variant} data-testid="kot-status-badge">
-                          {t(KOT_BADGE[kotState[item.item]].label)}
-                        </Badge>
-                      </span>
-                    )}
                     {item.selectedVariant && (
                       <span className="text-sm text-muted-foreground">{item.selectedVariant.name}</span>
                     )}
@@ -541,21 +540,24 @@ const OrderPanel = ({ open = false, onClose }: OrderPanelProps) => {
                     <Button
                       onClick={() => handleEdit(item)}
                       variant="ghost"
-                      className="h-11 flex-col gap-1 px-1 text-xs text-primary"
-                      title={t('cart.edit_item')}
+                      size="icon"
+                      className="text-primary"
+                      title={t('cart.item_options')}
+                      aria-label={`${t('cart.item_options')}: ${item.name}`}
                       disabled={isInteractionDisabled}
                     >
                       <Edit className="w-4 h-4" />
-                      {t('cart.item_options')}
                     </Button>
                     <Button
                       onClick={() => removeFromOrder(item.uniqueId!)}
                       variant="ghost"
-                      className="h-11 flex-col gap-1 px-1 text-xs text-destructive"
+                      size="icon"
+                      className="text-destructive"
+                      title={t('cart.remove_item')}
+                      aria-label={`${t('cart.remove_item')}: ${item.name}`}
                       disabled={isInteractionDisabled}
                     >
                       <Trash2 className="w-4 h-4" />
-                      {t('cart.remove_item')}
                     </Button>
                   </div>
                 </div>
@@ -574,7 +576,7 @@ const OrderPanel = ({ open = false, onClose }: OrderPanelProps) => {
             </Button>
           </div>
 
-          <div className="px-3 py-2 border-t border-border flex-shrink-0 bg-card space-y-2">
+          <div className="px-3 py-1 border-t border-border flex-shrink-0 bg-card space-y-1">
             <div className="flex justify-between items-center">
               <div className="flex items-center gap-2">
                 <Button
