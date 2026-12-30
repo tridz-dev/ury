@@ -139,7 +139,7 @@ describe('after saving', () => {
     h.syncOrder.mockResolvedValue({ message: { status: 'Failure' } });
     open(newTakeAway.state);
     fireEvent.click(screen.getByText('cart.save_and_pay'));
-    await waitFor(() => expect(h.toast.error).toHaveBeenCalledWith('errors.order_sync_failed'));
+    expect(await screen.findByRole('alert')).toHaveTextContent('errors.order_sync_failed');
     expect(resetOrderState).not.toHaveBeenCalled();
     expect(screen.queryByTestId('where')).not.toBeInTheDocument();
     expect(screen.queryByText('cart.reload_order')).not.toBeInTheDocument();

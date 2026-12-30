@@ -381,7 +381,8 @@
       "load_failed": "Could not check the shift. Try again."
     },
     "payment_no_answer": "No answer from the server. The payment may have gone through. Tap Pay to check the bill and try again.",
-    "no_connection": "No connection. Check the network, then try again."
+    "no_connection": "No connection. Check the network, then try again.",
+    "not_saved_no_connection": "Not saved. No connection. Try again."
   },
   "success": {
     "order_cancelled": "Order cancelled successfully",

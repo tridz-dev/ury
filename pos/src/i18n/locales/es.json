@@ -353,7 +353,8 @@
       "load_failed": "No se pudo verificar el estado de la sesión de POS. Inténtalo de nuevo."
     },
     "payment_no_answer": "El servidor no respondió. Es posible que el pago se haya realizado. Toque Pagar para comprobar la cuenta e intentarlo de nuevo.",
-    "no_connection": "Sin conexión. Compruebe la red e inténtelo de nuevo."
+    "no_connection": "Sin conexión. Compruebe la red e inténtelo de nuevo.",
+    "not_saved_no_connection": "No se guardó. Sin conexión. Inténtelo de nuevo."
   },
   "success": {
     "order_cancelled": "Pedido cancelado correctamente",

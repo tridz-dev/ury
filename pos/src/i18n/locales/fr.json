@@ -293,7 +293,8 @@
       "load_failed": "Impossible de vérifier l'état de la session PDV. Veuillez réessayer."
     },
     "payment_no_answer": "Pas de réponse du serveur. Le paiement a peut-être été enregistré. Touchez Payer pour vérifier l'addition et réessayer.",
-    "no_connection": "Pas de connexion. Vérifiez le réseau, puis réessayez."
+    "no_connection": "Pas de connexion. Vérifiez le réseau, puis réessayez.",
+    "not_saved_no_connection": "Non enregistré. Pas de connexion. Réessayez."
   },
   "success": {
     "order_cancelled": "Commande annulée avec succès",

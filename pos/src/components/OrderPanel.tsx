@@ -99,6 +99,8 @@ const OrderPanel = ({ open = false, onClose, savedBill, onSavedBill }: OrderPane
   // A service-mode refusal from sync_order and the order to resend on override.
   const [modeRefusal, setModeRefusal] = useState<ServiceModeRefusal | null>(null);
   const [refusedOrder, setRefusedOrder] = useState<{ order: SyncOrderRequest; intent: SaveIntent } | null>(null);
+  // Why the last send saved nothing; said in the panel, where the cashier is looking.
+  const [saveError, setSaveError] = useState<string | null>(null);
   // The saved order the server would not overwrite, until it is read again.
   const [staleOrder, setStaleOrder] = useState<string | null>(null);
   const [reloading, setReloading] = useState(false);
@@ -125,7 +127,10 @@ const OrderPanel = ({ open = false, onClose, savedBill, onSavedBill }: OrderPane
   }, [openLine, activeOrders]);
 
   useEffect(() => {
-    if (activeOrders.length === 0) return;
+    if (activeOrders.length === 0) {
+      setSaveError(null);
+      return;
+    }
     setCleared(null);
     onSavedBill?.(null);
   }, [activeOrders.length, onSavedBill]);
@@ -253,6 +258,7 @@ const OrderPanel = ({ open = false, onClose, savedBill, onSavedBill }: OrderPane
       }
 
       setSending(intent);
+      setSaveError(null);
       setStaleOrder(null);
       
       const leftDineIn = isUpdatingOrder && selectedOrderType !== 'Dine In' && selectedOrderType !== originalOrderType;
@@ -297,7 +303,7 @@ const OrderPanel = ({ open = false, onClose, savedBill, onSavedBill }: OrderPane
       if (result?.message && typeof result.message === 'object' && 'status' in result.message && result.message.status === 'Failure') {
         // The panel itself says an edited order has to be reloaded.
         if (isUpdatingOrder) setStaleOrder(orderId);
-        else showToast.error(t('errors.order_sync_failed'));
+        else setSaveError(t('errors.order_sync_failed'));
         return;
       }
 
@@ -315,7 +321,9 @@ const OrderPanel = ({ open = false, onClose, savedBill, onSavedBill }: OrderPane
         setStaleOrder(orderId);
         return;
       }
-      showToast.error(parseFrappeError(error, t('errors.failed_process_order')));
+      // No status, or a proxy that gave up: nothing came back from the server.
+      const noAnswer = typeof (error as { httpStatus?: unknown } | null)?.httpStatus === 'number' && !isServerAnswer(error);
+      setSaveError(noAnswer ? t('errors.not_saved_no_connection') : parseFrappeError(error, t('errors.failed_process_order')));
     } finally {
       sendGuard.release();
       setSending(null);
@@ -632,6 +640,11 @@ const OrderPanel = ({ open = false, onClose, savedBill, onSavedBill }: OrderPane
               </span>
               <span className="text-2xl font-bold tabular-nums">{formatCurrency(total)}</span>
             </div>
+            {saveError && !stale && (
+              <p role="alert" className="mt-3 rounded-md border border-destructive-tint-border bg-destructive-tint px-3 py-2 text-sm text-foreground">
+                {saveError}
+              </p>
+            )}
             {stale ? (
               <div className="mt-3">{reloadNotice}</div>
             ) : (
