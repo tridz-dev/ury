@@ -6,10 +6,16 @@ what the till entered or the placeholder URY adds to every new bill.
 
 The row does not change when the money is refunded. The app that took the payment reports that through the hook
 `ury_online_payments_held`: dotted paths called as fn(references) that return {reference: amount still held} for the
-references they know. A reference nobody reports on counts with the amount of its row.
+references they know. A reference nobody reports on counts with the amount of its row. A hook that fails, or gives
+something that is not a number for a reference, leaves the amount unknown: that is logged, order lists leave
+`paid_online` out for the bill, and no payment is taken on it.
 """
 
+import math
+from decimal import Decimal
+
 import frappe
+from frappe import _
 from frappe.utils import flt
 
 HELD_HOOK = "ury_online_payments_held"
@@ -19,32 +25,79 @@ def online_rows(invoice):
 	return [row for row in invoice.get("payments") or [] if row.get("reference_no") and flt(row.get("amount")) > 0]
 
 
+def _reported(references):
+	"""What the apps say is still held: ({reference: amount}, references whose amount is unknown)."""
+	amounts, unknown = {}, set()
+	for path in frappe.get_hooks(HELD_HOOK) if references else ():
+		try:
+			answer = frappe.get_attr(path)(list(references))
+			if answer is not None and not isinstance(answer, dict):
+				raise TypeError(f"expected a dict, got {type(answer).__name__}")
+			answer = {ref: amount for ref, amount in (answer or {}).items() if ref in references}
+			odd = {ref for ref, amount in answer.items() if not _is_amount(amount)}
+			problem = f"Not a number for {', '.join(sorted(odd))}" if odd else None
+		except Exception:
+			answer, odd, problem = {}, set(references), frappe.get_traceback()
+		if problem:
+			unknown |= odd
+			# Deferred, so that refusing the payment does not roll the log back.
+			frappe.log_error(title="Online payment check failed", message=f"{path}: {problem}", defer_insert=True)
+		amounts.update({ref: flt(amount) for ref, amount in answer.items() if ref not in odd})
+	return amounts, unknown
+
+
+def _is_amount(value):
+	return isinstance(value, int | float | Decimal) and not isinstance(value, bool) and math.isfinite(value)
+
+
+def _by_reference(rows):
+	totals = {}
+	for row in rows:
+		totals[row.get("reference_no")] = flt(totals.get(row.get("reference_no"), 0) + flt(row.get("amount")), 6)
+	return totals
+
+
+def _cap(rows, reported):
+	return {ref: max(min(amount, reported.get(ref, amount)), 0.0) for ref, amount in _by_reference(rows).items()}
+
+
 def held_amounts(rows):
-	"""{reference: amount still held} of the given online payment rows."""
-	held = {row.get("reference_no"): flt(row.get("amount")) for row in rows}
-	if held:
-		for path in frappe.get_hooks(HELD_HOOK):
-			for reference, amount in (frappe.get_attr(path)(list(held)) or {}).items():
-				if reference in held:
-					held[reference] = max(min(held[reference], flt(amount)), 0.0)
-	return held
+	"""{reference: amount still held} of the given online payment rows. Refuses when an app cannot tell."""
+	reported, unknown = _reported(_by_reference(rows))
+	if unknown:
+		frappe.throw(
+			_("Could not check the online payment {0}. Try again in a moment, before taking any payment.").format(
+				", ".join(sorted(unknown))
+			),
+			title=_("Online Payment Not Checked"),
+		)
+	return _cap(rows, reported)
 
 
 def paid_online(invoice):
 	return flt(sum(held_amounts(online_rows(invoice)).values()), 6)
 
 
+def _lower_to_held(rows):
+	"""Set each online row to the amount still held. Returns True when a refund changed one."""
+	left, changed = held_amounts(rows), False
+	for row in rows:
+		amount = flt(min(flt(row.amount), left[row.reference_no]), 6)
+		left[row.reference_no] = flt(left[row.reference_no] - amount, 6)
+		changed = changed or amount != flt(row.amount)
+		row.amount = amount
+	return changed
+
+
 def keep_online_rows(invoice):
 	"""Leave only the online payments on the bill, each with the amount still held."""
 	rows = online_rows(invoice)
-	held = held_amounts(rows)
-	for row in rows:
-		row.amount = held[row.reference_no]
+	_lower_to_held(rows)
 	invoice.set("payments", [row for row in rows if row.amount > 0])
 
 
 def paid_online_by_invoice(names):
-	"""{invoice: amount} for many bills, in one query."""
+	"""{invoice: amount} for many bills, in one query. None when the amount could not be checked."""
 	if not names:
 		return {}
 	rows = frappe.get_all(
@@ -57,8 +110,11 @@ def paid_online_by_invoice(names):
 		},
 		fields=["parent", "reference_no", "amount"],
 	)
-	held = held_amounts(rows)
-	totals = {}
+	reported, unknown = _reported(_by_reference(rows))
+	bills = {}
 	for row in rows:
-		totals[row.parent] = flt(totals.get(row.parent, 0) + held[row.reference_no], 6)
-	return totals
+		bills.setdefault(row.parent, []).append(row)
+	return {
+		name: None if unknown.intersection(_by_reference(own)) else flt(sum(_cap(own, reported).values()), 6)
+		for name, own in bills.items()
+	}
