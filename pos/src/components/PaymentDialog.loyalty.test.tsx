@@ -18,11 +18,11 @@ vi.mock('@ury/core', () => ({
       posts.push({ method, args });
       if (method.endsWith('get_payment_totals')) {
         if (tender.applied) {
-          return { message: { subtotal: 200, discount: 0, bill_total: 200, loyalty: 40, loyalty_points: 80, payable: 160 } };
+          return { message: { subtotal: 200, discount: 0, bill_total: 200, loyalty: 40, loyalty_points: 80, payable: 160, paid_online: 0 } };
         }
         // Without a discount type the server keeps the loyalty discount already on the draft
         const kept = !('discountType' in args);
-        return { message: { subtotal: 200, discount: kept ? 50 : 0, payable: kept ? 150 : 200 } };
+        return { message: { subtotal: 200, discount: kept ? 50 : 0, payable: kept ? 150 : 200, paid_online: 0 } };
       }
       return { message: { discount_amount: 50, rounded_total: 150, grand_total: 150 } };
     }),

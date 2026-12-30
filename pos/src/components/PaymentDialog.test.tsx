@@ -49,7 +49,7 @@ const mockServerTotals = (subtotal: number, round: (value: number) => number = M
   vi.mocked(call.get).mockImplementation(async (_path: string, params: any) => {
     const value = params.additionalDiscount ?? 0;
     const discount = params.discountType === "amount" ? value : (subtotal * value) / 100;
-    return { message: { subtotal, discount, payable: round(subtotal - discount) } };
+    return { message: { subtotal, discount, payable: round(subtotal - discount), paid_online: 0 } };
   });
 
 const clickPay = async () => {
@@ -857,7 +857,7 @@ describe("bill total", () => {
     applyDiscount("10");
     expect(payButton()).toBeDisabled();
 
-    answer({ message: { subtotal: 1000, discount: 100, payable: 900 } });
+    answer({ message: { subtotal: 1000, discount: 100, payable: 900, paid_online: 0 } });
     await waitFor(() => expect(cashInput().value).toBe("900"));
     expect(payButton()).not.toBeDisabled();
   });

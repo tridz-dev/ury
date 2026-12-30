@@ -24,25 +24,25 @@ describe('OrderServiceActions', () => {
   it('hides Attach member when no app provides a member lookup', async () => {
     vi.stubGlobal('frappe', { boot: {} });
     render(<OrderServiceActions invoice="INV-1" editable load={vi.fn().mockResolvedValue(counter)} />);
-    expect(await screen.findByText('Change mode')).toBeInTheDocument();
-    expect(screen.queryByText('Attach member')).not.toBeInTheDocument();
+    expect(await screen.findByText('orders.change_mode')).toBeInTheDocument();
+    expect(screen.queryByText('orders.attach_member')).not.toBeInTheDocument();
   });
 
   it('shows the mode badge and mounts Change mode, Collect and Attach member', async () => {
     render(<OrderServiceActions invoice="INV-1" editable load={vi.fn().mockResolvedValue(counter)} />);
     expect(await screen.findByTestId('mode-badge')).toHaveAttribute('data-mode', 'COUNTER');
 
-    fireEvent.click(screen.getByText('Change mode'));
+    fireEvent.click(screen.getByText('orders.change_mode'));
     expect(screen.getByRole('dialog')).toBeInTheDocument();
     expect(screen.queryByText('Delivery')).not.toBeInTheDocument();
     fireEvent.click(screen.getAllByText('Cancel')[0]);
 
-    fireEvent.click(screen.getByText('Collect'));
+    fireEvent.click(screen.getByText('orders.collect'));
     expect(screen.getByRole('dialog', { name: 'Collect order' })).toBeInTheDocument();
     expect(screen.getByText(/#C-12/)).toBeInTheDocument();
     fireEvent.click(screen.getByText('Cancel'));
 
-    fireEvent.click(screen.getByText('Attach member'));
+    fireEvent.click(screen.getByText('orders.attach_member'));
     expect(screen.getByRole('dialog')).toBeInTheDocument();
   });
 
@@ -50,8 +50,8 @@ describe('OrderServiceActions', () => {
     const collected = { ...counter, custom_mode_fields: { collection_code: '0427', fulfilment_state: 'collected' } };
     const { unmount } = render(<OrderServiceActions invoice="INV-1" editable={false} load={vi.fn().mockResolvedValue(collected)} />);
     expect(await screen.findByTestId('fulfilment-state')).toHaveTextContent('collected');
-    expect(screen.queryByText('Collect')).not.toBeInTheDocument();
-    expect(screen.queryByText('Change mode')).not.toBeInTheDocument();
+    expect(screen.queryByText('orders.collect')).not.toBeInTheDocument();
+    expect(screen.queryByText('orders.change_mode')).not.toBeInTheDocument();
     unmount();
 
     const load = vi.fn().mockResolvedValue({});

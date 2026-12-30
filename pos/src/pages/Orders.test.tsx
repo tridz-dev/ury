@@ -2,7 +2,9 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { showToast } from "@ury/ui";
 import Orders from "./Orders";
-import { reprintKot } from "../lib/order-api";
+import { cancelOrder, reprintKot } from "../lib/order-api";
+import { getPaidOnline } from "../lib/invoice-api";
+import { MemoryRouter } from "react-router-dom";
 
 // Mock UI components first
 vi.mock("@ury/ui", () => ({
@@ -26,7 +28,15 @@ vi.mock("@ury/ui", () => ({
   showToast: {
     success: vi.fn(),
     error: vi.fn(),
+    warning: vi.fn(),
   },
+  cn: (...args: unknown[]) => args.filter(Boolean).join(" "),
+  EmptyState: ({ title, action }: any) => (
+    <div>
+      {title}
+      {action && <button onClick={action.onClick}>{action.label}</button>}
+    </div>
+  ),
   Textarea: ({ value, onChange, ...props }: any) => (
     <textarea value={value} onChange={onChange} {...props} />
   ),
@@ -36,7 +46,7 @@ vi.mock("@ury/ui", () => ({
 const mockRootStoreState = {
   orders: [],
   orderLoading: false,
-  error: null,
+  ordersError: null,
   selectedStatus: "Unbilled",
   pagination: { currentPage: 1, hasNextPage: false },
   selectedOrder: null,
@@ -51,10 +61,14 @@ const mockRootStoreState = {
   selectOrder: vi.fn(),
   clearSelectedOrder: vi.fn(),
   orderSearchQuery: "",
+  user: { name: "cashier@example.com", roles: ["URY Cashier"] },
 };
 
 vi.mock("../store/root-store", () => ({
-  useRootStore: vi.fn(() => mockRootStoreState),
+  useRootStore: Object.assign(vi.fn(() => mockRootStoreState), {
+    getState: () => mockRootStoreState,
+    setState: vi.fn(),
+  }),
 }));
 
 const mockPosStore: {
@@ -62,12 +76,15 @@ const mockPosStore: {
     name: string;
     enable_payment_without_printing?: number;
     enable_kot_reprint?: number;
+    role_allowed_for_billing?: { role: string }[];
   } | null;
   resetOrderState: ReturnType<typeof vi.fn>;
   setSelectedOrderType: ReturnType<typeof vi.fn>;
   setOrderForUpdate: ReturnType<typeof vi.fn>;
   setSelectedTable: ReturnType<typeof vi.fn>;
   setSelectedCustomer: ReturnType<typeof vi.fn>;
+  setSelectedAggregator: ReturnType<typeof vi.fn>;
+  fetchAggregatorMenu: ReturnType<typeof vi.fn>;
   setNoOfPax: ReturnType<typeof vi.fn>;
   setOrderComment: ReturnType<typeof vi.fn>;
   loadOrderItems: ReturnType<typeof vi.fn>;
@@ -78,6 +95,8 @@ const mockPosStore: {
   setOrderForUpdate: vi.fn(),
   setSelectedTable: vi.fn(),
   setSelectedCustomer: vi.fn(),
+  setSelectedAggregator: vi.fn(),
+  fetchAggregatorMenu: vi.fn(),
   setNoOfPax: vi.fn(),
   setOrderComment: vi.fn(),
   loadOrderItems: vi.fn(),
@@ -89,7 +108,8 @@ vi.mock("../store/pos-store", () => ({
 
 // Mock react-router
 const navigateMock = vi.fn();
-vi.mock("react-router-dom", () => ({
+vi.mock("react-router-dom", async (importActual) => ({
+  ...(await importActual<typeof import("react-router-dom")>()),
   useNavigate: () => navigateMock,
 }));
 
@@ -97,6 +117,10 @@ vi.mock("react-router-dom", () => ({
 vi.mock("@ury/core", () => ({
   formatCurrency: (amount: number) => `Rs. ${amount}`,
   normalizeFrappeTime: (time: any) => time || "2026-11-03 12:00:00",
+  derivePOSCapabilities: (user: any) => ({
+    canSettlePayment: Boolean(user?.roles?.includes("URY Cashier")),
+  }),
+  parseFrappeError: (err: any, fallback?: string) => err?.message || fallback,
   call: {
     get: vi.fn().mockResolvedValue({ message: { has_permission: true } }),
   },
@@ -111,6 +135,8 @@ vi.mock("../lib/order-api", () => ({
 
 // Mock invoice API
 vi.mock("../lib/invoice-api", () => ({
+  getPaidOnline: vi.fn().mockResolvedValue(0),
+  searchPosInvoice: vi.fn().mockResolvedValue({ data: [] }),
   getOrdersTabForInvoice: vi.fn(),
   getSplitGroup: vi.fn(),
   payableTotal: (o: any) => Number(o.rounded_total) || Number(o.grand_total) || 0,
@@ -135,6 +161,7 @@ vi.mock("../lib/table-utils", () => ({
 
 // Mock i18n with proper number formatting support
 vi.mock("../i18n", () => ({
+  getActiveLanguage: () => "en",
   t: (key: string, opts?: any) => {
     if (key === 'orders.pagination.page' && opts?.number) {
       return `Page ${opts.number}`;
@@ -148,10 +175,6 @@ vi.mock("../components/OrderStatusSidebar", () => ({
   default: () => <div data-testid="order-status-sidebar" />,
 }));
 
-vi.mock("../components/PaymentDialog", () => ({
-  default: () => <div data-testid="payment-dialog" />,
-}));
-
 vi.mock("../components/BillSplitDialog", () => ({
   default: () => <div data-testid="split-dialog" />,
 }));
@@ -160,16 +183,8 @@ vi.mock("../components/BillMergeDialog", () => ({
   default: () => <div data-testid="merge-dialog" />,
 }));
 
-vi.mock("../components/OrderActionsMenu", () => ({
-  default: (props: any) => (
-    <div data-testid="actions-menu">
-      {props.showReprintKOT && (
-        <button type="button" onClick={props.onReprintKOT}>
-          reprint-kot
-        </button>
-      )}
-    </div>
-  ),
+vi.mock("../components/OrderServiceActions", () => ({
+  default: () => null,
 }));
 
 vi.mock("../components/SplitGroupPanel", () => ({
@@ -180,6 +195,13 @@ vi.mock("../components/MergedBillPanel", () => ({
   default: () => <div data-testid="merged-bill-panel" />,
 }));
 
+const renderPage = (path = "/orders") =>
+  render(
+    <MemoryRouter initialEntries={[path]}>
+      <Orders />
+    </MemoryRouter>
+  );
+
 describe("Orders Page", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -187,13 +209,13 @@ describe("Orders Page", () => {
   });
 
   it("renders the orders page", () => {
-    render(<Orders />);
+    renderPage();
 
     expect(screen.getByTestId("order-status-sidebar")).toBeInTheDocument();
   });
 
   it("fetches orders on mount", async () => {
-    render(<Orders />);
+    renderPage();
 
     await waitFor(() => {
       expect(mockRootStoreState.fetchOrders).toHaveBeenCalled();
@@ -203,7 +225,7 @@ describe("Orders Page", () => {
   it("shows loading spinner when orders are loading", () => {
     mockRootStoreState.orderLoading = true;
 
-    render(<Orders />);
+    renderPage();
 
     expect(screen.getByTestId("spinner")).toBeInTheDocument();
 
@@ -213,7 +235,7 @@ describe("Orders Page", () => {
   it("renders with empty orders list initially", async () => {
     mockRootStoreState.orders = [];
 
-    render(<Orders />);
+    renderPage();
 
     await waitFor(() => {
       expect(mockRootStoreState.fetchOrders).toHaveBeenCalled();
@@ -221,60 +243,166 @@ describe("Orders Page", () => {
   });
 
   it("has OrderStatusSidebar component", () => {
-    render(<Orders />);
+    renderPage();
 
     expect(screen.getByTestId("order-status-sidebar")).toBeInTheDocument();
   });
 
   it("displays no order message when no order is selected", () => {
     mockRootStoreState.selectedOrder = null;
-    render(<Orders />);
+    renderPage();
 
     expect(screen.getByText(/order.select_to_view/i)).toBeInTheDocument();
   });
 
   it("displays pagination controls", () => {
     mockRootStoreState.orders = [];
-    render(<Orders />);
+    renderPage();
 
     expect(screen.getByText(/orders.pagination.previous/i)).toBeInTheDocument();
     expect(screen.getByText(/orders.pagination.next/i)).toBeInTheDocument();
   });
 
-  it("shows please_print_first error when invoice is not printed and enable_payment_without_printing is not enabled", () => {
-    mockPosStore.posProfile = { name: "POS-001", enable_payment_without_printing: 0 };
-    mockRootStoreState.selectedOrder = {
-      name: "ACC-PSINV-0001",
-      status: "Unbilled",
-      invoice_printed: 0,
-      rounded_total: 100,
-    } as any;
+  const bill = {
+    name: "ACC-PSINV-0001",
+    status: "Draft",
+    customer: "Aisha",
+    order_type: "Take Away",
+    invoice_printed: 0,
+    posting_date: "2026-12-31",
+    posting_time: "12:00:00",
+    rounded_total: 184,
+    paid_online: 0,
+  };
+  const show = (order: object, selected = true) => {
+    mockRootStoreState.orders = [order] as never;
+    mockRootStoreState.selectedOrder = (selected ? order : null) as never;
+    return renderPage();
+  };
+  const openMenu = () => fireEvent.click(screen.getByRole("button", { name: "order.order_actions" }));
 
-    render(<Orders />);
+  describe("Pay", () => {
+    beforeEach(() => {
+      mockPosStore.posProfile = { name: "POS-001", role_allowed_for_billing: [{ role: "URY Cashier" }] };
+      mockRootStoreState.user = { name: "cashier@example.com", roles: ["URY Cashier"] };
+    });
 
-    const paymentBtn = screen.getByRole("button", { name: "order.payment" });
-    fireEvent.click(paymentBtn);
+    it("opens the payment page from a card and from the detail, printed or not", () => {
+      show(bill);
+      const buttons = screen.getAllByRole("button", { name: "orders.pay" });
+      expect(buttons).toHaveLength(2);
+      buttons.forEach((button) => fireEvent.click(button));
 
-    expect(showToast.error).toHaveBeenCalledWith("errors.please_print_first");
-    expect(screen.queryByTestId("payment-dialog")).not.toBeInTheDocument();
+      expect(navigateMock.mock.calls).toEqual([
+        ["/orders/ACC-PSINV-0001/pay", { state: { from: "/orders" } }],
+        ["/orders/ACC-PSINV-0001/pay", { state: { from: "/orders" } }],
+      ]);
+      expect(showToast.error).not.toHaveBeenCalled();
+    });
+
+    it("is not offered without a billing role", () => {
+      mockRootStoreState.user = { name: "captain@example.com", roles: ["URY Captain"] };
+      show(bill);
+      expect(screen.queryByRole("button", { name: "orders.pay" })).not.toBeInTheDocument();
+    });
+
+    it("is offered to anyone when the profile names no billing role, as the server allows", () => {
+      mockPosStore.posProfile = { name: "POS-001", role_allowed_for_billing: [] };
+      mockRootStoreState.user = { name: "captain@example.com", roles: ["URY Captain"] };
+      show(bill);
+      expect(screen.getAllByRole("button", { name: "orders.pay" })).toHaveLength(2);
+    });
+
+    it("is offered to a System Manager who holds no billing role", () => {
+      mockRootStoreState.user = { name: "admin@example.com", roles: ["System Manager"] };
+      show(bill);
+      expect(screen.getAllByRole("button", { name: "orders.pay" })).toHaveLength(2);
+    });
+
+    it("never says Pay on a bill fully paid online", () => {
+      show({ ...bill, paid_online: 184 });
+      expect(screen.queryByRole("button", { name: /orders\.pay|payment\.pay_button/ })).not.toBeInTheDocument();
+      expect(screen.getAllByRole("button", { name: "paid_online.close_bill" })).toHaveLength(2);
+      expect(screen.getAllByText("paid_online.badge").length).toBeGreaterThan(0);
+      expect(screen.getByTestId("paid-online-notice")).toHaveTextContent("paid_online.nothing_to_collect");
+    });
+
+    it("asks only for what is left on a bill paid in part", () => {
+      show({ ...bill, paid_online: 164 });
+      expect(screen.getAllByRole("button", { name: "payment.pay_button" })).toHaveLength(2);
+      expect(screen.getByText("Rs. 20")).toBeInTheDocument();
+    });
+
+    it("offers nothing to press when a refund is due", () => {
+      show({ ...bill, paid_online: 200 });
+      expect(screen.queryByRole("button", { name: /orders\.pay|payment\.pay_button|paid_online\.close_bill/ })).not.toBeInTheDocument();
+      expect(screen.getAllByText("paid_online.refund_first").length).toBeGreaterThan(0);
+    });
+
+    it("disables cancel on a bill paid online, and says why", async () => {
+      show({ ...bill, paid_online: 184 });
+      openMenu();
+      expect(await screen.findByRole("button", { name: "orders.cancel_order" })).toBeDisabled();
+      expect(screen.getByText("paid_online.action_blocked")).toBeInTheDocument();
+    });
+
+    it("does not cancel when the money arrived after the list was read", async () => {
+      vi.mocked(getPaidOnline).mockResolvedValueOnce(184);
+      show(bill);
+      await waitFor(() => expect(screen.getByRole("button", { name: "order.order_actions" })).toBeInTheDocument());
+      openMenu();
+      await waitFor(() => screen.getByRole("button", { name: "orders.cancel_order" }));
+      fireEvent.click(screen.getByRole("button", { name: "orders.cancel_order" }));
+      fireEvent.change(screen.getByPlaceholderText("order.enter_cancel_reason"), { target: { value: "left" } });
+      const confirm = screen.getAllByRole("button", { name: "orders.cancel_order" });
+      fireEvent.click(confirm[confirm.length - 1]);
+
+      await waitFor(() => expect(showToast.error).toHaveBeenCalledWith("paid_online.action_blocked"));
+      expect(cancelOrder).not.toHaveBeenCalled();
+    });
   });
 
-  it("opens payment dialog when invoice is not printed but enable_payment_without_printing is enabled", () => {
-    mockPosStore.posProfile = { name: "POS-001", enable_payment_without_printing: 1 };
-    mockRootStoreState.selectedOrder = {
-      name: "ACC-PSINV-0001",
-      status: "Unbilled",
-      invoice_printed: 0,
-      rounded_total: 100,
-    } as any;
+  it("marks a bill with money still due apart from a fully paid one", () => {
+    mockPosStore.posProfile = { name: "POS-001" };
+    show({ ...bill, paid_online: 164 });
+    expect(screen.getAllByText("paid_online.part_badge")).toHaveLength(2);
+    expect(screen.queryByText("paid_online.badge")).not.toBeInTheDocument();
+  });
 
-    render(<Orders />);
+  describe("Selection", () => {
+    beforeEach(() => {
+      mockPosStore.posProfile = { name: "POS-001" };
+    });
 
-    const paymentBtn = screen.getByRole("button", { name: "order.payment" });
-    fireEvent.click(paymentBtn);
+    it("selects the bill named in the address", async () => {
+      mockRootStoreState.orders = [bill] as never;
+      mockRootStoreState.selectedOrder = null;
+      renderPage("/orders?status=Unbilled&order=ACC-PSINV-0001");
+      await waitFor(() => expect(mockRootStoreState.selectOrder).toHaveBeenCalledWith(bill));
+    });
 
-    expect(showToast.error).not.toHaveBeenCalled();
-    expect(screen.getByTestId("payment-dialog")).toBeInTheDocument();
+    it("drops a selected bill that is no longer in the tab", async () => {
+      mockRootStoreState.orders = [];
+      mockRootStoreState.selectedOrder = bill as never;
+      renderPage();
+      await waitFor(() => expect(mockRootStoreState.clearSelectedOrder).toHaveBeenCalled());
+    });
+
+    it("keeps the bill open after printing an unbilled table bill", async () => {
+      show(bill);
+      fireEvent.click(screen.getByRole("button", { name: "order.print" }));
+      await waitFor(() => expect(mockRootStoreState.setSelectedStatus).toHaveBeenCalledWith("Draft"));
+      await waitFor(() => expect(mockRootStoreState.selectOrder).toHaveBeenLastCalledWith(expect.objectContaining({ name: bill.name })));
+    });
+  });
+
+  it("offers Retry when the list cannot be loaded", () => {
+    mockRootStoreState.ordersError = "Network down" as never;
+    renderPage();
+    mockRootStoreState.fetchOrders.mockClear();
+    fireEvent.click(screen.getByRole("button", { name: "common.retry" }));
+    mockRootStoreState.ordersError = null;
+    expect(mockRootStoreState.fetchOrders).toHaveBeenCalled();
   });
 
   describe("KOT reprint", () => {
@@ -289,8 +417,9 @@ describe("Orders Page", () => {
       mockPosStore.posProfile = { name: "POS-001", enable_kot_reprint: 1 };
       mockRootStoreState.selectedOrder = unbilledOrder;
 
-      render(<Orders />);
-      fireEvent.click(screen.getByRole("button", { name: "reprint-kot" }));
+      renderPage();
+      openMenu();
+      fireEvent.click(screen.getByRole("button", { name: "cart.reprint_kot" }));
 
       await waitFor(() => {
         expect(reprintKot).toHaveBeenCalledWith("ACC-PSINV-0001");
@@ -302,9 +431,10 @@ describe("Orders Page", () => {
       mockPosStore.posProfile = { name: "POS-001", enable_kot_reprint: 0 };
       mockRootStoreState.selectedOrder = unbilledOrder;
 
-      render(<Orders />);
+      renderPage();
 
-      expect(screen.queryByRole("button", { name: "reprint-kot" })).not.toBeInTheDocument();
+      openMenu();
+      expect(screen.queryByRole("button", { name: "cart.reprint_kot" })).not.toBeInTheDocument();
     });
 
     it("shows the server's reason when the reprint fails", async () => {
@@ -312,8 +442,9 @@ describe("Orders Page", () => {
       mockPosStore.posProfile = { name: "POS-001", enable_kot_reprint: 1 };
       mockRootStoreState.selectedOrder = unbilledOrder;
 
-      render(<Orders />);
-      fireEvent.click(screen.getByRole("button", { name: "reprint-kot" }));
+      renderPage();
+      openMenu();
+      fireEvent.click(screen.getByRole("button", { name: "cart.reprint_kot" }));
 
       await waitFor(() => {
         expect(showToast.error).toHaveBeenCalledWith("No KOT reprint printers configured");
@@ -383,7 +514,8 @@ describe("Orders Page", () => {
       } as unknown as Response);
 
       try {
-        render(<Orders />);
+        renderPage();
+        openMenu();
         fireEvent.click(screen.getByRole("button", { name: "orders.edit_order" }));
 
         await waitFor(() => {
@@ -399,6 +531,33 @@ describe("Orders Page", () => {
         expect(fetchSpy).toHaveBeenCalledWith(
           expect.stringContaining("name=ACC-PSINV-0002")
         );
+      } finally {
+        fetchSpy.mockRestore();
+        mockRootStoreState.selectedOrder = null;
+      }
+    });
+
+    it("restores the aggregator", async () => {
+      mockRootStoreState.selectedOrder = { ...bill, name: "ACC-PSINV-0003" } as never;
+      const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          message: {
+            name: "ACC-PSINV-0003",
+            order_type: "Aggregators",
+            customer: "Talabat",
+            custom_aggregator_id: "Talabat",
+            items: [],
+          },
+        }),
+      } as unknown as Response);
+      try {
+        renderPage();
+        openMenu();
+        fireEvent.click(screen.getByRole("button", { name: "orders.edit_order" }));
+        await waitFor(() => expect(navigateMock).toHaveBeenCalledWith("/register"));
+        expect(mockPosStore.setSelectedAggregator).toHaveBeenCalledWith({ customer: "Talabat" });
+        expect(mockPosStore.fetchAggregatorMenu).toHaveBeenCalledWith("Talabat");
       } finally {
         fetchSpy.mockRestore();
         mockRootStoreState.selectedOrder = null;
