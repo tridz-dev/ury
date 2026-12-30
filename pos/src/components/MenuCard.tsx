@@ -75,42 +75,19 @@ const MenuCard: FC<MenuCardProps> = ({
     ? getAvailabilityMessage(availability?.reason_code)
     : null;
 
-  // Determine badge variant and text for availability status
-  const getAvailabilityTag = (): {
-    variant: 'tagDestructive' | 'tagWarning' | 'tagSuccess';
-    text: string;
-    showDot: boolean;
-  } | null => {
+  // Stock state is shown only where the cashier has to act on it: low, or not for sale.
+  const getAvailabilityTag = (): { variant: 'tagDestructive' | 'tagWarning'; text: string } | null => {
     if (!availability) return null;
 
-    if (
-      !availability.sellable ||
-      (availability.available_qty != null && availability.available_qty <= 0)
-    ) {
-      return {
-        variant: 'tagDestructive',
-        text: unavailableMessage || t('menu.unavailable'),
-        showDot: false,
-      };
+    if (isUnavailable) {
+      return { variant: 'tagDestructive', text: unavailableMessage || t('menu.unavailable') };
     }
 
     if (availability.available_qty != null && availability.available_qty < 5) {
-      return {
-        variant: 'tagWarning',
-        text: t('menu.qty_left', { qty: availability.available_qty }),
-        showDot: false,
-      };
+      return { variant: 'tagWarning', text: t('menu.qty_left', { qty: availability.available_qty }) };
     }
 
-    if (availability.available_qty == null) {
-      return { variant: 'tagSuccess', text: t('menu.available_chip'), showDot: true };
-    }
-
-    return {
-      variant: 'tagSuccess',
-      text: t('menu.qty_left', { qty: availability.available_qty }),
-      showDot: true,
-    };
+    return null;
   };
 
   const availabilityTag = getAvailabilityTag();
