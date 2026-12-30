@@ -217,9 +217,14 @@ permission_query_conditions = {
     "Quality Review": "ury.ury.hooks.checklist.permission_checklists",
     "Stock Correction": "ury.ury.utils.department_scope.department_stock_query_conditions",
     "URY Wastage": "ury.ury.utils.department_scope.department_stock_query_conditions",
+    # Branch limits for lists, reports and frappe.client, which skip URY's own endpoints.
+    "URY Table Reservation": "ury.ury.utils.branch_records.reservation_conditions",
+    "URY Service Request": "ury.ury.utils.branch_records.service_request_conditions",
 }
 
 has_permission = {
+    "URY Table Reservation": "ury.ury.utils.branch_records.has_reservation_permission",
+    "URY Service Request": "ury.ury.utils.branch_records.has_service_request_permission",
     "Stock Correction": "ury.ury.utils.department_scope.has_department_stock_permission",
     "URY Wastage": "ury.ury.utils.department_scope.has_department_stock_permission",
 }

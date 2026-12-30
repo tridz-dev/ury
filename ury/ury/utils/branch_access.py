@@ -2,21 +2,26 @@
 
 import frappe
 from frappe import _
-from frappe.core.doctype.user_permission.user_permission import get_permitted_documents
+from frappe.core.doctype.user_permission.user_permission import get_permitted_documents, get_user_permissions
 
 
-def is_administrator():
-	return frappe.session.user == "Administrator" or "System Manager" in frappe.get_roles()
+def is_administrator(user=None):
+	user = user or frappe.session.user
+	return user == "Administrator" or "System Manager" in frappe.get_roles(user)
 
 
-def get_permitted_branches():
+def get_permitted_branches(user=None):
 	"""Return the user's branches, or None when they are not limited to any."""
-	permitted = get_permitted_documents("Branch")
-	if is_administrator():
+	user = user or frappe.session.user
+	if user == frappe.session.user:
+		permitted = get_permitted_documents("Branch")
+	else:
+		permitted = [row.get("doc") for row in get_user_permissions(user).get("Branch", [])]
+	if is_administrator(user):
 		return permitted or None
 
 	listed = frappe.get_all(
-		"URY User", filters={"user": frappe.session.user, "parenttype": "Branch"}, pluck="parent", distinct=True
+		"URY User", filters={"user": user, "parenttype": "Branch"}, pluck="parent", distinct=True
 	)
 	return [branch for branch in listed if not permitted or branch in permitted]
 
