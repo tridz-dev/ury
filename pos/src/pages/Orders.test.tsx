@@ -282,7 +282,7 @@ describe("Orders Page", () => {
 
   describe("Pay", () => {
     beforeEach(() => {
-      mockPosStore.posProfile = { name: "POS-001" };
+      mockPosStore.posProfile = { name: "POS-001", role_allowed_for_billing: [{ role: "URY Cashier" }] };
       mockRootStoreState.user = { name: "cashier@example.com", roles: ["URY Cashier"] };
     });
 
@@ -303,6 +303,19 @@ describe("Orders Page", () => {
       mockRootStoreState.user = { name: "captain@example.com", roles: ["URY Captain"] };
       show(bill);
       expect(screen.queryByRole("button", { name: "orders.pay" })).not.toBeInTheDocument();
+    });
+
+    it("is offered to anyone when the profile names no billing role, as the server allows", () => {
+      mockPosStore.posProfile = { name: "POS-001", role_allowed_for_billing: [] };
+      mockRootStoreState.user = { name: "captain@example.com", roles: ["URY Captain"] };
+      show(bill);
+      expect(screen.getAllByRole("button", { name: "orders.pay" })).toHaveLength(2);
+    });
+
+    it("is offered to a System Manager who holds no billing role", () => {
+      mockRootStoreState.user = { name: "admin@example.com", roles: ["System Manager"] };
+      show(bill);
+      expect(screen.getAllByRole("button", { name: "orders.pay" })).toHaveLength(2);
     });
 
     it("never says Pay on a bill fully paid online", () => {

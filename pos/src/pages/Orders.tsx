@@ -170,7 +170,16 @@ export default function Orders() {
   } = useRootStore();
 
   const posStore = usePOSStore();
-  const canSettle = derivePOSCapabilities(user, posStore.posProfile ?? null).canSettlePayment;
+  // The server's rule, as on the payment page: a billing role of the profile (a profile that names none limits
+  // nobody), or Administrator or System Manager. Nothing is offered until the profile is known.
+  const billingProfile = posStore.posProfile;
+  const canSettle = Boolean(
+    billingProfile &&
+      (!billingProfile.role_allowed_for_billing?.length ||
+        user?.name === 'Administrator' ||
+        user?.roles?.includes('System Manager') ||
+        derivePOSCapabilities(user, billingProfile).canSettlePayment),
+  );
   const [params, setParams] = useSearchParams();
   const printWarningMinutes = posStore.posProfile?.custom_invoice_warning_time ?? 0;
   const [clockNow, setClockNow] = React.useState(() => Date.now());
