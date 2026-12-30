@@ -1,10 +1,11 @@
-import React, { Suspense, useState, useEffect } from 'react';
+import React, { Suspense, useRef, useState, useEffect } from 'react';
 import { X, Coins, Printer } from 'lucide-react';
 import { usePOSStore } from '../store/pos-store';
 import { formatCurrency, parseFrappeError } from '@ury/core';
 import { Button, Input, Dialog, DialogContent, showToast } from '@ury/ui';
 import { call } from '@ury/core';
-import { getPaymentTotals, type DiscountType, type PaymentTotals } from '../lib/payment-api';
+import type { DiscountType, PaymentTotals } from '../lib/payment-api';
+import { prepaidOf, readTotals, roundMoney } from '../lib/prepaid';
 import { DEFAULT_PAYMENT_MODE } from '../data/order-types';
 import { t } from '../i18n';
 import { printOrder } from '../lib/print';
@@ -12,12 +13,10 @@ import { resolvePrintFormat, type POSInvoice } from '../lib/invoice-api';
 import { getRegisteredPaymentPanels } from '../lib/payment-panels';
 import { loyaltyConfig } from '../lib/pos-loyalty-api';
 import LoyaltyRedeemPanel from './LoyaltyRedeemPanel';
+import PrepaidNotice from './payment/PrepaidNotice';
 
 // Loaded only when an installed app has registered a payment panel, so other sites do not download it.
 const PaymentPanelSlot = React.lazy(() => import('./PaymentPanelSlot'));
-
-/** Removes floating point noise. No currency uses more than 3 decimals. */
-const roundMoney = (value: number) => Math.round(value * 1000) / 1000;
 
 interface PaymentDialogProps {
   order?: (Pick<POSInvoice, 'custom_merged_pos_invoice'> & { invoice_printed?: string | number }) | null;
@@ -92,6 +91,13 @@ const PaymentDialog: React.FC<PaymentDialogProps> = ({
   const [loyaltyTouched, setLoyaltyTouched] = useState(false);
   // Loyalty is part-way (member found, code or points step not applied): Pay waits until the cashier finishes or cancels.
   const [loyaltyActive, setLoyaltyActive] = useState(false);
+  // Money was already received online. The bill then keeps the discount it has: no discount, loyalty or panel is offered,
+  // because they would change a total that is already paid.
+  const [paidOnBill, setPaidOnBill] = useState(false);
+  const lastPaidOnline = useRef<number | null>(null);
+  const paying = useRef(false);
+  // The discount the server last accepted: a later failure to read the totals is then not about the discount.
+  const acceptedDiscount = useRef<string | null>(null);
   const maxDiscountPercentage = Number(storePosProfile?.max_discount_percentage) || 0;
 
   useEffect(() => {
@@ -101,27 +107,40 @@ const PaymentDialog: React.FC<PaymentDialogProps> = ({
   // Without an applied discount the type does not change the total
   const appliedDiscountType = appliedDiscountValue === null ? 'percentage' : discountType;
 
+  const discountKey = `${appliedDiscountType}:${appliedDiscountValue}`;
+  const totalsParams = {
+    invoice,
+    pos_profile: posProfile,
+    table,
+    // A panel's discount, or the discount of a bill paid online, is already on the draft: leave it as it is.
+    ...(panelOwnsDiscount || paidOnBill
+      ? { additionalDiscount: null }
+      : { additionalDiscount: appliedDiscountValue, discountType: appliedDiscountType }),
+  };
+
   useEffect(() => {
     let cancelled = false;
     setIsLoadingTotals(true);
-    getPaymentTotals({
-      invoice,
-      pos_profile: posProfile,
-      table,
-      // A panel's discount is already on the draft: leave it as it is.
-      ...(panelOwnsDiscount
-        ? { additionalDiscount: null }
-        : { additionalDiscount: appliedDiscountValue, discountType: appliedDiscountType }),
-    })
+    readTotals(totalsParams)
       .then((result) => {
         if (cancelled) return;
+        if (result.paid_online > 0 !== paidOnBill) {
+          // Read again with the discount the bill will be closed with.
+          setPaidOnBill(result.paid_online > 0);
+          return;
+        }
+        if (lastPaidOnline.current !== null && lastPaidOnline.current !== result.paid_online) {
+          setPaymentInputs({}); // typed for another amount
+        }
+        lastPaidOnline.current = result.paid_online;
+        acceptedDiscount.current = discountKey;
         setTotals(result);
         setIsLoadingTotals(false);
       })
       .catch((err) => {
         if (cancelled) return;
-        setError(parseFrappeError(err, t('errors.payment_total_failed')));
-        if (appliedDiscountValue !== null) {
+        setError(parseFrappeError(err, t('payment.total_load_failed')));
+        if (appliedDiscountValue !== null && !paidOnBill && acceptedDiscount.current !== discountKey) {
           // The server refused the discount: go back to the full bill
           setAppliedDiscountValue(null);
         } else {
@@ -132,7 +151,7 @@ const PaymentDialog: React.FC<PaymentDialogProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [invoice, posProfile, table, appliedDiscountValue, appliedDiscountType, panelOwnsDiscount, draftVersion]);
+  }, [invoice, posProfile, table, appliedDiscountValue, appliedDiscountType, panelOwnsDiscount, paidOnBill, draftVersion]);
 
   const handleApplyDiscount = () => {
     const value = parseFloat(discountValue);
@@ -215,9 +234,6 @@ const PaymentDialog: React.FC<PaymentDialogProps> = ({
 
   // Sent only when a panel handed something over; the request is otherwise exactly as before.
   const extensionFields = Object.keys(panelPayload).length > 0 ? { extension_payload: panelPayload } : {};
-  const discountFields = panelOwnsDiscount
-    ? { additionalDiscount: null }
-    : { additionalDiscount: appliedDiscountValue, discountType };
 
   // Editing the value after Apply drops the applied discount until Apply is clicked again
   const handleDiscountValueChange = (value: string) => {
@@ -238,16 +254,27 @@ const PaymentDialog: React.FC<PaymentDialogProps> = ({
   // Order summary logic
   const subtotal = totals?.subtotal ?? 0;
   const appliedDiscount = totals?.discount ?? 0;
-  // What the payment rows must reach: the bill less any points paid (a payment line, shown as its own row).
-  const finalTotal = totals?.payable ?? 0;
+  const prepaid = totals ? prepaidOf(totals) : null;
+  const isPrepaid = paidOnBill || (prepaid !== null && prepaid.state !== 'none');
+  // What the payment rows must reach: the bill less any points paid (a payment line, shown as its own row) and less
+  // what was paid online.
+  const finalTotal = prepaid?.toCollect ?? 0;
   const pointsPaid = totals?.loyalty ?? 0;
-  const billTotal = totals?.bill_total ?? finalTotal + pointsPaid;
+  const billTotal = totals?.bill_total ?? (totals?.payable ?? 0) + pointsPaid;
+  // A bill paid online keeps its own discount: sending a type without a discount would clear it.
+  const discountFields = isPrepaid
+    ? {}
+    : panelOwnsDiscount
+    ? { additionalDiscount: null }
+    : { additionalDiscount: appliedDiscountValue, discountType };
   const finalAdjustment = roundMoney(billTotal - (subtotal - appliedDiscount));
   const loyaltyLabel = loyaltyCfg?.capabilities.provider_label || t('payment.loyalty');
-  const canPay = !isProcessing && !isLoadingTotals && totals !== null;
+  const canPay = !isProcessing && !isLoadingTotals && prepaid !== null && prepaid.state !== 'over';
+  const nothingToCollect = prepaid?.state === 'covered';
+  const loyaltyOpen = loyaltyActive && !isPrepaid;
 
   // Calculate split payment total
-  const payments = paymentModes
+  const payments = (nothingToCollect ? [] : paymentModes)
     .map((mode: any) => {
       const id = typeof mode === 'string' ? mode : mode.id;
       const amount = parseFloat(paymentInputs[id] || '');
@@ -269,7 +296,7 @@ const PaymentDialog: React.FC<PaymentDialogProps> = ({
         [DEFAULT_PAYMENT_MODE]:String(finalTotal) 
       }))
     }
-  },[finalTotal,paymentModes])
+  },[finalTotal,paymentModes,prepaid?.paidOnline])
 
   // Helper to calculate remaining balance
   const getRemainingBalance = (currentId: string) => {
@@ -292,6 +319,8 @@ const PaymentDialog: React.FC<PaymentDialogProps> = ({
   };
 
   const handlePayment = async () => {
+    if (paying.current) return; // a second press before the button is disabled
+    paying.current = true;
     setIsProcessing(true);
     setError(null);
     try {
@@ -300,6 +329,22 @@ const PaymentDialog: React.FC<PaymentDialogProps> = ({
         setError(t('errors.please_print_first'));
         showToast.error(t('errors.please_print_first'));
         setIsProcessing(false);
+        return;
+      }
+
+      // The customer may have paid online while this was open: never collect on an old total.
+      let fresh: PaymentTotals;
+      try {
+        fresh = await readTotals(totalsParams);
+      } catch (err) {
+        setTotals(null);
+        setError(parseFrappeError(err, t('payment.total_load_failed')));
+        return;
+      }
+      if (fresh.paid_online !== totals?.paid_online || fresh.payable !== totals?.payable) {
+        setTotals(null);
+        setError(t(fresh.paid_online > (totals?.paid_online ?? 0) ? 'paid_online.just_paid' : 'payment.total_changed'));
+        setDraftVersion((version) => version + 1);
         return;
       }
 
@@ -354,14 +399,19 @@ const PaymentDialog: React.FC<PaymentDialogProps> = ({
           ...extensionFields,
         });
       }
-      showToast.success(t('payment.success', { amount: formatCurrency(paymentsTotal) }));
+      showToast.success(
+        nothingToCollect ? t('paid_online.closed') : t('payment.success', { amount: formatCurrency(paymentsTotal) })
+      );
       onClose();
       clearSelectedOrder();
       await fetchOrders();
     } catch (err) {
       console.error('Payment failed:', err);
       setError(parseFrappeError(err, t('errors.payment_failed')));
+      // The server may have refused because the bill changed: show what it asks for now.
+      setDraftVersion((version) => version + 1);
     } finally {
+      paying.current = false;
       setIsProcessing(false);
     }
   };
@@ -383,7 +433,7 @@ const PaymentDialog: React.FC<PaymentDialogProps> = ({
             </Button>
           </div>
 
-          {panels.length > 0 && (
+          {!isPrepaid && panels.length > 0 && (
             <Suspense fallback={null}>
               <PaymentPanelSlot
                 panels={panels}
@@ -397,7 +447,7 @@ const PaymentDialog: React.FC<PaymentDialogProps> = ({
             </Suspense>
           )}
 
-          {loyaltyEnabled && (
+          {!isPrepaid && loyaltyEnabled && (
             <LoyaltyRedeemPanel
               invoice={invoice}
               currency={posCurrency}
@@ -414,7 +464,7 @@ const PaymentDialog: React.FC<PaymentDialogProps> = ({
           )}
 
           {/* Discount Section (conditional) */}
-          {storePosProfile?.enable_discount === 1 && (
+          {!isPrepaid && storePosProfile?.enable_discount === 1 && (
             <div className="space-y-4 mb-6">
               <div className="flex items-center justify-between gap-2">
                 <h3 className="text-lg font-semibold">
@@ -472,7 +522,10 @@ const PaymentDialog: React.FC<PaymentDialogProps> = ({
             </div>
           )}
 
+          {isPrepaid && prepaid && <PrepaidNotice prepaid={prepaid} />}
+
           {/* Payment Methods Section - Split Payment */}
+          {!nothingToCollect && prepaid?.state !== 'over' && (
           <div className="space-y-4 mb-6">
             <h3 className="text-lg font-semibold">{t('payment.payment_methods')}</h3>
             <div className="grid grid-cols-1 gap-3">
@@ -529,6 +582,7 @@ const PaymentDialog: React.FC<PaymentDialogProps> = ({
               </p>
             )}
           </div>
+          )}
         </div>
 
         {/* Right Column - Order Summary and Pay Button */}
@@ -537,6 +591,20 @@ const PaymentDialog: React.FC<PaymentDialogProps> = ({
           {error && (
             <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded-lg">
               <p className="text-red-700 text-sm">{error}</p>
+              {!totals && !isLoadingTotals && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="mt-2"
+                  onClick={() => {
+                    setError(null);
+                    setDraftVersion((version) => version + 1);
+                  }}
+                >
+                  {t('common.try_again')}
+                </Button>
+              )}
             </div>
           )}
 
@@ -584,12 +652,20 @@ const PaymentDialog: React.FC<PaymentDialogProps> = ({
                 </div>
               </div>
               {/* Points paid: a payment line, then what is left to pay by cash or card */}
-              {pointsPaid > 0 && (
+              {(pointsPaid > 0 || (prepaid !== null && isPrepaid)) && (
                 <>
-                  <div className="flex justify-between text-green-600" data-testid="payment-loyalty-paid">
-                    <span>{t('payment.paid_with_points', { label: loyaltyLabel })}</span>
-                    <span dir="ltr">-{formatCurrency(pointsPaid)}</span>
-                  </div>
+                  {pointsPaid > 0 && (
+                    <div className="flex justify-between text-green-600" data-testid="payment-loyalty-paid">
+                      <span>{t('payment.paid_with_points', { label: loyaltyLabel })}</span>
+                      <span dir="ltr">-{formatCurrency(pointsPaid)}</span>
+                    </div>
+                  )}
+                  {prepaid !== null && isPrepaid && (
+                    <div className="flex justify-between text-success-700" data-testid="payment-paid-online">
+                      <span>{t('paid_online.badge')}</span>
+                      <span dir="ltr">-{formatCurrency(prepaid.paidOnline)}</span>
+                    </div>
+                  )}
                   <div className="flex justify-between font-semibold" data-testid="payment-to-pay">
                     <span>{t('payment.to_pay')}</span>
                     <span>{formatCurrency(finalTotal)}</span>
@@ -620,18 +696,18 @@ const PaymentDialog: React.FC<PaymentDialogProps> = ({
           )}
 
           {/* Payment Button */}
-          {loyaltyActive && (
+          {loyaltyOpen && (
             <p className="mb-2 text-center text-sm font-medium text-amber-700" role="status" data-testid="pay-loyalty-hint">
               {t('payment.finish_loyalty')}
             </p>
           )}
           <Button
             onClick={handlePayment}
-            disabled={!canPay || reloadingInvoice || loyaltyActive || payments.length === 0}
-            variant={!canPay || loyaltyActive || payments.length === 0 ? "secondary" : "default"}
+            disabled={!canPay || reloadingInvoice || loyaltyOpen || (payments.length === 0 && !nothingToCollect)}
+            variant={!canPay || loyaltyOpen || (payments.length === 0 && !nothingToCollect) ? "secondary" : "default"}
             className="w-full"
           >
-            {isProcessing ? t('payment.processing') : t('payment.pay_button', { amount: formatCurrency(paymentsTotal > 0 ? paymentsTotal : finalTotal) })}
+            {isProcessing ? t('payment.processing') : nothingToCollect ? t('paid_online.close_bill') : t('payment.pay_button', { amount: formatCurrency(paymentsTotal > 0 ? paymentsTotal : finalTotal) })}
           </Button>
         </div>
       </DialogContent>
@@ -639,4 +715,4 @@ const PaymentDialog: React.FC<PaymentDialogProps> = ({
   );
 };
 
-export default PaymentDialog; 
+export default PaymentDialog;

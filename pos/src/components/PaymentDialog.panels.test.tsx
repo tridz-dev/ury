@@ -17,7 +17,7 @@ vi.mock('@ury/core', () => ({
     // get_payment_totals: without a discount type the server keeps the panel's discount on the draft
     get: vi.fn(async (_method: string, args: any) => {
       const kept = !('discountType' in args);
-      return { message: { subtotal: 200, discount: kept ? 50 : 0, payable: kept ? 150 : 200 } };
+      return { message: { subtotal: 200, discount: kept ? 50 : 0, payable: kept ? 150 : 200, paid_online: 0 } };
     }),
     post: vi.fn(async (method: string, args: any) => {
       posts.push({ method, args });
