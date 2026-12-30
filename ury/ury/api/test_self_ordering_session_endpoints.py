@@ -1295,6 +1295,29 @@ class TestAddCustomerItemsConcurrency(SelfOrderPlacingFixtures):
 		self.assertNotIn("received", get_customer_order(raw))
 		self.assertEqual(len(get_customer_order(raw)["items"]), 1, "looking up must not order")
 
+	def test_a_session_given_up_after_a_lost_reply_takes_no_late_order(self):
+		sent = [{"item": self.a["item"], "qty": 1}]
+		for earlier_round in (False, True):
+			with self.subTest(earlier_round=earlier_round):
+				raw, _ctx = self.open_real_session(table=False)
+				placed = self.place(raw, key="round-1") if earlier_round else None
+				# an ordinary look-up, before sending again, leaves the session open
+				self.assertIsNone(get_customer_order(raw, idempotency_key="late", items=sent)["received"])
+				self.assertEqual(self.session_doc(raw).status, "Active")
+				given_up = get_customer_order(raw, idempotency_key="late", items=sent, close_if_missing=1)
+				self.assertIsNone(given_up["received"])
+				self.assertEqual(self.session_doc(raw).status, "Closed")
+				with self.assertRaises(frappe.PermissionError):
+					self.place(raw, key="late")
+				self.assertEqual(self.session_doc(raw).invoice, placed and placed["invoice"])
+		# an order that did arrive keeps its session
+		raw, _ctx = self.open_real_session(table=False)
+		self.place(raw, key="tap-1")
+		for qty, received in ((1, "same"), (2, "different")):
+			items = [{"item": self.a["item"], "qty": qty}]
+			found = get_customer_order(raw, idempotency_key="tap-1", items=items, close_if_missing=1)
+			self.assertEqual((found["received"], self.session_doc(raw).status), (received, "Active"))
+
 	def test_the_lookup_waits_for_an_order_in_progress(self):
 		raw, _ctx = self.open_real_session(table=False)
 		frappe.db.commit()

@@ -471,6 +471,8 @@ describe('useOrderingSession portal mode', () => {
         const { result } = await switchMode({ arrive: false })
         expect(result.current.context?.session).toBe('WEB-2')
         expect(result.current.screen).toBe('menu')
+        // The old session was closed with that answer; a late order has nowhere to land.
+        expect(api.findSentOrder.mock.lastCall?.[3]).toBe(true)
       })
 
       it('does not start another order while the server cannot be asked', async () => {

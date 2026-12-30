@@ -310,16 +310,18 @@ export async function getMenu(session: string): Promise<MenuResponse> {
 /**
  * The running order, plus whether the order call sent with this key and these
  * items got there: `same`, `different` (the key arrived with other items) or null.
+ * `closeIfMissing` ends the session on null, so the call cannot arrive there later.
  */
 export async function findSentOrder(
   session: string,
   idempotencyKey: string,
   items: KeyedLine[],
+  closeIfMissing = false,
 ): Promise<CustomerOrder & { received?: 'same' | 'different' | null }> {
   // POST: the items can be too long for a URL.
   const response = await call.post<FrappeResponse<CustomerOrder & { received?: 'same' | 'different' | null }>>(
     `${M}.get_customer_order`,
-    { session, idempotency_key: idempotencyKey, items: JSON.stringify(items) },
+    { session, idempotency_key: idempotencyKey, items: JSON.stringify(items), ...(closeIfMissing ? { close_if_missing: 1 } : {}) },
   )
   return response.message
 }

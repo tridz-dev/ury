@@ -1562,12 +1562,21 @@ def _received_with(session, idempotency_key, items):
     return "different" if last.split(":")[0] == fingerprint.split(":")[0] else None
 
 
+def _close_abandoned_session(session, close):
+    if cint(close) and _close_sessions({"name": session.name}):
+        frappe.db.commit()  # before the row lock is released
+
+
 @frappe.whitelist(allow_guest=True)
-def get_customer_order(session, idempotency_key=None, items=None):
+def get_customer_order(session, idempotency_key=None, items=None, close_if_missing=0):
     """The guest's running order. A client whose order call got no reply sends
     that call's `idempotency_key` and `items` as well: `received` then says
     whether the key placed an order, with these items ("same") or with others
-    ("different"), or None when it did not."""
+    ("different"), or None when it did not.
+
+    With `close_if_missing` the client is about to go on in a new session: when
+    the key placed no order, this one is closed under the same row lock, so
+    that call cannot still place its order here when it arrives late."""
     if idempotency_key:
         _wait_for_order_in_progress(session)
     session = _resolve_session(session, read_only=True)
@@ -1575,6 +1584,7 @@ def get_customer_order(session, idempotency_key=None, items=None):
         order = {"invoice": None, "pickup_code": None, "items": [], "grand_total": 0, "billed": False}
         if idempotency_key:
             order["received"] = None
+            _close_abandoned_session(session, close_if_missing)
         return order
 
     with _elevated():
@@ -1583,6 +1593,8 @@ def get_customer_order(session, idempotency_key=None, items=None):
     order = _sanitize_invoice_for_customer(invoice, with_charges=bool(idempotency_key))
     if idempotency_key:
         order["received"] = _received_with(session, idempotency_key, items)
+        if not order["received"]:
+            _close_abandoned_session(session, close_if_missing)
     if session.status == "Active" and session.table and invoice.docstatus == 0 and not invoice.invoice_printed:
         # Guests already on the order share the code that lets the next
         # guest at the table join it.

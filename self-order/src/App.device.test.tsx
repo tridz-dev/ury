@@ -40,9 +40,9 @@ function Screen({ initialContext }: { initialContext?: OrderingContext }) {
 import App from './App'
 import { useOrderingSession } from './hooks/useOrderingSession'
 
-/** The server: one order per session. `lost`: the order arrives, its reply does not. */
+/** The server: one order per session. `lost`: the order arrives, its reply does not. `cut`: neither. */
 function server(source: string, layout: string) {
-  const state = { opened: 0, offline: false, lost: false, orders: {} as Record<string, { key: string; items: string[] }> }
+  const state = { opened: 0, offline: false, lost: false, cut: false, closed: [] as string[], orders: {} as Record<string, { key: string; items: string[] }> }
   const reply = (session: string) => {
     const order = state.orders[session]
     return {
@@ -53,6 +53,7 @@ function server(source: string, layout: string) {
     }
   }
   async function handle(method: string, args: Record<string, string>) {
+    if (method.endsWith('add_customer_items') && state.cut) state.offline = true
     if (state.offline) throw new TypeError('Failed to fetch')
     const name = method.split('.').pop()
     if (name === 'get_ordering_context') {
@@ -61,7 +62,9 @@ function server(source: string, layout: string) {
     if (name === 'get_customer_menu') return { items: [{ item: 'TEA', item_name: 'TEA', rate: 1, disabled: 0 }] }
     if (name === 'get_order_status') return { session_status: 'Active', invoice: null }
     if (name === 'get_customer_order') {
+      if (state.closed.includes(args.session)) throw Object.assign(new Error('closed'), { httpStatus: 403 })
       const found = args.idempotency_key && state.orders[args.session]?.key === args.idempotency_key
+      if (args.close_if_missing && !found) state.closed.push(args.session)
       return { ...reply(args.session), ...(args.idempotency_key ? { received: found ? 'same' : null } : {}) }
     }
     if (name === 'add_customer_items') {
@@ -165,4 +168,33 @@ describe.each([
     await welcome()
     expect([text('session'), text('order'), text('screen')]).toEqual(['S2', '', 'menu'])
   })
+})
+
+it('a reloaded kiosk closes the session whose order did not arrive, a sent order alone never does', async () => {
+  sessionStorage.clear()
+  localStorage.setItem('ury_device_id', 'D')
+  localStorage.setItem('ury_device_credential', 'C')
+  const user = userEvent.setup()
+  const state = server('Kiosk', 'Portrait Kiosk')
+  const page = render(<App />)
+  await user.click(await screen.findByRole('button', { name: 'Welcome' }))
+  await ready()
+  await user.click(screen.getByRole('button', { name: 'Add' }))
+  state.cut = true
+  await user.click(screen.getByRole('button', { name: 'Send' }))
+  await waitFor(() => expect(text('error')).toBeTruthy())
+  // The connection is back for the look-up before the next send, which also fails.
+  state.offline = false
+  await user.click(screen.getByRole('button', { name: 'Send' }))
+  await waitFor(() => expect(state.offline).toBe(true))
+  await waitFor(() => expect(text('error')).toBeTruthy())
+  expect(state.closed).toEqual([])
+  page.unmount()
+
+  state.offline = state.cut = false
+  render(<App />)
+  await user.click(await screen.findByRole('button', { name: 'Welcome' }))
+  await ready()
+  expect(text('session')).toBe('S2')
+  expect(state.closed).toEqual(['S1'])
 })
