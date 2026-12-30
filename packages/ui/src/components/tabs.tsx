@@ -1,4 +1,5 @@
 import * as React from "react"
+import { selectedClass } from "../lib/selected"
 import { cn } from "../lib/cn"
 
 interface TabsContextValue {
@@ -95,10 +96,10 @@ const TabsTrigger = React.forwardRef<HTMLButtonElement, TabsTriggerProps>(
           onClick?.(event)
         }}
         className={cn(
-          "flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold transition-all",
+          "flex items-center gap-2 rounded-lg border border-transparent px-4 py-2 text-xs font-semibold transition-all",
           "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ring-offset-background",
           isActive
-            ? "bg-card text-primary shadow-xs"
+            ? selectedClass
             : "text-gray-600 hover:bg-muted hover:text-gray-700",
           className
         )}

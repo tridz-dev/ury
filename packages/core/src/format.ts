@@ -129,13 +129,16 @@ export function formatCurrency(amount: number, currency?: CurrencyInfo | string 
     return info.code ? joinMoney(currencyDisplaySymbol(info.code, info.symbol), String(amount)) : String(amount);
   }
 
+  // A whole amount has no decimals; a fraction has all of the currency's: 112.50, never 112.5.
+  const digits = info.code ? currencyFractionDigits(info.code) : 2;
+  const fraction = Number.isInteger(Number(amount.toFixed(digits))) ? 0 : digits;
+  const options = { minimumFractionDigits: fraction, maximumFractionDigits: digits };
+
   if (!info.code) {
-    return amount.toLocaleString('en', { maximumFractionDigits: 2 });
+    return amount.toLocaleString('en', options);
   }
 
-  const formattedVal = amount.toLocaleString(isIndianGrouping(info.code) ? 'en-IN' : 'en', {
-    maximumFractionDigits: currencyFractionDigits(info.code),
-  });
+  const formattedVal = amount.toLocaleString(isIndianGrouping(info.code) ? 'en-IN' : 'en', options);
   return joinMoney(currencyDisplaySymbol(info.code, info.symbol), formattedVal);
 }
 
