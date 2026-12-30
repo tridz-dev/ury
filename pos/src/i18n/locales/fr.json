@@ -32,7 +32,8 @@
     "load_failed_help": "Vérifiez la connexion, puis réessayez.",
     "item_count_one": "{{count}} article",
     "item_count_other": "{{count}} articles",
-    "items_total": "{{items}}, {{amount}}"
+    "items_total": "{{items}}, {{amount}}",
+    "retry": "Réessayer"
   },
   "header": {
     "search_placeholder_default": "Rechercher commandes, articles ou clients...",
@@ -71,7 +72,7 @@
     "edit_comment": "Modifier le commentaire",
     "pax": "Couverts",
     "insufficient_capacity": "Capacité insuffisante pour ajouter cet article",
-    "reprint_kot": "Réimprimer le KOT",
+    "reprint_kot": "Réimprimer le ticket cuisine",
     "save_and_pay": "Enregistrer et encaisser",
     "save_pay_later": "Enregistrer, payer plus tard",
     "send_to_kitchen": "Envoyer en cuisine",
@@ -270,7 +271,7 @@
     "not_sent_to_kitchen": "Commande enregistrée. Non envoyé en cuisine : {{items}}. Prévenez la cuisine maintenant.",
     "printed": "Imprimé avec succès",
     "payment_successful": "Paiement réussi",
-    "kot_reprinted": "KOT réimprimé."
+    "kot_reprinted": "Ticket cuisine réimprimé."
   },
   "orders": {
     "no_orders_found": "Aucune commande trouvée",
@@ -284,8 +285,8 @@
     "tabs": {
       "draft": "À encaisser",
       "unbilled": "Tables, addition non imprimée",
-      "recently_paid": "Derniers paiements",
-      "paid": "Toutes les payées",
+      "recently_paid": "Payées, {{count}} dernières",
+      "paid": "Payées pendant ce service",
       "consolidated": "Services clôturés",
       "return": "Remboursements"
     },
@@ -300,15 +301,29 @@
     "pay": "Encaisser",
     "reprint": "Réimprimer",
     "keep_order": "Garder la commande",
-    "item_removed": "{{item}} retiré de la commande. Bon d’annulation {{kot}} envoyé en cuisine.",
-    "item_reduced": "{{item}} réduit à {{qty}}. Bon d’annulation {{kot}} envoyé en cuisine.",
+    "item_removed": "{{item}} retiré. La cuisine est prévenue (ticket {{kot}}).",
+    "item_reduced": "{{item}} passe à {{qty}}. La cuisine est prévenue (ticket {{kot}}).",
     "cancel_kot_generated": "(généré)",
     "reduce_failed": "Impossible de réduire la quantité.",
     "reprint_kot_failed": "Impossible de réimprimer le bon de cuisine.",
     "change_mode": "Changer de mode",
     "collect": "Remettre la commande",
     "attach_member": "Associer un membre",
-    "reduce_qty_of": "Réduire la quantité de {{item}}"
+    "reduce_qty_of": "Réduire la quantité de {{item}}",
+    "remove_sent": "Retirer des plats envoyés",
+    "remove_sent_help": "Choisissez un plat. Rien ne change avant confirmation.",
+    "remove_one": "Retirer 1",
+    "remove_confirm_title": "Retirer 1 {{item}} ?",
+    "remove_confirm_body": "La cuisine sera prévenue.",
+    "keep": "Garder",
+    "remove": "Retirer",
+    "age_minutes": "{{n}} min",
+    "choose_order": "Choisissez une commande",
+    "load_failed": "Les commandes ne se sont pas chargées",
+    "bill_load_failed": "Cette addition ne s’est pas chargée",
+    "load_failed_help": "Vérifiez la connexion.",
+    "cancel_title": "Annuler {{name}}, {{amount}} ?",
+    "subtotal": "Sous-total"
   },
   "tables": {
     "layout_view": "Vue de mise en page",

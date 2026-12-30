@@ -225,7 +225,7 @@ const BillMergeDialog = ({
             >
               <div className="min-w-0">
                 <p className="font-medium text-foreground">{row.name}</p>
-                <p className="text-xs text-muted-foreground">
+                <p className="text-sm text-muted-foreground">
                   {row.customer_name || row.customer}
                   {tableLabel ? ` • ${t('pos_ui.table')} ${tableLabel}` : ''}
                 </p>
@@ -286,11 +286,11 @@ const BillMergeDialog = ({
         {error && <p className="shrink-0 px-6 pb-2 text-sm text-destructive">{error}</p>}
 
         <DialogFooter className="shrink-0">
-          <Button variant="outline" className="h-11" onClick={() => handleOpenChange(false)} disabled={isSubmitting}>
+          <Button variant="outline" size="lg" onClick={() => handleOpenChange(false)} disabled={isSubmitting}>
             {t('common.cancel')}
           </Button>
           <Button
-            className="h-11"
+            size="lg"
             onClick={handleConfirm}
             disabled={isSubmitting || !selected || initialLoading}
           >

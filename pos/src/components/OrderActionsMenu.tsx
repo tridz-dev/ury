@@ -1,5 +1,5 @@
 import { useEffect, useRef, type MouseEvent as ReactMouseEvent } from 'react';
-import { GitMerge, MoreVertical, Pencil, Printer, SplitSquareHorizontal, XCircle, type LucideIcon } from 'lucide-react';
+import { GitMerge, MinusCircle, MoreVertical, Pencil, Printer, SplitSquareHorizontal, XCircle, type LucideIcon } from 'lucide-react';
 import { Button, cn } from '@ury/ui';
 import { t } from '../i18n';
 
@@ -15,6 +15,8 @@ interface OrderActionsMenuProps {
   onMergeBill?: () => void;
   showReprintKOT?: boolean;
   onReprintKOT?: () => void;
+  showRemoveSent?: boolean;
+  onRemoveSent?: () => void;
   showCancel?: boolean;
   onCancel?: () => void;
   /** Already translated. When set, split, merge and cancel are disabled and this says why. */
@@ -42,6 +44,8 @@ const OrderActionsMenu = ({
   onMergeBill,
   showReprintKOT = false,
   onReprintKOT,
+  showRemoveSent = false,
+  onRemoveSent,
   showCancel = false,
   onCancel,
   blockedReason,
@@ -67,6 +71,7 @@ const OrderActionsMenu = ({
     { show: showSplitBill, icon: SplitSquareHorizontal, label: t('bill_split.split_bill'), run: onSplitBill, disabled: blocked },
     { show: showMergeBill, icon: GitMerge, label: t('bill_merge.merge_bill'), run: onMergeBill, disabled: blocked },
     { show: showReprintKOT, icon: Printer, label: t('cart.reprint_kot'), run: onReprintKOT },
+    { show: showRemoveSent, icon: MinusCircle, label: t('orders.remove_sent'), run: onRemoveSent },
     { show: showCancel, icon: XCircle, label: t('orders.cancel_order'), run: onCancel, disabled: blocked, destructive: true },
   ].filter((action) => action.show);
 
@@ -98,7 +103,7 @@ const OrderActionsMenu = ({
               key={label}
               variant="ghost"
               disabled={disabled}
-              className={cn('h-11 w-full justify-start gap-2 rounded-none px-4', destructive && 'text-destructive')}
+              className={cn('h-12 w-full justify-start gap-2 rounded-none px-4', destructive && 'text-destructive')}
               onClick={(event) => {
                 event.stopPropagation();
                 onOpenChange(false);
@@ -110,7 +115,7 @@ const OrderActionsMenu = ({
             </Button>
           ))}
           {blocked && actions.some((action) => action.disabled) && (
-            <p className="border-t border-border px-4 py-2 text-xs text-muted-foreground">{blockedReason}</p>
+            <p className="border-t border-border px-4 py-2 text-sm text-muted-foreground">{blockedReason}</p>
           )}
         </div>
       )}
