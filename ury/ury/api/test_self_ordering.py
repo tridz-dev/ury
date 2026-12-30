@@ -16,10 +16,12 @@ from contextlib import ExitStack
 from unittest.mock import patch, MagicMock
 
 import frappe
+from frappe.utils import add_to_date, now_datetime
 
 from ury.ury.api.test_self_ordering_session_endpoints import site_hooks_off
 from ury.ury.api.ury_stock_policy import StockPolicy
 from ury.ury.api.self_ordering import (
+    _get_reusable_payment_request,
     _whole_qty,
     _linked_item_options,
     get_customer_availability,
@@ -993,7 +995,14 @@ class TestRequestBill(unittest.TestCase):
 
 
 class TestCreatePaymentRequest(unittest.TestCase):
-    @patch("erpnext.accounts.doctype.payment_request.payment_request.make_payment_request")
+    """The amounts themselves are covered on a real bill by TestPayOnline."""
+
+    def setUp(self):
+        lock = patch(f"{MOD}._lock_session_and_invoice")
+        lock.start()
+        self.addCleanup(lock.stop)
+
+    @patch(f"{MOD}._make_payment_request")
     @patch(f"{MOD}.frappe.get_doc")
     @patch(f"{MOD}._resolve_session")
     @patch(f"{MOD}.frappe.set_user")
@@ -1036,12 +1045,9 @@ class TestCreatePaymentRequest(unittest.TestCase):
 
         result = create_payment_request("session-token")
 
-        # dt/dn/amount all come from the session-resolved invoice, not from
-        # any client-supplied argument (there isn't one to trust).
-        mock_make_pr.assert_called_once_with(
-            dt="POS Invoice", dn="POS-INV-100", submit_doc=1, mute_email=1,
-            order_type="Shopping Cart", return_doc=1,
-        )
+        # the request is made from the session's own invoice, not from any
+        # client-supplied argument (there isn't one to trust).
+        mock_make_pr.assert_called_once_with(invoice)
         self.assertEqual(result["payment_request"], "PR-001")
         self.assertEqual(result["amount"], 1293.72)
         self.assertEqual(result["payment_url"], "https://pay.example/PR-001")
@@ -1061,7 +1067,7 @@ class TestCreatePaymentRequest(unittest.TestCase):
         with self.assertRaises(frappe.ValidationError):
             create_payment_request("session-token")
 
-    @patch("erpnext.accounts.doctype.payment_request.payment_request.make_payment_request")
+    @patch(f"{MOD}._make_payment_request")
     @patch(f"{MOD}.frappe.get_doc")
     @patch(f"{MOD}._resolve_session")
     @patch(f"{MOD}.frappe.set_user")
@@ -1090,7 +1096,7 @@ class TestCreatePaymentRequest(unittest.TestCase):
             create_payment_request("session-token")
         mock_make_pr.assert_not_called()
 
-    @patch("erpnext.accounts.doctype.payment_request.payment_request.make_payment_request")
+    @patch(f"{MOD}._make_payment_request")
     @patch(f"{MOD}.frappe.log_error")
     @patch(f"{MOD}.frappe.get_doc")
     @patch(f"{MOD}._resolve_session")
@@ -1139,7 +1145,7 @@ class TestCreatePaymentRequest(unittest.TestCase):
         self.assertEqual(result["payment_request"], "PR-002")
         self.assertIsNone(result["payment_url"])
 
-    @patch("erpnext.accounts.doctype.payment_request.payment_request.make_payment_request")
+    @patch(f"{MOD}._make_payment_request")
     @patch(f"{MOD}.frappe.clear_messages")
     @patch(f"{MOD}.frappe.log_error")
     @patch(f"{MOD}.frappe.get_doc")
@@ -1193,58 +1199,44 @@ class TestCreatePaymentRequest(unittest.TestCase):
 class TestReuseOpenPaymentRequest(unittest.TestCase):
     """A second "Pay Online" on an unchanged bill must not create another request."""
 
-    def pay_online(self, open_request, bill_amount=500, payments_recorded=(), default_gateway="Gateway A"):
-        """Return the name of the request the guest gets."""
-        session = MagicMock(invoice="POS-INV-100", ordering_profile="Profile A")
-        docs = {
-            "URY Self Ordering Profile": MagicMock(enable_customer_payment=1),
-            "POS Invoice": MagicMock(docstatus=0),
-            "Payment Request": MagicMock(),
-        }
-        docs["POS Invoice"].name = "POS-INV-100"
-        docs["Payment Request"].name = "PR-OPEN"
-        new_request = MagicMock()
-        new_request.name = "PR-NEW"
+    def reused(self, open_request, amount=500, payments_recorded=(), default_gateway="Gateway A"):
         payment_request = "erpnext.accounts.doctype.payment_request.payment_request"
-
         with (
-            patch(f"{MOD}._resolve_session", return_value=session),
-            patch(f"{MOD}.frappe.set_user"),
-            patch(f"{MOD}.frappe.get_doc", side_effect=lambda doctype, name=None: docs[doctype]),
+            patch(f"{MOD}.frappe.get_doc", side_effect=lambda doctype, name: name),
             patch(f"{MOD}.frappe.db.get_value", return_value=open_request),
-            patch(f"{payment_request}.get_amount", return_value=bill_amount),
-            patch(f"{payment_request}.get_gateway_details", return_value=frappe._dict(name=default_gateway)),
             patch(f"{payment_request}.get_irequest_status", return_value=list(payments_recorded)),
-            patch(f"{payment_request}.make_payment_request", return_value=new_request),
         ):
-            return create_payment_request("session-token")["payment_request"]
+            return _get_reusable_payment_request(
+                frappe._dict(name="POS-INV-100"), frappe._dict(name=default_gateway), amount
+            )
 
-    def open_request(self, channel="Email"):
+    def open_request(self, channel="Email", age=0):
         return frappe._dict(
             name="PR-OPEN",
             grand_total=500,
             payment_gateway_account="Gateway A",
-            payment_account="Bank - U",
             payment_channel=channel,
+            creation=add_to_date(now_datetime(), seconds=-age),
         )
 
     def test_same_amount_reuses_the_open_request(self):
-        self.assertEqual(self.pay_online(self.open_request()), "PR-OPEN")
+        self.assertEqual(self.reused(self.open_request(age=600)), "PR-OPEN")
 
     def test_new_request_when_none_is_open(self):
-        self.assertEqual(self.pay_online(None), "PR-NEW")
+        self.assertIsNone(self.reused(None))
 
     def test_new_request_when_the_bill_changed(self):
-        self.assertEqual(self.pay_online(self.open_request(), bill_amount=700), "PR-NEW")
+        self.assertIsNone(self.reused(self.open_request(), amount=700))
 
     def test_new_request_when_the_default_gateway_changed(self):
-        self.assertEqual(self.pay_online(self.open_request(), default_gateway="Gateway B"), "PR-NEW")
+        self.assertIsNone(self.reused(self.open_request(), default_gateway="Gateway B"))
 
-    def test_phone_gateway_still_sends_a_new_prompt(self):
-        self.assertEqual(self.pay_online(self.open_request(channel="Phone")), "PR-NEW")
+    def test_phone_gateway_sends_a_new_prompt_except_for_a_double_tap(self):
+        self.assertIsNone(self.reused(self.open_request(channel="Phone", age=60)))
+        self.assertEqual(self.reused(self.open_request(channel="Phone", age=2)), "PR-OPEN")
 
     def test_recorded_payment_is_left_to_erpnext_to_refuse(self):
-        self.assertEqual(self.pay_online(self.open_request(), payments_recorded=[{"name": "IR-1"}]), "PR-NEW")
+        self.assertIsNone(self.reused(self.open_request(), payments_recorded=[{"name": "IR-1"}]))
 
 
 class TestSharePaymentLink(unittest.TestCase):
