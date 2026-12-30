@@ -56,7 +56,7 @@ class TestBranchRecordAccess(FrappeTestCase):
 			with self.subTest(doctype):
 				self.assertEqual(self.listed(doctype), {self.rows[OWN][doctype]})
 
-	def test_url_admin_sees_every_branch(self):
+	def test_ury_admin_sees_every_branch(self):
 		frappe.set_user(ADMIN)
 		self.assertEqual(self.listed(RESERVATION), {row[RESERVATION] for row in self.rows.values()})
 
