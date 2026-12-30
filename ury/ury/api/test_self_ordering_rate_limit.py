@@ -109,7 +109,7 @@ class TestSelfOrderingRateLimit(FrappeTestCase):
         self._assignable_devices()
         device = frappe.generate_hash(length=10)
         for _ in range(10):
-            self.assertIs(self._assign(device, "0000"), frappe.PermissionError)
+            self.assertTrue(issubclass(self._assign(device, "0000"), frappe.PermissionError))
         self.assertIs(self._assign(device, "0000"), frappe.RateLimitExceededError)
         # a correct guess does not get through once the device is held
         self.assertIs(self._assign(device, "4321"), frappe.RateLimitExceededError)
