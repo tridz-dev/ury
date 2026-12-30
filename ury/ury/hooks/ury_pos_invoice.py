@@ -1,4 +1,6 @@
 import frappe
+from frappe import _
+from ury.ury.utils.online_payments import online_rows, paid_online
 from ury.ury.utils.totals import amount_due, payable_total
 from ury.ury.utils.branch_settings import (
     get_branch_order_type_menu,
@@ -36,6 +38,7 @@ def validate(doc, method):
 def before_submit(doc, method):
     calculate_and_set_times(doc, method)
     validate_invoice_print(doc, method)
+    check_merged_payments(doc)
     ro_reload_submit(doc, method)
     set_commission_attribution(doc, method)
     apply_disposable_items(doc, method)
@@ -636,6 +639,36 @@ def _mirror_payments(doc, target):
     target.paid_amount = due
 
 
+def check_merged_payments(doc):
+    """Refuse to submit a merged bill when an online payment leaves the pair unpaid.
+
+    Submitting one bill submits the other. That one is no longer paid by copying these payments, so it must have its
+    own; without this check it would stay behind as a draft while this bill is closed.
+    """
+    if not doc.get("custom_merged_pos_invoice") or not frappe.db.exists("POS Invoice", doc.custom_merged_pos_invoice):
+        return
+
+    other = frappe.get_doc("POS Invoice", doc.custom_merged_pos_invoice)
+    if other.docstatus != 0 or not (online_rows(doc) or online_rows(other)):
+        return
+
+    for bill in (doc, other):
+        if flt(sum(flt(row.amount) for row in online_rows(bill)) - paid_online(bill), 6) > 0:
+            frappe.throw(_("The online payment of bill {0} was refunded. Take the payment again.").format(bill.name))
+
+    if frappe.db.get_value("POS Profile", other.pos_profile, "allow_partial_payment"):
+        return
+    paid = sum(flt(row.amount) for row in other.payments) + flt(other.get("write_off_amount"))
+    left = flt(amount_due(other) - paid, other.precision("grand_total"))
+    if left > 0:
+        frappe.throw(
+            _("Bill {0} is merged with this one and still has {1} to pay. Take the payment at the till.").format(
+                other.name, left
+            ),
+            title=_("Merged Bill Not Paid"),
+        )
+
+
 def sync_merged_invoice(doc):
     if getattr(frappe.flags, "in_bill_merge_sync", False):
         return
@@ -660,6 +693,8 @@ def sync_merged_invoice(doc):
             target.docstatus == 0
             and doc.paid_amount > 0
             and not getattr(doc.flags, "ignore_payment_sync", False)
+            # Money paid online belongs to the bill it was paid for: it neither pays the other bill nor is replaced.
+            and not (online_rows(doc) or online_rows(target))
             and not _keeps_saved_payments(doc, target)
         ):
             _mirror_payments(doc, target)
