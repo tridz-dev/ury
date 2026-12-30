@@ -568,7 +568,78 @@ describe('printing', () => {
   });
 });
 
+describe('a printed bill whose total has changed', () => {
+  const notice = () => screen.queryByTestId('print-again');
+
+  it('asks for a new print after points were used, without holding up Pay', async () => {
+    withLoyalty();
+    await openPage();
+    await ready(/^Pay .*125/);
+    expect(notice()).toBeNull();
+    await redeemPoints();
+    await ready(/^Pay .*105/);
+    expect(notice()).toHaveTextContent('payment.total_changed_print');
+    fireEvent.click(within(notice()!).getByRole('button', { name: 'payment.print_again' }));
+    await waitFor(() => expect(sequence()).toEqual(['print']));
+    await waitFor(() => expect(notice()).toBeNull());
+  });
+
+  it('prints a discount with the payment, because only the payment saves it', async () => {
+    env.profile.enable_payment_without_printing = 0; // no print box on this profile
+    await openPage();
+    await ready(/^Pay .*125/);
+    await applyInPage('Percentage', '10');
+    await ready(/^Pay .*112.5/);
+    fireEvent.click(within(notice()!).getByRole('button', { name: 'payment.print_when_paying' }));
+    expect(notice()).toHaveTextContent('payment.prints_when_paying');
+    expect(within(notice()!).queryByRole('button')).toBeNull();
+    await press(/^Pay .*112.5/);
+    await waitFor(() => expect(sequence()).toEqual(['make_invoice', 'print', 'submit_order_invoice']));
+  });
+
+  it('is quiet when the discount is taken off again, or the bill was never printed', async () => {
+    const view = await openPage();
+    await ready(/^Pay .*125/);
+    await applyInPage('Percentage', '10');
+    await ready(/^Pay .*112.5/);
+    expect(notice()).not.toBeNull();
+    fireEvent.click(button('Remove: Discount'));
+    await ready(/^Pay .*125/);
+    expect(notice()).toBeNull();
+    view.unmount();
+
+    server.bill.invoice_printed = 0;
+    await openPage();
+    await ready(/^Pay .*125/);
+    await applyInPage('Percentage', '10');
+    await ready(/^Pay .*112.5/);
+    expect(notice()).toBeNull();
+  });
+});
+
 describe('loyalty sheet', () => {
+  it('explains too few points and leads back to Pay', async () => {
+    withLoyalty();
+    const usual = vi.mocked(call.post).getMockImplementation()!;
+    vi.mocked(call.post).mockImplementation((async (method: string, body: any) =>
+      last(method) === 'quote'
+        ? { message: { ok: true, balance: 20, point_value: 0.1, min_points: 100, max_points: 0, step: 1 } }
+        : usual(method, body)) as any);
+    await openPage();
+    await ready(/^Pay /);
+    fireEvent.click(screen.getByTestId('loyalty-open'));
+    type(await screen.findByLabelText(/phone/i), '501234567');
+    fireEvent.click(screen.getByRole('button', { name: 'Find' }));
+    fireEvent.click(await screen.findByTestId('loyalty-use-points'));
+    expect(await screen.findByTestId('loyalty-not-enough')).toHaveTextContent('loyalty.continue_to_pay');
+    expect(screen.queryByTestId('loyalty-apply')).toBeNull(); // nothing it could do
+    fireEvent.click(screen.getByRole('button', { name: 'Continue without points' }));
+    noPrint();
+    await press(/^Pay /);
+    await settle();
+    expect(makeInvoice()[0].customer).toBe('MEMBER'); // the sale still earns
+  });
+
   it('does not hold up Pay once it is closed', async () => {
     withLoyalty();
     await openPage();
@@ -906,6 +977,22 @@ describe('getting in and out', () => {
       loseAnswer([{ mode_of_payment: 'Cash', amount: 200 }]);
       await payWith200();
       expect(await screen.findByTestId('payment-change-due')).toHaveTextContent('75');
+      expect(makeInvoice()).toHaveLength(1);
+    });
+
+    it('counts it as paid when part was paid online with the same method', async () => {
+      server.subtotal = 52;
+      server.paid_online = 42;
+      loseAnswer([
+        { mode_of_payment: 'Credit Card', amount: 42, reference_no: 'urysquare:PAY-1' },
+        { mode_of_payment: 'Credit Card', amount: 10 },
+      ]);
+      await openPage();
+      noPrint();
+      await ready(/^Pay .*10$/);
+      fireEvent.click(screen.getByRole('radio', { name: 'Credit Card' }));
+      await press(/^Pay .*10$/);
+      expect(await screen.findByRole('heading', { name: /^Paid .*10$/ })).toBeInTheDocument();
       expect(makeInvoice()).toHaveLength(1);
     });
 

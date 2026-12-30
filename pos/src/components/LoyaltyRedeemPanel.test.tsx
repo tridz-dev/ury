@@ -105,8 +105,9 @@ describe('LoyaltyRedeemPanel', () => {
     setup(makeApi({ quote: vi.fn(async () => ({ ok: true, redeem_token: 'tok', balance: 800, point_value: 0.5, min_points: 100, max_points: 0 })) }));
     await toCode();
     fireEvent.paste(screen.getByTestId('loyalty-code-0'), { clipboardData: { getData: () => '123456' } });
-    expect((await screen.findByTestId('loyalty-not-enough')).textContent).toBe('loyalty.not_enough');
-    expect((screen.getByTestId('loyalty-apply') as HTMLButtonElement).disabled).toBe(true);
+    expect((await screen.findByTestId('loyalty-not-enough')).textContent).toBe('loyalty.not_enough loyalty.continue_to_pay');
+    expect(screen.queryByTestId('loyalty-apply')).toBeNull();
+    expect(screen.getByTestId('loyalty-done')).toBeTruthy();
   });
 
   it('BELOW_MINIMUM shows the minimum; extra codes have their own messages', async () => {

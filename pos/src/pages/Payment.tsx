@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
-import { AlertTriangle, ArrowLeft, CheckCircle2, Printer, X } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, CheckCircle2, X } from 'lucide-react';
 import { formatCurrency, parseFrappeError } from '@ury/core';
 import { Button, cn, Spinner } from '@ury/ui';
 import { getActiveDirection, t } from '../i18n';
@@ -13,6 +13,7 @@ import DiscountRow from '../components/payment/DiscountRow';
 import LoyaltySection from '../components/payment/LoyaltySection';
 import MethodPicker from '../components/payment/MethodPicker';
 import PaymentBar from '../components/payment/PaymentBar';
+import PrintNotice from '../components/payment/PrintNotice';
 import PrepaidNotice from '../components/payment/PrepaidNotice';
 import { billTableLabel, fetchBill, fetchBillLines, type Bill, type BillLines } from '../components/payment/bill';
 import { usePayment, type PaymentResult } from '../components/payment/usePayment';
@@ -137,12 +138,7 @@ const OpenBill = ({ bill, openedByTap, notSent, onDismissNotSent, refreshBill, o
               )}
               {payment.mayBill && (
                 <>
-                  {payment.mustPrintFirst && (
-                    <p className="mb-3 flex min-h-12 items-center gap-2 rounded-md bg-muted px-3 text-sm font-medium" data-testid="print-first">
-                      <Printer className="h-5 w-5 shrink-0" aria-hidden="true" />
-                      {t('payment.print_first')}
-                    </p>
-                  )}
+                  <PrintNotice payment={payment} className="mb-3" />
                   {!payment.nothingDue && <MethodPicker payment={payment} />}
                   <LoyaltySection payment={payment} invoice={bill.name} />
                   {payment.discountAllowed && <DiscountRow payment={payment} />}

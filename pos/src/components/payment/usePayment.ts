@@ -49,13 +49,18 @@ const isServerBusy = (err: unknown) => {
   );
 };
 
+/** The server marks a payment made online with this in front of its reference. */
+const ONLINE_REFERENCE = 'urysquare:';
+
 /** Whether a closed bill holds the payment sent before. Two merged bills share it, so each may hold less. */
 const holdsPayment = (bill: Bill, sent: PaymentRow[]) =>
   bill.docstatus === 1 &&
   sent.every(({ mode_of_payment, amount }) => {
-    const held = roundMoney(
-      (bill.payments ?? []).reduce((sum, row) => (row.mode_of_payment === mode_of_payment ? sum + row.amount : sum), 0)
+    // What was paid online is on the bill too, and can have the same method.
+    const taken = (bill.payments ?? []).filter(
+      (row) => row.mode_of_payment === mode_of_payment && !row.reference_no?.startsWith(ONLINE_REFERENCE)
     );
+    const held = roundMoney(taken.reduce((sum, row) => sum + row.amount, 0));
     return bill.custom_merged_pos_invoice ? held <= amount : held === amount;
   });
 
@@ -82,6 +87,10 @@ export function usePayment({ bill, openedByTap, refreshBill, onPaid }: Options) 
   const [printFailed, setPrintFailed] = useState(false);
   const [printed, setPrinted] = useState(false);
   const [slow, setSlow] = useState(false);
+  /** What is to be paid according to the printed bill; null when there is none. */
+  const [paperTotal, setPaperTotal] = useState<number | null>(null);
+  /** What is to be paid on the saved bill, which is what a print shows: without a discount entered here. */
+  const savedTotal = useRef<number | null>(null);
   const mustPrintFirst = !printOptional && String(bill.invoice_printed) === '0';
 
   // Totals: always the server's figures, so the amount collected is the amount on the saved bill.
@@ -128,6 +137,7 @@ export function usePayment({ bill, openedByTap, refreshBill, onPaid }: Options) 
   const discountType = discount.value === null ? 'percentage' : discount.type;
   const discountKey = `${discountType}:${discount.value}`;
   const savedFields = savedDiscountFields(savedDiscount(bill), posProfile?.enable_discount === 1);
+  const discountUnsaved = !paidOnBill && !panelOwnsDiscount && discountKeyOf(savedDiscount(bill)) !== discountKey;
   const totalsParams = {
     invoice,
     pos_profile: profileName,
@@ -153,6 +163,10 @@ export function usePayment({ bill, openedByTap, refreshBill, onPaid }: Options) 
         }
         lastPaidOnline.current = result.paid_online;
         acceptedDiscount.current = discountKey;
+        if (!discountUnsaved) {
+          savedTotal.current = result.payable;
+          if (String(bill.invoice_printed) !== '0') setPaperTotal((paper) => paper ?? result.payable);
+        }
         setTotals(result);
         setLoadingTotals(false);
       })
@@ -340,6 +354,7 @@ export function usePayment({ bill, openedByTap, refreshBill, onPaid }: Options) 
       setPrintFailed(false);
       setPrintWithPayment(false); // it is on paper now
       setPrinted(true);
+      setPaperTotal(savedTotal.current);
       ignoreTaps.current = 'until ready';
       await stillOpen();
       reloadTotals();
@@ -406,6 +421,7 @@ export function usePayment({ bill, openedByTap, refreshBill, onPaid }: Options) 
             return;
           }
           onPaper = true;
+          setPaperTotal(totals.payable);
           await call.post(`${ORDER_API}.submit_order_invoice`, { invoice });
         }
       } catch (err) {
@@ -466,7 +482,7 @@ export function usePayment({ bill, openedByTap, refreshBill, onPaid }: Options) 
     // discount
     discount,
     discountAllowed: posProfile?.enable_discount === 1 && !isPrepaid,
-    discountUnsaved: !isPrepaid && !panelOwnsDiscount && discountKeyOf(savedDiscount(bill)) !== discountKey,
+    discountUnsaved,
     applyDiscount,
     panelOwnsDiscount,
     panelDiscount,
@@ -489,6 +505,7 @@ export function usePayment({ bill, openedByTap, refreshBill, onPaid }: Options) 
     printWithPayment,
     setPrintWithPayment,
     mustPrintFirst,
+    paperOutdated: totals !== null && paperTotal !== null && paperTotal !== totals.payable,
     printFailed,
     printed,
     slow,

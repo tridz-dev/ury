@@ -377,6 +377,7 @@ const LoyaltyRedeemPanel: React.FC<LoyaltyRedeemPanelProps> = ({
   // The bill's currency first; the server's (site default) only when the dialog gave none.
   const money = (amount: number) => formatCurrency(amount, currency || wallet?.currency || undefined);
   const max = wallet ? maxRedeemable(wallet, billTotal) : 0;
+  const canRedeem = max > 0 && max >= (wallet?.min_points || 0);
   const stepSize = Math.max(1, Math.floor(wallet?.step || 1));
   const down = (n: number) => n - (n % stepSize);
   const pointsNum = Math.floor(Number(points) || 0);
@@ -444,7 +445,7 @@ const LoyaltyRedeemPanel: React.FC<LoyaltyRedeemPanelProps> = ({
           }`}
           data-testid="loyalty-has-points"
         >
-          <span aria-hidden="true" className={`h-2 w-2 rounded-full ${member.has_points ? 'bg-success' : 'bg-muted0'}`} />
+          <span aria-hidden="true" className={`h-2 w-2 rounded-full ${member.has_points ? 'bg-success' : 'bg-muted-foreground'}`} />
           {member.has_points ? t('loyalty.has_points') : t('loyalty.no_points')}
         </span>
       </div>
@@ -734,9 +735,9 @@ const LoyaltyRedeemPanel: React.FC<LoyaltyRedeemPanelProps> = ({
               <p className="text-lg font-semibold tabular-nums" dir="ltr">{money(wallet.balance * wallet.point_value)}</p>
             </div>
           </div>
-          {max <= 0 || max < minPoints ? (
+          {!canRedeem ? (
             <p className="rounded-md bg-warning-tint px-3 py-2 text-sm font-medium text-warning-700" data-testid="loyalty-not-enough">
-              {t('loyalty.not_enough')}
+              {t('loyalty.not_enough')} {t('loyalty.continue_to_pay')}
             </p>
           ) : (
           <>
@@ -787,6 +788,11 @@ const LoyaltyRedeemPanel: React.FC<LoyaltyRedeemPanelProps> = ({
           </>
           )}
           {errorLine}
+          {!canRedeem ? (
+            <Button type="button" size="lg" className="w-full" onClick={finish} disabled={busy} data-testid="loyalty-done">
+              {t('loyalty.continue_without')}
+            </Button>
+          ) : (
           <Button type="submit" size="lg" className="w-full" disabled={busy || !pointsValid} data-testid="loyalty-apply">
             {busy ? (
               <Loader2 className="h-4 w-4 animate-spin" />
@@ -796,6 +802,7 @@ const LoyaltyRedeemPanel: React.FC<LoyaltyRedeemPanelProps> = ({
               t('loyalty.apply_empty')
             )}
           </Button>
+          )}
           {cancelFooter}
         </form>
       )}
