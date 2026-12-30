@@ -13,7 +13,17 @@
     <h1 v-if="$route.name === 'KOT'" class="min-w-0 flex-1 truncate text-kds-note font-bold text-[var(--t1)]"><bdi>{{ $route.params.production }}</bdi></h1>
     <div class="flex items-center gap-4">
       <div v-if="$route.name === 'KOT'" class="flex items-center gap-4 text-kds-small font-semibold text-[var(--t1)]">
-        <span v-if="status.orders !== null" data-testid="order-count">{{ __("Orders: {0}", status.orders) }}</span>
+        <button
+          v-if="status.hidden"
+          type="button"
+          data-testid="more-orders"
+          class="min-h-touch rounded-lg bg-[var(--t1)] px-4 text-start text-[var(--panel)]"
+          @click="showMore"
+        >
+          <span class="block font-bold">{{ __("More orders: {0}", status.hidden) }}</span>
+          <span v-if="status.lateHidden" class="block">{{ __("Late: {0}", status.lateHidden) }}</span>
+        </button>
+        <span v-else-if="status.orders !== null" data-testid="order-count">{{ __("Orders: {0}", status.orders) }}</span>
         <span v-if="status.state" data-testid="connection-state" class="flex items-center gap-2" :class="{ 'text-[var(--rd)]': status.state === 'lost', 'text-[var(--am)]': status.state === 'off' }">
           <span class="h-4 w-4 rounded-full" :class="{ 'bg-[var(--gr)]': status.state === 'live', 'bg-[var(--am)]': status.state === 'off', 'bg-[var(--rd)]': status.state === 'lost' }"></span>
           {{ status.state === "live" ? __("Live") : status.state === "off" ? __("Updates off") : __("Offline") }}
@@ -122,6 +132,9 @@ export default {
   },
   methods: {
     clock,
+    showMore() {
+      window.dispatchEvent(new CustomEvent("mosaic:more"));
+    },
     // A page reload while offline would lose the tickets on screen, so the
     // kitchen screen only asks for them again.
     reloadKOT() {

@@ -56,7 +56,6 @@
   "Retry now": "أعد المحاولة الآن",
   "Do not assume the kitchen is clear. Check with the captain.": "لا تفترض أنه لا توجد طلبات. راجع الكابتن.",
   "Loading orders...": "جارٍ تحميل الطلبات...",
-  "Yes, serve": "نعم، قدِّم",
   "Serving...": "جارٍ التقديم...",
   "Not served. Try again.": "لم يُقدَّم. حاول مرة أخرى.",
   "No connection.": "لا يوجد اتصال.",
@@ -86,5 +85,8 @@
   "Updates off": "التحديث متوقف",
   "Offline": "غير متصل",
   "Switch to dashboard": "التبديل إلى لوحة المعلومات",
-  "Serve": "تقديم"
+  "Serve": "تقديم",
+  "Yes, serve {0}": "نعم، قدِّم {0}",
+  "More orders: {0}": "طلبات أخرى: {0}",
+  "Late: {0}": "متأخر: {0}"
 }

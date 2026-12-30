@@ -2,12 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { enableAutoUnmount, flushPromises, mount } from "@vue/test-utils";
 import { kitchenStatus } from "../composables/kitchenStatus";
 
-const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), listeners: {} }));
+const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), user: vi.fn(), listeners: {} }));
 
 vi.mock("frappe-js-sdk", () => ({
   FrappeApp: class {
     auth() {
-      return { getLoggedInUser: () => Promise.resolve("manager@example.com") };
+      return { getLoggedInUser: api.user };
     }
     call() {
       return { get: api.get, post: api.post };
@@ -18,6 +18,10 @@ vi.mock("socket.io-client", () => ({
   default: () => ({ on: (event, handler) => (api.listeners[event] = handler) }),
 }));
 enableAutoUnmount(afterEach);
+// Braces: a returned mock would be run as a clean-up.
+beforeEach(() => {
+  api.user.mockReset().mockResolvedValue("manager@example.com");
+});
 
 const RESOLVE = "ury.ury.api.ury_kot_cancellation_service.resolve_cancellation_disposition";
 
@@ -158,7 +162,7 @@ describe("serving a ticket", () => {
   it("has a visible Serve button that asks once before anything is sent", async () => {
     const wrapper = await mountKot([order()]);
     await find(wrapper, "serve").trigger("click");
-    expect(wrapper.text()).toContain("Serve #3165?");
+    expect(find(wrapper, "serve-yes").text()).toBe("Yes, serve #3165");
 
     await find(wrapper, "serve-no").trigger("click");
 
@@ -255,7 +259,7 @@ describe("reading the board from across the kitchen", () => {
   it("colours a title red only when late or cancelled", async () => {
     const normal = await mountKot([order({ creation: ago(4) })]);
     expect(title(normal)).not.toContain("bg-[var(--rd)]");
-    expect(find(normal, "kot-item-status").classes()).toContain("bg-[var(--sunk)]");
+    expect(find(normal, "kot-item-status").exists()).toBe(false);
 
     api.get.mockResolvedValue(reply([order({ creation: ago(22) })], { kot_alert_time: 15 }));
     await normal.vm.fetchKOT();
@@ -281,10 +285,47 @@ describe("reading the board from across the kitchen", () => {
     expect(find(wrapper, "cancelled-count").text()).toBe("Cancelled: 1 of 3");
   });
 
-  it("gives a long ticket two columns", async () => {
-    const wrapper = await mountKot([ticket("New Order", Array.from({ length: 14 }, (_, i) => item(`R${i}`)))]);
+  it("continues a long ticket under the same title, with one Serve at the end", async () => {
+    const wrapper = await mountKot([ticket("New Order", Array.from({ length: 24 }, (_, i) => item(`R${i}`, { cancelled_qty: 0 })))]);
 
-    expect(find(wrapper, "ticket").classes()).toContain("md:col-span-2");
+    const parts = wrapper.findAll('[data-testid="part"]').map((part) => part.text());
+    expect(parts.length).toBeGreaterThan(1);
+    expect(parts[0]).toBe(`1/${parts.length}`);
+    expect(wrapper.findAll('[data-testid="kot-item"]')).toHaveLength(24);
+    expect(wrapper.findAll('[data-testid="serve"]')).toHaveLength(1);
+  });
+
+  it("marks a dish only when it is no longer waiting", async () => {
+    const wrapper = await mountKot([ticket("New Order", [item("R1", { cancelled_qty: 0, state: "READY" })])]);
+
+    expect(find(wrapper, "kot-item-status").text()).toBe("Ready");
+  });
+
+  it("draws a cancelled ticket differently from a late one", async () => {
+    const wrapper = await mountKot([ticket("Cancelled", [item("R1")])]);
+
+    expect(find(wrapper, "ticket").classes()).toContain("border-dashed");
+    expect(title(wrapper)).not.toContain("bg-[var(--rd)]");
+  });
+
+  it("counts the orders that do not fit and names the late ones", async () => {
+    const rect = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function () {
+      const off = this.dataset?.ticket === "B";
+      return { left: off ? 2000 : 0, right: off ? 2300 : this.dataset?.ticket ? 300 : 1280, top: 0 };
+    });
+    api.get.mockResolvedValue(
+      reply(
+        [order({ name: "A", creation: ago(1) }), order({ name: "B", invoice: "INV-0009", creation: ago(30) })],
+        { kot_alert_time: 15 }
+      )
+    );
+    const { default: Kot } = await import("./kot.vue");
+    mount(Kot, { props: { production: "Kitchen" } });
+    await flushPromises();
+
+    expect(kitchenStatus.hidden).toBe(1);
+    expect(kitchenStatus.lateHidden).toBe("#0009");
+    rect.mockRestore();
   });
 });
 
@@ -361,12 +402,47 @@ describe("a lost connection on the kitchen screen", () => {
     expect(wrapper.text()).not.toContain("No orders");
   });
 
-  it("offers Login when the session has ended", async () => {
+  it("offers Log in only when the server says the user is signed out", async () => {
+    api.user.mockRejectedValue({ httpStatus: 403 });
+    const wrapper = await open();
+
+    expect(find(wrapper, "login-modal").text()).toContain("Not permitted");
+    expect(button(wrapper, "Log in")).toBeDefined();
+    expect(api.get).not.toHaveBeenCalled();
+    expect(wrapper.text()).not.toContain("No orders");
+  });
+
+  it("treats a network failure in the sign-in check as a lost connection, and retries", async () => {
+    api.user.mockRejectedValue({ httpStatus: 0 });
+    api.get.mockResolvedValue(reply([]));
+    const wrapper = await open();
+
+    expect(find(wrapper, "connection-lost").text()).toContain("Connection lost since");
+    expect(wrapper.text()).not.toContain("Not permitted");
+    expect(find(wrapper, "login-modal").exists()).toBe(false);
+
+    api.user.mockResolvedValue("chef@example.com");
+    await wait(5000);
+    expect(find(wrapper, "no-orders").exists()).toBe(true);
+  });
+
+  it("shows the login dialog when a session ends later, keeping the tickets", async () => {
+    api.get.mockResolvedValue(reply([order()]));
+    const wrapper = await open();
+    api.get.mockRejectedValue({ httpStatus: 403 });
+    api.user.mockRejectedValue({ httpStatus: 403 });
+    await wait(30000);
+
+    expect(find(wrapper, "login-modal").exists()).toBe(true);
+    expect(wrapper.text()).toContain("Chicken Biryani");
+  });
+
+  it("does not offer Log in to a signed-in user who is refused the list", async () => {
     api.get.mockRejectedValue({ httpStatus: 403 });
     const wrapper = await open();
 
-    expect(button(wrapper, "Log in")).toBeDefined();
-    expect(wrapper.text()).not.toContain("No orders");
+    expect(find(wrapper, "login-modal").exists()).toBe(false);
+    expect(find(wrapper, "connection-lost").text()).toContain("Not permitted");
   });
 
   it("keeps refreshing by itself, and faster when live updates are off", async () => {
