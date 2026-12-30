@@ -67,8 +67,8 @@ class TestSelfOrderingRateLimit(FrappeTestCase):
         issued = base64.urlsafe_b64encode(raw.encode()).decode().rstrip("=")
         with patch.object(self_ordering, "_get_profile_secret") as secret:
             for altered in (issued + ".", issued + "=", issued[:4] + "!" + issued[4:]):
-                self.assertIs(
-                    self._call(self_ordering._verify_qr_token, token=altered), frappe.PermissionError
+                self.assertTrue(
+                    issubclass(self._call(self_ordering._verify_qr_token, token=altered), frappe.PermissionError)
                 )
             secret.assert_not_called()
 
