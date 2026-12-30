@@ -48,22 +48,23 @@ def _invoice_kot_states(invoice):
 		fields=["name", "order_status"],
 		order_by="creation asc",
 	)
+	names = [kot.name for kot in kots]
+	rows, states = {}, {}
+	if names:
+		for row in frappe.get_all(
+			"URY KOT Items", filters={"parent": ["in", names]}, fields=["name", "item", "parent"]
+		):
+			rows.setdefault(row.parent, []).append(row)
+		for r in frappe.get_all(
+			"URY KOT Item Execution", filters={"kot": ["in", names]}, fields=["kot", "kot_item", "state"]
+		):
+			states[(r.kot, r.kot_item)] = r.state
+
 	items = {}
 	for kot in kots:
 		served = kot.order_status == "Served"
-		rows = frappe.get_all(
-			"URY KOT Items", filters={"parent": kot.name}, fields=["name", "item"]
-		)
-		states = {
-			r.kot_item: r.state
-			for r in frappe.get_all(
-				"URY KOT Item Execution",
-				filters={"kot": kot.name},
-				fields=["kot_item", "state"],
-			)
-		}
-		for row in rows:
-			state = "SERVED" if served else states.get(row.name, "QUEUED")
+		for row in rows.get(kot.name, []):
+			state = "SERVED" if served else states.get((kot.name, row.name), "QUEUED")
 			prev = items.get(row.item)
 			if prev is None or _STATE_ORDER.index(state) < _STATE_ORDER.index(prev):
 				items[row.item] = state
