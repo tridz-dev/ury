@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { assignDeviceTable, type OrderingContext } from '../lib/api'
+import { DeviceRestartContext } from '../hooks/useDeviceBootstrap'
 import TabletLayout from './TabletLayout'
 
 type Step = 'pin' | 'table'
@@ -87,7 +88,18 @@ function PortableTabletAssignment() {
   }
 
   if (context) {
-    return <TabletLayout initialContext={context} />
+    // The next guest needs a new session, which only staff can open.
+    const restart = () => {
+      setContext(null)
+      setPin('')
+      setTable('')
+      setStep('pin')
+    }
+    return (
+      <DeviceRestartContext.Provider value={restart}>
+        <TabletLayout initialContext={context} />
+      </DeviceRestartContext.Provider>
+    )
   }
 
   return (

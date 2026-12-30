@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useContext, useEffect, useRef, useState } from 'react'
 import {
   addItems,
   bootstrap,
@@ -33,6 +33,7 @@ import {
 } from '../lib/idempotency'
 import { nav } from '../lib/nav'
 import { findReceived, sessionWithReceivedOrder } from '../lib/receivedOrder'
+import { DeviceRestartContext } from './useDeviceBootstrap'
 import { dishesOnly, lineKey, priceLine } from '../lib/cartLine'
 import { mapOrderError, statusOf, type OrderError } from '../lib/orderErrors'
 
@@ -92,6 +93,8 @@ export function useOrderingSession(initialContext?: OrderingContext) {
   const [needsBranch, setNeedsBranch] = useState(false)
   const cartReady = useRef(false)
   const submitLock = useRef(false)
+  const restartDevice = useContext(DeviceRestartContext)
+  const handedOver = useRef(false)
   const [orderError, setOrderError] = useState<OrderError | null>(null)
   const [context, setContext] = useState<OrderingContext | null>(null)
   const [menu, setMenu] = useState<MenuItem[]>([])
@@ -267,26 +270,29 @@ export function useOrderingSession(initialContext?: OrderingContext) {
   }
 
   /**
-   * Manual "start a fresh order" action — the MVP alternative to an
-   * auto-idle-reset timer (not wired up yet). Always clears the cart and
-   * any in-memory order/payment/bill state, and always clears both
-   * sessionStorage keys so a stale session/context can never leak into the
-   * next customer.
+   * This guest is done (New Order, Done or the idle timeout): forget the
+   * session, its cart and its unanswered order, so nothing reaches the next one.
    *
-   * For device-bootstrapped sessions (kiosk/tablet — `initialContext` was
-   * passed to the hook) there's a durable device credential behind the
-   * context, so we can immediately re-bootstrap a fresh session via `init`
-   * without sending the customer back through a QR scan.
+   * On a device (`initialContext`) the next guest then gets a session of their
+   * own: never the context this page was opened with, whose order would be shown
+   * to them and take their items. A reload in the middle of an order does not
+   * come through here, so its session and unanswered order stay in
+   * sessionStorage and are found again (see `unansweredSession`).
    *
-   * For QR/link-based sessions there is no device credential to re-derive
-   * a session from — clearing storage here means the next `init` run finds
-   * neither a token override nor a stored context, so the hook falls back
-   * to its normal "missing ordering code" error state and the customer (or
-   * staff) must rescan/re-open the link. That is the correct outcome, not
-   * a bug: a QR session's only source of truth is the token in the URL.
+   * For QR/link-based sessions there is no device credential: `init` opens a
+   * session from the token in the URL, or asks for a branch.
    */
   const resetSession = useCallback(() => {
+    // An idle timer of the guest before must not end the next guest's session.
+    if (handedOver.current) return
     if (context) clearPendingOrder(context.session)
+    if (initialContext) {
+      handedOver.current = true
+      clearPendingOrder(initialContext.session)
+      clearStoredContext()
+      restartDevice()
+      return
+    }
     setReceivedNotice(null)
     if (context?.source === 'Web') clearCartLines(context.session)
     cartReady.current = false
@@ -304,7 +310,7 @@ export function useOrderingSession(initialContext?: OrderingContext) {
     setScreen('menu')
     setDetailItemCode(null)
     init()
-  }, [init, context])
+  }, [init, context, initialContext, restartDevice])
 
   /**
    * Add one of `item` with these options. Lines are keyed by item, variant and

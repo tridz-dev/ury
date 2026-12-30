@@ -29,7 +29,7 @@ import SavedAddressesScreen from "./shared/SavedAddressesScreen";
 import { buildReorder } from "../lib/reorder";
 import { formatMoney } from "../lib/cartLine";
 import { loadOrderExtras, saveOrderExtras } from "../lib/cartStorage";
-import { I18nProvider, translate, useI18n, type Locale } from "../i18n";
+import { I18nProvider, pageLocale, translate, useI18n } from "../i18n";
 import MenuHome from "../menu/MenuHome";
 import { useMenuFacts } from "../menu/useMenuFacts";
 
@@ -738,15 +738,6 @@ function OrderSoFar({
       </div>
     </section>
   );
-}
-
-/** Page language from the document or the browser; Arabic turns the page RTL. */
-function pageLocale(): Locale {
-  const lang =
-    (typeof document !== "undefined" && document.documentElement.lang) ||
-    (typeof navigator !== "undefined" && navigator.language) ||
-    "en";
-  return lang.toLowerCase().startsWith("ar") ? "ar" : "en";
 }
 
 function CheckoutFrame({

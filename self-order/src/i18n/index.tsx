@@ -67,6 +67,15 @@ export function translate(locale: Locale, key: MessageKey, params?: Record<strin
   return format(locale, text, params)
 }
 
+/** Page language from the document or the browser; Arabic turns the page RTL. */
+export function pageLocale(): Locale {
+  const lang =
+    (typeof document !== 'undefined' && document.documentElement.lang) ||
+    (typeof navigator !== 'undefined' && navigator.language) ||
+    'en'
+  return lang.toLowerCase().startsWith('ar') ? 'ar' : 'en'
+}
+
 /** Texts for the codes and names the server sends for an order. */
 const SERVER_VALUES: Record<string, MessageKey> = {
   Delivery: 'status.type.delivery',

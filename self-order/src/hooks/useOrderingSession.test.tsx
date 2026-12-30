@@ -37,6 +37,8 @@ vi.mock('../lib/availability', () => ({
   getAvailabilityMessage: (...args: any[]) => getAvailabilityMessageMock(...args),
 }))
 
+import { createElement } from 'react'
+import { DeviceRestartContext } from './useDeviceBootstrap'
 import { useOrderingSession } from './useOrderingSession'
 import { clearPendingOrder } from '../lib/idempotency'
 import type { CustomerOrder, MenuItem, OrderingContext } from '../lib/api'
@@ -398,26 +400,26 @@ describe('useOrderingSession', () => {
   })
 
   describe('resetSession', () => {
-    it('clears cart/order/session state and sessionStorage, then re-runs init', async () => {
+    it('on a device forgets the session and asks for a new one, once', async () => {
       const context = buildContext()
       sessionStorage.setItem('ury_order_session', context.session)
       sessionStorage.setItem('ury_order_context', JSON.stringify(context))
-      const view = await renderReady({ context })
-      act(() => view.result.current.addToCart(buildMenuItem()))
-      expect(view.result.current.cartCount).toBe(1)
-
-      // resetSession re-runs init(); for a device-bootstrapped session this
-      // re-resolves the same initialContext (no re-scan needed).
-      getMenuMock.mockResolvedValueOnce({ items: [], modified_time: null, name: null })
-      getCurrentOrderMock.mockResolvedValueOnce(buildOrder())
+      getMenuMock.mockResolvedValue({ items: [buildMenuItem()], modified_time: null, name: null })
+      getCurrentOrderMock.mockResolvedValue(buildOrder())
+      const restart = vi.fn()
+      const view = renderHook(() => useOrderingSession(context), {
+        wrapper: ({ children }) => createElement(DeviceRestartContext.Provider, { value: restart }, children),
+      })
+      await waitFor(() => expect(view.result.current.loading).toBe(false))
+      getMenuMock.mockClear()
 
       act(() => view.result.current.resetSession())
-      await waitFor(() => expect(view.result.current.loading).toBe(false))
+      act(() => view.result.current.resetSession())
 
+      expect(restart).toHaveBeenCalledTimes(1)
+      expect(getMenuMock).not.toHaveBeenCalled()
       expect(sessionStorage.getItem('ury_order_session')).toBeNull()
       expect(sessionStorage.getItem('ury_order_context')).toBeNull()
-      expect(view.result.current.cart).toEqual({})
-      expect(view.result.current.screen).toBe('menu')
     })
   })
 

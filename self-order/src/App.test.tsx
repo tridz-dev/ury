@@ -6,7 +6,8 @@ import type { OrderingContext } from "./lib/api"
 
 const useDeviceBootstrapMock = vi.fn()
 
-vi.mock("./hooks/useDeviceBootstrap", () => ({
+vi.mock("./hooks/useDeviceBootstrap", async () => ({
+  DeviceRestartContext: (await import("react")).createContext(() => {}),
   useDeviceBootstrap: () => useDeviceBootstrapMock(),
 }))
 
