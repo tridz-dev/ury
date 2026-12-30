@@ -2,6 +2,7 @@ import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { Button, SegmentedControl, Tabs, TabsList, TabsTrigger, cn, selectedClass } from '@ury/ui';
 import { formatCurrency } from '@ury/core';
+import toastCss from '../../../packages/ui/src/components/toast.css?raw';
 
 const selected = selectedClass.split(' ');
 
@@ -45,5 +46,11 @@ describe('system rules', () => {
     expect(formatCurrency(112.5, 'AED')).toMatch(/112\.50/);
     expect(formatCurrency(112, 'AED')).not.toMatch(/\./);
     expect(formatCurrency(1.5, 'KWD')).toMatch(/1\.500/);
+  });
+
+  // jsdom lays nothing out: the positions are proved in findings/pos-system-shots/. This guards the rules.
+  it('moves toasts off the buttons of a dialog and of the cart drawer', () => {
+    expect(toastCss).toContain(":has([aria-modal='true'], .fixed.inset-0)");
+    expect(toastCss).toContain(':has(aside.absolute)');
   });
 });
