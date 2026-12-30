@@ -1,5 +1,6 @@
 import { FC, ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { cn } from '@ury/ui';
+import type { DishView } from '../lib/register-display';
 import { formatCurrency } from '@ury/core';
 import { t } from '../i18n';
 import {
@@ -29,6 +30,8 @@ interface MenuCardProps {
   company?: string;
   availability?: ItemAvailability | null;
   showImage?: boolean;
+  view?: DishView;
+  compact?: boolean;
 }
 
 const MenuCard: FC<MenuCardProps> = ({
@@ -45,6 +48,8 @@ const MenuCard: FC<MenuCardProps> = ({
   company,
   availability: propAvailability,
   showImage = true,
+  view = 'small-pictures',
+  compact = false,
 }) => {
   const [internalAvailability, setInternalAvailability] = useState<ItemAvailability | null>(null);
 
@@ -91,7 +96,10 @@ const MenuCard: FC<MenuCardProps> = ({
 
   const [imageFailed, setImageFailed] = useState(false);
   useEffect(() => setImageFailed(false), [item_image]);
-  const showPhoto = showImage && Boolean(item_image) && !imageFailed;
+  const inList = view === 'list';
+  const large = view === 'large-pictures';
+  // No image element at all where pictures are off, so none is downloaded.
+  const showPhoto = showImage && !inList && view !== 'no-pictures' && Boolean(item_image) && !imageFailed;
 
   const detailsId = useId();
   const hold = useRef<{ timer: ReturnType<typeof setTimeout>; x: number; y: number } | null>(null);
@@ -110,6 +118,21 @@ const MenuCard: FC<MenuCardProps> = ({
     onOptions?.();
   };
 
+  const nameText = (
+    <span
+      className={cn(
+        inList
+          ? 'me-auto truncate text-base font-medium'
+          : cn('min-h-10 text-sm font-semibold leading-5', view === 'no-pictures' ? 'line-clamp-3' : 'line-clamp-2'),
+      )}
+    >
+      {name}
+    </span>
+  );
+  // A dish that cannot be sold says why instead of what it would cost.
+  const priceText = isUnavailable ? stockText : formatCurrency(price);
+  const lowText = lowStock && <span className="whitespace-nowrap font-medium text-warning">{stockText}</span>;
+
   return (
     <button
       type="button"
@@ -119,8 +142,11 @@ const MenuCard: FC<MenuCardProps> = ({
       title={course}
       disabled={disabled || isUnavailable}
       className={cn(
-        'relative flex h-20 w-full touch-manipulation select-none overflow-hidden rounded-lg border border-border bg-card text-start text-card-foreground transition-colors [-webkit-touch-callout:none]',
-        'hover:border-hair2 active:bg-primary-tint',
+        'relative flex w-full touch-manipulation select-none overflow-hidden bg-card text-start text-card-foreground transition-colors active:bg-primary-tint [-webkit-touch-callout:none]',
+        inList
+          ? cn('items-center gap-2 border-b border-e border-border px-3 hover:bg-muted', compact ? 'h-11' : 'h-12')
+          : 'rounded-lg border border-border hover:border-hair2',
+        !inList && (large ? cn('flex-col', compact ? 'h-40' : 'h-48') : !compact && 'min-h-20'),
         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
         isUnavailable && 'bg-transparent text-muted-foreground',
       )}
@@ -164,19 +190,42 @@ const MenuCard: FC<MenuCardProps> = ({
           alt={name}
           draggable={false}
           loading="lazy"
-          className={cn('h-full w-14 flex-shrink-0 lg:w-16 object-cover', isUnavailable && 'opacity-50 grayscale')}
+          className={cn(
+            'flex-shrink-0 bg-muted object-cover',
+            large ? 'h-0 w-full flex-1' : 'h-auto w-14 self-stretch lg:w-16',
+            isUnavailable && 'opacity-50 grayscale',
+          )}
           onError={() => setImageFailed(true)}
         />
       )}
-      <span className="flex h-full min-w-0 flex-1 flex-col justify-between px-3 py-2">
-        <span className="line-clamp-2 text-sm font-semibold leading-5">{name}</span>
-        <span id={detailsId} className="flex h-5 items-center gap-2 text-sm text-muted-foreground">
-          {/* A dish that cannot be sold says why instead of what it would cost. */}
-          <span className="me-auto truncate tabular-nums">{isUnavailable ? stockText : formatCurrency(price)}</span>
-          {lowStock && <span className="whitespace-nowrap font-medium text-warning">{stockText}</span>}
-          {count}
+      {/* A quiet surface where the photo would be, so names line up across a row. */}
+      {large && !showPhoto && <span aria-hidden className="h-0 w-full flex-1 bg-secondary" />}
+      {inList ? (
+        <>
+          {nameText}
+          <span id={detailsId} className="flex flex-shrink-0 items-center gap-2 text-sm">
+            {lowText}
+            {count}
+            <span className="min-w-16 text-end text-base tabular-nums text-muted-foreground">{priceText}</span>
+          </span>
+        </>
+      ) : (
+        <span
+          className={cn(
+            'flex min-w-0 flex-col justify-between',
+            compact ? 'py-1' : 'py-2',
+            view === 'no-pictures' ? 'px-2' : 'px-3',
+            large ? 'w-full flex-shrink-0' : 'flex-1',
+          )}
+        >
+          {nameText}
+          <span id={detailsId} className="flex h-5 items-center gap-2 text-sm text-muted-foreground">
+            <span className="me-auto truncate tabular-nums">{priceText}</span>
+            {lowText}
+            {count}
+          </span>
         </span>
-      </span>
+      )}
     </button>
   );
 };

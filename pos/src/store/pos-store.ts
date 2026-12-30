@@ -959,7 +959,7 @@ export const usePOSStore = create<POSStore>((set, get) => ({
           customerSource: 'order',
           isUpdatingOrder: true,
           orderId: order.name,
-          noOfPax: order.no_of_pax || 1,
+          noOfPax: Number(order.no_of_pax) || 1,
           lastModifiedTime: order.modified || null,
           orderComment: order.custom_comments || '',
         });
@@ -984,7 +984,7 @@ export const usePOSStore = create<POSStore>((set, get) => ({
               }),
           isUpdatingOrder: false,
           orderId: order?.name || null,
-          noOfPax: order?.no_of_pax || 1,
+          noOfPax: Number(order?.no_of_pax) || 1,
           lastModifiedTime: order?.modified || null,
           orderComment: order?.custom_comments || '',
         });

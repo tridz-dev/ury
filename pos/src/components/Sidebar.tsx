@@ -3,6 +3,7 @@ import { ChevronDown, ChevronUp } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { Button, cn, selectedClass } from '@ury/ui';
 import { usePOSStore } from '../store/pos-store';
+import { useCompact } from '../lib/register-display';
 import { t, tData } from '../i18n';
 
 interface SidebarProps {
@@ -21,6 +22,7 @@ const Sidebar = ({ disabled }: SidebarProps) => {
       categories: s.categories,
     })),
   );
+  const compact = useCompact();
   const special = quickFilter === 'special';
 
   const choose = (category: string, filter: 'all' | 'special' = 'all') => {
@@ -61,7 +63,7 @@ const Sidebar = ({ disabled }: SidebarProps) => {
     const observer = new ResizeObserver(measure);
     observer.observe(scroller.current);
     return () => observer.disconnect();
-  }, [measure, entries.length]);
+  }, [measure, entries.length, compact]);
 
   const page = (direction: 1 | -1) =>
     scroller.current?.scrollBy({ top: direction * scroller.current.clientHeight * 0.75, behavior: 'smooth' });
@@ -104,7 +106,8 @@ const Sidebar = ({ disabled }: SidebarProps) => {
             onClick={entry.onClick}
             disabled={disabled}
             className={cn(
-              'h-auto min-h-12 w-full justify-start whitespace-normal rounded-lg border border-transparent px-3 py-2 text-start text-sm leading-tight focus-visible:ring-inset focus-visible:ring-offset-0',
+              compact ? 'min-h-11 py-1' : 'min-h-12 py-2',
+              'h-auto w-full justify-start whitespace-normal rounded-lg border border-transparent px-3 text-start text-sm leading-tight focus-visible:ring-inset focus-visible:ring-offset-0',
               entry.active
                 ? cn(selectedClass, 'font-semibold hover:bg-primary-tint hover:text-primary')
                 : 'text-muted-foreground',

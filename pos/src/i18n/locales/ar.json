@@ -78,6 +78,18 @@
     "categories": "فئات",
     "all_items": "جميع الأصناف"
   },
+  "display": {
+    "title": "العرض",
+    "dishes": "الأصناف",
+    "small_pictures": "صور صغيرة",
+    "large_pictures": "صور كبيرة",
+    "no_pictures": "بدون صور",
+    "list": "قائمة",
+    "size": "الحجم",
+    "comfortable": "مريح",
+    "compact": "مضغوط",
+    "reset": "إعادة الضبط"
+  },
   "cart": {
     "empty_title": "اضغط على صنف للبدء",
     "options": "خيارات",

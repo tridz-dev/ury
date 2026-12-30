@@ -11,6 +11,7 @@ import {
   LogOut,
   RefreshCw,
   Lock,
+  LayoutGrid,
 } from 'lucide-react';
 import {
   Button,
@@ -28,15 +29,24 @@ import { usePOSStore } from '../store/pos-store';
 import type { RootState } from '../store/root-store';
 import { logout, withReturnContext, DESK_RETURN_STORAGE_KEY, isPrintStatusDisabled } from '@ury/core';
 import { showToast } from '@ury/ui';
+import RegisterDisplayPanel from './RegisterDisplayPanel';
 import { PrinterStatusButton } from './PrinterWatch';
 
 const Header = () => {
   const [showUserMenu, setShowUserMenu] = useState(false);
   const userMenuRef = useRef<HTMLDivElement>(null);
+  const [showDisplay, setShowDisplay] = useState(false);
+  const displayRef = useRef<HTMLDivElement>(null);
+  const displayButtonRef = useRef<HTMLButtonElement>(null);
+  const closeDisplay = () => {
+    setShowDisplay(false);
+    displayButtonRef.current?.focus();
+  };
   const [confirmClearCache, setConfirmClearCache] = useState(false);
   const user = useRootStore((state: RootState) => state.user);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const location = useLocation();
+  const onRegister = location.pathname === '/register';
   const { searchQuery, setSearchQuery, setShowVoluntaryClosing, posProfile } = usePOSStore();
   const printStatusDisabled = isPrintStatusDisabled(posProfile);
   const { orderSearchQuery, setOrderSearchQuery } = useRootStore();
@@ -81,6 +91,9 @@ const Header = () => {
     const handleClickOutside = (event: MouseEvent) => {
       if (userMenuRef.current && !userMenuRef.current.contains(event.target as Node)) {
         setShowUserMenu(false);
+      }
+      if (displayRef.current && !displayRef.current.contains(event.target as Node)) {
+        setShowDisplay(false);
       }
     };
 
@@ -179,6 +192,29 @@ const Header = () => {
 
         {/* Right side actions */}
         <div className="flex items-center gap-4">
+          {onRegister && (
+            <div
+              className="relative -mx-2"
+              ref={displayRef}
+              onKeyDown={(e) => {
+                if (showDisplay && e.key === 'Escape') closeDisplay();
+              }}
+            >
+              <Button
+                ref={displayButtonRef}
+                variant="ghost"
+                size="icon"
+                className="text-muted-foreground hover:text-foreground"
+                aria-label={t('display.title')}
+                title={t('display.title')}
+                aria-expanded={showDisplay}
+                onClick={() => setShowDisplay(!showDisplay)}
+              >
+                <LayoutGrid className="h-5 w-5" />
+              </Button>
+              {showDisplay && <RegisterDisplayPanel onClose={closeDisplay} />}
+            </div>
+          )}
           {/* Printer status (fail-closed when the watch app is absent) */}
           {!printStatusDisabled && <PrinterStatusButton />}
           {/* User menu */}
@@ -204,6 +240,19 @@ const Header = () => {
                   <p className="text-sm text-muted-foreground">{user?.name || ''}</p>
                 </div>
                 <div className="py-2">
+                  {onRegister && (
+                    <Button
+                      variant="ghost"
+                      className="flex justify-start items-center w-full h-11 px-4 text-sm text-foreground hover:bg-muted transition-colors"
+                      onClick={() => {
+                        setShowUserMenu(false);
+                        setShowDisplay(true);
+                      }}
+                    >
+                      <LayoutGrid className="w-4 h-4 me-3" />
+                      {t('display.title')}
+                    </Button>
+                  )}
                   <Button
                     variant="ghost"
                     size="touch"

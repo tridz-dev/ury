@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -10,7 +11,6 @@ const h = vi.hoisted(() => ({
   get: vi.fn(),
   roles: ['URY Cashier'] as string[],
   toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() },
-  actionToast: vi.fn(),
 }));
 
 vi.mock('../lib/order-api', async (original) => ({ ...(await original<object>()), syncOrder: h.syncOrder }));
@@ -25,7 +25,6 @@ vi.mock('../store/root-store', () => ({
 }));
 vi.mock('@ury/core', async (original) => ({ ...(await original<object>()), call: { get: h.get, post: vi.fn() } }));
 vi.mock('@ury/ui', async (original) => ({ ...(await original<object>()), showToast: h.toast }));
-vi.mock('react-toastify', async (original) => ({ ...(await original<object>()), toast: { success: h.actionToast } }));
 vi.mock('./ProductDialog', () => ({ default: () => null }));
 vi.mock('./OrderTypeSelect', () => ({ default: () => null }));
 vi.mock('./CustomerSelect', () => ({ CustomerSelect: () => null }));
@@ -39,12 +38,17 @@ const Where = () => {
   return <div data-testid="where">{JSON.stringify([location.pathname, location.state])}</div>;
 };
 
+const Register = () => {
+  const [savedBill, setSavedBill] = useState<string | null>(null);
+  return <OrderPanel savedBill={savedBill} onSavedBill={setSavedBill} />;
+};
+
 const open = (state: object) => {
   usePOSStore.setState({ ...(state as object), resetOrderState, restoreOrderForEdit, cartError: null });
   return render(
     <MemoryRouter initialEntries={['/register']}>
       <Routes>
-        <Route path="/register" element={<OrderPanel />} />
+        <Route path="/register" element={<Register />} />
         <Route path="/orders/:invoice/pay" element={<Where />} />
       </Routes>
     </MemoryRouter>,
@@ -108,30 +112,27 @@ describe('after saving', () => {
     expect(await screen.findByTestId('where')).toHaveTextContent('"notSentToKitchen":["Tea"]');
   });
 
-  it('Save, pay later stays, and offers the bill in the toast', async () => {
+  it('Save, pay later stays, and the empty cart offers the bill until the next order starts', async () => {
     open(newTakeAway.state);
     fireEvent.click(screen.getByText('cart.save_pay_later'));
-    await waitFor(() => expect(h.actionToast).toHaveBeenCalled());
+    await waitFor(() => expect(resetOrderState).toHaveBeenCalled());
     expect(screen.queryByTestId('where')).not.toBeInTheDocument();
 
-    const toast = render(h.actionToast.mock.calls[0][0]);
-    fireEvent.click(toast.getByText('cart.pay_now'));
-    expect(await screen.findByTestId('where')).toHaveTextContent('/orders/INV-9/pay');
+    const lines = usePOSStore.getState().activeOrders;
+    act(() => usePOSStore.setState({ activeOrders: [] }));
+    expect(screen.getByText('cart.pay_now')).toBeInTheDocument();
+    act(() => usePOSStore.setState({ activeOrders: lines }));
+    act(() => usePOSStore.setState({ activeOrders: [] }));
+    expect(screen.queryByText('cart.pay_now')).not.toBeInTheDocument();
   });
 
-  it('beside the menu, Save, pay later offers the bill in the empty cart and covers nothing', async () => {
-    vi.stubGlobal('matchMedia', () => ({ matches: true }));
-    try {
-      open(newTakeAway.state);
-      fireEvent.click(screen.getByText('cart.save_pay_later'));
-      await waitFor(() => expect(resetOrderState).toHaveBeenCalled());
-      act(() => usePOSStore.setState({ activeOrders: [] }));
-      expect(h.actionToast).not.toHaveBeenCalled();
-      fireEvent.click(screen.getByText('cart.pay_now'));
-      expect(await screen.findByTestId('where')).toHaveTextContent('/orders/INV-9/pay');
-    } finally {
-      vi.unstubAllGlobals();
-    }
+  it('the offer opens the payment page', async () => {
+    open(newTakeAway.state);
+    fireEvent.click(screen.getByText('cart.save_pay_later'));
+    await waitFor(() => expect(resetOrderState).toHaveBeenCalled());
+    act(() => usePOSStore.setState({ activeOrders: [] }));
+    fireEvent.click(screen.getByText('cart.pay_now'));
+    expect(await screen.findByTestId('where')).toHaveTextContent('/orders/INV-9/pay');
   });
 
   it('keeps the cart when the server refuses', async () => {

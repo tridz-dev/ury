@@ -71,6 +71,18 @@
     "categories": "Categories",
     "all_items": "All Items"
   },
+  "display": {
+    "title": "Display",
+    "dishes": "Dishes",
+    "small_pictures": "Small pictures",
+    "large_pictures": "Large pictures",
+    "no_pictures": "No pictures",
+    "list": "List",
+    "size": "Size",
+    "comfortable": "Comfortable",
+    "compact": "Compact",
+    "reset": "Reset to default"
+  },
   "cart": {
     "empty_title": "Tap a dish to start",
     "options": "Options",

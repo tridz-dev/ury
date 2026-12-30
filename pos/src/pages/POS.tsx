@@ -6,6 +6,8 @@ import { formatCurrency } from '@ury/core';
 import Sidebar from '../components/Sidebar';
 import OrderPanel from '../components/OrderPanel';
 import ProductDialog from '../components/ProductDialog';
+import SavedBillButton from '../components/SavedBillButton';
+import { useLoadRegisterDisplay } from '../lib/register-display';
 import MenuList from '../components/MenuList';
 import ErrorState from '../components/common/ErrorState';
 import { usePOSStore, type MenuItem } from '../store/pos-store';
@@ -13,7 +15,7 @@ import { orderTypeLabel } from '../data/order-types';
 import InitialLoader from '../components/InitialLoader';
 
 /** Under 1024px the cart is a drawer: this bar shows what is in it and opens it. */
-function CartBar({ onOpen }: { onOpen: () => void }) {
+function CartBar({ onOpen, savedBill }: { onOpen: () => void; savedBill: string | null }) {
   const { activeOrders, selectedOrderType, getItemPrice } = usePOSStore(
     useShallow((s) => ({
       activeOrders: s.activeOrders,
@@ -27,11 +29,12 @@ function CartBar({ onOpen }: { onOpen: () => void }) {
   const items = t(count === 1 ? 'common.item_count_one' : 'common.item_count_other', { count });
 
   return (
-    <div className="flex-shrink-0 border-t border-border bg-card p-3 lg:hidden">
+    <div className="flex flex-shrink-0 gap-2 border-t border-border bg-card p-3 lg:hidden">
+      {savedBill && count === 0 && <SavedBillButton bill={savedBill} className="h-14 flex-1 text-base" />}
       <Button
         variant={count > 0 ? 'default' : 'outline'}
         size="xl"
-        className="w-full justify-between gap-3 px-4 text-base"
+        className="min-w-0 flex-1 justify-between gap-3 px-4 text-base"
         onClick={onOpen}
         data-testid="cart-bar"
       >
@@ -73,6 +76,9 @@ export default function POS() {
 
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [isCartOpen, setIsCartOpen] = useState(false);
+  // The order just saved for later, until the next one starts.
+  const [savedBill, setSavedBill] = useState<string | null>(null);
+  const displayLoaded = useLoadRegisterDisplay();
   const closeCart = useCallback(() => setIsCartOpen(false), []);
 
   const handleItemClick = useCallback(
@@ -92,7 +98,7 @@ export default function POS() {
     [setSelectedItem, isMenuInteractionDisabled],
   );
 
-  if (isInitializing) {
+  if (isInitializing || !displayLoaded) {
     return <InitialLoader />;
   }
 
@@ -117,12 +123,12 @@ export default function POS() {
       <Sidebar disabled={isMenuInteractionDisabled()} />
       <div className="flex-1 min-w-0 flex flex-col h-full min-h-0 overflow-hidden">
         <MenuList onItemClick={handleItemClick} onItemOptions={handleItemOptions} />
-        <CartBar onOpen={() => setIsCartOpen(true)} />
+        <CartBar onOpen={() => setIsCartOpen(true)} savedBill={savedBill} />
       </div>
       {isCartOpen && (
         <div className="absolute inset-0 z-20 bg-foreground/40 lg:hidden" onClick={closeCart} aria-hidden />
       )}
-      <OrderPanel open={isCartOpen} onClose={closeCart} />
+      <OrderPanel open={isCartOpen} onClose={closeCart} savedBill={savedBill} onSavedBill={setSavedBill} />
       {isDialogOpen && <ProductDialog onClose={() => setIsDialogOpen(false)} />}
     </div>
   );
