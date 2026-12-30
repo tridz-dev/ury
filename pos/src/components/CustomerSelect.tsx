@@ -1,4 +1,8 @@
+import { useEffect, useRef, useState } from 'react';
+import { User } from 'lucide-react';
+import { Button } from '@ury/ui';
 import { usePOSStore } from '../store/pos-store';
+import { t } from '../i18n';
 import { AggregatorSelect } from './AggregatorSelect';
 import { CustomerPicker } from './CustomerPicker';
 
@@ -8,19 +12,56 @@ interface CustomerSelectProps {
 
 export function CustomerSelect({ disabled }: CustomerSelectProps) {
   const { selectedCustomer, setSelectedCustomer, selectedOrderType } = usePOSStore();
+  const picker = useRef<HTMLDivElement>(null);
+  const [changing, setChanging] = useState(false);
+
+  // Change is pressed to search for somebody else, so the search is ready to type in.
+  useEffect(() => {
+    if (!changing || selectedCustomer) return;
+    picker.current?.querySelector('input')?.focus();
+    setChanging(false);
+  }, [changing, selectedCustomer]);
 
   if (selectedOrderType === 'Aggregators') {
     return <AggregatorSelect />;
   }
 
+  if (selectedCustomer) {
+    return (
+      <div className="flex min-h-11 items-center gap-3 text-sm">
+        <User className="h-4 w-6 flex-shrink-0 text-muted-foreground" aria-hidden />
+        <p className="min-w-0 flex-1 truncate">
+          <span className="font-medium text-foreground">{selectedCustomer.name}</span>
+          {selectedCustomer.phone && (
+            <span className="ms-2 text-muted-foreground" dir="ltr">
+              {selectedCustomer.phone}
+            </span>
+          )}
+        </p>
+        <Button
+          variant="ghost"
+          className="-me-3 h-11 px-3 text-sm text-primary"
+          disabled={disabled}
+          onClick={() => {
+            setChanging(true);
+            setSelectedCustomer(null);
+          }}
+        >
+          {t('common.change')}
+        </Button>
+      </div>
+    );
+  }
+
   return (
-    <CustomerPicker
-      value={selectedCustomer}
-      onChange={setSelectedCustomer}
-      // The customer stays editable on an open (draft) order so staff can replace a walk-in
-      // or provisional customer before payment. Order type stays locked while updating.
-      disabled={disabled}
-    />
+    <div ref={picker}>
+      <CustomerPicker
+        value={selectedCustomer}
+        onChange={setSelectedCustomer}
+        // The customer stays editable on an open (draft) order so staff can replace a walk-in
+        // or provisional customer before payment. Order type stays locked while updating.
+        disabled={disabled}
+      />
+    </div>
   );
 }
-

@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import OrderPanel from './OrderPanel';
@@ -180,10 +180,15 @@ describe('an order changed elsewhere', () => {
   const reload = async () => {
     const invoice = { name: 'INV-7', order_type: 'Delivery' };
     h.get.mockResolvedValue({ message: invoice });
-    fireEvent.click(await screen.findByText('cart.reload_order'));
+    const button = await screen.findByText('cart.reload_order');
+    // Reloading is the only thing on offer, and it is said once.
+    expect(screen.queryByText('cart.save_and_pay')).not.toBeInTheDocument();
+    expect(h.toast.error).not.toHaveBeenCalled();
+    fireEvent.click(button);
     await waitFor(() => expect(restoreOrderForEdit).toHaveBeenCalledWith(invoice));
     expect(h.get).toHaveBeenCalledWith('frappe.client.get', { doctype: 'POS Invoice', name: 'INV-7' });
     expect(screen.queryByText('cart.reload_order')).not.toBeInTheDocument();
+    expect(screen.getByText('cart.save_and_pay')).toBeInTheDocument();
   };
 
   it('offers Reload order when the save is out of date', async () => {
@@ -224,9 +229,22 @@ describe('the cart itself', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
-  it('tapping the name edits the line', () => {
+  it('tapping a line opens its controls, one line at a time', () => {
+    open(newTakeAway.state);
+    const [first, second] = screen.getAllByTestId('cart-line');
+    expect(screen.queryByText('cart.options')).not.toBeInTheDocument();
+    fireEvent.click(within(first).getAllByRole('button')[0]);
+    expect(within(first).getByText('cart.options')).toBeInTheDocument();
+    fireEvent.click(within(second).getAllByRole('button')[0]);
+    expect(screen.getAllByText('cart.options')).toHaveLength(1);
+    fireEvent.click(within(second).getByText('common.remove'));
+    expect(screen.getAllByTestId('cart-line')).toHaveLength(1);
+  });
+
+  it('Options on a line edits that line', () => {
     open(newTakeAway.state);
     fireEvent.click(screen.getByText('Chicken Biryani'));
+    fireEvent.click(screen.getByText('cart.options'));
     expect(usePOSStore.getState().selectedItem?.item).toBe('BIRYANI');
   });
 });
