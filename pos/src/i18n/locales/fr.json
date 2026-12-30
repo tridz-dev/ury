@@ -21,7 +21,18 @@
     "cancelling": "Annulation en cours...",
     "confirm_cancel": "Confirmer l'annulation",
     "loading_ury_pos": "Chargement de URY POS...",
-    "please_wait_setup": "Veuillez patienter pendant que nous préparons tout"
+    "please_wait_setup": "Veuillez patienter pendant que nous préparons tout",
+    "back": "Retour",
+    "close": "Fermer",
+    "add": "Ajouter",
+    "remove": "Retirer",
+    "undo": "Annuler",
+    "try_again": "Réessayer",
+    "load_failed": "Chargement impossible",
+    "load_failed_help": "Vérifiez la connexion, puis réessayez.",
+    "item_count_one": "{{count}} article",
+    "item_count_other": "{{count}} articles",
+    "items_total": "{{items}}, {{amount}}"
   },
   "header": {
     "search_placeholder_default": "Rechercher commandes, articles ou clients...",
@@ -34,7 +45,9 @@
     "close_shift": "Clôturer la session",
     "switch_to_dashboard": "Aller au tableau de bord",
     "switch_to_desk": "Accéder au bureau",
-    "search_placeholder_reservations": "Rechercher des réservations par client, table..."
+    "search_placeholder_reservations": "Rechercher des réservations par client, table...",
+    "clear_cache_title": "Vider le cache ?",
+    "clear_cache_body": "Les données enregistrées sur cet appareil sont effacées et l’application redémarre."
   },
   "menu": {
     "special_items": "Plats spéciaux"
@@ -60,7 +73,20 @@
     "edit_comment": "Modifier le commentaire",
     "pax": "Couverts",
     "insufficient_capacity": "Capacité insuffisante pour ajouter cet article",
-    "reprint_kot": "Réimprimer le KOT"
+    "reprint_kot": "Réimprimer le KOT",
+    "save_and_pay": "Enregistrer et encaisser",
+    "save_pay_later": "Enregistrer, payer plus tard",
+    "send_to_kitchen": "Envoyer en cuisine",
+    "both_send_kitchen": "Les deux envoient la commande en cuisine.",
+    "order_saved": "Commande enregistrée",
+    "pay_now": "Encaisser maintenant",
+    "reload_order": "Recharger la commande",
+    "reload_needed": "Cette commande a été modifiée ailleurs. Rechargez-la avant d’enregistrer.",
+    "item_options": "Options de l’article",
+    "remove_item": "Retirer l’article",
+    "view_order": "Voir la commande",
+    "total_before_tax": "Total hors taxes",
+    "cleared": "Panier vidé"
   },
   "order": {
     "select_to_view": "Sélectionnez une commande pour voir les détails",
@@ -96,7 +122,40 @@
     "print_invoice": "Imprimer la facture",
     "payment_not_processed": "Le paiement n'a pas été traité.",
     "loyalty_points": "Points fidélité",
-    "finish_loyalty": "Terminez ou annulez la fidélité pour payer."
+    "finish_loyalty": "Terminez ou annulez la fidélité pour payer.",
+    "bill_heading": "Addition",
+    "pay_heading": "Paiement",
+    "amount_due": "Montant dû",
+    "bill_total": "Total de l’addition",
+    "total_to_pay": "Total à payer",
+    "points": "Points",
+    "split": "Paiement fractionné",
+    "single_method": "Un seul moyen de paiement",
+    "remaining": "Reste",
+    "rest_here": "Le reste ici",
+    "cash_received": "Espèces reçues",
+    "exact": "Appoint",
+    "change_due_label": "Monnaie à rendre",
+    "add_loyalty_number": "Ajouter le numéro de fidélité",
+    "member_earns": "{{name}}, cumule des points",
+    "member_earns_tier": "{{name}}, {{tier}}, cumule des points",
+    "points_used_row": "{{points}} points, -{{amount}}",
+    "discount_up_to": "Jusqu’à {{limit}}",
+    "discount_percent": "Pourcentage",
+    "discount_by_loyalty": "Défini par la fidélité",
+    "print_bill": "Imprimer l’addition",
+    "print_before": "Imprimez l’addition avant d’encaisser.",
+    "still_to_pay": "Il reste {{amount}} à payer.",
+    "updating_total": "Mise à jour du total",
+    "do_not_close": "Ne fermez pas cette page.",
+    "try_print_again": "Relancer l’impression",
+    "not_taken": "Le paiement n’a pas été encaissé.",
+    "total_load_failed": "Impossible de charger le total.",
+    "already_closed": "Cette addition est déjà clôturée",
+    "paid_amount": "Payé : {{amount}}",
+    "new_order": "Nouvelle commande",
+    "back_to_orders": "Retour aux commandes",
+    "back_to_tables": "Retour aux tables"
   },
   "pos": {
     "not_opened_title": "PDV non ouvert",
@@ -212,7 +271,34 @@
       "previous": "Précédent",
       "next": "Suivant",
       "page": "Page {{number}}"
-    }
+    },
+    "tabs": {
+      "draft": "À encaisser",
+      "unbilled": "Tables, addition non imprimée",
+      "recently_paid": "Payées, les plus récentes",
+      "paid": "Payées",
+      "consolidated": "Services clôturés",
+      "return": "Remboursements"
+    },
+    "tab_help": {
+      "draft": "Additions en attente de paiement.",
+      "unbilled": "Commandes de table ouvertes, addition pas encore imprimée.",
+      "recently_paid": "Additions payées récemment.",
+      "paid": "Additions déjà payées.",
+      "consolidated": "Additions de services déjà clôturés.",
+      "return": "Additions remboursées."
+    },
+    "pay": "Encaisser",
+    "reprint": "Réimprimer",
+    "keep_order": "Garder la commande",
+    "item_removed": "{{item}} retiré de la commande. Bon d’annulation {{kot}} envoyé en cuisine.",
+    "item_reduced": "{{item}} réduit à {{qty}}. Bon d’annulation {{kot}} envoyé en cuisine.",
+    "cancel_kot_generated": "(généré)",
+    "reduce_failed": "Impossible de réduire la quantité.",
+    "reprint_kot_failed": "Impossible de réimprimer le bon de cuisine.",
+    "change_mode": "Changer de mode",
+    "collect": "Remettre la commande",
+    "attach_member": "Associer un membre"
   },
   "tables": {
     "layout_view": "Vue de mise en page",
@@ -299,7 +385,9 @@
     "assigned_to": "Assignée à {{owner}}",
     "table_occupied": "Cette table est occupée",
     "attention_badge_label": "À surveiller",
-    "attention_badge_tooltip": "Occupée depuis {{minutes}} minutes ou plus — à surveiller"
+    "attention_badge_tooltip": "Occupée depuis {{minutes}} minutes ou plus — à surveiller",
+    "pay": "Encaisser",
+    "open_order": "Ouvrir la commande"
   },
   "reservations": {
     "page_title": "Réservations",
@@ -537,7 +625,11 @@
     "opening": "Ouverture",
     "expected": "Attendu",
     "closing": "Clôture",
-    "difference": "Différence"
+    "difference": "Différence",
+    "not_counted": "Pas encore compté",
+    "open_bills": "Additions ouvertes : {{count}}",
+    "open_bills_unknown": "Impossible de vérifier les additions ouvertes. Vérifiez-les avant de clôturer.",
+    "view_open_bills": "Voir les additions ouvertes"
   },
   "checklist": {
     "pass": "PASS",
@@ -707,5 +799,34 @@
     "error_wrong_branch": "Cette addition appartient à une autre succursale.",
     "step_hint": "Les points s'utilisent par multiples de {{n}}.",
     "apply_empty": "Choisissez les points à appliquer"
+  },
+  "order_change": {
+    "title": "Passer à {{type}} ?",
+    "body_one": "Cela retire {{count}} article, car le menu peut être différent.",
+    "body_other": "Cela retire {{count}} articles, car le menu peut être différent.",
+    "confirm": "Changer et vider",
+    "keep": "Garder la commande"
+  },
+  "paid_online": {
+    "badge": "Payé en ligne",
+    "nothing_to_collect": "Payé en ligne : {{amount}}. Rien à encaisser.",
+    "partial": "{{paid}} payés en ligne. Reste à payer : {{left}}.",
+    "over": "Payé en ligne : {{paid}}, addition : {{total}}. À rembourser : {{refund}}.",
+    "refund_first": "Demandez d’abord à un responsable de rembourser la différence.",
+    "close_bill": "Clôturer l’addition",
+    "close_help": "Clôturez-la une fois la commande remise au client.",
+    "closed": "Addition clôturée. Payée en ligne.",
+    "just_paid": "Le client vient de payer en ligne.",
+    "edit_warning": "Déjà payé en ligne. Si le total change, encaissez ou remboursez la différence.",
+    "action_blocked": "Indisponible : cette addition a été payée en ligne."
+  },
+  "screen_size": {
+    "title": "Ordinateur ou tablette requis",
+    "designed_for": "Ce point de vente est conçu pour les ordinateurs et les tablettes à grand écran.",
+    "use_v1": "Sur mobile, vous pouvez utiliser la version 1 d’URY POS.",
+    "switch_v1": "Passer à la version 1",
+    "current_width": "Largeur d’écran actuelle : {{px}} px",
+    "required": "Requis : 768 px ou plus",
+    "mobile_note": "La prise en charge mobile arrivera dans une prochaine mise à jour. Utilisez un appareil d’au moins 768 px de large."
   }
 }

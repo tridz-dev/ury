@@ -21,7 +21,18 @@
     "cancelling": "Cancelando...",
     "confirm_cancel": "Confirmar cancelación",
     "loading_ury_pos": "Cargando URY POS...",
-    "please_wait_setup": "Espera mientras configuramos todo"
+    "please_wait_setup": "Espera mientras configuramos todo",
+    "back": "Volver",
+    "close": "Cerrar",
+    "add": "Añadir",
+    "remove": "Quitar",
+    "undo": "Deshacer",
+    "try_again": "Reintentar",
+    "load_failed": "No se pudo cargar",
+    "load_failed_help": "Comprueba la conexión e inténtalo de nuevo.",
+    "item_count_one": "{{count}} artículo",
+    "item_count_other": "{{count}} artículos",
+    "items_total": "{{items}}, {{amount}}"
   },
   "header": {
     "search_placeholder_default": "Buscar pedidos, menú o clientes...",
@@ -34,7 +45,9 @@
     "close_shift": "Cerrar turno",
     "switch_to_dashboard": "Ir al panel de turno",
     "switch_to_desk": "Ir al escritorio",
-    "search_placeholder_reservations": "Buscar reservas por cliente, mesa..."
+    "search_placeholder_reservations": "Buscar reservas por cliente, mesa...",
+    "clear_cache_title": "¿Borrar la caché?",
+    "clear_cache_body": "Se borran los datos guardados en este dispositivo y la aplicación se recarga."
   },
   "menu": {
     "special_items": "Artículos especiales"
@@ -60,7 +73,20 @@
     "edit_comment": "Editar comentario",
     "pax": "Pax",
     "insufficient_capacity": "Capacidad insuficiente para agregar más de este artículo",
-    "reprint_kot": "Reimprimir KOT"
+    "reprint_kot": "Reimprimir KOT",
+    "save_and_pay": "Guardar y cobrar",
+    "save_pay_later": "Guardar y cobrar después",
+    "send_to_kitchen": "Enviar a cocina",
+    "both_send_kitchen": "Ambas opciones envían el pedido a cocina.",
+    "order_saved": "Pedido guardado",
+    "pay_now": "Cobrar ahora",
+    "reload_order": "Recargar pedido",
+    "reload_needed": "Este pedido se ha modificado en otro sitio. Recárgalo antes de guardar.",
+    "item_options": "Opciones del artículo",
+    "remove_item": "Quitar artículo",
+    "view_order": "Ver pedido",
+    "total_before_tax": "Total sin impuestos",
+    "cleared": "Carrito vaciado"
   },
   "order": {
     "select_to_view": "Selecciona un pedido para ver el detalle",
@@ -94,7 +120,40 @@
     "change_due": "Cambio: {{amount}}",
     "success": "Pago exitoso: se recibieron {{amount}}",
     "loyalty_points": "Puntos de fidelidad",
-    "finish_loyalty": "Termina o cancela la fidelidad para pagar."
+    "finish_loyalty": "Termina o cancela la fidelidad para pagar.",
+    "bill_heading": "Cuenta",
+    "pay_heading": "Cobro",
+    "amount_due": "Importe a cobrar",
+    "bill_total": "Total de la cuenta",
+    "total_to_pay": "Total a pagar",
+    "points": "Puntos",
+    "split": "Dividir el pago",
+    "single_method": "Usar un solo método",
+    "remaining": "Pendiente",
+    "rest_here": "El resto aquí",
+    "cash_received": "Efectivo recibido",
+    "exact": "Exacto",
+    "change_due_label": "Cambio",
+    "add_loyalty_number": "Añadir número de fidelidad",
+    "member_earns": "{{name}}, acumula puntos",
+    "member_earns_tier": "{{name}}, {{tier}}, acumula puntos",
+    "points_used_row": "{{points}} puntos, -{{amount}}",
+    "discount_up_to": "Hasta {{limit}}",
+    "discount_percent": "Porcentaje",
+    "discount_by_loyalty": "Lo fija el programa de fidelidad",
+    "print_bill": "Imprimir cuenta",
+    "print_before": "Imprime la cuenta antes de cobrar.",
+    "still_to_pay": "Faltan {{amount}} por pagar.",
+    "updating_total": "Actualizando el total",
+    "do_not_close": "No cierres esta página.",
+    "try_print_again": "Volver a imprimir",
+    "not_taken": "No se ha cobrado.",
+    "total_load_failed": "No se pudo cargar el total.",
+    "already_closed": "Esta cuenta ya está cerrada",
+    "paid_amount": "Cobrado {{amount}}",
+    "new_order": "Nuevo pedido",
+    "back_to_orders": "Volver a pedidos",
+    "back_to_tables": "Volver a las mesas"
   },
   "pos": {
     "not_opened_title": "POS no abierto",
@@ -155,7 +214,11 @@
     "opening": "Apertura",
     "expected": "Esperado",
     "closing": "Cierre",
-    "difference": "Diferencia"
+    "difference": "Diferencia",
+    "not_counted": "Sin contar todavía",
+    "open_bills": "Cuentas abiertas: {{count}}",
+    "open_bills_unknown": "No se pudieron comprobar las cuentas abiertas. Revísalas antes de cerrar.",
+    "view_open_bills": "Ver cuentas abiertas"
   },
   "checklist": {
     "title_opening": "Lista de apertura",
@@ -265,7 +328,34 @@
       "previous": "Anterior",
       "next": "Siguiente",
       "page": "Página {{number}}"
-    }
+    },
+    "tabs": {
+      "draft": "Por cobrar",
+      "unbilled": "Mesas sin cuenta impresa",
+      "recently_paid": "Pagadas, las más recientes",
+      "paid": "Pagadas",
+      "consolidated": "Turnos cerrados",
+      "return": "Devoluciones"
+    },
+    "tab_help": {
+      "draft": "Cuentas pendientes de cobro.",
+      "unbilled": "Pedidos de mesa abiertos, sin cuenta impresa todavía.",
+      "recently_paid": "Cuentas pagadas hace poco.",
+      "paid": "Cuentas ya pagadas.",
+      "consolidated": "Cuentas de turnos ya cerrados.",
+      "return": "Cuentas reembolsadas."
+    },
+    "pay": "Cobrar",
+    "reprint": "Reimprimir",
+    "keep_order": "Conservar pedido",
+    "item_removed": "{{item}} se ha quitado del pedido. Comanda de anulación {{kot}} enviada a cocina.",
+    "item_reduced": "{{item}} reducido a {{qty}}. Comanda de anulación {{kot}} enviada a cocina.",
+    "cancel_kot_generated": "(generada)",
+    "reduce_failed": "No se pudo reducir la cantidad.",
+    "reprint_kot_failed": "No se pudo reimprimir la comanda.",
+    "change_mode": "Cambiar modalidad",
+    "collect": "Entregar pedido",
+    "attach_member": "Asociar socio"
   },
   "tables": {
     "layout_view": "Vista de plano",
@@ -352,7 +442,9 @@
     "assigned_to": "Asignada a {{owner}}",
     "table_occupied": "Esta mesa está ocupada",
     "attention_badge_label": "Necesita atención",
-    "attention_badge_tooltip": "Ocupada durante {{minutes}} minutos o más — necesita atención"
+    "attention_badge_tooltip": "Ocupada durante {{minutes}} minutos o más — necesita atención",
+    "pay": "Cobrar",
+    "open_order": "Abrir pedido"
   },
   "reservations": {
     "page_title": "Reservas",
@@ -714,5 +806,34 @@
     "error_wrong_branch": "Esta cuenta pertenece a otra sucursal.",
     "step_hint": "Los puntos se usan en múltiplos de {{n}}.",
     "apply_empty": "Elige los puntos que aplicar"
+  },
+  "order_change": {
+    "title": "¿Cambiar a {{type}}?",
+    "body_one": "Se quitará {{count}} artículo, porque el menú puede ser distinto.",
+    "body_other": "Se quitarán {{count}} artículos, porque el menú puede ser distinto.",
+    "confirm": "Cambiar y vaciar",
+    "keep": "Mantener el pedido"
+  },
+  "paid_online": {
+    "badge": "Pagado en línea",
+    "nothing_to_collect": "Pagado en línea: {{amount}}. No hay nada que cobrar.",
+    "partial": "{{paid}} pagados en línea. Quedan {{left}} por pagar.",
+    "over": "Pagado en línea: {{paid}}; la cuenta es de {{total}}. A devolver: {{refund}}.",
+    "refund_first": "Pide primero a un encargado que devuelva la diferencia.",
+    "close_bill": "Cerrar cuenta",
+    "close_help": "Ciérrala cuando el cliente tenga el pedido.",
+    "closed": "Cuenta cerrada. Pagada en línea.",
+    "just_paid": "El cliente acaba de pagar en línea.",
+    "edit_warning": "Ya está pagado en línea. Si cambia el total, cobra o devuelve la diferencia.",
+    "action_blocked": "No disponible: esta cuenta se pagó en línea."
+  },
+  "screen_size": {
+    "title": "Se necesita ordenador o tableta",
+    "designed_for": "Este TPV está pensado para ordenadores y tabletas con pantalla grande.",
+    "use_v1": "En el móvil puedes usar la versión 1 de URY POS.",
+    "switch_v1": "Cambiar a la versión 1",
+    "current_width": "Ancho de pantalla actual: {{px}} px",
+    "required": "Necesario: 768 px o más",
+    "mobile_note": "La compatibilidad con móviles llegará en una próxima actualización. Usa un dispositivo de al menos 768 px de ancho."
   }
 }
