@@ -557,7 +557,8 @@
     "attention_badge_label": "يحتاج إلى انتباه",
     "attention_badge_tooltip": "مشغول منذ {{minutes}} دقيقة أو أكثر — يحتاج إلى انتباه",
     "pay": "دفع",
-    "open_order": "فتح الطلب"
+    "open_order": "فتح الطلب",
+    "seated_long": "{{minutes}} د، انتظار طويل"
   },
   "reservations": {
     "page_title": "الحجوزات",

@@ -447,7 +447,8 @@
     "attention_badge_label": "À surveiller",
     "attention_badge_tooltip": "Occupée depuis {{minutes}} minutes ou plus — à surveiller",
     "pay": "Encaisser",
-    "open_order": "Ouvrir la commande"
+    "open_order": "Ouvrir la commande",
+    "seated_long": "{{minutes}} min, attente longue"
   },
   "reservations": {
     "page_title": "Réservations",

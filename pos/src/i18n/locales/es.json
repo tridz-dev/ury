@@ -507,7 +507,8 @@
     "attention_badge_label": "Necesita atención",
     "attention_badge_tooltip": "Ocupada durante {{minutes}} minutos o más — necesita atención",
     "pay": "Cobrar",
-    "open_order": "Abrir pedido"
+    "open_order": "Abrir pedido",
+    "seated_long": "{{minutes}} min, lleva mucho esperando"
   },
   "reservations": {
     "page_title": "Reservas",

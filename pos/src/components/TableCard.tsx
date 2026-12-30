@@ -165,7 +165,7 @@ const TableCard = ({
     hasPrintedBill && { key: 'printed', label: t('tables.bill_printed'), variant: 'info' as const },
     isLockedByReservation && { key: 'reserved', label: reserved, variant: 'outline' as const },
     paidOnline && { key: 'paid', label: t('paid_online.badge'), variant: 'success' as const },
-    table.is_take_away === 1 && { key: 'takeaway', label: t('pos_ui.take_away'), variant: 'pending' as const },
+    table.is_take_away === 1 && { key: 'takeaway', label: t('pos_ui.take_away'), variant: 'outline' as const },
   ].filter((badge) => !!badge);
   const stateText = isFree ? t('tables.available') : badges.map((badge) => badge.label).join(', ');
   const seats =
@@ -237,21 +237,21 @@ const TableCard = ({
               {label}
             </Badge>
           ))}
-          {needsAttention && (
-            <span
-              role="img"
-              aria-label={t('tables.attention_badge_label')}
-              title={t('tables.attention_badge_tooltip', { minutes: attentionThresholdMinutes ?? 0 })}
-              className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-destructive text-13 font-bold leading-none text-destructive-foreground"
-            >
-              !
-            </span>
-          )}
-          {seatedAt && (
-            <span className="ms-auto text-sm tabular-nums text-muted-foreground">
-              {t('tables.seated_minutes', { minutes: minutesSeated(seatedAt, attentionNowMs) })}
-            </span>
-          )}
+          {seatedAt &&
+            (needsAttention ? (
+              // In words: a hover title does not exist on touch.
+              <span
+                role="img"
+                aria-label={`${t('tables.seated_long', { minutes: minutesSeated(seatedAt, attentionNowMs) })}. ${t('tables.attention_badge_tooltip', { minutes: attentionThresholdMinutes ?? 0 })}`}
+                className="ms-auto text-sm font-semibold tabular-nums text-destructive"
+              >
+                {t('tables.seated_long', { minutes: minutesSeated(seatedAt, attentionNowMs) })}
+              </span>
+            ) : (
+              <span className="ms-auto text-sm tabular-nums text-muted-foreground">
+                {t('tables.seated_minutes', { minutes: minutesSeated(seatedAt, attentionNowMs) })}
+              </span>
+            ))}
         </div>
       )}
 

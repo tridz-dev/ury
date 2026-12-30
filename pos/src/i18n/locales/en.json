@@ -550,7 +550,8 @@
     "attention_badge_label": "Needs attention",
     "attention_badge_tooltip": "Occupied for {{minutes}} minutes or more — needs attention",
     "pay": "Pay",
-    "open_order": "Open order"
+    "open_order": "Open order",
+    "seated_long": "{{minutes}} min, waiting long"
   },
   "reservations": {
     "page_title": "Reservations",
