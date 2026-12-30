@@ -1272,34 +1272,34 @@ class TestGetPaymentTotals(FrappeTestCase):
 
     def test_a_discounted_bill_is_rounded_by_the_server(self):
         invoice = self._invoice(99)
-        self.assertEqual(self._run(invoice, discount=10), {"subtotal": 99, "discount": 9.9, "payable": 89})
+        self.assertEqual(self._run(invoice, discount=10), {"subtotal": 99, "discount": 9.9, "bill_total": 89, "loyalty": 0, "loyalty_points": 0, "payable": 89})
         invoice.save.assert_not_called()
 
     def test_a_fixed_amount_discount(self):
         totals = self._run(self._invoice(99), discount=9.6, discount_type="amount")
-        self.assertEqual(totals, {"subtotal": 99, "discount": 9.6, "payable": 89})
+        self.assertEqual(totals, {"subtotal": 99, "discount": 9.6, "bill_total": 89, "loyalty": 0, "loyalty_points": 0, "payable": 89})
 
     def test_the_decimals_are_kept_when_rounding_is_disabled(self):
         totals = self._run(self._invoice(2.31, rounding_disabled=True))
-        self.assertEqual(totals, {"subtotal": 2.31, "discount": 0, "payable": 2.31})
+        self.assertEqual(totals, {"subtotal": 2.31, "discount": 0, "bill_total": 2.31, "loyalty": 0, "loyalty_points": 0, "payable": 2.31})
 
     def test_a_removed_discount_gives_the_full_bill(self):
         invoice = self._invoice(99, additional_discount_percentage=10, discount_amount=9.9)
-        self.assertEqual(self._run(invoice), {"subtotal": 99, "discount": 0, "payable": 99})
+        self.assertEqual(self._run(invoice), {"subtotal": 99, "discount": 0, "bill_total": 99, "loyalty": 0, "loyalty_points": 0, "payable": 99})
 
     def test_merged_bills_are_rounded_one_by_one(self):
         invoice = self._invoice(10.4, custom_merged_pos_invoice="POS-INV-OTHER")
         other_bill = self._invoice(20.4, name="POS-INV-OTHER")
         # Each bill is saved with its own rounding: 10 + 20, not round(30.8)
         totals = self._run(invoice, other_bill=other_bill)
-        self.assertEqual(totals, {"subtotal": 30.8, "discount": 0, "payable": 30})
+        self.assertEqual(totals, {"subtotal": 30.8, "discount": 0, "bill_total": 30, "loyalty": 0, "loyalty_points": 0, "payable": 30})
         other_bill.save.assert_not_called()
 
     def test_a_percentage_covers_both_merged_bills(self):
         invoice = self._invoice(600, custom_merged_pos_invoice="POS-INV-OTHER")
         other_bill = self._invoice(400, name="POS-INV-OTHER")
         totals = self._run(invoice, discount=10, other_bill=other_bill)
-        self.assertEqual(totals, {"subtotal": 1000, "discount": 100, "payable": 900})
+        self.assertEqual(totals, {"subtotal": 1000, "discount": 100, "bill_total": 900, "loyalty": 0, "loyalty_points": 0, "payable": 900})
 
     def test_a_discount_above_the_limit_is_refused(self):
         with self.assertRaises(frappe.ValidationError):

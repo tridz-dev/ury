@@ -1,0 +1,82 @@
+{
+ "actions": [],
+ "creation": "2026-12-30 00:00:00.000000",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "company",
+  "loyalty_program",
+  "branch",
+  "is_owner",
+  "column_break_meta",
+  "brand",
+  "channel",
+  "category"
+ ],
+ "fields": [
+  {
+   "fieldname": "company",
+   "fieldtype": "Link",
+   "label": "Company",
+   "options": "Company",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "loyalty_program",
+   "fieldtype": "Link",
+   "label": "Loyalty Program",
+   "options": "Loyalty Program",
+   "reqd": 1,
+   "in_list_view": 1,
+   "description": "This company's ERPNext Loyalty Program."
+  },
+  {
+   "fieldname": "branch",
+   "fieldtype": "Link",
+   "label": "Branch",
+   "options": "Branch",
+   "in_list_view": 1,
+   "description": "Leave empty for every branch of the company."
+  },
+  {
+   "fieldname": "is_owner",
+   "fieldtype": "Check",
+   "label": "Owner",
+   "in_list_view": 1,
+   "description": "Members join the owner company's program."
+  },
+  {
+   "fieldname": "column_break_meta",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "brand",
+   "fieldtype": "Data",
+   "label": "Brand"
+  },
+  {
+   "fieldname": "channel",
+   "fieldtype": "Select",
+   "label": "Channel",
+   "options": "\nB2C\nB2B\nD2C\nO2O"
+  },
+  {
+   "fieldname": "category",
+   "fieldtype": "Data",
+   "label": "Category"
+  }
+ ],
+ "istable": 1,
+ "links": [],
+ "modified": "2026-12-30 00:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "URY",
+ "name": "URY Loyalty Program Company",
+ "owner": "Administrator",
+ "permissions": [],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": []
+}

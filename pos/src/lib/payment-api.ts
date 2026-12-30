@@ -37,7 +37,12 @@ export interface PaymentTotals {
   /** Bill total before the discount */
   subtotal: number;
   discount: number;
-  /** Amount to collect, rounded by the server */
+  /** The bill total after rounding, before loyalty points (servers before the loyalty layer leave it out). */
+  bill_total?: number;
+  /** Paid with loyalty points: a payment line, not a discount. */
+  loyalty?: number;
+  loyalty_points?: number;
+  /** Amount the payment rows must reach: the bill total less the points, rounded by the server */
   payable: number;
 }
 

@@ -187,7 +187,7 @@ ury_demo_transaction_doctypes = [
 # site (every CI run) gets URY's Custom Field fixtures but none of its
 # DocPerms. See ury.install.ensure_role_permissions for the full write-up.
 after_install = "ury.install.after_install"
-boot_session = "ury.ury.boot_insights.boot_session"
+boot_session = ["ury.ury.boot_insights.boot_session", "ury.loyalty.boot.boot_session"]
 
 # Uninstallation
 # ------------
@@ -303,10 +303,16 @@ doc_events = {
     },
     "POS Invoice": {
         "before_insert": "ury.ury.hooks.ury_pos_invoice.before_insert",
+        # Loyalty: the bill's program (shared program, earn) and shared points, before ERPNext validates them
+        "before_validate": "ury.loyalty.invoice.before_validate",
         "validate": "ury.ury.hooks.ury_pos_invoice.validate",
         "after_insert":"ury.ury.api.ury_kot_order_number.set_order_number",
-        "before_submit": "ury.ury.hooks.ury_pos_invoice.before_submit",
+        "before_submit": [
+            "ury.ury.hooks.ury_pos_invoice.before_submit",
+            "ury.loyalty.invoice.before_submit",
+        ],
         "on_submit": [
+            "ury.loyalty.invoice.on_submit",
             "ury.ury.hooks.ury_pos_invoice.on_submit",
             "ury.ury.api.ury_feature_flags.maybe_wire_fulfilment_on_submit",
             "ury.ury.api.self_ordering.close_sessions_for_invoice",
@@ -314,6 +320,7 @@ doc_events = {
         ],
         "on_update": "ury.ury.hooks.ury_pos_invoice.on_update",
         "on_cancel": [
+            "ury.loyalty.invoice.on_cancel",
             "ury.ury.hooks.ury_pos_invoice.on_trash",
             "ury.ury.api.self_ordering.close_sessions_for_invoice",
         ],
@@ -326,6 +333,7 @@ doc_events = {
     "Purchase Order": {"before_validate": "ury.ury.api.ury_buffer_stock.add_buffer_on_submit"},
     "POS Profile": {"validate": "ury.ury.hooks.ury_pos_profile.validate"},
     "Sales Invoice": {
+        "before_validate": "ury.loyalty.invoice.before_validate",
         "validate": "ury.ury.hooks.ury_sales_invoice.validate",
         "before_insert": "ury.ury.hooks.ury_sales_invoice.before_insert",
         "on_update":"ury.ury.hooks.ury_sales_invoice.on_update",
@@ -335,8 +343,9 @@ doc_events = {
             # sale-side stock actually leaves Bin. Guarded internally on
             # is_consolidated; a no-op for ordinary (non-POS) Sales Invoices.
             "ury.ury.hooks.ury_sales_invoice.fulfil_reservations_on_consolidation",
+            "ury.loyalty.invoice.on_submit",
         ],
-        "on_cancel": "ury.ury.hooks.ury_sales_invoice.journal_entry_cancel",
+        "on_cancel": ["ury.ury.hooks.ury_sales_invoice.journal_entry_cancel", "ury.loyalty.invoice.on_cancel"],
         },
     "Item": {
         "validate": "ury.ury.hooks.ury_item.validate",
@@ -933,3 +942,12 @@ fixtures = [
 #   saved, with the opaque `extension_payload` the panel handed to the payment dialog.
 # ury_payment_panels = ["myapp.pos.payment_panel"]
 # ury_make_invoice_extension = ["myapp.pos.on_make_invoice"]
+
+# URY's own loyalty layer (ury.loyalty) checks the till's points claim through the same path.
+ury_make_invoice_extension = ["ury.loyalty.invoice.on_make_invoice"]
+
+# Loyalty providers (ury.loyalty)
+# -------------------------------
+# ury_loyalty_providers: "name:dotted.path.Class" entries of ury.loyalty.provider.LoyaltyProvider subclasses. The
+#   built-in "erpnext" provider is always available; URY Loyalty Settings picks the active one.
+# ury_loyalty_providers = ["myengine:myapp.loyalty.MyEngineProvider"]

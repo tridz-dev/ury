@@ -1,5 +1,5 @@
 import frappe
-from ury.ury.utils.totals import payable_total
+from ury.ury.utils.totals import amount_due, payable_total
 from ury.ury.utils.branch_settings import (
     get_branch_order_type_menu,
     get_branch_room_menu,
@@ -610,14 +610,15 @@ def _keeps_saved_payments(doc, target):
     if not previous or _payment_split(previous) != _payment_split(doc):
         return False
     paid = sum(amount for _mode, amount in _payment_split(target))
-    return flt(paid - _payable_total(target), target.precision("grand_total")) == 0
+    return flt(paid - amount_due(target), target.precision("grand_total")) == 0
 
 
 def _mirror_payments(doc, target):
     """Pay the other bill exactly, in the same proportions as this bill's payments."""
     rows = [p for p in doc.payments if flt(p.amount) > 0]
     paid = sum(flt(p.amount) for p in rows)
-    due = _payable_total(target)
+    # The other bill's redeemed points already pay part of it; ERPNext adds them to paid_amount on validate.
+    due = amount_due(target)
     remaining = due
 
     target.set("payments", [])

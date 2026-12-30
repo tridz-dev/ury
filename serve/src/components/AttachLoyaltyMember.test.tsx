@@ -52,7 +52,7 @@ describe('AttachLoyaltyMember', () => {
     await user.click(screen.getByTestId('loyalty-attach-open'))
     await user.type(screen.getByLabelText('Guest phone number'), '9876543210')
     await user.click(screen.getByRole('button', { name: 'Find' }))
-    expect(post).toHaveBeenCalledWith('urysquare.api.v1.pos_loyalty.lookup', { phone: '9876543210' })
+    expect(post).toHaveBeenCalledWith('ury.loyalty.api.lookup', { phone: '9876543210' })
     expect(await screen.findByText('Ada L')).toBeInTheDocument()
     expect(screen.getByText('Gold')).toBeInTheDocument()
     expect(screen.getByText('Has points')).toBeInTheDocument()
@@ -116,11 +116,12 @@ it('says when lookups are rate limited', async () => {
 })
 
 describe('tierLabel', () => {
-  it('prefers tier_name, else prettifies the code', () => {
-    expect(tierLabel({ tier: 'gold', tier_name: 'Platinum' })).toBe('Platinum')
-    expect(tierLabel({ tier: 'gold_plus' })).toBe('Gold Plus')
-    expect(tierLabel({ tier: 'URYSQ-SILVER', tier_name: ' ' })).toBe('Silver')
-    expect(tierLabel({ tier: 'URYSQ-GOLD_PLUS' })).toBe('Gold Plus')
+  it("uses the server's tier_name only, and nothing when the provider has no tiers", () => {
+    expect(tierLabel({ tier_name: 'Platinum' })).toBe('Platinum')
+    expect(tierLabel({ tier: 'URYSQ-SILVER', tier_name: ' ' } as LoyaltyMemberInfo)).toBeNull()
     expect(tierLabel({})).toBeNull()
+    ;(window as unknown as { frappe?: unknown }).frappe = { boot: { ury_pos_loyalty: { capabilities: { tiers: false } } } }
+    expect(tierLabel({ tier_name: 'Platinum' })).toBeNull()
+    ;(window as unknown as { frappe?: unknown }).frappe = undefined
   })
 })

@@ -13,7 +13,7 @@ from frappe import _
 from frappe.model.document import Document
 from frappe.utils import cint, flt, get_datetime
 from erpnext.controllers.queries import item_query
-from ury.ury.utils.totals import payable_total
+from ury.ury.utils.totals import amount_due, loyalty_amount, payable_total
 from ury.ury_pos.api import getBranch, getBranchRoom, getRoom, posOpening
 from ury.ury.utils.branch_settings import (
 	get_branch_menu,
@@ -728,6 +728,12 @@ def split_bill(source_invoice, items_to_move, customer=None):
 
     payment_mode = source.payments[0].mode_of_payment if source.payments else None
 
+    # Points redeemed on the bill were sized for the whole bill: the split drops them and the cashier applies them
+    # again on the bill that is paid (the moved lines start without points).
+    from ury.loyalty.invoice import drop_redemption
+
+    drop_redemption(source)
+
     frappe.flags.ury_bill_split = True
     try:
         source.set_missing_values()
@@ -741,7 +747,7 @@ def split_bill(source_invoice, items_to_move, customer=None):
         if payment_mode and new_invoice.invoice_created == 0:
             new_invoice.append(
                 "payments",
-                dict(mode_of_payment=payment_mode, amount=payable_total(new_invoice)),
+                dict(mode_of_payment=payment_mode, amount=amount_due(new_invoice)),
             )
             new_invoice.invoice_created = 1
 
@@ -3219,9 +3225,8 @@ def _detach_merged_bill(invoice):
 
 def _fill_full_payment(invoice):
     """Record the invoice total as paid, so the submit before cancellation passes payment checks."""
-    total = payable_total(invoice)
-    if invoice.redeem_loyalty_points:
-        total -= flt(invoice.loyalty_amount)
+    # Points redeemed on the bill already pay part of it: the payment row covers the rest.
+    total = amount_due(invoice)
 
     if invoice.payments:
         payment = invoice.payments[0]
@@ -3398,7 +3403,8 @@ def _split_merged_payments(invoice, target, payments):
     rows = [(d["mode_of_payment"], flt(d["amount"])) for d in payments]
     rows.sort(key=lambda row: frappe.get_cached_value("Mode of Payment", row[0], "type") == "Cash")
 
-    target_due = _payable_total(target)
+    # The other bill's own redeemed points already pay part of it.
+    target_due = amount_due(target)
     target.set("payments", [])
     remaining = {}
     for mode, amount in rows:
@@ -3515,10 +3521,18 @@ def get_payment_totals(pos_profile, invoice, additionalDiscount=None, table=None
     discount = flt(bill.discount_amount)
     grand_total = sum(flt(row.grand_total) for row in bills)
     precision = bill.precision("grand_total")
+    bill_total = flt(sum(_payable_total(row) for row in bills), precision)
+    points_paid = flt(sum(loyalty_amount(row) for row in bills), precision)
     return {
         "subtotal": flt(grand_total + discount, precision),
         "discount": discount,
-        "payable": flt(sum(_payable_total(row) for row in bills), precision),
+        # The bill total after rounding, before points
+        "bill_total": bill_total,
+        # Paid with loyalty points (a payment line, not a discount)
+        "loyalty": points_paid,
+        "loyalty_points": sum(int(row.get("loyalty_points") or 0) for row in bills if loyalty_amount(row)),
+        # What the payment rows must reach
+        "payable": flt(sum(amount_due(row) for row in bills), precision),
     }
 
 
@@ -3552,9 +3566,11 @@ def make_invoice(customer, payments, cashier, pos_profile, owner, additionalDisc
                 "payments", dict(mode_of_payment=d["mode_of_payment"], amount=d["amount"])
             )
 
-    invoice.set_paid_amount()
     _set_closing_owner(invoice, closing_user)
     _run_make_invoice_extensions(invoice, extension_payload)
+    # After the extensions: one may have put loyalty points on the bill (or taken them off), which ERPNext counts in
+    # the paid amount next to the payment rows.
+    invoice.set_paid_amount()
     invoice.save()
 
     if not submit_invoice:
