@@ -780,14 +780,14 @@ export default function Orders() {
 
                 <MergedBillPanel order={selectedOrder} onOpenSecondary={openSecondaryInvoice} />
 
-                <div className="mb-4 grid grid-cols-2 gap-2 text-sm">
+                <div className="mb-4 flex flex-wrap gap-x-4 gap-y-2 text-sm">
                   <div className="flex min-w-0 items-center gap-2">
                     <User className="h-4 w-4 shrink-0 text-muted-foreground" />
-                    <span className="truncate font-medium text-foreground">{selectedOrder.customer}</span>
+                    <span className="min-w-0 break-words font-medium text-foreground">{selectedOrder.customer}</span>
                   </div>
                   <div className="flex min-w-0 items-center gap-2">
                     <UserCheck className="h-4 w-4 shrink-0 text-muted-foreground" />
-                    <span className="truncate text-muted-foreground">{selectedOrder.waiter}</span>
+                    <span className="min-w-0 break-words text-muted-foreground">{selectedOrder.waiter}</span>
                   </div>
                   <div className="flex min-w-0 items-center gap-2">
                     <Clock className="h-4 w-4 shrink-0 text-muted-foreground" />

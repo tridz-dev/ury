@@ -762,7 +762,7 @@ const POSClosingDialog = ({
               <legend className="mb-2 text-sm font-medium text-foreground">
                 {t('pos_closing.choose_shift')}
               </legend>
-              <div className="flex flex-wrap gap-2">
+              <div className="grid gap-2 sm:grid-cols-2">
                 {shifts.map((entry) => (
                   <Button
                     key={entry.name}
@@ -771,7 +771,7 @@ const POSClosingDialog = ({
                     aria-pressed={entry.name === openingEntry?.name}
                     disabled={isSubmitting}
                     onClick={() => handleSelectShift(entry.name)}
-                    className="h-auto min-h-12 flex-col items-start gap-1 py-2 aria-pressed:border-primary aria-pressed:bg-primary-tint"
+                    className="h-auto min-h-12 min-w-0 flex-col items-start gap-1 whitespace-normal break-all py-2 text-start aria-pressed:border-primary aria-pressed:bg-primary-tint"
                   >
                     <span dir="auto">{cashierName(entry)}</span>
                     <span dir="ltr" className="text-xs text-muted-foreground">

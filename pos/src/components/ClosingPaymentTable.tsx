@@ -36,13 +36,13 @@ const ClosingPaymentTable: React.FC<ClosingPaymentTableProps> = ({
       <table className="w-full border-collapse">
         <thead>
           <tr className="border-b border-border bg-muted">
-            <th className="text-start py-3 px-4 font-semibold text-foreground">
+            <th className="text-start py-3 px-3 font-semibold text-foreground">
               {t('pos_closing.payment_mode')}
             </th>
-            <th className="text-end py-3 px-4 font-semibold text-foreground">
+            <th className="text-end py-3 px-3 font-semibold text-foreground">
               {t('pos_closing.opening')}
             </th>
-            <th className="text-end py-3 px-4 font-semibold text-foreground">
+            <th className="text-end py-3 px-3 font-semibold text-foreground">
               <span
                 title={t('pos_closing.help_expected')}
                 className="inline-flex items-center gap-1 cursor-help"
@@ -56,7 +56,7 @@ const ClosingPaymentTable: React.FC<ClosingPaymentTableProps> = ({
                 </span>
               </span>
             </th>
-            <th className="text-center py-3 px-4 font-semibold text-foreground">
+            <th className="text-center py-3 px-3 font-semibold text-foreground">
               <span
                 title={t('pos_closing.help_closing')}
                 className="inline-flex items-center gap-1 cursor-help"
@@ -70,7 +70,7 @@ const ClosingPaymentTable: React.FC<ClosingPaymentTableProps> = ({
                 </span>
               </span>
             </th>
-            <th className="text-end py-3 px-4 font-semibold text-foreground">
+            <th className="text-end py-3 px-3 font-semibold text-foreground">
               <span
                 title={t('pos_closing.help_difference')}
                 className="inline-flex items-center gap-1 cursor-help"
@@ -104,16 +104,16 @@ const ClosingPaymentTable: React.FC<ClosingPaymentTableProps> = ({
                   !isTouched && 'bg-warning-tint'
                 )}
               >
-                <td className="py-3 px-4 text-foreground font-medium">
+                <td className="py-3 px-3 text-foreground font-medium">
                   {row.mode_of_payment}
                 </td>
-                <td className="py-3 px-4 text-end text-muted-foreground">
+                <td className="py-3 px-3 text-end text-muted-foreground whitespace-nowrap">
                   {formatCurrency(row.opening_amount)}
                 </td>
-                <td className="py-3 px-4 text-end text-muted-foreground">
+                <td className="py-3 px-3 text-end text-muted-foreground whitespace-nowrap">
                   {hideExpected ? '—' : formatCurrency(row.expected_amount)}
                 </td>
-                <td className="py-3 px-4">
+                <td className="py-3 px-3">
                   <Input
                     type="number"
                     min="0"
@@ -130,7 +130,7 @@ const ClosingPaymentTable: React.FC<ClosingPaymentTableProps> = ({
                 </td>
                 <td
                   className={cn(
-                    'py-3 px-4 text-end font-medium',
+                    'py-3 px-3 text-end font-medium',
                     hideExpected || !isCounted
                       ? 'text-muted-foreground'
                       : hasDifference

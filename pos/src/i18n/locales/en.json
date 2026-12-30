@@ -218,7 +218,7 @@
   },
   "pos_closing": {
     "title": "Close POS",
-    "description": "Review sales for your session and enter the actual closing amounts.",
+    "description": "Check the sales, then enter the amounts counted.",
     "loading": "Loading closing details...",
     "unpaid_bills": "Unpaid bills: {{count}}",
     "unpaid_unknown": "Unpaid bills could not be checked. Check for unpaid bills before closing.",

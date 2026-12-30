@@ -605,7 +605,7 @@
   },
   "pos_closing": {
     "title": "Clôturer la session PDV",
-    "description": "Vérifiez les ventes de votre session et saisissez les montants réels de clôture.",
+    "description": "Vérifiez les ventes, puis saisissez les montants comptés.",
     "loading": "Chargement des détails de clôture...",
     "unpaid_bills": "Additions impayées : {{count}}",
     "unpaid_unknown": "Impossible de vérifier les additions impayées. Vérifiez-les avant de clôturer.",
