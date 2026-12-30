@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import LoyaltyRedeemPanel from './LoyaltyRedeemPanel';
-import { LoyaltyError, type PosLoyaltyApi } from '../lib/pos-loyalty-api';
+import { LEGACY_CAPABILITIES, LoyaltyError, type PosLoyaltyApi } from '../lib/pos-loyalty-api';
 
 vi.mock('@ury/core', () => ({
   formatCurrency: (n: number, cur?: string) => `${cur || 'Rs.'} ${Number(n).toFixed(2)}`,
@@ -18,11 +18,11 @@ vi.mock('@ury/ui', async () => {
 vi.mock('../i18n', () => ({ t: (key: string, p?: Record<string, unknown>) => (p ? `${key}:${JSON.stringify(p)}` : key) }));
 
 const makeApi = (over: Partial<PosLoyaltyApi> = {}): PosLoyaltyApi => ({
-  lookup: vi.fn(async () => ({ found: true, customer: 'CUST-1', member_id: 'M-1', name: 'Asha', tier: 'Gold', has_points: true })),
+  lookup: vi.fn(async () => ({ found: true, customer: 'CUST-1', member_id: 'M-1', name: 'Asha', tier_name: 'Gold', has_points: true })),
   sendCode: vi.fn(async () => ({ sent: true, channel: 'whatsapp', expires_in: 300 })),
-  verifyCode: vi.fn(async () => ({ ok: true, redeem_token: 'tok', balance: 800, point_value: 0.5, currency: 'INR', min_points: 100, max_points: 600 })),
-  applyPoints: vi.fn(async () => ({ ok: true, discount_amount: 150, hold_id: 'H-1' })),
-  removePoints: vi.fn(async () => ({ ok: true })),
+  quote: vi.fn(async () => ({ ok: true, redeem_token: 'tok', balance: 800, point_value: 0.5, currency: 'INR', min_points: 100, max_points: 600 })),
+  apply: vi.fn(async () => ({ ok: true, points: 300, amount: 150, redeem_mode: 'discount' as const, hold_id: 'H-1' })),
+  remove: vi.fn(async () => ({ ok: true })),
   enrol: vi.fn(async () => ({ ok: true, member_id: 'M-NEW', customer: 'CUST-NEW' })),
   status: vi.fn(async () => ({ applied: false })),
   ...over,
@@ -71,7 +71,7 @@ describe('LoyaltyRedeemPanel', () => {
     await toCode();
     fireEvent.paste(screen.getByTestId('loyalty-code-0'), { clipboardData: { getData: () => '12 34 56' } });
     await screen.findByTestId('loyalty-balance');
-    expect(api.verifyCode).toHaveBeenCalledWith('9876543210', '123456');
+    expect(api.quote).toHaveBeenCalledWith('INV-1', '9876543210', '123456', 'CUST-1');
     // starts empty: no prefill to the maximum
     expect((screen.getByTestId('loyalty-points') as HTMLInputElement).value).toBe('');
     expect((screen.getByTestId('loyalty-apply') as HTMLButtonElement).disabled).toBe(true);
@@ -85,12 +85,12 @@ describe('LoyaltyRedeemPanel', () => {
     fireEvent.change(screen.getByTestId('loyalty-points'), { target: { value: '300' } });
     fireEvent.click(screen.getByTestId('loyalty-apply'));
     await screen.findByTestId('loyalty-applied');
-    expect(api.applyPoints).toHaveBeenCalledWith('tok', 300, 'INV-1');
+    expect(api.apply).toHaveBeenCalledWith('INV-1', 300, 'tok', 'CUST-1');
     expect(onDiscount).toHaveBeenCalledWith(150);
     expect(onPayload).toHaveBeenCalledWith({ hold_id: 'H-1', points: 300, member_id: 'M-1' });
     fireEvent.click(screen.getByTestId('loyalty-remove'));
     await waitFor(() => expect(onDiscount).toHaveBeenLastCalledWith(0));
-    expect(api.removePoints).toHaveBeenCalledWith('INV-1');
+    expect(api.remove).toHaveBeenCalledWith('INV-1');
     expect(onPayload).toHaveBeenLastCalledWith(null);
     // single-use token: back on the member step, a new code is needed to use points again
     expect(await screen.findByTestId('loyalty-new-code')).toBeTruthy();
@@ -101,7 +101,7 @@ describe('LoyaltyRedeemPanel', () => {
   });
 
   it('max_points 0 means nothing is redeemable', async () => {
-    setup(makeApi({ verifyCode: vi.fn(async () => ({ ok: true, redeem_token: 'tok', balance: 800, point_value: 0.5, min_points: 100, max_points: 0 })) }));
+    setup(makeApi({ quote: vi.fn(async () => ({ ok: true, redeem_token: 'tok', balance: 800, point_value: 0.5, min_points: 100, max_points: 0 })) }));
     await toCode();
     fireEvent.paste(screen.getByTestId('loyalty-code-0'), { clipboardData: { getData: () => '123456' } });
     expect((await screen.findByTestId('loyalty-not-enough')).textContent).toBe('loyalty.not_enough');
@@ -109,7 +109,7 @@ describe('LoyaltyRedeemPanel', () => {
   });
 
   it('BELOW_MINIMUM shows the minimum; extra codes have their own messages', async () => {
-    setup(makeApi({ applyPoints: vi.fn(async () => { throw new LoyaltyError('INSUFFICIENT_POINTS', 'min', 'BELOW_MINIMUM'); }) }));
+    setup(makeApi({ apply: vi.fn(async () => { throw new LoyaltyError('INSUFFICIENT_POINTS', 'min', 'BELOW_MINIMUM'); }) }));
     await toCode();
     fireEvent.paste(screen.getByTestId('loyalty-code-0'), { clipboardData: { getData: () => '123456' } });
     await screen.findByTestId('loyalty-balance');
@@ -126,7 +126,7 @@ describe('LoyaltyRedeemPanel', () => {
   });
 
   it('typing digits auto-advances and a wrong code clears the boxes', async () => {
-    setup(makeApi({ verifyCode: vi.fn(async () => { throw new LoyaltyError('WRONG_CODE', 'bad'); }) }));
+    setup(makeApi({ quote: vi.fn(async () => { throw new LoyaltyError('WRONG_CODE', 'bad'); }) }));
     await toCode();
     '654321'.split('').forEach((d, i) => fireEvent.change(screen.getByTestId(`loyalty-code-${i}`), { target: { value: d } }));
     expect((await screen.findByTestId('loyalty-error')).textContent).toBe('loyalty.error_wrong_code');
@@ -134,7 +134,7 @@ describe('LoyaltyRedeemPanel', () => {
   });
 
   it('blocks resend after attempts are exceeded', async () => {
-    setup(makeApi({ verifyCode: vi.fn(async () => { throw new LoyaltyError('ATTEMPTS_EXCEEDED', 'locked'); }) }));
+    setup(makeApi({ quote: vi.fn(async () => { throw new LoyaltyError('ATTEMPTS_EXCEEDED', 'locked'); }) }));
     await toCode();
     fireEvent.paste(screen.getByTestId('loyalty-code-0'), { clipboardData: { getData: () => '111111' } });
     expect((await screen.findByTestId('loyalty-error')).textContent).toBe('loyalty.error_attempts');
@@ -169,28 +169,30 @@ describe('LoyaltyRedeemPanel', () => {
     expect(screen.getByTestId('loyalty-open').textContent).toContain('loyalty.button_member');
   });
 
-  it('shows tier_name, else a readable tier code', async () => {
-    setup(makeApi({ lookup: vi.fn(async () => ({ found: true, customer: 'C', member_id: 'M', name: 'A', tier: 'URYSQ-PLATINUM', has_points: true })) }));
+  it('shows only the server tier_name, never a parsed tier code', async () => {
+    setup(makeApi({ lookup: vi.fn(async () => ({ found: true, customer: 'C', member_id: 'M', name: 'A', tier: 'URYSQ-PLATINUM', has_points: true })) as any }));
     await toMember();
-    expect(screen.getByTestId('loyalty-tier').textContent).toBe('Platinum');
+    expect(screen.queryByTestId('loyalty-tier')).toBeNull();
   });
 
   it('code entry works without sending a code (app / WhatsApp codes)', async () => {
     const { api } = setup();
     await toMember();
-    expect(screen.getByTestId('loyalty-ask-code').textContent).toBe('loyalty.ask_code');
+    expect(screen.getByTestId('loyalty-ask-code').textContent).toBe(
+      'loyalty.ask_code_from:{"sources":"loyalty.source_app, loyalty.source_whatsapp, loyalty.source_or loyalty.source_pos"}',
+    );
     fireEvent.click(screen.getByTestId('loyalty-enter-code'));
     await screen.findByTestId('loyalty-code-0');
     expect(api.sendCode).not.toHaveBeenCalled();
     expect(screen.getByTestId('loyalty-ask-code')).toBeTruthy();
     fireEvent.paste(screen.getByTestId('loyalty-code-0'), { clipboardData: { getData: () => '424242' } });
     await screen.findByTestId('loyalty-balance');
-    expect(api.verifyCode).toHaveBeenCalledWith('9876543210', '424242');
+    expect(api.quote).toHaveBeenCalledWith('INV-1', '9876543210', '424242', 'CUST-1');
   });
 
   it('restores applied points from status() on reopen', async () => {
     const api = makeApi({
-      status: vi.fn(async () => ({ applied: true, points: 200, discount_amount: 100, member_id: 'M-1', name: 'Asha', tier: 'URYSQ-GOLD', tier_name: 'Gold', customer: 'CUST-1', hold_id: 'H-7' })),
+      status: vi.fn(async () => ({ applied: true, points: 200, amount: 100, redeem_mode: 'discount' as const, member_id: 'M-1', name: 'Asha', tier_name: 'Gold', customer: 'CUST-1', hold_id: 'H-7' })),
     });
     const { onDiscount, onPayload } = setup(api);
     expect((await screen.findByTestId('loyalty-applied')).textContent).toContain('loyalty.applied:{"n":200}');
@@ -243,7 +245,7 @@ describe('LoyaltyRedeemPanel', () => {
 
   it('shows amounts in the bill currency and keeps points to the step', async () => {
     const api = makeApi({
-      verifyCode: vi.fn(async () => ({ ok: true, redeem_token: 'tok', balance: 800, point_value: 0.5, currency: 'INR', min_points: 100, max_points: 600, step: 50 })),
+      quote: vi.fn(async () => ({ ok: true, redeem_token: 'tok', balance: 800, point_value: 0.5, currency: 'INR', min_points: 100, max_points: 600, step: 50 })),
     });
     const props = { onCustomer: vi.fn(), onDiscount: vi.fn(), onPayload: vi.fn() };
     render(<LoyaltyRedeemPanel invoice="INV-1" currency="AED" billTotal={500} api={api} {...props} />);
@@ -257,5 +259,116 @@ describe('LoyaltyRedeemPanel', () => {
     fireEvent.change(screen.getByTestId('loyalty-points'), { target: { value: '150' } });
     expect((screen.getByTestId('loyalty-apply') as HTMLButtonElement).disabled).toBe(false);
     expect(screen.getByTestId('loyalty-apply').textContent).toContain('AED 75.00');
+  });
+
+  describe('ERPNext-style provider (no code, no holds, tender)', () => {
+    const ERP = {
+      ...LEGACY_CAPABILITIES,
+      provider_label: 'Rewards',
+      redeem_mode: 'tender' as const,
+      redeem_requires_code: false,
+      code_channels: [],
+      holds: false,
+      tiers: false,
+      enrol: true,
+      consent_required: false,
+    };
+    const erpApi = (over: Partial<PosLoyaltyApi> = {}) =>
+      makeApi({
+        quote: vi.fn(async () => ({ ok: true, redeem_token: null, balance: 400, point_value: 0.5, min_points: 0, max_points: 400, step: 1 })),
+        apply: vi.fn(async () => ({ ok: true, points: 200, amount: 100, redeem_mode: 'tender' as const, hold_id: null })),
+        ...over,
+      });
+    const setupErp = (api = erpApi(), caps = ERP) => {
+      const props = { onCustomer: vi.fn(), onDiscount: vi.fn(), onTender: vi.fn(), onPayload: vi.fn() };
+      render(<LoyaltyRedeemPanel invoice="INV-1" billTotal={500} api={api} capabilities={caps} {...props} />);
+      return { api, ...props };
+    };
+
+    it('skips the code step and pays points as a payment line', async () => {
+      const { api, onTender, onDiscount, onPayload } = setupErp();
+      await toMember();
+      expect(screen.queryByTestId('loyalty-send-code')).toBeNull();
+      expect(screen.queryByTestId('loyalty-enter-code')).toBeNull();
+      expect(screen.queryByTestId('loyalty-tier')).toBeNull();
+      fireEvent.click(screen.getByTestId('loyalty-use-points'));
+      await screen.findByTestId('loyalty-balance');
+      expect(api.quote).toHaveBeenCalledWith('INV-1', '9876543210', null, 'CUST-1');
+      fireEvent.change(screen.getByTestId('loyalty-points'), { target: { value: '200' } });
+      fireEvent.click(screen.getByTestId('loyalty-apply'));
+      await screen.findByTestId('loyalty-applied');
+      expect(api.apply).toHaveBeenCalledWith('INV-1', 200, null, 'CUST-1');
+      expect(onTender).toHaveBeenCalledWith(100);
+      expect(onDiscount).not.toHaveBeenCalled();
+      expect(onPayload).toHaveBeenCalledWith({ points: 200, customer: 'CUST-1' });
+      expect(screen.getByTestId('loyalty-applied-amount').textContent).toBe('Rs. 100.00');
+      expect(screen.getByTestId('loyalty-tender-note')).toBeTruthy();
+      fireEvent.click(screen.getByTestId('loyalty-remove'));
+      await waitFor(() => expect(onTender).toHaveBeenLastCalledWith(0));
+      expect(onPayload).toHaveBeenLastCalledWith(null);
+      // no code to spend: points can be used again straight away
+      expect(screen.queryByTestId('loyalty-new-code')).toBeNull();
+      expect(screen.getByTestId('loyalty-use-points')).toBeTruthy();
+    });
+
+    it('enrols without a consent box when the provider does not ask for one', async () => {
+      const { api } = setupErp(erpApi({ lookup: vi.fn(async () => ({ found: false })) }));
+      fireEvent.click(screen.getByTestId('loyalty-open'));
+      fireEvent.change(screen.getByLabelText('loyalty.phone_label'), { target: { value: '9876543210' } });
+      fireEvent.click(screen.getByText('loyalty.find'));
+      fireEvent.click(await screen.findByTestId('loyalty-enrol-open'));
+      expect(screen.queryByTestId('loyalty-enrol-consent')).toBeNull();
+      fireEvent.change(screen.getByTestId('loyalty-enrol-name'), { target: { value: 'Ravi' } });
+      fireEvent.click(screen.getByTestId('loyalty-enrol-submit'));
+      await screen.findByTestId('loyalty-member');
+      expect(api.enrol).toHaveBeenCalledWith('9876543210', 'Ravi');
+    });
+
+    it('hides enrolment when the provider has none', async () => {
+      setupErp(erpApi({ lookup: vi.fn(async () => ({ found: false })) }), { ...ERP, enrol: false });
+      fireEvent.click(screen.getByTestId('loyalty-open'));
+      fireEvent.change(screen.getByLabelText('loyalty.phone_label'), { target: { value: '9876543210' } });
+      fireEvent.click(screen.getByText('loyalty.find'));
+      expect((await screen.findByTestId('loyalty-not-found')).textContent).toContain('loyalty.error_not_member');
+      expect(screen.queryByTestId('loyalty-enrol-open')).toBeNull();
+    });
+
+    it('restores tender points from status() and tells the dialog', async () => {
+      const api = erpApi({
+        status: vi.fn(async () => ({ applied: true, points: 80, amount: 40, redeem_mode: 'tender' as const, customer: 'CUST-1', name: 'Asha' })),
+      });
+      const { onTender, onPayload } = setupErp(api);
+      await screen.findByTestId('loyalty-applied');
+      expect(onTender).toHaveBeenCalledWith(40);
+      expect(onPayload).toHaveBeenCalledWith({ points: 80, customer: 'CUST-1' });
+    });
+
+    it('shows the contract errors', async () => {
+      setupErp(erpApi({ apply: vi.fn(async () => { throw new LoyaltyError('REDEEM_CAP_EXCEEDED', 'cap'); }) }));
+      await toMember();
+      fireEvent.click(screen.getByTestId('loyalty-use-points'));
+      await screen.findByTestId('loyalty-balance');
+      fireEvent.change(screen.getByTestId('loyalty-points'), { target: { value: '100' } });
+      fireEvent.click(screen.getByTestId('loyalty-apply'));
+      expect((await screen.findByTestId('loyalty-error')).textContent).toBe('loyalty.error_cap');
+    });
+  });
+
+  it('a code provider without cashier sending only offers Enter code, with app copy only', async () => {
+    const props = { onCustomer: vi.fn(), onDiscount: vi.fn(), onPayload: vi.fn() };
+    render(
+      <LoyaltyRedeemPanel invoice="INV-1" billTotal={500} api={makeApi()} capabilities={{ ...LEGACY_CAPABILITIES, code_channels: ['app'] }} {...props} />,
+    );
+    await toMember();
+    expect(screen.queryByTestId('loyalty-send-code')).toBeNull();
+    expect(screen.getByTestId('loyalty-enter-code')).toBeTruthy();
+    expect(screen.getByTestId('loyalty-ask-code').textContent).toBe('loyalty.ask_code_from:{"sources":"loyalty.source_app"}');
+  });
+
+  it('CODE_INVALID shows its reason', async () => {
+    setup(makeApi({ quote: vi.fn(async () => { throw new LoyaltyError('CODE_INVALID', 'x', 'CODE_EXPIRED'); }) }));
+    await toCode();
+    fireEvent.paste(screen.getByTestId('loyalty-code-0'), { clipboardData: { getData: () => '123456' } });
+    expect((await screen.findByTestId('loyalty-error')).textContent).toBe('loyalty.error_code_expired');
   });
 });

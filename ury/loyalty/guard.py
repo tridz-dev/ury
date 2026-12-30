@@ -1,0 +1,40 @@
+"""Double-award guard: points must be awarded by one system only.
+
+An external provider (one that does not earn through ERPNext's Loyalty Point Entry) cannot be enabled while an
+ERPNext Loyalty Program is active for a company it serves: ERPNext would award points on the same sales. The
+companies checked are the mapped ones, or every company when nothing is mapped. At run time the invoice hook also
+clears `loyalty_program` on bills while such a provider is active (ury.loyalty.invoice.before_validate).
+"""
+
+import frappe
+from frappe import _
+from frappe.utils import today
+
+
+def active_programs(companies=None, on_date=None):
+	"""[(program, company)] of ERPNext Loyalty Programs running on `on_date` for the companies (all when None)."""
+	on_date = on_date or today()
+	filters = {"from_date": ["<=", on_date]}
+	if companies:
+		filters["company"] = ["in", list(companies)]
+	rows = frappe.get_all(
+		"Loyalty Program",
+		filters=filters,
+		or_filters=[["to_date", "is", "not set"], ["to_date", ">=", on_date]],
+		fields=["name", "company"],
+	)
+	return [(row.name, row.company) for row in rows]
+
+
+def check(provider, companies=None):
+	"""Throw when `provider` would award points next to an active ERPNext program."""
+	if provider.awards_through_erpnext():
+		return
+	clashes = active_programs(companies or None)
+	if clashes:
+		listed = ", ".join(f"{program} ({company})" for program, company in clashes)
+		frappe.throw(
+			_("ERPNext loyalty is active for {0}. End those Loyalty Programs (set a To Date) before enabling the "
+			  "{1} provider, or points would be awarded twice.").format(listed, provider.name),
+			title=_("Points would be awarded twice"),
+		)

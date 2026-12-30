@@ -1,0 +1,188 @@
+"""Payable and paid totals honour `loyalty_amount` (points are a payment line, not a discount).
+
+Covers get_payment_totals, make_invoice payment rows, the rounding fallback, merged bills (split payments and the
+mirrored payments of the other bill), split bills, cancel (the payment filled before cancelling) and returns.
+"""
+
+import unittest
+from unittest.mock import MagicMock, patch
+
+import frappe
+
+from ury.loyalty import invoice as loyalty_invoice
+from ury.loyalty.tests.utils import FakeDoc
+from ury.ury.doctype.ury_order import ury_order
+from ury.ury.hooks import ury_pos_invoice
+from ury.ury.utils.totals import amount_due, loyalty_amount, payable_total
+
+
+def bill(**values):
+	base = dict(name="POS-1", grand_total=100.0, rounded_total=100.0, discount_amount=0, payments=[], docstatus=0,
+		pos_profile="Till 1", company="Brand Co")
+	base.update(values)
+	return FakeDoc(base)
+
+
+class TestTotalsHelpers(unittest.TestCase):
+	def test_points_reduce_what_is_due_not_the_bill(self):
+		inv = bill(redeem_loyalty_points=1, loyalty_points=60, loyalty_amount=30)
+		self.assertEqual((payable_total(inv), loyalty_amount(inv), amount_due(inv)), (100.0, 30.0, 70.0))
+
+	def test_loyalty_amount_without_the_redeem_flag_is_ignored(self):
+		self.assertEqual(amount_due(bill(loyalty_amount=30)), 100.0)
+
+	def test_rounding_disabled_falls_back_to_grand_total(self):
+		inv = bill(rounded_total=0, grand_total=99.4, redeem_loyalty_points=1, loyalty_amount=9.4)
+		self.assertEqual(amount_due(inv), 90.0)
+
+	def test_never_below_zero_and_no_float_noise(self):
+		self.assertEqual(amount_due(bill(redeem_loyalty_points=1, loyalty_amount=150)), 0.0)
+		self.assertEqual(amount_due(bill(rounded_total=100.0, redeem_loyalty_points=1, loyalty_amount=70.3)), 29.7)
+
+	def test_dicts_work(self):
+		self.assertEqual(amount_due({"grand_total": 50, "redeem_loyalty_points": 1, "loyalty_amount": 5}), 45.0)
+
+
+class TestPaymentTotals(unittest.TestCase):
+	def totals(self, *bills):
+		pair = (bills[0], bills[1] if len(bills) > 1 else None)
+		with patch.object(ury_order, "_prepare_invoice_for_payment", return_value=pair):
+			return ury_order.get_payment_totals("Till 1", "POS-1")
+
+	def test_payable_is_what_the_rows_must_pay(self):
+		got = self.totals(bill(redeem_loyalty_points=1, loyalty_points=60, loyalty_amount=30))
+		self.assertEqual((got["bill_total"], got["loyalty"], got["loyalty_points"], got["payable"]), (100.0, 30.0, 60, 70.0))
+
+	def test_no_points_unchanged(self):
+		got = self.totals(bill(discount_amount=10, grand_total=90, rounded_total=90))
+		self.assertEqual((got["subtotal"], got["discount"], got["payable"], got["loyalty"]), (100.0, 10, 90.0, 0))
+
+	def test_merged_bills_add_each_bills_points(self):
+		got = self.totals(bill(redeem_loyalty_points=1, loyalty_points=20, loyalty_amount=20),
+			bill(name="POS-2", grand_total=50, rounded_total=50))
+		self.assertEqual((got["bill_total"], got["loyalty"], got["payable"]), (150.0, 20.0, 130.0))
+
+
+class TestMakeInvoice(unittest.TestCase):
+	def run_make_invoice(self, inv, payments, extension=None, target=None):
+		with patch.object(ury_order, "_prepare_invoice_for_payment", return_value=(inv, target)), \
+				patch.object(ury_order, "_get_closing_user", return_value=None), \
+				patch.object(ury_order, "_set_closing_owner"), \
+				patch.object(ury_order, "_submit_and_release_tables"), \
+				patch.object(ury_order.frappe, "get_cached_doc", return_value=MagicMock()), \
+				patch.object(ury_order, "_run_make_invoice_extensions", side_effect=extension or (lambda i, p: None)):
+			return ury_order.make_invoice("CUST-1", payments, "cashier", "Till 1", "owner", invoice="POS-1")
+
+	def test_rows_pay_the_rest_and_paid_amount_counts_the_points(self):
+		inv = bill(redeem_loyalty_points=1, loyalty_points=60, loyalty_amount=30)
+		self.run_make_invoice(inv, [{"mode_of_payment": "Cash", "amount": 70}])
+		self.assertEqual([(p.mode_of_payment, p.amount) for p in inv.payments], [("Cash", 70)])
+		self.assertEqual(inv.paid_amount, 100.0)
+
+	def test_paid_amount_is_set_after_an_extension_applies_points(self):
+		inv = bill()
+
+		def extension(invoice, payload):
+			invoice.redeem_loyalty_points, invoice.loyalty_points, invoice.loyalty_amount = 1, 40, 20
+
+		self.run_make_invoice(inv, [{"mode_of_payment": "Card", "amount": 80}], extension)
+		self.assertEqual(inv.paid_amount, 100.0)
+
+
+class TestMergedBills(unittest.TestCase):
+	def test_other_bill_with_points_is_paid_exactly_its_rest(self):
+		printed = bill()
+		other = bill(name="POS-2", grand_total=50, rounded_total=50, redeem_loyalty_points=1, loyalty_amount=20)
+		with patch.object(ury_order.frappe, "get_cached_value", return_value="Cash"):
+			ury_order._split_merged_payments(printed, other, [{"mode_of_payment": "Cash", "amount": 130}])
+		self.assertEqual([(p.mode_of_payment, p.amount) for p in other.payments], [("Cash", 30)])
+		self.assertEqual([(p.mode_of_payment, p.amount) for p in printed.payments], [("Cash", 100)])
+
+	def test_mirrored_payments_cover_the_other_bills_rest(self):
+		printed = bill(payments=[frappe._dict(mode_of_payment="Cash", amount=60), frappe._dict(mode_of_payment="Card",
+			amount=40)])
+		other = bill(name="POS-2", grand_total=50, rounded_total=50, redeem_loyalty_points=1, loyalty_amount=10)
+		ury_pos_invoice._mirror_payments(printed, other)
+		self.assertEqual(sum(p.amount for p in other.payments), 40)
+		self.assertEqual(other.paid_amount, 40)
+
+	def test_saved_split_is_kept_when_the_other_bill_is_paid_its_rest(self):
+		rows = [frappe._dict(mode_of_payment="Cash", amount=40)]
+		doc = bill(payments=rows)
+		doc.get_doc_before_save = lambda: bill(payments=rows)
+		other = bill(name="POS-2", grand_total=50, rounded_total=50, redeem_loyalty_points=1, loyalty_amount=10,
+			payments=[frappe._dict(mode_of_payment="Cash", amount=40)])
+		self.assertTrue(ury_pos_invoice._keeps_saved_payments(doc, other))
+
+
+class TestSplitAndCancel(unittest.TestCase):
+	def test_split_drops_the_points(self):
+		inv = bill(redeem_loyalty_points=1, loyalty_points=60, loyalty_amount=30)
+		with patch.object(loyalty_invoice, "_provider", return_value=None):
+			self.assertTrue(loyalty_invoice.drop_redemption(inv))
+		self.assertEqual((inv.redeem_loyalty_points, inv.loyalty_points, inv.loyalty_amount), (0, 0, 0))
+		self.assertFalse(loyalty_invoice.drop_redemption(bill()))
+
+	def test_split_releases_a_providers_hold(self):
+		prov = MagicMock()
+		inv = bill(redeem_loyalty_points=1, loyalty_points=60, loyalty_amount=30)
+		with patch.object(loyalty_invoice, "_provider", return_value=prov):
+			loyalty_invoice.drop_redemption(inv)
+		prov.release_for_split.assert_called_once_with(inv)
+
+	def test_cancel_fills_only_the_rest(self):
+		inv = bill(redeem_loyalty_points=1, loyalty_amount=30,
+			payments=[frappe._dict(mode_of_payment="Cash", amount=0)])
+		ury_order._fill_full_payment(inv)
+		self.assertEqual(inv.payments[0].amount, 70.0)
+		self.assertEqual((inv.change_amount, inv.write_off_amount), (0, 0))
+
+
+class TestReturns(unittest.TestCase):
+	def original(self, **values):
+		return bill(name="POS-ORIG", redeem_loyalty_points=1, loyalty_points=60, loyalty_amount=30,
+			loyalty_program="LP Brand", **values)
+
+	def ret(self, grand_total=-100.0):
+		return bill(name="POS-RET", is_return=1, return_against="POS-ORIG", grand_total=grand_total,
+			rounded_total=grand_total, redeem_loyalty_points=1, loyalty_points=60, loyalty_amount=30,
+			loyalty_program="LP Brand", payments=[frappe._dict(mode_of_payment="Cash", amount=-70)])
+
+	def test_return_carries_no_redemption_and_refunds_the_cash_part(self):
+		ret = self.ret()
+		with patch.object(loyalty_invoice.frappe, "get_doc", return_value=self.original()):
+			loyalty_invoice.before_validate(ret)
+		self.assertEqual((ret.redeem_loyalty_points, ret.loyalty_points, ret.loyalty_amount), (0, 0, 0))
+		self.assertIsNone(ret.loyalty_program)
+		ret.set_paid_amount()
+		self.assertEqual(ret.paid_amount, -70)  # not -40: the points are given back, not refunded as cash
+
+	def test_full_and_partial(self):
+		self.assertTrue(loyalty_invoice.is_full_return(self.ret(-100.0), self.original()))
+		self.assertFalse(loyalty_invoice.is_full_return(self.ret(-40.0), self.original()))
+
+	def test_partial_return_is_refused(self):
+		with patch.object(loyalty_invoice.frappe, "get_doc", return_value=self.original()), \
+				patch.object(loyalty_invoice.frappe, "throw", side_effect=frappe.ValidationError) as throw, \
+				patch.object(loyalty_invoice, "_", side_effect=lambda t: t):
+			with self.assertRaises(frappe.ValidationError):
+				loyalty_invoice.before_submit(self.ret(-40.0))
+		throw.assert_called_once()
+
+	def test_full_return_reverses_the_originals_points(self):
+		original = self.original()
+		original.delete_loyalty_point_entry = MagicMock()
+		with patch.object(loyalty_invoice.frappe, "get_doc", return_value=original), \
+				patch.object(loyalty_invoice, "_provider", return_value=None):
+			loyalty_invoice.on_submit(self.ret())
+		original.delete_loyalty_point_entry.assert_called_once()
+
+	def test_return_of_a_bill_without_points_is_left_to_erpnext(self):
+		ret = self.ret()
+		with patch.object(loyalty_invoice.frappe, "get_doc", return_value=bill(name="POS-ORIG")):
+			loyalty_invoice.before_validate(ret)
+		self.assertEqual(ret.loyalty_program, "LP Brand")
+
+
+if __name__ == "__main__":
+	unittest.main()

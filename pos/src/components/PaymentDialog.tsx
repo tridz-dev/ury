@@ -83,8 +83,9 @@ const PaymentDialog: React.FC<PaymentDialogProps> = ({
   const panelOwnsDiscount = panelDiscount > 0;
   // Bumped after a panel changed the draft on the server, so the totals are read again.
   const [draftVersion, setDraftVersion] = useState(0);
-  // Cashier loyalty redemption, shown only when an installed app enables it (see lib/pos-loyalty-api.ts).
-  const [loyaltyEnabled] = useState(() => loyaltyConfig() !== null);
+  // Cashier loyalty, shown only when URY Loyalty Settings enables it (see lib/pos-loyalty-api.ts).
+  const [loyaltyCfg] = useState(() => loyaltyConfig());
+  const loyaltyEnabled = loyaltyCfg !== null;
   // The bill discount currently comes from loyalty points (summary label), and the draft is being re-read after a change.
   const [loyaltyDiscount, setLoyaltyDiscount] = useState(false);
   const [reloadingInvoice, setReloadingInvoice] = useState(false);
@@ -192,6 +193,12 @@ const PaymentDialog: React.FC<PaymentDialogProps> = ({
     }
   };
 
+  // Points paid as a payment line (tender): the bill and its customer changed on the server; read the totals again.
+  const handleLoyaltyTender = async (_amount: number) => {
+    setLoyaltyTouched(true);
+    setDraftVersion((version) => version + 1);
+  };
+
   // The list behind the dialog still shows the old totals after a points change; refresh it when closing without paying.
   const handleClose = () => {
     onClose();
@@ -231,8 +238,12 @@ const PaymentDialog: React.FC<PaymentDialogProps> = ({
   // Order summary logic
   const subtotal = totals?.subtotal ?? 0;
   const appliedDiscount = totals?.discount ?? 0;
+  // What the payment rows must reach: the bill less any points paid (a payment line, shown as its own row).
   const finalTotal = totals?.payable ?? 0;
-  const finalAdjustment = roundMoney(finalTotal - (subtotal - appliedDiscount));
+  const pointsPaid = totals?.loyalty ?? 0;
+  const billTotal = totals?.bill_total ?? finalTotal + pointsPaid;
+  const finalAdjustment = roundMoney(billTotal - (subtotal - appliedDiscount));
+  const loyaltyLabel = loyaltyCfg?.capabilities.provider_label || t('payment.loyalty');
   const canPay = !isProcessing && !isLoadingTotals && totals !== null;
 
   // Calculate split payment total
@@ -390,10 +401,12 @@ const PaymentDialog: React.FC<PaymentDialogProps> = ({
             <LoyaltyRedeemPanel
               invoice={invoice}
               currency={posCurrency}
-              billTotal={subtotal}
+              billTotal={loyaltyCfg?.capabilities.redeem_mode === 'tender' ? billTotal : subtotal}
               disabled={isProcessing}
+              capabilities={loyaltyCfg?.capabilities}
               onCustomer={setBillCustomer}
               onDiscount={handleLoyaltyDiscount}
+              onTender={handleLoyaltyTender}
               onPayload={(payload) => handlePanelPayload('pos_loyalty', payload)}
               onActiveChange={setLoyaltyActive}
               onCancel={() => setBillCustomer(customer)}
@@ -463,6 +476,15 @@ const PaymentDialog: React.FC<PaymentDialogProps> = ({
           <div className="space-y-4 mb-6">
             <h3 className="text-lg font-semibold">{t('payment.payment_methods')}</h3>
             <div className="grid grid-cols-1 gap-3">
+              {pointsPaid > 0 && (
+                <div className="flex items-center gap-3" data-testid="payment-loyalty-row">
+                  <span className="w-24 font-medium">{loyaltyLabel}</span>
+                  <div className="flex flex-1 items-center justify-between rounded-md border border-border bg-gray-50 px-3 py-1.5 text-sm">
+                    <span className="text-gray-600">{t('loyalty.points', { n: totals?.loyalty_points ?? 0 })}</span>
+                    <span className="font-semibold tabular-nums" dir="ltr">{formatCurrency(pointsPaid)}</span>
+                  </div>
+                </div>
+              )}
               {paymentModes.map((mode: any) => {
                 const id = typeof mode === 'string' ? mode : mode.id;
                 return (
@@ -558,9 +580,22 @@ const PaymentDialog: React.FC<PaymentDialogProps> = ({
               <div className="border-t pt-2">
                 <div className="flex justify-between font-semibold text-lg">
                   <span>{t('payment.total')}</span>
-                  <span>{formatCurrency(finalTotal)}</span>
+                  <span>{formatCurrency(billTotal)}</span>
                 </div>
               </div>
+              {/* Points paid: a payment line, then what is left to pay by cash or card */}
+              {pointsPaid > 0 && (
+                <>
+                  <div className="flex justify-between text-green-600" data-testid="payment-loyalty-paid">
+                    <span>{t('payment.paid_with_points', { label: loyaltyLabel })}</span>
+                    <span dir="ltr">-{formatCurrency(pointsPaid)}</span>
+                  </div>
+                  <div className="flex justify-between font-semibold" data-testid="payment-to-pay">
+                    <span>{t('payment.to_pay')}</span>
+                    <span>{formatCurrency(finalTotal)}</span>
+                  </div>
+                </>
+              )}
             </div>
           </div>
 

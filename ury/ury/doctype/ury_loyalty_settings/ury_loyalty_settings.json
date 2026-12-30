@@ -1,0 +1,200 @@
+{
+ "actions": [],
+ "creation": "2026-12-30 00:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "enabled",
+  "provider",
+  "provider_label",
+  "column_break_main",
+  "earn_mode",
+  "fail_mode",
+  "section_redeem",
+  "min_redeem_points",
+  "max_redeem_points",
+  "column_break_redeem",
+  "redeem_step",
+  "section_enrol",
+  "allow_enrol",
+  "column_break_enrol",
+  "consent_required",
+  "section_shared",
+  "shared_program_name",
+  "program_companies",
+  "section_tender",
+  "redemption_account",
+  "column_break_tender",
+  "redemption_cost_center"
+ ],
+ "fields": [
+  {
+   "fieldname": "enabled",
+   "fieldtype": "Check",
+   "label": "Enabled",
+   "default": "0",
+   "description": "Show loyalty at the till and in Serve."
+  },
+  {
+   "fieldname": "provider",
+   "fieldtype": "Autocomplete",
+   "label": "Provider",
+   "default": "erpnext",
+   "reqd": 1,
+   "description": "erpnext (built in) or a provider registered by an installed app through the ury_loyalty_providers hook."
+  },
+  {
+   "fieldname": "provider_label",
+   "fieldtype": "Data",
+   "label": "Label at the Till",
+   "default": "Loyalty"
+  },
+  {
+   "fieldname": "column_break_main",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "earn_mode",
+   "fieldtype": "Select",
+   "label": "Earn",
+   "options": "On Submit\nOff",
+   "default": "On Submit",
+   "description": "On Submit: a paid bill earns points (ERPNext provider: ERPNext's own earn, in the bill company's program)."
+  },
+  {
+   "fieldname": "fail_mode",
+   "fieldtype": "Select",
+   "label": "When the Provider Is Down",
+   "options": "Block payment\nContinue without points",
+   "default": "Block payment",
+   "description": "What make_invoice does when the provider cannot confirm the points on a bill."
+  },
+  {
+   "fieldname": "section_redeem",
+   "fieldtype": "Section Break",
+   "label": "Redeeming"
+  },
+  {
+   "fieldname": "min_redeem_points",
+   "fieldtype": "Int",
+   "label": "Minimum Points per Bill",
+   "default": "0",
+   "non_negative": 1
+  },
+  {
+   "fieldname": "max_redeem_points",
+   "fieldtype": "Int",
+   "label": "Maximum Points per Bill",
+   "default": "0",
+   "non_negative": 1,
+   "description": "0: no limit beyond the balance and the bill."
+  },
+  {
+   "fieldname": "column_break_redeem",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "redeem_step",
+   "fieldtype": "Int",
+   "label": "Points Step",
+   "default": "1",
+   "non_negative": 1,
+   "description": "Points are used in multiples of this."
+  },
+  {
+   "fieldname": "section_enrol",
+   "fieldtype": "Section Break",
+   "label": "Enrolling at the Till"
+  },
+  {
+   "fieldname": "allow_enrol",
+   "fieldtype": "Check",
+   "label": "Cashiers Can Enrol Customers",
+   "default": "1"
+  },
+  {
+   "fieldname": "column_break_enrol",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "consent_required",
+   "fieldtype": "Check",
+   "label": "Ask for Consent",
+   "default": "1"
+  },
+  {
+   "fieldname": "section_shared",
+   "fieldtype": "Section Break",
+   "label": "Shared Program",
+   "description": "One program across companies and branches. Map each participating company to its own ERPNext Loyalty Program (same point value) and mark one owner: members join the owner's program, earn in the company that bills them, and redeem their whole balance at any mapped company. Rows with a branch limit a company to those branches. Leave empty for ERPNext's per-company loyalty."
+  },
+  {
+   "fieldname": "shared_program_name",
+   "fieldtype": "Data",
+   "label": "Program Name"
+  },
+  {
+   "fieldname": "program_companies",
+   "fieldtype": "Table",
+   "label": "Companies and Branches",
+   "options": "URY Loyalty Program Company"
+  },
+  {
+   "fieldname": "section_tender",
+   "fieldtype": "Section Break",
+   "label": "Points Paid at Other Providers",
+   "collapsible": 1,
+   "description": "For providers other than ERPNext that redeem points as a payment line: the account and cost center the redeemed amount is booked to."
+  },
+  {
+   "fieldname": "redemption_account",
+   "fieldtype": "Link",
+   "label": "Redemption Account",
+   "options": "Account"
+  },
+  {
+   "fieldname": "column_break_tender",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "redemption_cost_center",
+   "fieldtype": "Link",
+   "label": "Redemption Cost Center",
+   "options": "Cost Center"
+  }
+ ],
+ "issingle": 1,
+ "links": [],
+ "modified": "2026-12-30 00:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "URY",
+ "name": "URY Loyalty Settings",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "print": 1,
+   "read": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "read": 1,
+   "role": "URY Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "read": 1,
+   "role": "URY Admin"
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 1
+}

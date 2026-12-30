@@ -4,10 +4,13 @@ import { formatCurrency } from '@ury/core';
 import { Button, Checkbox, Input } from '@ury/ui';
 import { t } from '../i18n';
 import {
+  LEGACY_CAPABILITIES,
   LoyaltyError,
+  loyaltyConfig,
   maxRedeemable,
   posLoyaltyApi,
   tierLabel,
+  type LoyaltyCapabilities,
   type LoyaltyErrorCode,
   type LoyaltyMember,
   type LoyaltyWallet,
@@ -23,8 +26,10 @@ const MID_FLOW: Step[] = ['enrol', 'member', 'code', 'redeem'];
 
 export interface LoyaltyApplication {
   points: number;
-  discount: number;
-  hold_id: string;
+  /** Money the points pay (tender) or take off the bill (discount). */
+  amount: number;
+  mode: 'tender' | 'discount';
+  hold_id: string | null;
 }
 
 interface LoyaltyRedeemPanelProps {
@@ -35,10 +40,14 @@ interface LoyaltyRedeemPanelProps {
   billTotal: number;
   disabled?: boolean;
   api?: PosLoyaltyApi;
+  /** What the provider supports (frappe.boot.ury_pos_loyalty.capabilities); every unsupported step is hidden. */
+  capabilities?: LoyaltyCapabilities;
   /** The member's customer is put on the bill so the sale earns points. */
   onCustomer: (customer: string) => void;
   /** Discount the server put on the draft invoice (0 = removed). May reload the invoice; the panel waits for it. */
   onDiscount: (amount: number) => void | Promise<void>;
+  /** Points paid as a payment line on the draft (0 = removed): the dialog reads the amount due again. */
+  onTender?: (amount: number) => void | Promise<void>;
   /** Data for make_invoice's extension_payload (undefined clears the key, null tells the server to drop any hold). */
   onPayload: (payload: unknown) => void;
   /** True while loyalty is mid-flow (member found, entering a code or choosing points, not yet applied). */
@@ -48,6 +57,14 @@ interface LoyaltyRedeemPanelProps {
 }
 
 const errorKey: Record<LoyaltyErrorCode, string> = {
+  NOT_FOUND: 'loyalty.error_not_member',
+  BELOW_MINIMUM: 'loyalty.error_insufficient',
+  REDEEM_CAP_EXCEEDED: 'loyalty.error_cap',
+  CODE_REQUIRED: 'loyalty.error_token_expired',
+  CODE_INVALID: 'loyalty.error_wrong_code',
+  PROVIDER_DOWN: 'loyalty.error_unavailable',
+  NOT_SUPPORTED: 'loyalty.error_not_supported',
+  DISABLED: 'loyalty.error_unavailable',
   NOT_A_MEMBER: 'loyalty.error_not_member',
   WRONG_CODE: 'loyalty.error_wrong_code',
   ATTEMPTS_EXCEEDED: 'loyalty.error_attempts',
@@ -74,6 +91,12 @@ interface PanelError {
 
 const errorOf = (err: unknown): PanelError =>
   err instanceof LoyaltyError ? { code: err.code, reason: err.reason } : { code: 'UNKNOWN' };
+/** CODE_INVALID carries the detail (expired, too many tries) as its reason. */
+const CODE_REASONS: Partial<Record<string, LoyaltyErrorCode>> = {
+  CODE_EXPIRED: 'CODE_EXPIRED',
+  ATTEMPTS_EXCEEDED: 'ATTEMPTS_EXCEEDED',
+  WRONG_CODE: 'WRONG_CODE',
+};
 const digits = (value: string) => value.replace(/\D/g, '');
 const CHANNELS: Record<string, string> = { whatsapp: 'WhatsApp', sms: 'SMS', email: 'email' };
 const channelName = (channel?: string | null) => (channel ? CHANNELS[channel.toLowerCase()] || channel : 'SMS');
@@ -84,8 +107,10 @@ const LoyaltyRedeemPanel: React.FC<LoyaltyRedeemPanelProps> = ({
   billTotal,
   disabled = false,
   api = posLoyaltyApi,
+  capabilities,
   onCustomer,
   onDiscount,
+  onTender,
   onPayload,
   onActiveChange,
   onCancel,
@@ -110,6 +135,9 @@ const LoyaltyRedeemPanel: React.FC<LoyaltyRedeemPanelProps> = ({
   // Member kept on the bill after "Continue without points" (shown on the collapsed button).
   const [kept, setKept] = useState<LoyaltyMember | null>(null);
   const setError = (code: LoyaltyErrorCode | null) => setErrorState(code ? { code } : null);
+  const caps = capabilities ?? loyaltyConfig()?.capabilities ?? LEGACY_CAPABILITIES;
+  const needsCode = caps.redeem_requires_code;
+  const cashierSends = caps.code_channels.includes('pos');
   const codeRefs = useRef<Array<HTMLInputElement | null>>([]);
   const phoneRef = useRef<HTMLInputElement>(null);
 
@@ -136,14 +164,19 @@ const LoyaltyRedeemPanel: React.FC<LoyaltyRedeemPanelProps> = ({
           return;
         }
         const restored: LoyaltyMember = {
-          found: true, customer: s.customer, member_id: s.member_id, name: s.name, tier: s.tier, tier_name: s.tier_name, has_points: true,
+          found: true, customer: s.customer, member_id: s.member_id, name: s.name, tier_name: s.tier_name, has_points: true,
         };
         setMember(restored);
-        const app = { points: Number(s.points) || 0, discount: Number(s.discount_amount) || 0, hold_id: s.hold_id || '' };
+        const app: LoyaltyApplication = {
+          points: Number(s.points) || 0,
+          amount: Number(s.amount) || 0,
+          mode: s.redeem_mode === 'tender' ? 'tender' : 'discount',
+          hold_id: s.hold_id || null,
+        };
         setApplied(app);
-        onPayload({ hold_id: app.hold_id, points: app.points, member_id: s.member_id ?? null });
+        onPayload(payloadOf(app, restored));
         setStep('applied');
-        void onDiscount(app.discount);
+        void notify(app.mode, app.amount);
       },
       () => undefined, // older servers without status(): start fresh
     );
@@ -172,6 +205,15 @@ const LoyaltyRedeemPanel: React.FC<LoyaltyRedeemPanelProps> = ({
       setBusy(false);
     }
   };
+
+  /** make_invoice's claim: a tender provider re-checks the points; a provider with holds checks its hold. */
+  const payloadOf = (app: LoyaltyApplication, m: LoyaltyMember | null) =>
+    app.mode === 'tender'
+      ? { points: app.points, customer: m?.customer ?? null }
+      : { hold_id: app.hold_id, points: app.points, member_id: m?.member_id ?? null };
+
+  const notify = (mode: 'tender' | 'discount', amount: number) =>
+    mode === 'tender' ? onTender?.(amount) : onDiscount(amount);
 
   const reset = () => {
     setStep('closed');
@@ -220,7 +262,7 @@ const LoyaltyRedeemPanel: React.FC<LoyaltyRedeemPanelProps> = ({
 
   const enrol = async () => {
     const name = enrolName.trim();
-    if (!name || !consent || busy) return;
+    if (!name || (caps.consent_required && !consent) || busy) return;
     const clean = phone.replace(/[^\d+]/g, '');
     const done = await run(() => api.enrol(clean, name));
     if (!done) return;
@@ -255,8 +297,17 @@ const LoyaltyRedeemPanel: React.FC<LoyaltyRedeemPanelProps> = ({
     setStep('code');
   };
 
+  /** No code step: read the member's points for this bill and go straight to choosing them. */
+  const usePoints = async () => {
+    const result = await run(() => api.quote(invoice, phone.replace(/[^\d+]/g, ''), null, member?.customer ?? null));
+    if (!result) return;
+    setWallet(result);
+    setPoints('');
+    setStep('redeem');
+  };
+
   const verify = async (value: string) => {
-    const result = await run(() => api.verifyCode(phone.replace(/[^\d+]/g, ''), value));
+    const result = await run(() => api.quote(invoice, phone.replace(/[^\d+]/g, ''), value, member?.customer ?? null));
     if (!result) {
       setCode(Array(CODE_LENGTH).fill(''));
       return;
@@ -319,27 +370,33 @@ const LoyaltyRedeemPanel: React.FC<LoyaltyRedeemPanelProps> = ({
 
   const apply = async () => {
     if (!wallet || !pointsValid || busy) return;
-    const result = await run(() => api.applyPoints(wallet.redeem_token, pointsNum, invoice));
+    const result = await run(() => api.apply(invoice, pointsNum, wallet.redeem_token ?? null, member?.customer ?? null));
     if (!result) return;
-    const app = { points: pointsNum, discount: Number(result.discount_amount) || 0, hold_id: result.hold_id };
+    const app: LoyaltyApplication = {
+      points: Number(result.points) || pointsNum,
+      amount: Number(result.amount) || 0,
+      mode: result.redeem_mode,
+      hold_id: result.hold_id ?? null,
+    };
     setApplied(app);
-    onPayload({ hold_id: app.hold_id, points: app.points, member_id: member?.member_id ?? null });
-    setWallet(null); // the token was spent on this apply
+    onPayload(payloadOf(app, member));
+    setWallet(null); // a redeem token is single use
     setStep('applied');
-    await run(async () => onDiscount(app.discount));
+    await run(async () => notify(app.mode, app.amount));
   };
 
   const remove = async () => {
-    const ok = await run(() => api.removePoints(invoice));
+    const ok = await run(() => api.remove(invoice));
     if (!ok) return;
+    const mode = applied?.mode ?? 'discount';
     setApplied(null);
     onPayload(null); // tell make_invoice explicitly: no points on this bill
     setWallet(null);
     setPoints('');
     setCode(Array(CODE_LENGTH).fill(''));
-    setNeedsNewCode(true);
+    setNeedsNewCode(needsCode);
     setStep(member ? 'member' : 'closed');
-    await run(async () => onDiscount(0));
+    await run(async () => notify(mode, 0));
   };
 
   const memberCard = member && (
@@ -349,7 +406,7 @@ const LoyaltyRedeemPanel: React.FC<LoyaltyRedeemPanelProps> = ({
         <p className="text-xs text-gray-500" dir="ltr">{phone}</p>
       </div>
       <div className="flex shrink-0 items-center gap-2">
-        {tierLabel(member) && (
+        {caps.tiers && tierLabel(member) && (
           <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800" data-testid="loyalty-tier">
             {tierLabel(member)}
           </span>
@@ -368,10 +425,25 @@ const LoyaltyRedeemPanel: React.FC<LoyaltyRedeemPanelProps> = ({
   );
 
   const minPoints = wallet?.min_points || 0;
-  const errorText = (e: PanelError) =>
-    e.code === 'INSUFFICIENT_POINTS' && e.reason === 'BELOW_MINIMUM' && minPoints > 0
-      ? t('loyalty.error_below_minimum', { n: minPoints })
-      : t(errorKey[e.code]);
+  const errorText = (e: PanelError) => {
+    if ((e.code === 'BELOW_MINIMUM' || (e.code === 'INSUFFICIENT_POINTS' && e.reason === 'BELOW_MINIMUM')) && minPoints > 0) {
+      return t('loyalty.error_below_minimum', { n: minPoints });
+    }
+    if (e.code === 'INSUFFICIENT_POINTS' && e.reason === 'REDEEM_CAP_EXCEEDED') return t('loyalty.error_cap');
+    const detail = e.code === 'CODE_INVALID' && e.reason ? CODE_REASONS[e.reason] : undefined;
+    return t(errorKey[detail ?? e.code]);
+  };
+  // Where the member can get a code, from the provider's channels (no app or WhatsApp copy when it has none).
+  const sources = [
+    caps.code_channels.includes('app') && t('loyalty.source_app'),
+    caps.code_channels.includes('whatsapp') && t('loyalty.source_whatsapp'),
+    cashierSends && t('loyalty.source_pos'),
+  ].filter(Boolean) as string[];
+  const askCode = sources.length
+    ? t('loyalty.ask_code_from', {
+        sources: sources.length > 1 ? `${sources.slice(0, -1).join(', ')}, ${t('loyalty.source_or')} ${sources[sources.length - 1]}` : sources[0],
+      })
+    : t('loyalty.ask_code_generic');
   const errorLine = error && (
     <p role="alert" className="text-sm text-red-600" data-testid="loyalty-error">{errorText(error)}</p>
   );
@@ -453,10 +525,12 @@ const LoyaltyRedeemPanel: React.FC<LoyaltyRedeemPanelProps> = ({
           {errorLine}
           {notFound && (
             <div className="flex items-center justify-between gap-3 rounded-md bg-gray-50 px-3 py-2" data-testid="loyalty-not-found">
-              <p className="text-sm text-gray-700">{t('loyalty.not_member_enrol')}</p>
-              <Button type="button" variant="outline" size="sm" onClick={() => setStep('enrol')} data-testid="loyalty-enrol-open">
-                {t('loyalty.enrol')}
-              </Button>
+              <p className="text-sm text-gray-700">{caps.enrol ? t('loyalty.not_member_enrol') : t('loyalty.error_not_member')}</p>
+              {caps.enrol && (
+                <Button type="button" variant="outline" size="sm" onClick={() => setStep('enrol')} data-testid="loyalty-enrol-open">
+                  {t('loyalty.enrol')}
+                </Button>
+              )}
             </div>
           )}
         </form>
@@ -483,6 +557,7 @@ const LoyaltyRedeemPanel: React.FC<LoyaltyRedeemPanelProps> = ({
             onChange={(e: React.ChangeEvent<HTMLInputElement>) => setEnrolName(e.target.value)}
             data-testid="loyalty-enrol-name"
           />
+          {caps.consent_required && (
           <label className="flex items-start gap-2 text-sm text-gray-700">
             <Checkbox
               size="sm"
@@ -493,8 +568,9 @@ const LoyaltyRedeemPanel: React.FC<LoyaltyRedeemPanelProps> = ({
             />
             <span>{t('loyalty.enrol_consent')}</span>
           </label>
+          )}
           {errorLine}
-          <Button type="submit" className="w-full" disabled={busy || !enrolName.trim() || !consent || error?.code === 'OPTED_OUT'} data-testid="loyalty-enrol-submit">
+          <Button type="submit" className="w-full" disabled={busy || !enrolName.trim() || (caps.consent_required && !consent) || error?.code === 'OPTED_OUT'} data-testid="loyalty-enrol-submit">
             {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : t('loyalty.enrol_submit')}
           </Button>
           {cancelFooter}
@@ -507,18 +583,24 @@ const LoyaltyRedeemPanel: React.FC<LoyaltyRedeemPanelProps> = ({
           <p className="text-xs text-gray-500">{t('loyalty.customer_set')}</p>
           {needsNewCode && <p className="text-sm text-gray-700" data-testid="loyalty-new-code">{t('loyalty.new_code_needed')}</p>}
           {errorLine}
-          {member?.has_points ? (
+          {member?.has_points && needsCode ? (
             <>
-              <p className="text-sm text-gray-700" data-testid="loyalty-ask-code">{t('loyalty.ask_code')}</p>
+              <p className="text-sm text-gray-700" data-testid="loyalty-ask-code">{askCode}</p>
               <div className="flex gap-2">
-                <Button className="flex-1" onClick={() => void sendCode()} disabled={busy} data-testid="loyalty-send-code">
-                  {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : t('loyalty.send_code')}
-                </Button>
-                <Button variant="outline" className="flex-1" onClick={enterCode} disabled={busy} data-testid="loyalty-enter-code">
+                {cashierSends && (
+                  <Button className="flex-1" onClick={() => void sendCode()} disabled={busy} data-testid="loyalty-send-code">
+                    {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : t('loyalty.send_code')}
+                  </Button>
+                )}
+                <Button variant={cashierSends ? 'outline' : 'default'} className="flex-1" onClick={enterCode} disabled={busy} data-testid="loyalty-enter-code">
                   {t('loyalty.enter_code')}
                 </Button>
               </div>
             </>
+          ) : member?.has_points ? (
+            <Button className="w-full" onClick={() => void usePoints()} disabled={busy} data-testid="loyalty-use-points">
+              {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : t('loyalty.use_points')}
+            </Button>
           ) : (
             <p className="text-sm text-gray-700" data-testid="loyalty-earn-only">{t('loyalty.earn_only')}</p>
           )}
@@ -542,7 +624,7 @@ const LoyaltyRedeemPanel: React.FC<LoyaltyRedeemPanelProps> = ({
               })}
             </p>
           ) : (
-            <p className="text-sm text-gray-700" data-testid="loyalty-ask-code">{t('loyalty.ask_code')}</p>
+            <p className="text-sm text-gray-700" data-testid="loyalty-ask-code">{askCode}</p>
           )}
           <div className="flex justify-center gap-2" dir="ltr" role="group" aria-label={t('loyalty.code_label')}>
             {code.map((c, i) => (
@@ -581,15 +663,17 @@ const LoyaltyRedeemPanel: React.FC<LoyaltyRedeemPanelProps> = ({
           {errorLine}
           <div className="flex justify-between">
             <Button variant="ghost" size="sm" onClick={() => setStep('member')} disabled={busy}>{t('loyalty.back')}</Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => void sendCode()}
-              disabled={busy || error?.code === 'ATTEMPTS_EXCEEDED'}
-              data-testid="loyalty-resend"
-            >
-              {sentVia ? t('loyalty.resend') : t('loyalty.send_code')}
-            </Button>
+            {cashierSends && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => void sendCode()}
+                disabled={busy || error?.code === 'ATTEMPTS_EXCEEDED'}
+                data-testid="loyalty-resend"
+              >
+                {sentVia ? t('loyalty.resend') : t('loyalty.send_code')}
+              </Button>
+            )}
           </div>
           {cancelFooter}
         </div>
@@ -687,9 +771,14 @@ const LoyaltyRedeemPanel: React.FC<LoyaltyRedeemPanelProps> = ({
               <Check className="h-4 w-4" />
               {t('loyalty.applied', { n: applied.points })}
             </span>
-            <span className="font-semibold tabular-nums" dir="ltr">-{money(applied.discount)}</span>
+            <span className="font-semibold tabular-nums" dir="ltr" data-testid="loyalty-applied-amount">
+              {applied.mode === 'tender' ? money(applied.amount) : `-${money(applied.amount)}`}
+            </span>
           </div>
-          {member && <p className="text-xs text-gray-500">{member.name}{tierLabel(member) ? ` · ${tierLabel(member)}` : ''}</p>}
+          {applied.mode === 'tender' && (
+            <p className="text-xs text-gray-500" data-testid="loyalty-tender-note">{t('loyalty.paid_as_payment')}</p>
+          )}
+          {member && <p className="text-xs text-gray-500">{member.name}{caps.tiers && tierLabel(member) ? ` · ${tierLabel(member)}` : ''}</p>}
           {errorLine}
           <Button variant="outline" className="w-full" onClick={() => void remove()} disabled={busy || disabled} data-testid="loyalty-remove">
             {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : t('loyalty.remove')}

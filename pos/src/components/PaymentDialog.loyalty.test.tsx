@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import PaymentDialog from './PaymentDialog';
 
 const posts: Array<{ method: string; args: any }> = [];
+const tender = vi.hoisted(() => ({ applied: false }));
 
 vi.mock('../store/pos-store', () => {
   const store = { currency: 'AED', paymentModes: ['Cash'], fetchPaymentModes: () => {}, posProfile: { enable_discount: 1, enable_payment_without_printing: 0 } };
@@ -16,6 +17,9 @@ vi.mock('@ury/core', () => ({
     get: vi.fn(async (method: string, args: any) => {
       posts.push({ method, args });
       if (method.endsWith('get_payment_totals')) {
+        if (tender.applied) {
+          return { message: { subtotal: 200, discount: 0, bill_total: 200, loyalty: 40, loyalty_points: 80, payable: 160 } };
+        }
         // Without a discount type the server keeps the loyalty discount already on the draft
         const kept = !('discountType' in args);
         return { message: { subtotal: 200, discount: kept ? 50 : 0, payable: kept ? 150 : 200 } };
@@ -32,6 +36,16 @@ vi.mock('@ury/core', () => ({
       };
       const key = method.split('.').pop()!;
       if (method.startsWith('urysquare.')) return { message: loyalty[key] };
+      if (method.startsWith('ury.loyalty.api.')) {
+        const layer: Record<string, unknown> = {
+          status: { applied: false },
+          lookup: { found: true, customer: 'CUST-1', member_id: 'CUST-1', name: 'Asha', tier_name: 'Silver', has_points: true },
+          quote: { ok: true, redeem_token: null, balance: 300, point_value: 0.5, min_points: 0, max_points: 300, step: 1 },
+          apply: { ok: true, points: 80, amount: 40, redeem_mode: 'tender', hold_id: null },
+        };
+        if (key === 'apply') tender.applied = true;
+        return { message: layer[key] };
+      }
       return { message: { name: 'INV001', status: 'Submitted' } };
     }),
   },
@@ -76,7 +90,9 @@ const pay = async () => {
 describe('PaymentDialog loyalty', () => {
   beforeEach(() => {
     posts.length = 0;
-    (window as any).frappe = { boot: { ury_pos_loyalty: true } };
+    tender.applied = false;
+    // an older server: its own method root and no capabilities (code step, discount)
+    (window as any).frappe = { boot: { ury_pos_loyalty: { method_root: 'urysquare.api.v1.pos_loyalty' } } };
   });
   afterEach(() => {
     (window as any).frappe = undefined;
@@ -119,6 +135,36 @@ describe('PaymentDialog loyalty', () => {
     await waitFor(() => expect(payBtn().disabled).toBe(false));
     const args = await pay();
     expect(args.customer).toBe('WALK-IN');
+  });
+
+  it('ERPNext loyalty: no code, the points are a Loyalty payment row and the rows pay the rest', async () => {
+    (window as any).frappe = {
+      boot: {
+        ury_pos_loyalty: {
+          method_root: 'ury.loyalty.api',
+          provider: 'erpnext',
+          capabilities: { provider_label: 'Rewards', redeem_mode: 'tender', redeem_requires_code: false, code_channels: [], holds: false, tiers: false, enrol: true, step: 1 },
+        },
+      },
+    };
+    render(dialog());
+    fireEvent.click(screen.getByTestId('loyalty-open'));
+    fireEvent.change(screen.getByLabelText('loyalty.phone_label'), { target: { value: '9876543210' } });
+    fireEvent.click(screen.getByText('loyalty.find'));
+    fireEvent.click(await screen.findByTestId('loyalty-use-points'));
+    fireEvent.change(await screen.findByTestId('loyalty-points'), { target: { value: '80' } });
+    fireEvent.click(screen.getByTestId('loyalty-apply'));
+    const row = await screen.findByTestId('payment-loyalty-row');
+    expect(row.textContent).toContain('Rewards');
+    expect(row.textContent).toContain('AED 40.00'.replace('AED', 'Rs.'));
+    expect(screen.getByTestId('payment-to-pay').textContent).toContain('160.00');
+    expect(screen.queryByTestId('payment-panel-discount')).toBeNull();
+    expect(posts.some((p) => p.method === 'ury.loyalty.api.apply' && p.args.order === 'INV001' && p.args.points === 80)).toBe(true);
+    await waitFor(() => expect((screen.getByPlaceholderText('payment.amount_placeholder') as HTMLInputElement).value).toBe('160'));
+    const args = await pay();
+    expect(args.customer).toBe('CUST-1');
+    expect(args.payments).toEqual([{ mode_of_payment: 'Cash', amount: 160 }]);
+    expect(args.extension_payload).toEqual({ pos_loyalty: { points: 80, customer: 'CUST-1' } });
   });
 
   it('shows no loyalty action for a lookup-only captain', () => {
