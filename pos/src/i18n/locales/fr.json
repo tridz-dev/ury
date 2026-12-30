@@ -57,6 +57,18 @@
     "categories": "Catégories",
     "all_items": "Tous les articles"
   },
+  "display": {
+    "title": "Affichage",
+    "dishes": "Plats",
+    "small_pictures": "Petites images",
+    "large_pictures": "Grandes images",
+    "no_pictures": "Sans images",
+    "list": "Liste",
+    "size": "Taille",
+    "comfortable": "Confortable",
+    "compact": "Compact",
+    "reset": "Réinitialiser"
+  },
   "cart": {
     "empty_title": "Touchez un plat pour commencer",
     "options": "Options",
