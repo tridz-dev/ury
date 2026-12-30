@@ -73,17 +73,17 @@ const PaymentBar = ({ payment, narrow }: { payment: Payment; narrow: boolean }) 
             </div>
             {payment.mayBill && twoSteps && (
               <>
-                <Button size="lg" className="min-w-48" onClick={payment.printBill}>
+                <Button size="xl" className="min-w-48" onClick={payment.printBill}>
                   <span className="me-1 tabular-nums">1</span> {t('payment.print_bill')}
                 </Button>
-                <Button size="lg" variant="outline" className="min-w-48" disabled>
+                <Button size="xl" variant="outline" className="min-w-48" disabled>
                   <span className="me-1 tabular-nums">2</span> {mainLabel}
                 </Button>
               </>
             )}
             {payment.mayBill && !twoSteps && (
               <Button
-                size="lg"
+                size="xl"
                 className="min-w-64"
                 onClick={printFirst ? payment.printBill : payment.pay}
                 disabled={printFirst ? working !== null : !payment.canPay}

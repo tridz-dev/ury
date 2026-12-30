@@ -126,6 +126,11 @@
     "kot_served": "Served"
   },
   "payment": {
+    "only_cash_over": "{{amount}} too much. Only cash can be more than the amount due.",
+    "still_working": "Still working.",
+    "split_action": "Split",
+    "print_first": "Print the bill first, then take payment.",
+    "still_to_pay_label": "Still to pay",
     "title": "Payment",
     "apply_discount": "Apply Discount",
     "discount_placeholder": "Enter %",
@@ -314,6 +319,7 @@
     "save_button": "Save Comment"
   },
   "errors": {
+    "server_busy": "The server is busy. Try again in a moment.",
     "pos_profile_not_found": "POS Profile not found",
     "pos_profile_not_loaded": "POS profile not loaded yet",
     "user_not_logged_in": "User not logged in",
@@ -1055,13 +1061,15 @@
     "keep": "Keep current order"
   },
   "paid_online": {
+    "over_help": "{{paid}} was paid online and the bill is {{total}}. Ask a manager to refund the difference first.",
+    "refund": "Refund {{refund}}",
     "badge": "Paid online",
     "nothing_to_collect": "Paid online, {{amount}}. Nothing to collect.",
     "partial": "{{paid}} paid online. {{left}} left to pay.",
     "over": "Paid online {{paid}}, bill is {{total}}. {{refund}} to refund.",
     "refund_first": "Ask a manager to refund the difference first.",
     "close_bill": "Close bill",
-    "close_help": "Close it when the customer has the order.",
+    "close_help": "Close the bill when the customer has the order.",
     "closed": "Bill closed. Paid online.",
     "just_paid": "The customer has just paid online.",
     "edit_warning": "Already paid online. If the total changes, collect or refund the difference.",

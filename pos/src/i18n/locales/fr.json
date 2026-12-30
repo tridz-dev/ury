@@ -108,6 +108,11 @@
     "order_actions": "Actions sur la commande"
   },
   "payment": {
+    "only_cash_over": "{{amount}} en trop. Seules les espèces peuvent dépasser le montant dû.",
+    "still_working": "Toujours en cours.",
+    "split_action": "Partager",
+    "print_first": "Imprimez d’abord l’addition, puis encaissez.",
+    "still_to_pay_label": "Reste à payer",
     "title": "Paiement",
     "apply_discount": "Appliquer une remise",
     "discount_placeholder": "Entrer %",
@@ -226,6 +231,7 @@
     "save_button": "Enregistrer le commentaire"
   },
   "errors": {
+    "server_busy": "Le serveur est occupé. Réessayez dans un instant.",
     "pos_profile_not_found": "Profil PDV introuvable",
     "pos_profile_not_loaded": "Le profil PDV n'est pas encore chargé",
     "user_not_logged_in": "Utilisateur non connecté",
@@ -843,13 +849,15 @@
     "keep": "Garder la commande"
   },
   "paid_online": {
+    "over_help": "{{paid}} ont été payés en ligne et l’addition est de {{total}}. Demandez d’abord à un responsable de rembourser la différence.",
+    "refund": "Rembourser {{refund}}",
     "badge": "Payé en ligne",
     "nothing_to_collect": "Payé en ligne : {{amount}}. Rien à encaisser.",
     "partial": "{{paid}} payés en ligne. Reste à payer : {{left}}.",
     "over": "Payé en ligne : {{paid}}, addition : {{total}}. À rembourser : {{refund}}.",
     "refund_first": "Demandez d’abord à un responsable de rembourser la différence.",
     "close_bill": "Clôturer l’addition",
-    "close_help": "Clôturez-la une fois la commande remise au client.",
+    "close_help": "Clôturez l’addition quand le client a sa commande.",
     "closed": "Addition clôturée. Payée en ligne.",
     "just_paid": "Le client vient de payer en ligne.",
     "edit_warning": "Déjà payé en ligne. Si le total change, encaissez ou remboursez la différence.",

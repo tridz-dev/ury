@@ -108,6 +108,11 @@
     "order_actions": "Acciones del pedido"
   },
   "payment": {
+    "only_cash_over": "{{amount}} de más. Solo el efectivo puede superar el importe a pagar.",
+    "still_working": "Sigue en proceso.",
+    "split_action": "Dividir",
+    "print_first": "Imprime la cuenta primero y luego cobra.",
+    "still_to_pay_label": "Falta por pagar",
     "title": "Pago",
     "apply_discount": "Aplicar descuento",
     "discount_placeholder": "Ingresa %",
@@ -286,6 +291,7 @@
     "save_button": "Guardar comentario"
   },
   "errors": {
+    "server_busy": "El servidor está ocupado. Inténtalo de nuevo en un momento.",
     "pos_profile_not_found": "Perfil de POS no encontrado",
     "pos_profile_not_loaded": "El perfil de POS aún no está cargado",
     "user_not_logged_in": "Usuario no autenticado",
@@ -850,13 +856,15 @@
     "keep": "Mantener el pedido"
   },
   "paid_online": {
+    "over_help": "Se pagaron {{paid}} en línea y la cuenta es de {{total}}. Pide primero a un gerente que reembolse la diferencia.",
+    "refund": "Reembolsar {{refund}}",
     "badge": "Pagado en línea",
     "nothing_to_collect": "Pagado en línea: {{amount}}. No hay nada que cobrar.",
     "partial": "{{paid}} pagados en línea. Quedan {{left}} por pagar.",
     "over": "Pagado en línea: {{paid}}; la cuenta es de {{total}}. A devolver: {{refund}}.",
     "refund_first": "Pide primero a un encargado que devuelva la diferencia.",
     "close_bill": "Cerrar cuenta",
-    "close_help": "Ciérrala cuando el cliente tenga el pedido.",
+    "close_help": "Cierra la cuenta cuando el cliente tenga el pedido.",
     "closed": "Cuenta cerrada. Pagada en línea.",
     "just_paid": "El cliente acaba de pagar en línea.",
     "edit_warning": "Ya está pagado en línea. Si cambia el total, cobra o devuelve la diferencia.",
