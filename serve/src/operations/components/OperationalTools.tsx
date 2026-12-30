@@ -10,6 +10,7 @@ import {
   Spinner,
   cn,
   messageToPlainText,
+  selectedClass,
 } from '@ury/ui'
 import type { PrintJobRow } from '../api/printers'
 import { useNotifications } from '../hooks/useNotifications'
@@ -27,11 +28,15 @@ import {
   isPrinterOnline,
 } from '../utils/printerStatus'
 import { Bell, ClipboardCheck, Printer } from 'lucide-react'
+import { t } from '../../i18n'
+import { ActionMenu, type ActionMenuItem } from '../../components/ActionMenu'
 
 export interface OperationalToolsProps extends OperationsIdentityProps {
   className?: string
   /** Disable background polls (useful in tests). */
   pollingEnabled?: boolean
+  /** The page's own actions, after these. */
+  extraItems?: ActionMenuItem[]
 }
 
 function stripHtml(html?: string): string {
@@ -40,8 +45,8 @@ function stripHtml(html?: string): string {
 }
 
 /**
- * Header actions: notifications (15s unread poll) + printer health (30s) /
- * print jobs dialog. Pass identity props only — no store imports.
+ * The "more" menu of the Tables page: notifications (15s unread poll), printer
+ * health (30s) with the print jobs dialog, and the closing checklist. Pass identity props only — no store imports.
  */
 export function OperationalTools({
   user,
@@ -49,7 +54,9 @@ export function OperationalTools({
   branch,
   className,
   pollingEnabled = true,
+  extraItems = [],
 }: OperationalToolsProps) {
+  const [menuOpen, setMenuOpen] = useState(false)
   const [notificationsOpen, setNotificationsOpen] = useState(false)
   const [printersOpen, setPrintersOpen] = useState(false)
   const [closingOpen, setClosingOpen] = useState(false)
@@ -97,74 +104,37 @@ export function OperationalTools({
     [printers.jobs, jobFilterPrinter, jobFilterStatus]
   )
 
-  const indicatorClass =
-    printers.summary.indicator === 'good'
-      ? 'bg-success-500'
-      : printers.summary.indicator === 'bad'
-        ? 'bg-destructive'
-        : 'bg-muted-foreground'
-
-  void posProfile
-  void branch
+  const printerProblem = printers.summary.indicator === 'bad' && printers.printers.length > 0
+  const items: ActionMenuItem[] = [
+    {
+      key: 'notifications',
+      label:
+        notifications.unreadCount > 0
+          ? t('ops.notifications_unread', { n: notifications.unreadCount })
+          : t('ops.notifications'),
+      icon: Bell,
+      onSelect: () => setNotificationsOpen(true),
+      alert: notifications.unreadCount > 0,
+    },
+    {
+      key: 'printers',
+      label: printerProblem ? t('ops.printer_problem') : t('ops.printers'),
+      icon: Printer,
+      onSelect: () => setPrintersOpen(true),
+      alert: printerProblem,
+    },
+    {
+      key: 'closing',
+      label: t('ops.closing_title'),
+      icon: ClipboardCheck,
+      onSelect: () => setClosingOpen(true),
+    },
+    ...extraItems,
+  ]
 
   return (
-    <div className={cn('flex shrink-0 items-center gap-0.5 sm:gap-1', className)}>
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon"
-        aria-label={
-          notifications.unreadCount > 0
-            ? `Notifications, ${notifications.unreadCount} unread`
-            : 'Notifications'
-        }
-        onClick={() => setNotificationsOpen(true)}
-      >
-        <span className="relative inline-flex">
-          <Bell className="h-5 w-5" aria-hidden />
-          {notifications.unreadCount > 0 ? (
-            <Badge
-              variant="danger"
-              className="absolute -right-2 -top-2 min-w-[1.25rem] px-1 text-[10px]"
-              aria-hidden
-            >
-              {notifications.unreadCount > 99
-                ? '99+'
-                : notifications.unreadCount}
-            </Badge>
-          ) : null}
-        </span>
-      </Button>
-
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon"
-        aria-label="Printer status"
-        onClick={() => setPrintersOpen(true)}
-      >
-        <span className="relative inline-flex">
-          <Printer className="h-5 w-5" aria-hidden />
-          <span
-            className={cn(
-              'absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full ring-2 ring-background',
-              indicatorClass
-            )}
-            aria-hidden
-          />
-        </span>
-      </Button>
-
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon"
-        aria-label="Closing checklist"
-        title="Closing checklist"
-        onClick={() => setClosingOpen(true)}
-      >
-        <ClipboardCheck className="h-5 w-5" aria-hidden />
-      </Button>
+    <div className={cn('shrink-0', className)}>
+      <ActionMenu label={t('common.more')} items={items} open={menuOpen} onOpenChange={setMenuOpen} />
 
       {closingOpen && user && posProfile ? (
         <ClosingChecklist
@@ -178,12 +148,12 @@ export function OperationalTools({
       <Dialog open={notificationsOpen} onOpenChange={setNotificationsOpen}>
         <DialogContent
           variant="large"
-          className="flex max-h-[85vh] flex-col gap-0 p-0"
+          className="flex max-h-dialog-max-h flex-col gap-0 p-0"
           onClose={() => setNotificationsOpen(false)}
           aria-describedby={undefined}
         >
           <DialogHeader className="border-b border-border px-4 py-3">
-            <DialogTitle>Notifications</DialogTitle>
+            <DialogTitle>{t('ops.notifications')}</DialogTitle>
           </DialogHeader>
           <div className="flex-1 space-y-2 overflow-y-auto px-4 py-3">
             {notifications.error && (
@@ -191,10 +161,10 @@ export function OperationalTools({
                 <p className="text-sm">{notifications.error}</p>
               </Alert>
             )}
-            {notifications.loading && <Spinner message="Loading…" />}
+            {notifications.loading && <Spinner message={t('ops.loading')} />}
             {!notifications.loading && notifications.rows.length === 0 && (
               <p className="py-8 text-center text-sm text-muted-foreground">
-                No notifications
+                {t('ops.no_notifications')}
               </p>
             )}
             {notifications.rows.map((row) => {
@@ -205,8 +175,8 @@ export function OperationalTools({
                   type="button"
                   disabled={Boolean(notifications.markingId)}
                   className={cn(
-                    'w-full rounded-lg border border-border p-3 text-left transition-colors',
-                    unread ? 'bg-primary-50' : 'bg-card',
+                    'w-full rounded-lg border border-border p-3 text-start transition-colors',
+                    unread ? 'bg-primary-tint' : 'bg-card',
                     'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
                   )}
                   onClick={() => {
@@ -214,17 +184,17 @@ export function OperationalTools({
                   }}
                 >
                   <div className="flex items-start justify-between gap-2">
-                    <p className="text-sm font-medium">{row.subject || row.name}</p>
+                    <p className="min-w-0 break-words text-base font-medium">{row.subject || row.name}</p>
                     {unread ? (
                       <Badge variant="info" className="shrink-0">
-                        Unread
+                        {t('ops.unread')}
                       </Badge>
                     ) : null}
                   </div>
-                  <p className="mt-1 text-xs text-muted-foreground">
+                  <p className="mt-1 text-13 text-muted-foreground">
                     {stripHtml(row.email_content) || '—'}
                   </p>
-                  <p className="mt-1 text-[11px] text-muted-foreground">
+                  <p className="mt-1 text-13 text-muted-foreground">
                     {row.creation || ''}
                   </p>
                 </button>
@@ -234,11 +204,12 @@ export function OperationalTools({
               <Button
                 type="button"
                 variant="outline"
+                size="touch"
                 className="w-full"
                 disabled={notifications.loadingMore}
                 onClick={() => void notifications.loadMore()}
               >
-                {notifications.loadingMore ? 'Loading…' : 'Load more'}
+                {notifications.loadingMore ? t('ops.loading') : t('ops.load_more')}
               </Button>
             )}
           </div>
@@ -248,32 +219,31 @@ export function OperationalTools({
       <Dialog open={printersOpen} onOpenChange={setPrintersOpen}>
         <DialogContent
           variant="large"
-          className="flex max-h-[85vh] flex-col gap-0 p-0"
+          className="flex max-h-dialog-max-h flex-col gap-0 p-0"
           onClose={() => setPrintersOpen(false)}
           aria-describedby={undefined}
         >
-          <DialogHeader className="flex flex-row items-center justify-between border-b border-border px-4 py-3">
+          <DialogHeader className="flex flex-row items-center justify-between gap-2 border-b border-border py-3 pe-14 ps-4 text-start">
             <div>
-              <DialogTitle>Printers</DialogTitle>
-              <p className="text-xs text-muted-foreground">
-                Synced {formatSyncTime(printers.lastSyncedAt)}
+              <DialogTitle>{t('ops.printers')}</DialogTitle>
+              <p className="text-13 text-muted-foreground">
+                {t('ops.synced', { time: formatSyncTime(printers.lastSyncedAt) })}
               </p>
             </div>
             <Button
               type="button"
               variant="outline"
-              size="sm"
+              size="touch"
               disabled={printers.loading}
               onClick={() => void printers.refreshHealth()}
             >
-              Sync
+              {t('ops.sync')}
             </Button>
           </DialogHeader>
           <div className="flex-1 space-y-2 overflow-y-auto px-4 py-3">
             {printers.health.status === 'unavailable' && (
               <Alert variant="warning">
-                <p className="font-medium">Printer watch unavailable</p>
-                <p className="text-sm">{printers.health.message}</p>
+                <p className="font-medium">{t('ops.printers_unavailable')}</p>
               </Alert>
             )}
             {printers.health.status === 'error' && (
@@ -282,13 +252,13 @@ export function OperationalTools({
               </Alert>
             )}
             {printers.loading && printers.printers.length === 0 && (
-              <Spinner message="Checking printers…" />
+              <Spinner message={t('ops.checking_printers')} />
             )}
             {printers.health.status === 'ok' &&
               printers.printers.length === 0 &&
               !printers.loading && (
                 <p className="py-6 text-center text-sm text-muted-foreground">
-                  No printers reported
+                  {t('ops.no_printers')}
                 </p>
               )}
             {printers.printers.map((printer, index) => {
@@ -296,14 +266,14 @@ export function OperationalTools({
                 printer.printer_name ||
                 printer.device_name ||
                 printer.name ||
-                `Printer ${index + 1}`
+                t('ops.printer_n', { n: index + 1 })
               const online = isPrinterOnline(printer)
               const offline = isPrinterOffline(printer)
               return (
                 <button
                   key={`${label}-${printer.ip_address || printer.ip || index}`}
                   type="button"
-                  className="w-full rounded-lg border border-border p-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="w-full rounded-lg border border-border p-3 text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   onClick={() => {
                     setJobFilterPrinter(label)
                     setJobFilterStatus(null)
@@ -312,31 +282,30 @@ export function OperationalTools({
                   }}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <p className="text-sm font-medium">{label}</p>
+                    <p className="min-w-0 break-words text-base font-medium">{label}</p>
                     <Badge
                       variant={
                         online ? 'success' : offline ? 'danger' : 'secondary'
                       }
                     >
-                      {(printer.signal_status || 'unknown').toLowerCase()}
+                      {online ? t('ops.online') : offline ? t('ops.offline') : t('ops.unknown')}
                     </Badge>
                   </div>
                   {printer.device_name &&
                   printer.device_name !== printer.printer_name ? (
-                    <p className="mt-1 text-xs text-muted-foreground">
+                    <p className="mt-1 text-13 text-muted-foreground">
                       {printer.device_name}
                     </p>
                   ) : null}
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    IP: {printer.ip_address || printer.ip || '—'}
+                  <p className="mt-1 text-13 text-muted-foreground">
+                    {t('ops.address', { ip: printer.ip_address || printer.ip || '—' })}
                   </p>
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    Success: {printer.success ?? '—'} · Failed:{' '}
-                    {printer.failed ?? '—'} · Rate:{' '}
+                  <p className="mt-1 text-13 text-muted-foreground">
+                    {t('ops.printer_stats', { ok: printer.success ?? '—', failed: printer.failed ?? '—' })} ·{' '}
                     {formatSuccessRate(printer.success_rate)}
                   </p>
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    Last updated: {formatLastUpdated(printer.last_updated)}
+                  <p className="mt-1 text-13 text-muted-foreground">
+                    {t('ops.updated', { time: formatLastUpdated(printer.last_updated) })}
                   </p>
                 </button>
               )
@@ -346,6 +315,7 @@ export function OperationalTools({
             <Button
               type="button"
               variant="outline"
+              size="touch"
               onClick={() => {
                 setJobFilterPrinter(null)
                 setJobFilterStatus(null)
@@ -353,7 +323,7 @@ export function OperationalTools({
                 setJobsOpen(true)
               }}
             >
-              Print jobs
+              {t('ops.jobs')}
             </Button>
           </footer>
         </DialogContent>
@@ -362,35 +332,31 @@ export function OperationalTools({
       <Dialog open={jobsOpen} onOpenChange={setJobsOpen}>
         <DialogContent
           variant="xlarge"
-          className="flex max-h-[90vh] flex-col gap-0 p-0"
+          className="flex max-h-dialog-max-h flex-col gap-0 p-0"
           onClose={() => setJobsOpen(false)}
           aria-describedby={undefined}
         >
-          <DialogHeader className="flex flex-row items-center justify-between border-b border-border px-4 py-3">
+          <DialogHeader className="flex flex-row items-center justify-between gap-2 border-b border-border py-3 pe-14 ps-4 text-start">
             <div>
-              <DialogTitle>Print jobs</DialogTitle>
-              <p className="text-xs text-muted-foreground">
-                Synced {formatSyncTime(printers.jobsSyncedAt)} ·{' '}
-                {visibleJobs.length}
-                {printers.jobs.length !== visibleJobs.length
-                  ? ` of ${printers.jobs.length}`
-                  : ''}{' '}
-                shown
+              <DialogTitle>{t('ops.jobs')}</DialogTitle>
+              <p className="text-13 text-muted-foreground">
+                {t('ops.synced', { time: formatSyncTime(printers.jobsSyncedAt) })} ·{' '}
+                {t('ops.jobs_shown', { n: visibleJobs.length, total: printers.jobs.length })}
               </p>
             </div>
             <Button
               type="button"
               variant="outline"
-              size="sm"
+              size="touch"
               disabled={printers.jobsLoading}
               onClick={() => void printers.loadJobs({})}
             >
-              Sync
+              {t('ops.sync')}
             </Button>
           </DialogHeader>
           <div className="flex gap-2 overflow-x-auto border-b border-border px-4 py-2">
             <FilterChip
-              label="All printers"
+              label={t('ops.all_printers')}
               active={!jobFilterPrinter}
               onClick={() => setJobFilterPrinter(null)}
             />
@@ -408,7 +374,7 @@ export function OperationalTools({
               (status) => (
                 <FilterChip
                   key={status}
-                  label={status === 'ALL' ? 'All status' : status}
+                  label={status === 'ALL' ? t('ops.all_status') : statusLabel(status)}
                   active={
                     status === 'ALL'
                       ? !jobFilterStatus
@@ -427,10 +393,10 @@ export function OperationalTools({
                 <p className="text-sm">{printers.jobsError}</p>
               </Alert>
             )}
-            {printers.jobsLoading && <Spinner message="Loading jobs…" />}
+            {printers.jobsLoading && <Spinner message={t('ops.loading')} />}
             {!printers.jobsLoading && visibleJobs.length === 0 && (
               <p className="py-8 text-center text-sm text-muted-foreground">
-                No print jobs
+                {t('ops.no_jobs')}
               </p>
             )}
             {visibleJobs.map((job) => (
@@ -452,6 +418,11 @@ export function OperationalTools({
   )
 }
 
+function statusLabel(status: string): string {
+  const known = ['QUEUED', 'PROCESSING', 'COMPLETED', 'FAILED']
+  return known.includes(status) ? t(`ops.status_${status.toLowerCase()}`) : status || t('ops.unknown')
+}
+
 function FilterChip({
   label,
   active,
@@ -464,8 +435,9 @@ function FilterChip({
   return (
     <Button
       type="button"
-      size="sm"
-      variant={active ? 'default' : 'outline'}
+      size="touch"
+      variant="tab"
+      data-selected={active}
       className="shrink-0"
       aria-pressed={active}
       onClick={onClick}
@@ -489,14 +461,14 @@ function JobRow({
     <button
       type="button"
       className={cn(
-        'w-full rounded-lg border border-border p-3 text-left',
-        selected && 'ring-2 ring-ring'
+        'w-full rounded-lg border border-border p-3 text-start',
+        selected && selectedClass
       )}
       onClick={onSelect}
       aria-expanded={selected}
     >
       <div className="flex items-center justify-between gap-2">
-        <p className="text-sm font-medium">
+        <p className="min-w-0 break-words text-base font-medium">
           {job.job_type || job.invoice || job.reference_name || job.name}
         </p>
         <Badge
@@ -508,21 +480,20 @@ function JobRow({
                 : 'secondary'
           }
         >
-          {status || 'UNKNOWN'}
+          {statusLabel(status)}
         </Badge>
       </div>
-      <p className="mt-1 text-xs text-muted-foreground">
-        {formatPrintJobTime(job)} · Printer:{' '}
-        {job.printer_name || job.printer || '—'}
+      <p className="mt-1 text-13 text-muted-foreground">
+        {formatPrintJobTime(job)} · {job.printer_name || job.printer || '—'}
       </p>
       {selected && (
-        <dl className="mt-3 grid grid-cols-2 gap-2 text-xs">
-          <Detail label="Job id" value={job.print_job_id || job.name} />
-          <Detail label="Invoice" value={job.invoice || job.reference_name} />
-          <Detail label="Table" value={job.table} />
-          <Detail label="Owner" value={job.job_owner} />
+        <dl className="mt-3 grid grid-cols-2 gap-2 text-13">
+          <Detail label={t('ops.job_id')} value={job.print_job_id || job.name} />
+          <Detail label={t('ops.job_bill')} value={job.invoice || job.reference_name} />
+          <Detail label={t('ops.job_table')} value={job.table} />
+          <Detail label={t('ops.job_owner')} value={job.job_owner} />
           <Detail
-            label="Failure"
+            label={t('ops.job_failure')}
             value={job.failure_reason}
             className="col-span-2"
           />
@@ -544,7 +515,7 @@ function Detail({
   return (
     <div className={className}>
       <dt className="text-muted-foreground">{label}</dt>
-      <dd className="break-words font-medium">{value || '—'}</dd>
+      <dd className="break-words font-medium text-foreground">{value || '—'}</dd>
     </div>
   )
 }

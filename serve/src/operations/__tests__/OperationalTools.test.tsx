@@ -91,6 +91,7 @@ describe('OperationalTools', () => {
 
     await waitFor(() => expect(unreadMock).toHaveBeenCalled())
 
+    await user.click(screen.getByRole('button', { name: 'More' }))
     await user.click(
       screen.getByRole('button', { name: /Notifications, 2 unread/i })
     )
@@ -130,17 +131,18 @@ describe('OperationalTools', () => {
     })
 
     // With polling disabled, open dialog and Sync to fetch
-    await user.click(screen.getByRole('button', { name: /Printer status/i }))
+    await user.click(screen.getByRole('button', { name: 'More' }))
+    await user.click(screen.getByRole('button', { name: /^Printers/i }))
     // Dialog may show empty until sync — click Sync
-    const sync = await screen.findByRole('button', { name: /^Sync$/i })
+    const sync = await screen.findByRole('button', { name: /^Check now$/i })
     await user.click(sync)
 
     expect(
-      await screen.findByText(/Printer watch unavailable/i)
+      await screen.findByText(/Printer status is not available/i)
     ).toBeInTheDocument()
   })
 
-  it('opens the Closing checklist from the toolbar icon and closes after submit', async () => {
+  it('opens the Closing checklist from the More menu and closes after submit', async () => {
     closingFetchMock.mockResolvedValue({
       items: [{ item_label: 'Clear all tables', is_mandatory: 1, status: null }],
       logName: null,
@@ -158,6 +160,7 @@ describe('OperationalTools', () => {
       />
     )
 
+    await user.click(screen.getByRole('button', { name: 'More' }))
     await user.click(
       screen.getByRole('button', { name: /^Closing checklist$/i })
     )
