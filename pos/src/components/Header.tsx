@@ -143,7 +143,7 @@ const Header = () => {
 
   return (
     <header className="sticky top-0 z-40 bg-card border-b border-border">
-      <div className="flex items-center justify-between h-12 px-4 md:px-6">
+      <div className="flex items-center justify-between h-14 px-4 md:px-6">
         {/* Logo */}
         <div className="flex items-center">
           <a
@@ -173,15 +173,16 @@ const Header = () => {
 
         {/* Search Bar */}
         {location.pathname !== '/dashboard' && !matchPath(PAYMENT_ROUTE, location.pathname) ? (
-          <div className="px-3 py-1 h-7 flex-1 flex items-center max-w-2xl mx-8 bg-muted border border-input rounded-md text-sm">
+          <div className="px-3 h-11 flex-1 flex items-center max-w-2xl mx-8 bg-muted border border-input rounded-md text-sm">
             <Input
               ref={searchInputRef}
               placeholder={searchPlaceholder}
-              className="h-fit p-0 w-full bg-transparent border-0 focus:outline-none focus-visible:ring-0 focus-visible:ring-offset-0"
+              className="h-full p-0 w-full bg-transparent border-0 focus:outline-none focus-visible:ring-0 focus-visible:ring-offset-0"
               value={searchValue}
               onChange={searchOnChange}
             />
-            <div className="flex items-center gap-2 text-muted-foreground">
+            {/* A keyboard shortcut: not offered to a finger. */}
+            <div className="hidden items-center gap-2 text-muted-foreground [@media(pointer:fine)]:flex">
               <Command className="w-4 h-4" />
               <span>K</span>
             </div>
