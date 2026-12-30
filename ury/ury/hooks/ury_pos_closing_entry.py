@@ -230,6 +230,16 @@ def calculate_closing_amount(doc, method):
         )
         if sub_pos_closing:
             for closing_details in doc.payment_reconciliation:
+                # The POS sends the main cashier's count as `closing_amount`. Keep it in its own field when the entry
+                # is created, because `closing_amount` becomes the total of both cashiers and is worked out on every
+                # save. The Desk form has a field for the count and fills `closing_amount` with the expected amount,
+                # which nobody counted. Its new rows arrive with a temporary name ("new-pos-closing-entry-detail-...").
+                if (
+                    doc.is_new()
+                    and not closing_details.custom_closing_amount
+                    and not (closing_details.get("__temporary_name") or "").startswith("new-")
+                ):
+                    closing_details.custom_closing_amount = closing_details.closing_amount
                 sub_closing_amount = frappe.db.get_value("Sub POS Closing Payment",{"parent":sub_pos_closing[0].name,"mode_of_payment":closing_details.mode_of_payment},"closing_amount") or 0
                 main_closing_amount = closing_details.custom_closing_amount or 0
                 total_closing_amount = sub_closing_amount + main_closing_amount
