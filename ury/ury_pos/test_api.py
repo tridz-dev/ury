@@ -572,13 +572,13 @@ class TestSubmitChecklistSEC10(FrappeTestCase):
 
     @patch("ury.ury_pos.api.frappe.throw")
     @patch("ury.ury_pos.api.frappe.db.get_value")
-    @patch("ury.ury_pos.api.getBranch")
+    @patch("ury.ury.utils.branch_access.get_permitted_branches")
     def test_validate_checklist_branch_cross_branch_rejection(
-        self, mock_get_branch, mock_db_get_value, mock_throw
+        self, mock_get_branches, mock_db_get_value, mock_throw
     ):
         """Test that submit_checklist raises PermissionError when user's branch doesn't match POS Profile branch."""
         # Setup mocks for _validate_checklist_branch (no mock of the validation function itself)
-        mock_get_branch.return_value = "Branch A"  # Session user's branch
+        mock_get_branches.return_value = ["Branch A"]  # Session user's branches
 
         # Mock frappe.db.get_value to return the POS Profile's branch (different from session user's)
         mock_db_get_value.return_value = "Branch B"

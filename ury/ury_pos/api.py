@@ -6,6 +6,7 @@ from frappe.utils import flt, validate_phone_number
 
 from ury.ury_pos.default_customer import get_default_customer_config
 from ury.ury.api.ury_business_day import get_business_day_hours
+from ury.ury.utils.branch_access import check_permitted_branches
 from ury.ury.utils.online_payments import online_rows, paid_online_by_invoice
 from ury.ury.utils.totals import payable_total
 from ury.ury.utils.branch_settings import get_branch_menu, separate_menus_on
@@ -1136,31 +1137,22 @@ def get_open_pos_opening_entries(pos_profile):
     """Currently open (status=Open, submitted) POS Opening Entries for the
     given POS Profile. Backs the React Closing flow (pos-closing-api.ts's
     getOpenPosOpeningEntries) so it can find the requesting user's own
-    session -- referenced there since the POSClosingDialog work landed, but
+    session, or one a cashier left open -- referenced there since the POSClosingDialog work landed, but
     never actually implemented until now (found via a live E2E test: the
     Close Shift dialog failed outright with "no attribute
     'get_open_pos_opening_entries'").
 
-    Scoped by branch (the POS Profile must belong to the session user's
-    branch) and, for non-supervisors, by user (only their own open entries
-    are returned) -- matches this file's existing getBranch()/System Manager
-    supervisor-bypass convention used elsewhere (e.g. searchPosInvoice,
-    fav_items).
+    Scoped by branch (the POS Profile must belong to one of the session
+    user's branches). A URY Manager and a System Manager see every open entry
+    of the profile; anyone else sees only their own.
     """
     if not frappe.has_permission("POS Opening Entry", "read"):
         frappe.throw(_("Not permitted to view POS Opening Entries."), frappe.PermissionError)
 
     session_user = frappe.session.user
-    is_supervisor = session_user == "Administrator" or "System Manager" in frappe.get_roles()
-
-    try:
-        session_branch = getBranch()
-    except frappe.ValidationError:
-        if is_supervisor:
-            # Supervisors may not be mapped to a branch
-            session_branch = None
-        else:
-            raise
+    is_supervisor = session_user == "Administrator" or bool(
+        {"System Manager", "URY Manager"}.intersection(frappe.get_roles())
+    )
 
     profile_branch = frappe.db.get_value("POS Profile", pos_profile, "branch")
 
@@ -1170,13 +1162,7 @@ def get_open_pos_opening_entries(pos_profile):
             frappe.DoesNotExistError,
         )
 
-    if session_branch and profile_branch != session_branch:
-        frappe.throw(
-            _("You do not have permission to access opening entries for POS Profile {0}.").format(
-                pos_profile
-            ),
-            frappe.PermissionError,
-        )
+    check_permitted_branches([profile_branch])
 
     filters = {
         "pos_profile": pos_profile,
@@ -1506,8 +1492,7 @@ def get_pos_opening_screen_data() -> dict:
 
 
 def _validate_checklist_branch(pos_profile):
-    """Ensure the session user's branch matches the given POS Profile's branch."""
-    session_branch = getBranch()
+    """Ensure the given POS Profile's branch is one of the session user's branches."""
     profile_branch = frappe.db.get_value("POS Profile", pos_profile, "branch")
 
     if not profile_branch:
@@ -1516,13 +1501,7 @@ def _validate_checklist_branch(pos_profile):
             frappe.DoesNotExistError,
         )
 
-    if profile_branch != session_branch:
-        frappe.throw(
-            _("You do not have permission to access the checklist for POS Profile {0}.").format(
-                pos_profile
-            ),
-            frappe.PermissionError,
-        )
+    check_permitted_branches([profile_branch])
 
 
 # Dependent Checklist Option -> the checklist-type gates that collect it.
