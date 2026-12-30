@@ -99,11 +99,11 @@ const OrderServiceActions = ({ invoice, editable, load = fetchOrderServiceInfo, 
   return (
     <div className="mt-2 flex flex-wrap items-center gap-2" data-testid="order-service-actions">
       {mode && <ModeBadge mode={mode} changed={changed} />}
-      {state && <span className="text-xs text-muted-foreground" data-testid="fulfilment-state">{state.replace(/_/g, ' ')}</span>}
-      {canChange && <Button variant="outline" className="h-11" onClick={() => setDialog('mode')}>{t('orders.change_mode')}</Button>}
-      {canCollect && <Button variant="outline" className="h-11" onClick={() => setDialog('collect')}>{t('orders.collect')}</Button>}
-      {canRelease && <Button variant="outline" className="h-11" onClick={() => setDialog('release')}>{t('release_held.action')}</Button>}
-      {canAttach && <Button variant="outline" className="h-11" onClick={() => setDialog('member')}>{t('orders.attach_member')}</Button>}
+      {state && <span className="text-13 text-muted-foreground" data-testid="fulfilment-state">{state.replace(/_/g, ' ')}</span>}
+      {canChange && <Button variant="outline" size="touch" onClick={() => setDialog('mode')}>{t('orders.change_mode')}</Button>}
+      {canCollect && <Button variant="outline" size="touch" onClick={() => setDialog('collect')}>{t('orders.collect')}</Button>}
+      {canRelease && <Button variant="outline" size="touch" onClick={() => setDialog('release')}>{t('release_held.action')}</Button>}
+      {canAttach && <Button variant="outline" size="touch" onClick={() => setDialog('member')}>{t('orders.attach_member')}</Button>}
       <ChangeServiceModeDialog
         open={dialog === 'mode'}
         invoice={invoice}

@@ -1,4 +1,4 @@
-import { cn } from '@ury/ui';
+import { cn, selectedClass } from '@ury/ui';
 import { Button } from '@ury/ui';
 import { getOrderStatusTypes, OrderStatusType } from '../data/order-types';
 import { usePOSStore } from '../store/pos-store';
@@ -43,7 +43,7 @@ const OrderStatusSidebar = ({ disabled, selectedStatus, setSelectedStatus }: Ord
                   'h-auto min-h-12 shrink-0 justify-start whitespace-nowrap border px-3 py-2 text-start text-sm lg:w-full lg:whitespace-normal',
                   // The "newest" list is the newest `paid_limit` bills of the one "Paid this shift" pages through.
                   selected
-                    ? 'border-primary bg-primary-tint font-semibold text-primary hover:bg-primary-tint'
+                    ? cn(selectedClass, 'font-semibold hover:bg-primary-tint hover:text-primary')
                     : 'border-transparent text-muted-foreground',
                 )}
                 disabled={disabled}

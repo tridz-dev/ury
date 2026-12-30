@@ -31,6 +31,7 @@ vi.mock("@ury/ui", () => ({
     warning: vi.fn(),
   },
   cn: (...args: unknown[]) => args.filter(Boolean).join(" "),
+  selectedClass: "selected",
   EmptyState: ({ title, action }: any) => (
     <div>
       {title}
@@ -77,6 +78,7 @@ const mockPosStore: {
     enable_payment_without_printing?: number;
     enable_kot_reprint?: number;
     role_allowed_for_billing?: { role: string }[];
+    default_customer?: { customer: string };
   } | null;
   resetOrderState: ReturnType<typeof vi.fn>;
   setSelectedOrderType: ReturnType<typeof vi.fn>;

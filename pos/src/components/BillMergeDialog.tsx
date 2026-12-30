@@ -242,7 +242,8 @@ const BillMergeDialog = ({
             <Button
               type="button"
               variant="outline"
-              className="h-11 w-full"
+              size="touch"
+              className="w-full"
               onClick={handleLoadMore}
               disabled={isSubmitting || loadingMore}
             >

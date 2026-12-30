@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef } from 'react';
 import { Printer } from 'lucide-react';
 import { Badge, Button, Card, CardContent, cn } from '@ury/ui';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@ury/ui';
-import { showToast } from '@ury/ui';
+import { showToast, selectedClass } from '@ury/ui';
 import OrderStatusSidebar from '../components/OrderStatusSidebar';
 import { useRootStore } from '../store/root-store';
 import { formatCurrency, normalizeFrappeTime } from '@ury/core';
@@ -622,7 +622,7 @@ export default function Orders() {
                       key={order.name}
                       className={cn(
                         'overflow-hidden p-0',
-                        selected ? 'border-primary bg-primary-tint' : 'bg-card hover:bg-accent',
+                        selected ? selectedClass : 'bg-card hover:bg-accent',
                       )}
                     >
                       <CardContent className="flex items-center p-0">
@@ -641,7 +641,7 @@ export default function Orders() {
                             </span>
                           </span>
                           <span className="flex w-full flex-wrap items-center justify-between gap-1">
-                            <span className="text-sm text-muted-foreground">
+                            <span className="text-13 text-muted-foreground">
                               {orderTypeLabel(order.order_type)} · {cardTime(order, clockNow)}
                               {!isWalkIn(order) && (
                                 <>
@@ -667,11 +667,11 @@ export default function Orders() {
                             </span>
                           </span>
                           {action === null && (
-                            <span className="text-sm text-muted-foreground">{t('paid_online.refund_first')}</span>
+                            <span className="text-13 text-muted-foreground">{t('paid_online.refund_first')}</span>
                           )}
                         </button>
                         {action && (
-                          <Button variant="outline" className="me-3 h-11 shrink-0" onClick={() => openPayment(order)}>
+                          <Button variant="outline" size="touch" className="me-3 shrink-0" onClick={() => openPayment(order)}>
                             {action}
                           </Button>
                         )}
@@ -688,14 +688,14 @@ export default function Orders() {
                 onClick={goToPreviousPage}
                 disabled={pagination.currentPage === 1}
                 variant="outline"
-                className="h-11"
+                size="touch"
               >
                 {t('orders.pagination.previous')}
               </Button>
               <span className="text-sm text-muted-foreground">
                 {t('orders.pagination.page', { number: pagination.currentPage.toString() })}
               </span>
-              <Button onClick={goToNextPage} disabled={!pagination.hasNextPage} variant="outline" className="h-11">
+              <Button onClick={goToNextPage} disabled={!pagination.hasNextPage} variant="outline" size="touch">
                 {t('orders.pagination.next')}
               </Button>
             </div>
@@ -726,7 +726,7 @@ export default function Orders() {
                 <div className="flex items-center justify-between gap-2">
                   <div className="min-w-0 flex-1">
                     <h2 dir="auto" className="line-clamp-2 break-words text-lg font-semibold text-foreground">{orderTitle(selectedOrder)}</h2>
-                    <p className="break-words text-sm text-muted-foreground">
+                    <p className="break-words text-13 text-muted-foreground">
                       <bdi dir="ltr">{selectedOrder.name}</bdi>
                       {selectedOrder.order_type && ` · ${orderTypeLabel(selectedOrder.order_type)}`}
                       {' · '}
@@ -887,8 +887,8 @@ export default function Orders() {
                 <div className="flex items-center gap-2">
                   <Button
                     variant="outline"
-                    size="lg"
-                    className={cn('gap-2', !(editable && canSettle) && 'flex-1')}
+                    size="xl"
+                    className={cn(!(editable && canSettle) && 'flex-1')}
                     onClick={handlePrintOrder}
                     disabled={isPrinting}
                   >
@@ -900,7 +900,7 @@ export default function Orders() {
                     {t('order.print')}
                   </Button>
                   {editable && canSettle && payLabel(selectedOrder) && (
-                    <Button size="lg" className="flex-1" onClick={() => openPayment(selectedOrder)}>
+                    <Button size="xl" className="flex-1" onClick={() => openPayment(selectedOrder)}>
                       {payLabel(selectedOrder)}
                     </Button>
                   )}
