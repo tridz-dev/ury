@@ -61,7 +61,7 @@ export default function OpenEntries() {
     return (
       <Button
         variant="outline"
-        className="h-11"
+        size="touch"
         // The own shift closes through the shift gate, which then rechecks it.
         onClick={() => (own ? setShowVoluntaryClosing(true) : setClosingEntry(entry.name))}
       >

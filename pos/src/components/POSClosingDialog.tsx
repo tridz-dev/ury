@@ -12,6 +12,7 @@ import {
   buttonVariants,
   Spinner,
   cn,
+  selectedClass,
 } from '@ury/ui';
 import { call, db, formatCurrency, shouldMaskAmounts } from '@ury/core';
 import { t } from '../i18n';
@@ -328,6 +329,16 @@ const POSClosingDialog = ({
   const [rows, setRows] = useState<ClosingPaymentSummary[]>([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+
+  // The footer can reach down to where toasts appear, so they go to the top meanwhile.
+  useEffect(() => {
+    if (!open) return;
+    const root = document.documentElement.style;
+    root.setProperty('--toast-bottom', 'calc(100dvh - 4.5rem)');
+    return () => {
+      root.removeProperty('--toast-bottom');
+    };
+  }, [open]);
   // Set once the close submission (Sub POS Closing / POS Closing Entry) has
   // succeeded. Per plan decision D8, the Closing checklist gate hangs off
   // this success -- not off validatePOSClose() -- so it renders in place of
@@ -757,7 +768,10 @@ const POSClosingDialog = ({
                     aria-pressed={entry.name === openingEntry?.name}
                     disabled={isSubmitting}
                     onClick={() => handleSelectShift(entry.name)}
-                    className="h-auto min-h-12 flex-col items-start gap-1 py-2 aria-pressed:border-primary aria-pressed:bg-primary-tint aria-pressed:text-primary"
+                    className={cn(
+                      'h-auto min-h-12 flex-col items-start gap-1 py-2',
+                      entry.name === openingEntry?.name && selectedClass,
+                    )}
                   >
                     <span dir="auto">{cashierName(entry)}</span>
                     <span dir="ltr" className="text-sm text-muted-foreground">
@@ -796,7 +810,7 @@ const POSClosingDialog = ({
                     <Link
                       to="/orders"
                       onClick={() => handleOpenChange(false)}
-                      className={cn(buttonVariants({ variant: 'outline' }), 'h-11')}
+                      className={buttonVariants({ variant: 'outline', size: 'touch' })}
                     >
                       {t('pos_closing.view_open_bills')}
                     </Link>

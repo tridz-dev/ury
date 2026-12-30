@@ -329,3 +329,11 @@ it("says since when, as a time for a shift that began today", async () => {
     vi.useRealTimers();
   }
 });
+
+it('keeps toasts away from the footer buttons while open', () => {
+  const toastBottom = () => document.documentElement.style.getPropertyValue('--toast-bottom');
+  const { rerender } = render(<POSClosingDialog open onOpenChange={() => {}} />);
+  expect(toastBottom()).toBe('calc(100dvh - 4.5rem)');
+  rerender(<POSClosingDialog open={false} onOpenChange={() => {}} />);
+  expect(toastBottom()).toBe('');
+});

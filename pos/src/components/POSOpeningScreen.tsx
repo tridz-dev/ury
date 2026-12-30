@@ -365,7 +365,7 @@ const POSOpeningScreen = ({ onSuccess, onError }: POSOpeningScreenProps) => {
             <Button
               onClick={handleSubmit}
               disabled={!canSubmit}
-              size="lg"
+              size="xl"
               className="w-full sm:w-auto"
             >
               {isSubmitting ? (
