@@ -135,6 +135,8 @@ const ready = (name: string | RegExp) =>
 const press = async (name: string | RegExp) => {
   fireEvent.click(await ready(name));
 };
+/** Taps on the button are ignored just after a print. */
+const afterPrint = () => new Promise((resolve) => setTimeout(resolve, 650));
 const settle = (n = 1) => waitFor(() => expect(makeInvoice()).toHaveLength(n));
 const noPrint = () => fireEvent.click(screen.getByRole('checkbox'));
 
@@ -318,7 +320,12 @@ describe('paying', () => {
   it('does not close a short bill', async () => {
     await openPage();
     await ready(/^Pay /);
+    expect(button('Exact')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByTestId('payment-change')).toBeNull(); // nothing to give back
     type(screen.getByLabelText('Cash received'), '100');
+    expect(button('Exact')).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByTestId('payment-remaining')).toHaveTextContent(/payment\.still_to_pay_label.*25$/);
+    expect(screen.queryByTestId('payment-change')).toBeNull();
     expect(button(/^Pay .*125/)).toBeDisabled();
     expect(screen.getByText(/25 still to pay/)).toBeInTheDocument();
     fireEvent.click(button(/^Pay /));
@@ -370,13 +377,33 @@ describe('printing', () => {
     env.selectedOrder = { name: 'INV-1', invoice_printed: 0 };
     await openPage();
     expect(screen.queryByRole('button', { name: /^Pay / })).toBeNull();
+    expect(screen.getByTestId('print-first')).toBeInTheDocument();
+    fireEvent.click(await ready('200')); // the method and the cash can be chosen before the print
     await press('Print bill');
     await ready(/^Pay /);
     expect(sequence()).toEqual(['print']);
     expect(env.selectedOrder.invoice_printed).toBe(1);
+    expect(screen.queryByTestId('print-first')).toBeNull();
+    expect(screen.getByText(/^\. Pay .*125/).closest('[role=status]')).not.toBeNull(); // read out: the button has changed
+    await afterPrint();
     await press(/^Pay /);
     await settle();
     expect(makeInvoice()[0].submit_invoice).toBe(1);
+  });
+
+  it('a double tap on Print bill does not pay', async () => {
+    env.profile.enable_payment_without_printing = 0;
+    server.bill.invoice_printed = 0;
+    await openPage();
+    await press('Print bill');
+    // The same button is Pay now, under the finger.
+    fireEvent.click(await ready(/^Pay /));
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    fireEvent.click(button(/^Pay /));
+    expect(sequence()).toEqual(['print']);
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    fireEvent.click(button(/^Pay /));
+    await settle();
   });
 
   it('says payment was not taken when printing fails, and can print again', async () => {
@@ -384,16 +411,52 @@ describe('printing', () => {
     await openPage();
     await press(/^Pay /);
     expect(await screen.findByRole('alert')).toHaveTextContent('Print failed: Paper out Payment was not taken.');
+    expect(showToast.error).not.toHaveBeenCalled(); // said once, in the page
     expect(sequence()).toEqual(['make_invoice']);
     await press('Try printing again');
     await waitFor(() => expect(sequence()).toEqual(['make_invoice', 'print']));
+    await ready(/^Pay /);
+    await afterPrint();
     await press(/^Pay /); // already on paper: submits directly
     await settle(2);
     expect(makeInvoice()[1].submit_invoice).toBe(1);
   });
 });
 
+describe('loyalty sheet', () => {
+  it('does not hold up Pay once it is closed', async () => {
+    withLoyalty();
+    await openPage();
+    await ready(/^Pay /);
+    fireEvent.click(screen.getByTestId('loyalty-open'));
+    type(await screen.findByLabelText(/phone/i), '501234567');
+    expect(screen.getByRole('button', { name: /^Pay /, hidden: true })).toBeDisabled();
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    noPrint();
+    await press(/^Pay /);
+    await settle();
+    expect(makeInvoice()[0].payments).toEqual([{ mode_of_payment: 'Cash', amount: 125 }]);
+  });
+});
+
 describe('already paid online', () => {
+  it('shows closing as the second step while the bill must be printed first', async () => {
+    env.profile.enable_payment_without_printing = 0;
+    server.bill.invoice_printed = 0;
+    server.paid_online = 125;
+    await openPage();
+    expect(await ready('1 Print bill')).toBeInTheDocument();
+    expect(button('2 Close bill')).toBeDisabled();
+    fireEvent.click(button('1 Print bill'));
+    fireEvent.click(await ready('Close bill'));
+    expect(sequence()).toEqual(['print']);
+    await afterPrint();
+    fireEvent.click(button('Close bill'));
+    await settle();
+    expect(makeInvoice()[0].payments).toEqual([]);
+  });
+
   it.each([true, false])('closes a covered bill with no payments (printing: %s)', async (print) => {
     server.subtotal = 184;
     server.paid_online = 184;
@@ -440,8 +503,9 @@ describe('already paid online', () => {
     server.subtotal = 160;
     server.paid_online = 184;
     await openPage();
-    expect(await screen.findByText('Ask a manager to refund the difference first.', { selector: '[role=status]' })).toBeInTheDocument();
-    expect(button('Pay')).toBeDisabled(); // no amount to ask for
+    expect(await screen.findByText('paid_online.refund')).toBeInTheDocument();
+    expect(screen.queryByTestId('payment-to-pay')).toBeNull(); // "Total to pay 0" would mislead
+    expect(button('Close bill')).toBeDisabled();
     expect(server.posts).toEqual([]);
   });
 

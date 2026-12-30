@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
-import { AlertTriangle, ArrowLeft, CheckCircle2, X } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, CheckCircle2, Printer, X } from 'lucide-react';
 import { formatCurrency, parseFrappeError } from '@ury/core';
-import { Button, Spinner } from '@ury/ui';
-import { t } from '../i18n';
+import { Button, cn, Spinner } from '@ury/ui';
+import { getActiveDirection, t } from '../i18n';
 import { orderTypeLabel } from '../data/order-types';
 import { useRootStore } from '../store/root-store';
 import { usePOSStore } from '../store/pos-store';
@@ -18,22 +18,26 @@ import { billTableLabel, fetchBill, fetchBillLines, type Bill, type BillLines } 
 import { usePayment, type PaymentResult } from '../components/payment/usePayment';
 import { ordersPath, type PaymentRouteState } from '../lib/payment-route';
 
-const Shell = ({ title, invoice, onBack, backDisabled, children }: {
+const Shell = ({ title, invoice, onBack, backDisabled, narrow = false, children }: {
   title?: string;
   invoice: string;
   onBack: () => void;
   backDisabled?: boolean;
+  /** One column: there is little to do. */
+  narrow?: boolean;
   children: ReactNode;
 }) => (
   <div className="flex min-h-0 flex-1 flex-col bg-background text-foreground">
     <header className="shrink-0 border-b border-border bg-card">
-      <div className="mx-auto flex h-14 w-full max-w-screen-xl items-center gap-grid-gap px-page-x">
+      <div className={cn('mx-auto flex h-14 w-full items-center gap-grid-gap px-page-x', narrow ? 'max-w-screen-sm' : 'max-w-screen-xl')}>
         <Button variant="ghost" className="-ms-3 h-11 text-sm" onClick={onBack} disabled={backDisabled}>
           <ArrowLeft className="h-5 w-5 rtl:rotate-180" aria-hidden="true" />
           {t('common.back')}
         </Button>
-        <h1 className="min-w-0 flex-1 truncate text-lg font-semibold">{title}</h1>
-        <span className="shrink-0 text-sm text-muted-foreground" dir="ltr">{invoice}</span>
+        <div className="flex min-w-0 items-baseline gap-3">
+          <h1 className="min-w-0 truncate text-lg font-semibold">{title}</h1>
+          <span className="shrink-0 text-sm text-muted-foreground" dir="ltr">{invoice}</span>
+        </div>
       </div>
     </header>
     {children}
@@ -78,15 +82,22 @@ const OpenBill = ({ bill, notSent, onDismissNotSent, refreshBill, onPaid, onBack
   }, [bill, version]);
   useEffect(() => loadLines(), [loadLines]);
 
-  const showMethods = !payment.nothingToCollect && payment.prepaid?.state !== 'over';
+  // Nothing to collect here: only the message and the bill.
+  const narrow = payment.nothingToCollect || payment.prepaid?.state === 'over';
   const where = billTableLabel(bill) ?? (bill.order_type ? orderTypeLabel(bill.order_type) : null);
+
+  const notice = payment.prepaid && (
+    <PrepaidNotice prepaid={payment.prepaid} justPaid={payment.justPaidOnline} className="mb-3" />
+  );
+  const billPane = linesFailed ? <ErrorState onRetry={loadLines} /> : <BillPane lines={lines} payment={payment} full={narrow} />;
 
   return (
     <Shell
-      title={[where, bill.customer_name || bill.customer].filter(Boolean).join(' - ')}
+      title={[where, bill.customer_name || bill.customer].filter(Boolean).join(getActiveDirection() === 'rtl' ? '، ' : ', ')}
       invoice={bill.name}
       onBack={onBack}
       backDisabled={payment.working !== null}
+      narrow={narrow}
     >
       {notSent.length > 0 && (
         <div role="alert" className="shrink-0 border-b border-warning-tint-border bg-warning-tint text-warning-700">
@@ -99,41 +110,48 @@ const OpenBill = ({ bill, notSent, onDismissNotSent, refreshBill, onPaid, onBack
           </div>
         </div>
       )}
-      <div className="min-h-0 flex-1 overflow-y-auto lg:overflow-hidden">
-        <div className="mx-auto grid w-full max-w-screen-xl gap-grid-gap px-page-x py-3 lg:h-full lg:grid-cols-12 lg:grid-rows-1">
-          <div className="min-h-0 lg:col-span-5">
-            {linesFailed ? <ErrorState onRetry={loadLines} /> : <BillPane lines={lines} payment={payment} />}
+      {narrow ? (
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          <div className="mx-auto w-full max-w-screen-sm space-y-3 px-page-x py-3">
+            {notice}
+            {billPane}
           </div>
-          <section
-            aria-label={t('payment.pay_heading')}
-            className="min-h-0 rounded-lg border border-border bg-card px-panelX py-panelY lg:col-span-7 lg:h-full lg:overflow-y-auto"
-          >
-            {payment.prepaid && <PrepaidNotice prepaid={payment.prepaid} className="mb-3" />}
-            {showMethods && (
-              <div className="space-y-3">
-                <div>
-                  <p className="text-sm font-medium text-muted-foreground">{t('payment.amount_due')}</p>
-                  {payment.nothingDue ? (
-                    <p className="text-2xl font-semibold" data-testid="payment-due">{t('payment.nothing_to_collect')}</p>
-                  ) : (
-                    <p className="text-4xl font-semibold tabular-nums" data-testid="payment-due">
-                      <span dir="ltr">{payment.totals ? formatCurrency(payment.due) : '...'}</span>
+        </div>
+      ) : (
+        <div className="min-h-0 flex-1 overflow-y-auto lg:overflow-hidden">
+          <div className="mx-auto grid w-full max-w-screen-xl gap-grid-gap px-page-x py-3 lg:h-full lg:grid-cols-12 lg:grid-rows-1">
+            <div className="min-h-0 lg:col-span-5">{billPane}</div>
+            <section
+              aria-label={t('payment.pay_heading')}
+              className="min-h-0 rounded-lg border border-border bg-card px-panelX py-panelY lg:col-span-7 lg:h-full lg:overflow-y-auto"
+            >
+              {notice}
+              <p className="text-sm font-medium text-muted-foreground">{t('payment.amount_due')}</p>
+              {payment.nothingDue ? (
+                <p className="mb-6 mt-1 text-2xl font-semibold" data-testid="payment-due">{t('payment.nothing_to_collect')}</p>
+              ) : (
+                <p className="mb-6 mt-1 text-5xl font-bold leading-none tabular-nums" data-testid="payment-due">
+                  <span dir="ltr">{payment.totals ? formatCurrency(payment.due) : '...'}</span>
+                </p>
+              )}
+              {payment.mayBill && (
+                <>
+                  {payment.mustPrintFirst && (
+                    <p className="mb-3 flex min-h-12 items-center gap-2 rounded-md bg-muted px-3 text-sm font-medium" data-testid="print-first">
+                      <Printer className="h-5 w-5 shrink-0" aria-hidden="true" />
+                      {t('payment.print_first')}
                     </p>
                   )}
-                </div>
-                {payment.mayBill && (
-                  <>
-                    {!payment.nothingDue && <MethodPicker payment={payment} />}
-                    <LoyaltySection payment={payment} invoice={bill.name} />
-                    {payment.discountAllowed && <DiscountRow payment={payment} />}
-                  </>
-                )}
-              </div>
-            )}
-          </section>
+                  {!payment.nothingDue && <MethodPicker payment={payment} />}
+                  <LoyaltySection payment={payment} invoice={bill.name} />
+                  {payment.discountAllowed && <DiscountRow payment={payment} />}
+                </>
+              )}
+            </section>
+          </div>
         </div>
-      </div>
-      <PaymentBar payment={payment} />
+      )}
+      <PaymentBar payment={payment} narrow={narrow} />
     </Shell>
   );
 };
@@ -217,8 +235,8 @@ const Payment = () => {
           </p>
         )}
         <div className="flex flex-wrap justify-center gap-3 pt-3">
-          <Button variant="outline" size="lg" onClick={leave}>{leaveLabel}</Button>
-          <Button size="lg" onClick={() => navigate('/register', { replace: true })}>{t('payment.new_order')}</Button>
+          <Button variant="outline" size="lg" className="h-14" onClick={leave}>{leaveLabel}</Button>
+          <Button size="lg" className="h-14 min-w-72 text-lg" onClick={() => navigate('/register', { replace: true })}>{t('payment.new_order')}</Button>
         </div>
       </Outcome>
     );

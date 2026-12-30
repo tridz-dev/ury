@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { t, tUser } from '../i18n';
-import { useLocation } from 'react-router-dom';
+import { matchPath, useLocation } from 'react-router-dom';
+import { PAYMENT_ROUTE } from '../lib/payment-route';
 import {
   Command,
   User,
@@ -147,7 +148,7 @@ const Header = () => {
         </div>
 
         {/* Search Bar */}
-        {location.pathname !== '/dashboard' ? (
+        {location.pathname !== '/dashboard' && !matchPath(PAYMENT_ROUTE, location.pathname) ? (
           <div className="px-3 py-1 h-7 flex-1 flex items-center max-w-2xl mx-8 bg-gray-50 hover:bg-gray-100 border border-input rounded-md text-sm">
             <Input
               ref={searchInputRef}

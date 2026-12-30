@@ -1,6 +1,6 @@
 import { Loader2 } from 'lucide-react';
 import { formatCurrency } from '@ury/core';
-import { Button, Checkbox } from '@ury/ui';
+import { Button, Checkbox, cn } from '@ury/ui';
 import { t } from '../../i18n';
 import type { Payment } from './usePayment';
 
@@ -10,20 +10,29 @@ const statusOf = (payment: Payment): string | null => {
   if (!payment.mayBill) return t('payment.not_allowed');
   if (payment.totalsFailed) return null; // said with the error
   if (!payment.totals || !payment.prepaid) return t('payment.updating_total');
-  if (payment.prepaid.state === 'over') return t('paid_online.refund_first');
-  if (payment.mustPrintFirst) return t('payment.print_before');
+  if (payment.prepaid.state === 'over') return null; // said in the notice
+  if (payment.printed) return t('success.printed');
   if (payment.remaining > 0) return t('payment.still_to_pay', { amount: formatCurrency(payment.remaining) });
   return null;
 };
 
 /** Always on screen: errors, printing and the one main button. */
-const PaymentBar = ({ payment }: { payment: Payment }) => {
+const PaymentBar = ({ payment, narrow }: { payment: Payment; narrow: boolean }) => {
   const { working, prepaid, error } = payment;
-  const printFirst = payment.mustPrintFirst && prepaid?.state !== 'over';
+  const over = prepaid?.state === 'over';
+  const printFirst = payment.mustPrintFirst && !over;
+  // Nothing to collect: closing is the second step, in its own place, so both steps show from the start.
+  const twoSteps = printFirst && payment.nothingToCollect && working === null;
+  const mainLabel =
+    payment.nothingToCollect || payment.nothingDue || over
+      ? t('paid_online.close_bill')
+      : payment.due > 0
+        ? t('payment.pay_button', { amount: formatCurrency(payment.due) })
+        : t('orders.pay');
 
   return (
     <div className="shrink-0 border-t border-border bg-card">
-      <div className="mx-auto w-full max-w-screen-xl px-page-x">
+      <div className={cn('mx-auto w-full px-page-x', narrow ? 'max-w-screen-sm' : 'max-w-screen-xl')}>
         {(error || payment.totalsFailed) && (
           <div className="flex flex-wrap items-center justify-between gap-3 pt-3" role="alert">
             <p className="min-w-0 flex-1 text-sm font-medium text-destructive">{error ?? t('payment.total_load_failed')}</p>
@@ -54,8 +63,20 @@ const PaymentBar = ({ payment }: { payment: Payment }) => {
               ) : (
                 statusOf(payment)
               )}
+              {/* The button under the finger has changed: say what it does now. */}
+              {payment.printed && payment.canPay && <span className="sr-only">. {mainLabel}</span>}
             </div>
-            {payment.mayBill && (
+            {payment.mayBill && twoSteps && (
+              <>
+                <Button size="lg" className="min-w-48" onClick={payment.printBill}>
+                  <span className="tabular-nums">1</span> {t('payment.print_bill')}
+                </Button>
+                <Button size="lg" variant="outline" className="min-w-48" disabled>
+                  <span className="tabular-nums">2</span> {mainLabel}
+                </Button>
+              </>
+            )}
+            {payment.mayBill && !twoSteps && (
               <Button
                 size="lg"
                 className="min-w-64"
@@ -67,11 +88,7 @@ const PaymentBar = ({ payment }: { payment: Payment }) => {
                   ? t('payment.processing')
                   : printFirst
                     ? t('payment.print_bill')
-                    : payment.nothingToCollect || payment.nothingDue
-                      ? t('paid_online.close_bill')
-                      : payment.due > 0
-                        ? t('payment.pay_button', { amount: formatCurrency(payment.due) })
-                        : t('orders.pay')}
+                    : mainLabel}
               </Button>
             )}
           </div>

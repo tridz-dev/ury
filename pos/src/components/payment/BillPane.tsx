@@ -33,8 +33,11 @@ const Row = ({
   </div>
 );
 
-/** What the guest is paying for. Only the list of dishes scrolls. Below 1024px it folds to one line. */
-const BillPane = ({ lines, payment }: { lines: BillLines | null; payment: Payment }) => {
+/**
+ * What the guest is paying for. Only the list of dishes scrolls. Below 1024px it folds to one line.
+ * `full`: it has the page to itself, so all of it shows and the page scrolls.
+ */
+const BillPane = ({ lines, payment, full = false }: { lines: BillLines | null; payment: Payment; full?: boolean }) => {
   const [open, setOpen] = useState(false);
   const { totals, prepaid, panelOwnsDiscount, loyaltyDiscount, panelDiscount, isPrepaid } = payment;
   const items = lines?.items ?? [];
@@ -70,12 +73,12 @@ const BillPane = ({ lines, payment }: { lines: BillLines | null; payment: Paymen
   return (
     <section
       aria-label={t('payment.bill_heading')}
-      className="flex min-h-0 flex-col rounded-lg border border-border bg-card lg:h-full"
+      className={cn('flex min-h-0 flex-col rounded-lg border border-border bg-card', !full && 'lg:h-full')}
     >
-      <h2 className="hidden px-panelX pt-panelY text-lg font-semibold lg:block">{t('payment.bill_heading')}</h2>
+      <h2 className={cn('px-panelX pt-panelY text-lg font-semibold', !full && 'hidden lg:block')}>{t('payment.bill_heading')}</h2>
       <Button
         variant="ghost"
-        className="h-12 justify-between px-panelX text-sm lg:hidden"
+        className={cn('h-12 justify-between px-panelX text-sm lg:hidden', full && 'hidden')}
         aria-expanded={open}
         aria-controls="payment-bill"
         onClick={() => setOpen(!open)}
@@ -83,7 +86,7 @@ const BillPane = ({ lines, payment }: { lines: BillLines | null; payment: Paymen
         <span>{totals ? t('common.items_total', { items: itemCount, amount: formatCurrency(billTotal) }) : itemCount}</span>
         <ChevronDown className={cn('h-5 w-5 transition-transform', open && 'rotate-180')} aria-hidden="true" />
       </Button>
-      <div id="payment-bill" className={cn('min-h-0 flex-1 flex-col lg:flex', open ? 'flex' : 'hidden')}>
+      <div id="payment-bill" className={cn('min-h-0 flex-1 flex-col lg:flex', open || full ? 'flex' : 'hidden')}>
         <ul className="min-h-0 flex-1 overflow-y-auto px-panelX py-2" data-testid="payment-items">
           {items.map((item) => (
             <li key={item.name} className="flex gap-3 py-1.5 text-sm">
@@ -137,9 +140,11 @@ const BillPane = ({ lines, payment }: { lines: BillLines | null; payment: Paymen
                 -{formatCurrency(prepaid.paidOnline)}
               </Row>
             )}
-            <Row label={t('payment.total_to_pay')} strong testId="payment-to-pay">
-              {formatCurrency(payment.due)}
-            </Row>
+            {prepaid?.state !== 'over' && (
+              <Row label={t('payment.total_to_pay')} strong testId="payment-to-pay">
+                {formatCurrency(payment.due)}
+              </Row>
+            )}
             {!showBillTotal && includedTaxes}
           </div>
         )}

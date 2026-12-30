@@ -4,6 +4,7 @@ import { Button, Input, SegmentedControl } from '@ury/ui';
 import { t } from '../../i18n';
 import type { DiscountType } from '../../lib/payment-api';
 import SideSheet from '../common/SideSheet';
+import ExtraRow, { RowAction } from './ExtraRow';
 import type { Payment } from './usePayment';
 
 const QUICK = [5, 10, 15, 20];
@@ -38,44 +39,33 @@ const DiscountRow = ({ payment }: { payment: Payment }) => {
   };
 
   return (
-    <div className="flex min-h-12 items-center justify-between gap-3 border-t border-border" data-testid="payment-discount-row">
-      <span className="text-sm font-medium">{t('payment.discount')}</span>
-      {panelOwnsDiscount ? (
-        <span className="text-sm text-muted-foreground">
-          {payment.loyaltyDiscount ? t('payment.discount_by_loyalty') : <span dir="ltr">-{formatCurrency(payment.panelDiscount)}</span>}
-        </span>
-      ) : (
-        <div className="flex items-center gap-1">
-          {applied ? (
-            <>
-              <Button variant="ghost" className="h-11 tabular-nums" onClick={show} disabled={locked}>
-                <span dir="ltr">
-                  {discount.type === 'percentage' ? `${discount.value}%` : `-${formatCurrency(discount.value ?? 0)}`}
-                </span>
-              </Button>
-              <Button
-                variant="ghost"
-                className="h-11"
-                onClick={() => payment.applyDiscount({ type: discount.type, value: null })}
-                disabled={locked}
-                aria-label={`${t('common.remove')}: ${t('payment.discount')}`}
-              >
-                {t('common.remove')}
-              </Button>
-            </>
-          ) : (
-            <Button
-              variant="ghost"
-              className="h-11"
-              onClick={show}
-              disabled={locked || !totals}
-              aria-label={`${t('common.add')}: ${t('payment.discount')}`}
-            >
-              {t('common.add')}
+    <>
+      <ExtraRow label={t('payment.discount')} testId="payment-discount-row">
+        {panelOwnsDiscount ? (
+          <span className="text-sm text-muted-foreground">
+            {payment.loyaltyDiscount ? t('payment.discount_by_loyalty') : <span dir="ltr">-{formatCurrency(payment.panelDiscount)}</span>}
+          </span>
+        ) : applied ? (
+          <>
+            <Button variant="ghost" className="h-11 text-sm tabular-nums" onClick={show} disabled={locked}>
+              <span dir="ltr">
+                {discount.type === 'percentage' ? `${discount.value}%` : `-${formatCurrency(discount.value ?? 0)}`}
+              </span>
             </Button>
-          )}
-        </div>
-      )}
+            <RowAction
+              onClick={() => payment.applyDiscount({ type: discount.type, value: null })}
+              disabled={locked}
+              label={`${t('common.remove')}: ${t('payment.discount')}`}
+            >
+              {t('common.remove')}
+            </RowAction>
+          </>
+        ) : (
+          <RowAction onClick={show} disabled={locked || !totals} label={`${t('common.add')}: ${t('payment.discount')}`}>
+            {t('common.add')}
+          </RowAction>
+        )}
+      </ExtraRow>
 
       <SideSheet
         open={open}
@@ -138,7 +128,7 @@ const DiscountRow = ({ payment }: { payment: Payment }) => {
           {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         </form>
       </SideSheet>
-    </div>
+    </>
   );
 };
 

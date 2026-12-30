@@ -3,6 +3,7 @@ import { formatCurrency } from '@ury/core';
 import { Button, cn, Input } from '@ury/ui';
 import { t } from '../../i18n';
 import { nextNotes } from './bill';
+import ExtraRow, { RowAction } from './ExtraRow';
 import type { Payment } from './usePayment';
 
 const ICONS: Array<[RegExp, LucideIcon]> = [
@@ -12,6 +13,16 @@ const ICONS: Array<[RegExp, LucideIcon]> = [
   [/upi|qr|phone|mobile|pay/i, Smartphone],
 ];
 const iconFor = (mode: string) => ICONS.find(([pattern]) => pattern.test(mode))?.[1] ?? Wallet;
+
+/** The one selected look of the POS. */
+const SELECTED = 'border-primary bg-primary-tint text-primary hover:border-primary hover:bg-primary-tint hover:text-primary';
+
+const Outcome = ({ label, amount, testId, short }: { label: string; amount: number; testId: string; short?: boolean }) => (
+  <div className={cn('flex w-full items-center justify-between', short && 'text-warning-700')} data-testid={testId}>
+    <span className="text-sm font-medium">{label}</span>
+    <span dir="ltr" className="text-2xl font-bold leading-none tabular-nums">{formatCurrency(amount)}</span>
+  </div>
+);
 
 /** One tile per method: a tap puts the whole amount on it. Cash also takes the amount received. */
 const MethodPicker = ({ payment }: { payment: Payment }) => {
@@ -50,10 +61,6 @@ const MethodPicker = ({ payment }: { payment: Payment }) => {
               </Button>
             </div>
           ))}
-          <div className="flex justify-between text-sm font-medium" data-testid="payment-remaining">
-            <span>{t('payment.remaining')}</span>
-            <span dir="ltr" className="tabular-nums">{formatCurrency(payment.remaining)}</span>
-          </div>
         </div>
       ) : (
         <div
@@ -74,7 +81,7 @@ const MethodPicker = ({ payment }: { payment: Payment }) => {
                 onClick={() => payment.chooseMode(id)}
                 className={cn(
                   'h-16 justify-start gap-2 whitespace-normal px-3 text-start text-sm leading-tight',
-                  selected && 'border-primary bg-primary-tint text-primary hover:border-primary hover:bg-primary-tint hover:text-primary'
+                  selected && SELECTED
                 )}
               >
                 <Icon className="h-5 w-5 shrink-0" aria-hidden="true" />
@@ -86,13 +93,7 @@ const MethodPicker = ({ payment }: { payment: Payment }) => {
         </div>
       )}
 
-      {paymentModes.length > 1 && (
-        <Button variant="link" className="h-11 px-0" onClick={() => payment.setSplit(!split)} disabled={disabled}>
-          {split ? t('payment.single_method') : t('payment.split')}
-        </Button>
-      )}
-
-      {!split && payment.isCash && (
+      {!split && payment.isCash && !payment.totalsFailed && (
         <div className="space-y-2">
           <div className="flex items-center gap-3">
             <label htmlFor="cash-received" className="w-32 shrink-0 text-sm font-medium">{t('payment.cash_received')}</label>
@@ -112,29 +113,57 @@ const MethodPicker = ({ payment }: { payment: Payment }) => {
             />
           </div>
           <div className="grid grid-cols-4 gap-2">
-            <Button variant="outline" className="h-11" onClick={() => payment.setCashReceived(null)} disabled={disabled}>
+            <Button
+              variant="outline"
+              className={cn('h-12 text-base', payment.cashIsExact && SELECTED)}
+              aria-pressed={payment.cashIsExact}
+              onClick={() => payment.setCashReceived(null)}
+              disabled={disabled}
+            >
               {t('payment.exact')}
             </Button>
-            {nextNotes(due).map((note) => (
-              <Button
-                key={note}
-                variant="outline"
-                className="h-11 tabular-nums"
-                onClick={() => payment.setCashReceived(String(note))}
-                disabled={disabled}
-              >
-                {note.toLocaleString('en')}
-              </Button>
-            ))}
+            {nextNotes(due).map((note) => {
+              const selected = !payment.cashIsExact && Number(payment.cashReceived) === note;
+              return (
+                <Button
+                  key={note}
+                  variant="outline"
+                  className={cn('h-12 text-base tabular-nums', selected && SELECTED)}
+                  aria-pressed={selected}
+                  onClick={() => payment.setCashReceived(String(note))}
+                  disabled={disabled}
+                >
+                  {note.toLocaleString('en')}
+                </Button>
+              );
+            })}
           </div>
         </div>
       )}
 
-      {(payment.change > 0 || (!split && payment.isCash)) && (
-        <div className="flex items-baseline justify-between" data-testid="payment-change">
-          <span className="text-sm font-medium">{t('payment.change_due_label')}</span>
-          <span dir="ltr" className="text-lg font-semibold tabular-nums">{formatCurrency(payment.change)}</span>
+      {/* Always the same height, so nothing below it moves while the cashier types. */}
+      {!payment.totalsFailed && (
+        <div className="flex min-h-8 items-center justify-between" role="status">
+          {payment.remaining > 0 ? (
+            <Outcome label={t('payment.still_to_pay_label')} amount={payment.remaining} testId="payment-remaining" short />
+          ) : (
+            payment.change > 0 && (
+              <Outcome label={t('payment.change_due_label')} amount={payment.change} testId="payment-change" />
+            )
+          )}
         </div>
+      )}
+
+      {paymentModes.length > 1 && (
+        <ExtraRow label={t('payment.split')}>
+          <RowAction
+            onClick={() => payment.setSplit(!split)}
+            disabled={disabled}
+            label={split ? undefined : t('payment.split')}
+          >
+            {split ? t('payment.single_method') : t('payment.split_action')}
+          </RowAction>
+        </ExtraRow>
       )}
     </div>
   );

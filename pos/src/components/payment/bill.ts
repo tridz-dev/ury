@@ -91,6 +91,12 @@ export function savedDiscount(bill: Bill): Discount {
   return amount > 0 ? { type: 'amount', value: amount } : { type: 'percentage', value: null };
 }
 
+/** An amount for a field the cashier can type in: whole, or with at least two decimals. */
+export function amountText(value: number): string {
+  if (value <= 0) return '';
+  return Number.isInteger(value) ? String(value) : value.toFixed(Math.max(2, String(value).split('.')[1]?.length ?? 0));
+}
+
 /** The next three round amounts a guest is likely to hand over: 105 gives 110, 150, 200. */
 export function nextNotes(due: number): number[] {
   const notes: number[] = [];

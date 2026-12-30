@@ -1,6 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { call, derivePOSCapabilities, parseFrappeError } from '@ury/core';
-import { showToast } from '@ury/ui';
 import { usePOSStore } from '../../store/pos-store';
 import { useRootStore } from '../../store/root-store';
 import { DEFAULT_PAYMENT_MODE } from '../../data/order-types';
@@ -11,7 +10,10 @@ import { getRegisteredPaymentPanels } from '../../lib/payment-panels';
 import { loyaltyConfig } from '../../lib/pos-loyalty-api';
 import { prepaidOf, readTotals, roundMoney, savedDiscountFields } from '../../lib/prepaid';
 import { printOrder } from '../../lib/print';
-import { savedDiscount, type Bill, type Discount } from './bill';
+import { amountText, savedDiscount, type Bill, type Discount } from './bill';
+
+/** A second tap on Print bill lands on Pay, which takes its place. */
+const DOUBLE_TAP_MS = 600;
 
 const ORDER_API = 'ury.ury.doctype.ury_order.ury_order';
 
@@ -62,6 +64,7 @@ export function usePayment({ bill, refreshBill, onPaid }: Options) {
     Number(posProfile?.custom_enable_payment_without_printing) === 1;
   const [printWithPayment, setPrintWithPayment] = useState(printOptional);
   const [printFailed, setPrintFailed] = useState(false);
+  const [printed, setPrinted] = useState(false);
   const mustPrintFirst = !printOptional && String(bill.invoice_printed) === '0';
 
   // Totals: always the server's figures, so the amount collected is the amount on the saved bill.
@@ -97,6 +100,8 @@ export function usePayment({ bill, refreshBill, onPaid }: Options) {
   const [working, setWorking] = useState<'pay' | 'print' | null>(null);
   const busy = useRef(false);
   const [error, setError] = useState<string | null>(null);
+  /** Money arrived online between opening the bill and Pay. */
+  const [justPaidOnline, setJustPaidOnline] = useState(false);
 
   useEffect(() => {
     fetchPaymentModes();
@@ -202,7 +207,7 @@ export function usePayment({ bill, refreshBill, onPaid }: Options) {
     setSplitAmounts((amounts) => {
       const others = paymentModes.reduce((sum, other) => (other === id ? sum : sum + toNumber(amounts[other])), 0);
       const rest = Math.max(0, roundMoney(due - others));
-      return { ...amounts, [id]: rest > 0 ? String(rest) : '' };
+      return { ...amounts, [id]: amountText(rest) };
     });
 
   const chooseMode = (id: string) => {
@@ -263,10 +268,6 @@ export function usePayment({ bill, refreshBill, onPaid }: Options) {
     });
   const printReason = (err: unknown) =>
     t('errors.print_failed', { reason: (err as Error)?.message || parseFrappeError(err) || 'Unknown error' });
-  const fail = (message: string) => {
-    setError(message);
-    showToast.error(message);
-  };
 
   /** Runs one action at a time: a second press does nothing. */
   const exclusive = async (kind: 'pay' | 'print', action: () => Promise<void>) => {
@@ -274,6 +275,8 @@ export function usePayment({ bill, refreshBill, onPaid }: Options) {
     busy.current = true;
     setWorking(kind);
     setError(null);
+    setPrinted(false);
+    setJustPaidOnline(false);
     try {
       await action();
     } finally {
@@ -282,24 +285,31 @@ export function usePayment({ bill, refreshBill, onPaid }: Options) {
     }
   };
 
+  const ignoreTaps = useRef<'until ready' | number>(0);
+  useLayoutEffect(() => {
+    if (canPay && ignoreTaps.current === 'until ready') ignoreTaps.current = performance.now() + DOUBLE_TAP_MS;
+  }, [canPay]);
+
   /** Prints only. Used where a print comes first, and to try again after a failed print. */
   const printBill = () =>
     exclusive('print', async () => {
       try {
         await print();
       } catch (err) {
-        fail(printReason(err));
+        setError(printReason(err));
         return;
       }
       setPrintFailed(false);
       setPrintWithPayment(false); // it is on paper now
-      showToast.success(t('success.printed'));
+      setPrinted(true);
+      ignoreTaps.current = 'until ready';
       await refreshBill();
       reloadTotals();
     });
 
-  const pay = () =>
-    exclusive('pay', async () => {
+  const pay = async () => {
+    if (ignoreTaps.current === 'until ready' || performance.now() < ignoreTaps.current) return;
+    await exclusive('pay', async () => {
       if (!canPay || !totals) return;
       setPrintFailed(false);
 
@@ -310,12 +320,14 @@ export function usePayment({ bill, refreshBill, onPaid }: Options) {
       } catch (err) {
         if (!(await refreshBill())) return;
         setTotals(null);
-        fail(parseFrappeError(err, t('payment.total_load_failed')));
+        setError(parseFrappeError(err, t('payment.total_load_failed')));
         return;
       }
       if (fresh.paid_online !== totals.paid_online || fresh.payable !== totals.payable) {
         setTotals(null);
-        fail(t(fresh.paid_online > totals.paid_online ? 'paid_online.just_paid' : 'payment.total_changed'));
+        // Good news is told with the new amounts, not as an error.
+        if (fresh.paid_online > totals.paid_online) setJustPaidOnline(true);
+        else setError(t('payment.total_changed'));
         reloadTotals();
         return;
       }
@@ -348,20 +360,21 @@ export function usePayment({ bill, refreshBill, onPaid }: Options) {
             console.error('Print failed:', err);
             setPrintFailed(true);
             await refreshBill(); // the draft was saved with this discount
-            fail(`${printReason(err)} ${t('payment.not_taken')}`);
+            setError(`${printReason(err)} ${t('payment.not_taken')}`);
             return;
           }
           await call.post(`${ORDER_API}.submit_order_invoice`, { invoice });
         }
       } catch (err) {
         console.error('Payment failed:', err);
-        fail(parseFrappeError(err, t('errors.payment_failed')));
+        setError(parseFrappeError(err, t('errors.payment_failed')));
         // The server may have refused because the bill changed: show what it asks for now.
         reloadTotals();
         return;
       }
       onPaid({ paid: due, change, closedOnline: nothingToCollect });
     });
+  };
 
   return {
     currency,
@@ -386,7 +399,8 @@ export function usePayment({ bill, refreshBill, onPaid }: Options) {
     mode,
     isCash,
     chooseMode,
-    cashReceived: cashReceived ?? (due > 0 ? String(due) : ''),
+    cashReceived: cashReceived ?? amountText(due),
+    cashIsExact: cashReceived === null,
     setCashReceived,
     split,
     setSplit: (on: boolean) => {
@@ -424,6 +438,8 @@ export function usePayment({ bill, refreshBill, onPaid }: Options) {
     setPrintWithPayment,
     mustPrintFirst,
     printFailed,
+    printed,
+    justPaidOnline,
     printBill,
     pay,
     canPay,
