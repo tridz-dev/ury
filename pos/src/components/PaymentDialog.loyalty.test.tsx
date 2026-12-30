@@ -95,6 +95,23 @@ describe('PaymentDialog loyalty', () => {
     expect(args.extension_payload).toEqual({ pos_loyalty: { hold_id: 'H-9', points: 200, member_id: 'M-1' } });
   });
 
+  it('holds Pay while loyalty is mid-flow; Cancel loyalty restores the customer and Pay', async () => {
+    render(dialog());
+    const payBtn = () => screen.getByRole('button', { name: /^payment.pay_button/ }) as HTMLButtonElement;
+    expect(screen.queryByTestId('pay-loyalty-hint')).toBeNull();
+    fireEvent.click(screen.getByTestId('loyalty-open'));
+    fireEvent.change(screen.getByLabelText('loyalty.phone_label'), { target: { value: '9876543210' } });
+    fireEvent.click(screen.getByText('loyalty.find'));
+    await screen.findByTestId('loyalty-member');
+    expect(screen.getByTestId('pay-loyalty-hint').textContent).toBe('payment.finish_loyalty');
+    expect(payBtn().disabled).toBe(true);
+    fireEvent.click(screen.getByTestId('loyalty-cancel'));
+    expect(screen.queryByTestId('pay-loyalty-hint')).toBeNull();
+    expect(payBtn().disabled).toBe(false);
+    const args = await pay();
+    expect(args.customer).toBe('WALK-IN');
+  });
+
   it('shows no loyalty action without the boot flag', () => {
     (window as any).frappe = undefined;
     render(dialog());

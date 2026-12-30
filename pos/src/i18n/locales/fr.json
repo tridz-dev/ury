@@ -94,7 +94,8 @@
     "success": "Paiement réussi : {{amount}} reçu",
     "print_invoice": "Imprimer la facture",
     "payment_not_processed": "Le paiement n'a pas été traité.",
-    "loyalty_points": "Points fidélité"
+    "loyalty_points": "Points fidélité",
+    "finish_loyalty": "Terminez ou annulez la fidélité pour payer."
   },
   "pos": {
     "not_opened_title": "PDV non ouvert",
@@ -681,6 +682,23 @@
     "error_unavailable": "La fidélité n'est pas disponible sur cette caisse pour le moment.",
     "error_below_minimum": "Le minimum utilisable est de {{n}} points.",
     "not_enough": "Pas assez de points à utiliser sur cette addition.",
-    "new_code_needed": "Points retirés. Envoyez un nouveau code pour les utiliser à nouveau."
+    "new_code_needed": "Points retirés. Envoyez un nouveau code pour les utiliser à nouveau.",
+    "button_member": "Fidélité : {{name}}",
+    "cancel": "Annuler la fidélité",
+    "continue_without": "Continuer sans points",
+    "ask_code": "Demandez le code depuis l'application, depuis WhatsApp (envoyer Hi) ou touchez Envoyer le code.",
+    "enter_code": "Saisir le code",
+    "earn_only": "Aucun point à utiliser pour l'instant. Cette vente rapporte des points.",
+    "not_member_enrol": "Pas encore membre.",
+    "enrol": "Inscrire",
+    "enrol_intro": "Inscrire un nouveau membre avec",
+    "enrol_name": "Nom du client",
+    "enrol_consent": "Le client accepte de rejoindre le programme de fidélité et de recevoir des messages à ce sujet.",
+    "enrol_submit": "Inscrire et continuer",
+    "points_placeholder": "Choisir les points",
+    "quick_min": "Min {{n}}",
+    "max_usable": "Max {{n}}",
+    "error_consent": "Le consentement du client est nécessaire pour l'inscrire.",
+    "apply_empty": "Choisissez les points à appliquer"
   }
 }

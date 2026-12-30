@@ -3,11 +3,15 @@
  * sets `frappe.boot.ury_pos_loyalty` (truthy; `{ method_root: "<dotted.module>" }` overrides the API path).
  *
  * Contract (whitelisted POST methods under the method root, default `urysquare.api.v1.pos_loyalty`):
- *   lookup(phone)                          -> {found, customer, member_id, name, tier, has_points}
+ *   lookup(phone)                          -> {found, customer, member_id, name, tier, tier_name, has_points}
+ *   enrol(phone, name, consent=1)          -> {ok, member_id|null, customer, pending, already_member, tier_name}
+ *   status(order)                          -> {applied, points, discount_amount, member_id, name, tier, tier_name, customer, hold_id, expires_at}
  *   send_code(phone)                       -> {sent, channel, expires_in}
  *   verify_code(phone, code)               -> {ok, redeem_token, balance, point_value, currency, min_points, max_points}
+ *                                             (accepts any live pos_redeem code: cashier-sent, app card or WhatsApp "Hi")
  *   apply_points(redeem_token, points, order) -> {ok, discount_amount, hold_id}   (order = POS Invoice name)
  *   remove_points(order)                   -> {ok}
+ * make_invoice keeps a valid hold when extension_payload has no pos_loyalty key (dialog reopened); pos_loyalty: null drops it.
  * A refusal is either a thrown Frappe error or `{ok: false, error: {code, message}}`; see `loyaltyErrorCode`.
  */
 import { call } from '@ury/core';
@@ -20,7 +24,31 @@ export interface LoyaltyMember {
   member_id?: string | null;
   name?: string | null;
   tier?: string | null;
+  tier_name?: string | null;
   has_points?: boolean;
+}
+
+export interface LoyaltyEnrolled {
+  ok: boolean;
+  /** null while the membership is still being created (pending). */
+  member_id: string | null;
+  customer: string;
+  pending?: boolean;
+  already_member?: boolean;
+  tier_name?: string | null;
+}
+
+export interface LoyaltyStatus {
+  applied: boolean;
+  points?: number | null;
+  discount_amount?: number | null;
+  member_id?: string | null;
+  name?: string | null;
+  tier?: string | null;
+  tier_name?: string | null;
+  customer?: string | null;
+  hold_id?: string | null;
+  expires_at?: string | null;
 }
 
 export interface LoyaltyCodeSent {
@@ -59,6 +87,7 @@ export type LoyaltyErrorCode =
   | 'ORDER_NOT_FOUND'
   | 'SEND_FAILED'
   | 'LOYALTY_UNAVAILABLE'
+  | 'CONSENT_REQUIRED'
   | 'UNKNOWN';
 
 export class LoyaltyError extends Error {
@@ -79,6 +108,7 @@ export function loyaltyConfig(): { root: string } | null {
 const KNOWN: LoyaltyErrorCode[] = [
   'NOT_A_MEMBER', 'WRONG_CODE', 'ATTEMPTS_EXCEEDED', 'CODE_EXPIRED', 'RATE_LIMITED', 'INSUFFICIENT_POINTS', 'TOKEN_EXPIRED',
   'INVALID_PHONE', 'INVALID_POINTS', 'ORDER_CLOSED', 'ORDER_NOT_FOUND', 'SEND_FAILED', 'LOYALTY_UNAVAILABLE',
+  'CONSENT_REQUIRED',
 ];
 
 /** Map a refusal (server body or thrown error) to a code; matches explicit codes first, then common wording. */
@@ -129,6 +159,8 @@ async function post<T>(method: string, args: Record<string, unknown>): Promise<T
 
 export const posLoyaltyApi = {
   lookup: (phone: string) => post<LoyaltyMember>('lookup', { phone }),
+  enrol: (phone: string, name: string) => post<LoyaltyEnrolled>('enrol', { phone, name, consent: 1 }),
+  status: (order: string) => post<LoyaltyStatus>('status', { order }),
   sendCode: (phone: string) => post<LoyaltyCodeSent>('send_code', { phone }),
   verifyCode: (phone: string, code: string) => post<LoyaltyWallet>('verify_code', { phone, code }),
   applyPoints: (redeem_token: string, points: number, order: string) =>
@@ -143,4 +175,15 @@ export type PosLoyaltyApi = typeof posLoyaltyApi;
 export function maxRedeemable(wallet: Pick<LoyaltyWallet, 'balance' | 'max_points' | 'point_value'>, billTotal: number): number {
   const byBill = wallet.point_value > 0 ? Math.floor(billTotal / wallet.point_value + 1e-9) : 0;
   return Math.max(0, Math.floor(Math.min(wallet.balance, wallet.max_points || 0, byBill)));
+}
+
+/** Display name for a tier: the server's tier_name, else the code made readable ("URYSQ-PLATINUM" -> "Platinum"). */
+export function tierLabel(member: { tier?: string | null; tier_name?: string | null } | null | undefined): string {
+  if (!member) return '';
+  if (member.tier_name && member.tier_name.trim()) return member.tier_name.trim();
+  const code = (member.tier || '').trim();
+  if (!code) return '';
+  const parts = code.split(/[-_:\s]+/).filter(Boolean);
+  const words = parts.length > 1 ? parts.slice(1) : parts; // drop the programme prefix ("URYSQ")
+  return words.join(' ').toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
 }

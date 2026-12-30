@@ -92,7 +92,8 @@
     "short_by": "Faltan {{amount}}",
     "change_due": "Cambio: {{amount}}",
     "success": "Pago exitoso: se recibieron {{amount}}",
-    "loyalty_points": "Puntos de fidelidad"
+    "loyalty_points": "Puntos de fidelidad",
+    "finish_loyalty": "Termina o cancela la fidelidad para pagar."
   },
   "pos": {
     "not_opened_title": "POS no abierto",
@@ -688,6 +689,23 @@
     "error_unavailable": "La fidelidad no está disponible en esta caja ahora.",
     "error_below_minimum": "El canje mínimo es de {{n}} puntos.",
     "not_enough": "No hay puntos suficientes para canjear en esta cuenta.",
-    "new_code_needed": "Se quitaron los puntos. Envía un código nuevo para volver a usarlos."
+    "new_code_needed": "Se quitaron los puntos. Envía un código nuevo para volver a usarlos.",
+    "button_member": "Fidelidad: {{name}}",
+    "cancel": "Cancelar fidelidad",
+    "continue_without": "Continuar sin puntos",
+    "ask_code": "Pide el código desde la app, desde WhatsApp (envía Hi) o toca Enviar código.",
+    "enter_code": "Introducir código",
+    "earn_only": "Aún no hay puntos para usar. Esta venta suma puntos.",
+    "not_member_enrol": "Aún no es miembro.",
+    "enrol": "Inscribir",
+    "enrol_intro": "Inscribe a un nuevo miembro con",
+    "enrol_name": "Nombre del cliente",
+    "enrol_consent": "El cliente acepta unirse al programa de fidelidad y recibir mensajes sobre él.",
+    "enrol_submit": "Inscribir y continuar",
+    "points_placeholder": "Elegir puntos",
+    "quick_min": "Mín. {{n}}",
+    "max_usable": "Máx. {{n}}",
+    "error_consent": "Se necesita el consentimiento del cliente para inscribirlo.",
+    "apply_empty": "Elige los puntos que aplicar"
   }
 }

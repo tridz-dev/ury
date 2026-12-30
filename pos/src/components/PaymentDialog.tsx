@@ -87,6 +87,8 @@ const PaymentDialog: React.FC<PaymentDialogProps> = ({
   const [loyaltyDiscount, setLoyaltyDiscount] = useState(false);
   const [reloadingInvoice, setReloadingInvoice] = useState(false);
   const [loyaltyTouched, setLoyaltyTouched] = useState(false);
+  // Loyalty is part-way (member found, code or points step not applied): Pay waits until the cashier finishes or cancels.
+  const [loyaltyActive, setLoyaltyActive] = useState(false);
 
   useEffect(() => {
     fetchPaymentModes();
@@ -374,6 +376,8 @@ const PaymentDialog: React.FC<PaymentDialogProps> = ({
               onCustomer={setBillCustomer}
               onDiscount={handleLoyaltyDiscount}
               onPayload={(payload) => handlePanelPayload('pos_loyalty', payload)}
+              onActiveChange={setLoyaltyActive}
+              onCancel={() => setBillCustomer(customer)}
             />
           )}
 
@@ -557,10 +561,15 @@ const PaymentDialog: React.FC<PaymentDialogProps> = ({
           )}
 
           {/* Payment Button */}
+          {loyaltyActive && (
+            <p className="mb-2 text-center text-sm font-medium text-amber-700" role="status" data-testid="pay-loyalty-hint">
+              {t('payment.finish_loyalty')}
+            </p>
+          )}
           <Button
             onClick={handlePayment}
-            disabled={isProcessing || reloadingInvoice || payments.length === 0}
-            variant={isProcessing || payments.length === 0 ? "secondary" : "default"}
+            disabled={isProcessing || reloadingInvoice || loyaltyActive || payments.length === 0}
+            variant={isProcessing || loyaltyActive || payments.length === 0 ? "secondary" : "default"}
             className="w-full"
           >
             {isProcessing ? t('payment.processing') : t('payment.pay_button', { amount: formatCurrency(paymentsTotal > 0 ? paymentsTotal : finalTotal) })}

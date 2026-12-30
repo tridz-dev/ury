@@ -113,7 +113,8 @@
     "success": "Payment successful: {{amount}} received",
     "print_invoice": "Print Invoice",
     "payment_not_processed": "Payment was not processed.",
-    "loyalty_points": "Loyalty points"
+    "loyalty_points": "Loyalty points",
+    "finish_loyalty": "Finish or cancel loyalty to pay."
   },
   "pos": {
     "not_opened_title": "POS Not Opened",
@@ -873,6 +874,23 @@
     "error_unavailable": "Loyalty is not available on this till right now.",
     "error_below_minimum": "Minimum redemption is {{n}} points.",
     "not_enough": "Not enough points to redeem on this bill.",
-    "new_code_needed": "Points were removed. Send a new code to use points again."
+    "new_code_needed": "Points were removed. Send a new code to use points again.",
+    "button_member": "Loyalty: {{name}}",
+    "cancel": "Cancel loyalty",
+    "continue_without": "Continue without points",
+    "ask_code": "Ask for the code from the app, from WhatsApp (send Hi), or tap Send code.",
+    "enter_code": "Enter code",
+    "earn_only": "No points to use yet. This sale earns points.",
+    "not_member_enrol": "Not a member yet.",
+    "enrol": "Enrol",
+    "enrol_intro": "Enrol a new member with",
+    "enrol_name": "Guest name",
+    "enrol_consent": "The guest agrees to join the loyalty programme and to receive messages about it.",
+    "enrol_submit": "Enrol and continue",
+    "points_placeholder": "Choose points",
+    "quick_min": "Min {{n}}",
+    "max_usable": "Max {{n}}",
+    "error_consent": "The guest's consent is needed to enrol.",
+    "apply_empty": "Choose points to apply"
   }
 }

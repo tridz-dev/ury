@@ -1,7 +1,7 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 const post = vi.hoisted(() => vi.fn());
 vi.mock('@ury/core', () => ({ call: { post } }));
-import { loyaltyConfig, loyaltyErrorCode, maxRedeemable, posLoyaltyApi, LoyaltyError } from './pos-loyalty-api';
+import { loyaltyConfig, loyaltyErrorCode, maxRedeemable, posLoyaltyApi, LoyaltyError, tierLabel } from './pos-loyalty-api';
 
 describe('pos-loyalty-api', () => {
   beforeEach(() => { post.mockReset(); (window as unknown as { frappe?: unknown }).frappe = undefined; });
@@ -27,5 +27,15 @@ describe('pos-loyalty-api', () => {
     expect(maxRedeemable({ balance: 800, max_points: 600, point_value: 0.5 }, 200)).toBe(400);
     expect(maxRedeemable({ balance: 100, max_points: 0, point_value: 1 }, 500)).toBe(0);
     expect(maxRedeemable({ balance: 100, max_points: 300, point_value: 1 }, 500)).toBe(100);
+  });
+});
+
+describe('tierLabel', () => {
+  it('prefers tier_name and prettifies codes', () => {
+    expect(tierLabel({ tier: 'URYSQ-PLATINUM', tier_name: 'Platinum Club' })).toBe('Platinum Club');
+    expect(tierLabel({ tier: 'URYSQ-PLATINUM' })).toBe('Platinum');
+    expect(tierLabel({ tier: 'GOLD' })).toBe('Gold');
+    expect(tierLabel({ tier: 'URYSQ-GOLD_PLUS' })).toBe('Gold Plus');
+    expect(tierLabel({})).toBe('');
   });
 });
