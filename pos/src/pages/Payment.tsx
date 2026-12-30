@@ -54,6 +54,7 @@ const Outcome = ({ icon, title, children }: { icon: ReactNode; title: string; ch
 
 interface OpenBillProps {
   bill: Bill;
+  openedByTap: boolean;
   notSent: string[];
   onDismissNotSent: () => void;
   refreshBill: () => Promise<boolean>;
@@ -61,8 +62,8 @@ interface OpenBillProps {
   onBack: () => void;
 }
 
-const OpenBill = ({ bill, notSent, onDismissNotSent, refreshBill, onPaid, onBack }: OpenBillProps) => {
-  const payment = usePayment({ bill, refreshBill, onPaid });
+const OpenBill = ({ bill, openedByTap, notSent, onDismissNotSent, refreshBill, onPaid, onBack }: OpenBillProps) => {
+  const payment = usePayment({ bill, openedByTap, refreshBill, onPaid });
   const [lines, setLines] = useState<BillLines | null>(null);
   const [linesFailed, setLinesFailed] = useState(false);
   const { version } = payment;
@@ -263,6 +264,7 @@ const Payment = () => {
   }
   return (
     <OpenBill
+      openedByTap={Boolean(state.from)}
       key={bill.name}
       bill={bill}
       notSent={notSent}

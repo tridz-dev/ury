@@ -13,7 +13,7 @@ import { prepaidOf, readTotals, roundMoney, savedDiscountFields } from '../../li
 import { printOrder } from '../../lib/print';
 import { amountText, savedDiscount, type Bill, type Discount } from './bill';
 
-/** A second tap must not land on a button that has just changed: Print bill into Pay, or Pay into another amount. */
+/** A second tap must not land on a button that has just changed: Save and pay or Print bill into Pay, or Pay into another amount. */
 const DOUBLE_TAP_MS = 600;
 
 const ORDER_API = 'ury.ury.doctype.ury_order.ury_order';
@@ -32,6 +32,8 @@ interface PaymentRow {
 
 interface Options {
   bill: Bill;
+  /** Opened by a tap in the POS, not by its address: the button tapped may have been where Pay is now. */
+  openedByTap: boolean;
   /** Reads the bill again; resolves to false when it is no longer open (the page then says so). */
   refreshBill: () => Promise<boolean>;
   onPaid: (result: PaymentResult) => void;
@@ -43,7 +45,7 @@ const toNumber = (value: string | undefined) => {
 };
 
 /** Everything the payment page knows and does: totals, what the cashier entered, printing and the payment itself. */
-export function usePayment({ bill, refreshBill, onPaid }: Options) {
+export function usePayment({ bill, openedByTap, refreshBill, onPaid }: Options) {
   const user = useRootStore((state) => state.user);
   const { paymentModes, fetchPaymentModes, posProfile, currency } = usePOSStore();
   const profileName = posProfile?.name || '';
@@ -279,7 +281,7 @@ export function usePayment({ bill, refreshBill, onPaid }: Options) {
     }
   };
 
-  const ignoreTaps = useRef<'until ready' | number>(0);
+  const ignoreTaps = useRef<'until ready' | number>(openedByTap ? 'until ready' : 0);
   useLayoutEffect(() => {
     if (canPay && ignoreTaps.current === 'until ready') ignoreTaps.current = performance.now() + DOUBLE_TAP_MS;
   }, [canPay]);

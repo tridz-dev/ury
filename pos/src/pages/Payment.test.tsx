@@ -517,6 +517,18 @@ describe('printing', () => {
     await settle();
   });
 
+  it('a double tap on Save and pay in the register does not pay', async () => {
+    await openPage({ from: '/register', notSentToKitchen: ['Tea'] }); // what OrderPanel sends
+    expect(screen.getByText(/Tea/)).toBeInTheDocument();
+    noPrint();
+    fireEvent.click(await ready(/^Pay /)); // Pay is where Save and pay was
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(server.posts).toEqual([]);
+    await afterChange();
+    fireEvent.click(button(/^Pay /));
+    await settle();
+  });
+
   it('says payment was not taken when printing fails, and can print again', async () => {
     vi.mocked(printOrder).mockRejectedValueOnce(new Error('Paper out'));
     await openPage();
@@ -788,6 +800,8 @@ describe('getting in and out', () => {
 
   it('returns to the tables after paying a bill opened there', async () => {
     await openPage({ from: '/tables' });
+    await ready(/^Pay /);
+    await afterChange();
     noPrint();
     await press(/^Pay /);
     fireEvent.click(await screen.findByRole('button', { name: 'Back to tables' }));
