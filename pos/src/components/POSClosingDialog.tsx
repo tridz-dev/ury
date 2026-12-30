@@ -740,14 +740,14 @@ const POSClosingDialog = ({
         onClose={() => handleOpenChange(false)}
         className="flex max-h-[90vh] flex-col"
       >
-        <DialogHeader>
+        <DialogHeader className="pb-3">
           <DialogTitle>{t('pos_closing.title')}</DialogTitle>
           <DialogDescription>{t('pos_closing.description')}</DialogDescription>
         </DialogHeader>
 
         <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-4">
           {showShiftPicker && (
-            <fieldset className="mb-4">
+            <fieldset className="mb-3">
               <legend className="mb-2 text-sm font-medium text-foreground">
                 {t('pos_closing.choose_shift')}
               </legend>
@@ -763,7 +763,7 @@ const POSClosingDialog = ({
                     className="h-auto min-h-12 flex-col items-start gap-1 py-2 aria-pressed:border-primary aria-pressed:bg-primary-tint"
                   >
                     <span dir="auto">{cashierName(entry)}</span>
-                    <span className="text-xs text-muted-foreground">
+                    <span dir="ltr" className="text-xs text-muted-foreground">
                       {formatStarted(entry.period_start_date)}
                     </span>
                   </Button>
@@ -776,7 +776,7 @@ const POSClosingDialog = ({
             <div
               data-testid="closing-shift-owner"
               className={cn(
-                'mb-4 rounded-lg border p-3',
+                'mb-3 flex flex-wrap items-baseline justify-between gap-x-4 rounded-lg border px-3 py-2',
                 isOwnShift ? 'border-border bg-muted' : 'border-warning bg-warning-tint'
               )}
             >
@@ -784,7 +784,8 @@ const POSClosingDialog = ({
                 {t('pos_closing.shift_of', { cashier: cashierName(openingEntry) })}
               </p>
               <p className="text-sm text-muted-foreground">
-                {t('pos_closing.period_start')}: {formatStarted(openingEntry.period_start_date)}
+                {t('pos_closing.period_start')}:{' '}
+                <bdi dir="ltr">{formatStarted(openingEntry.period_start_date)}</bdi>
               </p>
             </div>
           )}
@@ -801,14 +802,14 @@ const POSClosingDialog = ({
             />
           ) : openingEntry ? (
             <>
-              <div className="mb-4 grid grid-cols-2 gap-4 sm:grid-cols-4">
+              <div className="mb-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
                 {[
                   [t('pos_closing.grand_total'), maskAmounts ? MASKED : formatCurrency(totals.grandTotal)],
                   [t('pos_closing.net_total'), maskAmounts ? MASKED : formatCurrency(totals.netTotal)],
                   [t('pos_closing.total_qty'), totals.totalQty],
                   [t('pos_closing.total_invoices'), invoiceCount],
                 ].map(([label, value]) => (
-                  <div key={label} className="rounded-lg border border-border p-3">
+                  <div key={label} className="rounded-lg border border-border px-3 py-2">
                     <p className="text-xs text-muted-foreground">{label}</p>
                     <p className="text-lg font-semibold text-foreground">{value}</p>
                   </div>
@@ -819,7 +820,7 @@ const POSClosingDialog = ({
               {unpaidCount !== 0 && (
                 <div
                   role="status"
-                  className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warning bg-warning-tint p-3"
+                  className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warning bg-warning-tint px-3 py-1"
                 >
                   <p className="text-sm font-medium text-foreground">
                     {unpaidCount === null
