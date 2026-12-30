@@ -123,7 +123,8 @@ describe('bill already paid online', () => {
     fireEvent.click(button(/pay_button/));
     expect(await screen.findByText('paid_online.just_paid')).toBeInTheDocument();
     expect(call.post).not.toHaveBeenCalled();
-    fireEvent.click(await screen.findByRole('button', { name: /pay_button.*AED 20"/ }));
+    await waitFor(() => expect(button(/pay_button.*AED 20"/)).not.toBeDisabled());
+    fireEvent.click(button(/pay_button/));
     await waitFor(() => expect(sent).toEqual(['make_invoice']));
     expect(bodies('make_invoice')[0].payments).toEqual([{ mode_of_payment: 'Cash', amount: 20 }]);
   });
@@ -134,6 +135,7 @@ describe('bill already paid online', () => {
     expect((await screen.findByTestId('prepaid-part')).textContent).toContain('"left":"AED 20"');
     await waitFor(() => expect((screen.getAllByPlaceholderText('payment.amount_placeholder')[0] as HTMLInputElement).value).toBe('20'));
     fireEvent.click(screen.getByRole('checkbox'));
+    await waitFor(() => expect(button(/pay_button/)).not.toBeDisabled());
     fireEvent.click(button(/pay_button.*AED 20"/));
     await waitFor(() => expect(sent).toEqual(['make_invoice']));
     expect(bodies('make_invoice')).toEqual([
