@@ -1,0 +1,51 @@
+"""The Tables page polls the reservation list, so reading it must not write."""
+
+from datetime import timedelta
+from unittest.mock import patch
+
+import frappe
+from frappe.tests.utils import FrappeTestCase
+from frappe.utils import now_datetime
+
+from ury.ury.api import table_reservation as tr
+from ury.ury.api.test_table_reservation_access import make_branch
+
+BRANCH = "_Test Read Branch"
+TABLE = "_Test Read Table"
+
+
+class TestReservationListRead(FrappeTestCase):
+	def setUp(self):
+		make_branch(BRANCH)
+		if not frappe.db.exists("URY Table", TABLE):
+			frappe.get_doc({"doctype": "URY Table", "name": TABLE, "table_name": TABLE, "branch": BRANCH}).db_insert()
+		frappe.db.set_value("URY Table", TABLE, "occupied", 1)
+		self.reservation = frappe.get_doc(
+			{"doctype": "URY Table Reservation", "name": frappe.generate_hash(), "branch": BRANCH,
+			 "reserved_table": TABLE, "status": "Confirmed", "reserved_at": now_datetime() - timedelta(hours=2)}
+		)
+		self.reservation.db_insert()
+
+	def test_read_reports_the_no_show_without_writing(self):
+		with patch.object(frappe.db, "set_value") as set_value, patch.object(frappe.db, "commit") as commit:
+			rows = tr.get_active_reservations(BRANCH, str(self.reservation.reserved_at)[:10])
+
+		row = next(r for r in rows if r.name == self.reservation.name)
+		self.assertEqual(row.status, "No Show")
+		self.assertFalse(row.is_lock_window_active)
+		set_value.assert_not_called()
+		commit.assert_not_called()
+		self.assertEqual(
+			frappe.db.get_value("URY Table Reservation", self.reservation.name, "status"), "Confirmed"
+		)
+		self.assertEqual(frappe.db.get_value("URY Table", TABLE, "occupied"), 1)
+
+	def test_the_scheduled_job_frees_the_table(self):
+		self.assertIn(
+			"ury.ury.api.table_reservation.sync_branch_table_occupancy",
+			str(frappe.get_hooks("scheduler_events", app_name="ury")),
+		)
+
+		tr.sync_branch_table_occupancy()
+
+		self.assertEqual(frappe.db.get_value("URY Table", TABLE, "occupied"), 0)

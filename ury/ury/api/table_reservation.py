@@ -751,15 +751,11 @@ def get_active_reservations(branch=None, date=None):
     If date is provided (YYYY-MM-DD), returns reservations for that specific calendar day.
     If date is not provided, returns reservations for current calendar date onwards (today + all future dates).
     Past calendar dates (< today) are excluded.
-    Auto-processes past-due Confirmed reservations to 'No Show' server-side.
-    Cleans up stale table occupied flags if no open invoice/reservation exists.
+    Read-only. A Confirmed reservation past its grace period is returned as
+    'No Show'; the scheduled jobs store that status and free stale tables.
     """
     _require_reservation_access("read", *([branch] if branch else []))
     try:
-        from ury.ury.api.reservation_scheduler import process_reservation_no_shows
-        process_reservation_no_shows()
-        sync_branch_table_occupancy(branch)
-
         if not branch:
             return []
 
@@ -819,6 +815,8 @@ def get_active_reservations(branch=None, date=None):
             res_time = get_datetime(res.reserved_at)
             lock_start = res_time - timedelta(minutes=buf)
             grace_end = res_time + timedelta(minutes=grace)
+            if res.status == "Confirmed" and now >= grace_end:
+                res["status"] = "No Show"
 
             is_active_status = res.get("status") in ("Confirmed", "Active")
             res["is_lock_window_active"] = is_active_status and (now >= lock_start)
