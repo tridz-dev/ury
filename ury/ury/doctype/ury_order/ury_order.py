@@ -47,7 +47,7 @@ from ury.ury.api.ury_kot_notification import create_system_notification, get_use
 
 from frappe import cache
 from ury.ury.api.realtime import publish_to_branch
-from ury.ury.utils.branch_access import check_permitted_branches
+from ury.ury.utils.branch_access import check_permitted_branches, is_administrator
 
 
 class URYOrder(Document):
@@ -3546,6 +3546,22 @@ def _check_left_to_collect(bills, payments):
         )
 
 
+def _check_billing_access(invoice, pos_profile=None):
+    """Only a role in the POS Profile's "Role Allowed for Billing", in one of the user's branches, may take payment.
+
+    Checked on the profile the bill was ordered on as well as the one the till names. Administrator and System Manager
+    pass, so a server job that closes a bill as Administrator is not stopped.
+    """
+    if is_administrator():
+        return
+    check_permitted_branches([invoice.branch])
+    roles = frappe.get_roles()
+    saved_profile = frappe.db.get_value("POS Invoice", invoice.name, "pos_profile") if invoice.name else None
+    for name in {saved_profile, pos_profile} - {None, ""}:
+        if not _has_role(roles, frappe.get_cached_doc("POS Profile", name).get("role_allowed_for_billing")):
+            frappe.throw(_("You are not allowed to take payment on this POS Profile."), frappe.PermissionError)
+
+
 def _refuse_settled(invoice, docstatus):
     """Refuse to settle a bill that is already submitted or cancelled."""
     if docstatus == 1:
@@ -3666,6 +3682,7 @@ def get_payment_totals(pos_profile, invoice, additionalDiscount=None, table=None
 def make_invoice(customer, payments, cashier, pos_profile, owner, additionalDiscount=None, table=None, invoice=None, submit_invoice=1, discountType=None, extension_payload=None):
     submit_invoice = frappe.utils.cint(submit_invoice) if submit_invoice is not None else 1
     invoice, target = _prepare_invoice_for_payment(pos_profile, additionalDiscount, table, invoice, discountType)
+    _check_billing_access(invoice, pos_profile)
     invoice.customer = customer
     closing_user = _get_closing_user(frappe.get_cached_doc("POS Profile", pos_profile))
 
@@ -3747,6 +3764,7 @@ def submit_order_invoice(invoice):
     if doc.docstatus == 1:
         return {"name": doc.name, "status": "Submitted"}
     _refuse_settled(doc.name, doc.docstatus)
+    _check_billing_access(doc, doc.pos_profile)
 
     if doc.custom_merged_pos_invoice:
         # make_invoice already split payments across both merged bills when the draft was saved; skip re-sync on submit.

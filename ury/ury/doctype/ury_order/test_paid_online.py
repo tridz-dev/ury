@@ -91,7 +91,7 @@ class TestTakePayment(Case):
 			patch.object(ury_order, "_get_closing_user", return_value="cashier@example.com"),
 			patch.object(ury_order, "_set_closing_owner") as self.owner,
 			patch.object(ury_order, "_submit_and_release_tables") as self.submit,
-			patch.object(ury_order, "_check_billing_access", create=True),
+			patch.object(ury_order, "_check_billing_access"),
 			patch.object(frappe, "get_cached_doc", return_value=MagicMock()),
 			patch.object(frappe, "get_cached_value", side_effect=lambda dt, mode, field: "Cash" if mode == "Cash" else "Bank"),
 			patch.object(ury_order, "_run_make_invoice_extensions", side_effect=extension or (lambda i, p: None)),
@@ -172,7 +172,7 @@ class TestSubmitSavedBill(Case):
 		docs = {"POS-1": doc, "POS-2": other}
 		with (
 			patch.object(frappe, "get_doc", side_effect=lambda dt, name: docs[name]),
-			patch.object(ury_order, "_check_billing_access", create=True),
+			patch.object(ury_order, "_check_billing_access"),
 			patch.object(frappe, "get_cached_doc", return_value=frappe._dict(name="Till 1")),
 			patch.object(ury_order, "_get_closing_user", return_value="cashier@example.com"),
 			patch.object(ury_order, "_set_closing_owner") as self.owner,

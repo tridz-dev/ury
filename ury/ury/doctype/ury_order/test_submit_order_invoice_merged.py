@@ -33,7 +33,7 @@ def _draft_invoice(merged_to=""):
 
 class TestSubmitOrderInvoiceMerged(unittest.TestCase):
 	def setUp(self):
-		for name in ("_get_closing_user", "_set_closing_owner", "frappe.get_cached_doc"):
+		for name in ("_check_billing_access", "_get_closing_user", "_set_closing_owner", "frappe.get_cached_doc"):
 			patcher = patch(f"{ORDER}.{name}")
 			patcher.start()
 			self.addCleanup(patcher.stop)

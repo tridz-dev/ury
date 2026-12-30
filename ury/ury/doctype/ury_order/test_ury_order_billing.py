@@ -737,6 +737,7 @@ class TestMakeInvoice(FrappeTestCase):
              closing_user="cashier@example.com", discount_type=None, limits=None):
         stack.enter_context(patch(f"{MODULE}.get_order_invoice", return_value=invoice))
         stack.enter_context(patch(f"{MODULE}._get_closing_user", return_value=closing_user))
+        stack.enter_context(patch(f"{MODULE}._check_billing_access"))
         stack.enter_context(
             patch(f"{MODULE}.frappe.get_value", return_value=("Dine In", 0))
         )
@@ -816,6 +817,7 @@ class TestMakeInvoice(FrappeTestCase):
         with ExitStack() as stack:
             stack.enter_context(patch(f"{MODULE}.frappe.get_doc", return_value=invoice))
             stack.enter_context(patch(f"{MODULE}.frappe.get_cached_doc"))
+            stack.enter_context(patch(f"{MODULE}._check_billing_access"))
             stack.enter_context(patch(f"{MODULE}._get_closing_user", return_value="cashier@example.com"))
             mock_free = stack.enter_context(patch(f"{MODULE}._free_tables_if_no_open_invoices"))
             res = submit_order_invoice(invoice.name)
