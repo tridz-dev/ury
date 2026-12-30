@@ -149,7 +149,6 @@ class _SimulatedPaymentTerminalProvider(PaymentTerminalProvider):
 _payment_terminal_provider = _NoOpPaymentTerminalProvider()
 
 
-@frappe.whitelist()
 def register_simulated_terminal_provider():
 	"""Opt-in helper for testing/demo: installs _SimulatedPaymentTerminalProvider
 	as the active provider. Never called automatically -- the default stays

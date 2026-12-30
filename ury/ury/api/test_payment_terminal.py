@@ -150,3 +150,11 @@ class TestSimulatedProviderGetAndCancelTransaction(FrappeTestCase):
 		with patch(f"{MODULE}.frappe.db.get_value", return_value=None):
 			with self.assertRaises(frappe.ValidationError):
 				provider.cancel_transaction("unknown-txn")
+
+
+class TestSimulatedProviderIsNotAnEndpoint(FrappeTestCase):
+	def test_no_one_can_switch_it_on_over_http(self):
+		# It approves every payment.
+		from ury.ury.api import payment_terminal
+
+		self.assertNotIn(payment_terminal.register_simulated_terminal_provider, frappe.whitelisted)
