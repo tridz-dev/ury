@@ -5,11 +5,13 @@ import { describe, expect, it, vi, beforeEach } from "vitest";
 const getLinkedMergeSecondariesMock = vi.fn();
 const getMergeBillCandidatesMock = vi.fn();
 const mergeBillsMock = vi.fn();
+const getPaidOnlineMock = vi.fn().mockResolvedValue(0);
 
 vi.mock("../lib/invoice-api", () => ({
   getLinkedMergeSecondaries: (...args) => getLinkedMergeSecondariesMock(...args),
   getMergeBillCandidates: (...args) => getMergeBillCandidatesMock(...args),
   mergeBills: (...args) => mergeBillsMock(...args),
+  getPaidOnline: (...args: unknown[]) => getPaidOnlineMock(...args),
 }));
 
 vi.mock("@ury/ui", () => {
@@ -171,5 +173,22 @@ describe("BillMergeDialog", () => {
       await user.click(cancelButton);
       expect(onOpenChangeMock).toHaveBeenCalledWith(false);
     }
+  });
+
+  it("does not merge a bill that was paid online, on either side", async () => {
+    getLinkedMergeSecondariesMock.mockResolvedValueOnce([]);
+    getMergeBillCandidatesMock.mockResolvedValueOnce({
+      data: [{ name: "INV-002", customer: "John", restaurant_table: null, grand_total: 5, rounded_total: 5 }],
+      hasMore: false,
+    });
+    getPaidOnlineMock.mockResolvedValueOnce(0).mockResolvedValueOnce(5);
+    const user = userEvent.setup();
+    render(<BillMergeDialog open={true} onOpenChange={vi.fn()} invoiceName="INV-001" onConfirm={vi.fn()} />);
+
+    await user.click(await screen.findByText("INV-002"));
+    await user.click(screen.getByText("bill_merge.merge_confirm"));
+
+    expect(await screen.findByText("paid_online.action_blocked")).toBeInTheDocument();
+    expect(mergeBillsMock).not.toHaveBeenCalled();
   });
 });

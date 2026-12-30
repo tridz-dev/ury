@@ -80,9 +80,7 @@ describe("OrderStatusSidebar", () => {
     );
 
     const buttons = screen.getAllByRole("button");
-    const activeButton = buttons.find((btn) =>
-      btn.classList.contains("bg-white")
-    );
+    const activeButton = buttons.find((btn) => btn.getAttribute("aria-current") === "true");
     expect(activeButton).toBeInTheDocument();
   });
 });

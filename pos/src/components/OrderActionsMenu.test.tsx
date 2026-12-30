@@ -186,4 +186,23 @@ describe('OrderActionsMenu', () => {
     );
     expect(screen.queryByText('cart.reprint_kot')).toBeNull();
   });
+
+  it('disables split, merge and cancel with the reason, and leaves edit usable', () => {
+    render(
+      <OrderActionsMenu
+        isOpen={true}
+        onOpenChange={vi.fn()}
+        showEdit
+        showSplitBill
+        showMergeBill
+        showCancel
+        blockedReason="paid online"
+      />
+    );
+    for (const name of ['bill_split.split_bill', 'bill_merge.merge_bill', 'orders.cancel_order']) {
+      expect(screen.getByRole('button', { name })).toBeDisabled();
+    }
+    expect(screen.getByRole('button', { name: 'orders.edit_order' })).toBeEnabled();
+    expect(screen.getByText('paid online')).toBeTruthy();
+  });
 });
