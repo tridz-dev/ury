@@ -7,7 +7,7 @@ const AppLayout = () => {
   // The payment page has its own bar in that place.
   const paying = useMatch(PAYMENT_ROUTE) !== null;
   return (
-    <div className="flex flex-col h-screen bg-gray-100 font-inter">
+    <div className="flex flex-col h-screen bg-gray-100">
       <Header />
       <div className="flex-1 overflow-hidden flex flex-col min-h-0">
         <Outlet />
