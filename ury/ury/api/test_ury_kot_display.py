@@ -1,3 +1,4 @@
+import unittest
 import frappe
 from frappe.tests.utils import FrappeTestCase
 from unittest.mock import patch, MagicMock
@@ -10,6 +11,13 @@ from ury.ury.api.ury_kot_display import (
 )
 from frappe.utils import add_to_date, get_datetime, now_datetime
 from ury.ury.api.ury_kot_display import _kot_display_filters
+
+
+def setUpModule():
+	# These mocked tests are not about branches; see test_staff_branch_checks.py.
+	patcher = patch("ury.ury.api.ury_kot_display.check_staff_branch")
+	patcher.start()
+	unittest.addModuleCleanup(patcher.stop)
 
 
 class TestServeKotBlocksCancelled(FrappeTestCase):

@@ -13,6 +13,7 @@ read/status-transition endpoints over an already-created URY KOT, not the
 document's own lifecycle hooks.
 """
 
+import unittest
 from datetime import datetime, timedelta
 from unittest.mock import MagicMock, patch
 
@@ -28,6 +29,13 @@ from ury.ury.api.ury_kot_display import (
 )
 
 MODULE = "ury.ury.api.ury_kot_display"
+
+
+def setUpModule():
+	# These mocked tests are not about branches; see test_staff_branch_checks.py.
+	patcher = patch("ury.ury.api.ury_kot_display.check_staff_branch")
+	patcher.start()
+	unittest.addModuleCleanup(patcher.stop)
 
 
 class TestGetSiteName(FrappeTestCase):

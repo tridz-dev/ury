@@ -1,6 +1,7 @@
 import json
 import frappe
 from ury.ury_pos.api import getBranch
+from ury.ury.utils.branch_access import check_staff_branch
 from frappe.utils import get_datetime
 from frappe import _
 
@@ -21,6 +22,7 @@ def serve_kot(name, time=None):
     kot_doc = frappe.get_doc("URY KOT", name)
     if not frappe.has_permission("URY KOT", "write", doc=kot_doc):
         frappe.throw(_("Not permitted to serve this KOT"), frappe.PermissionError)
+    check_staff_branch(kot_doc.branch)
 
     if kot_doc.type in ("Cancelled", "Partially cancelled"):
         frappe.throw(_("KOT has been cancelled and cannot be served"), frappe.ValidationError)
