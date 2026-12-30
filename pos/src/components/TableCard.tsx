@@ -13,8 +13,8 @@ import { formatCurrency } from '@ury/core';
 import type { Table, TableReservation } from '../lib/table-api';
 import { TableShapeIcon } from './TableShapeIcon';
 import TableActionsMenu from './TableActionsMenu';
-import { formatReservationTime, isReservationLockWindowActive } from '../lib/table-utils';
-import { minutesSinceBareTime, tableNeedsAttention } from '../lib/table-attention';
+import { isReservationLockWindowActive } from '../lib/table-utils';
+import { tableNeedsAttention } from '../lib/table-attention';
 import { getActiveLanguage, t } from '../i18n';
 
 /** An unpaid bill on a table, as the order lists give it. */
@@ -35,13 +35,26 @@ export const TABLE_STATE_STYLES = {
 } as const;
 
 /** `latest_invoice_time` is a bare time of day; a full date and time is accepted too. */
-function formatSeatedAt(value: string | null): string | null {
+function toDate(value: string | null | undefined, today: number): Date | null {
   if (!value) return null;
   const bare = /^(\d{1,2}):(\d{2})/.exec(value);
-  const date = bare ? new Date() : new Date(value.replace(' ', 'T'));
+  const date = bare ? new Date(today) : new Date(value.replace(' ', 'T'));
   if (bare) date.setHours(Number(bare[1]), Number(bare[2]), 0, 0);
-  if (Number.isNaN(date.getTime())) return null;
-  return date.toLocaleTimeString(getActiveLanguage(), { hour: 'numeric', minute: '2-digit' });
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+const formatTime = (date: Date) => date.toLocaleTimeString(getActiveLanguage(), { hour: 'numeric', minute: '2-digit' });
+
+/** A time as the screen's language writes it, for the reservation messages shown beside the cards. */
+export function formatClockTime(value: string | null | undefined): string {
+  const date = toDate(value, Date.now());
+  return date ? formatTime(date) : '';
+}
+
+/** A time of day well ahead of now was yesterday: tables stay taken past midnight. A small lead is clock drift. */
+function minutesSeated(since: Date, nowMs: number): number {
+  const minutes = Math.floor((nowMs - since.getTime()) / 60_000);
+  return minutes < -60 ? minutes + 24 * 60 : Math.max(0, minutes);
 }
 
 interface TableCardProps {
@@ -147,8 +160,8 @@ const TableCard = ({
     states.push({ key: 'free', label: t('tables.available'), icon: CircleDashed, variant: 'success' });
   }
 
-  const seatedAt = isOccupied ? formatSeatedAt(table.latest_invoice_time) : null;
-  const minutes = isOccupied ? minutesSinceBareTime(table.latest_invoice_time, attentionNowMs) : null;
+  const seatedAt = isOccupied ? toDate(table.latest_invoice_time, attentionNowMs) : null;
+  const reservedAt = isLockedByReservation ? toDate(activeReservation?.reserved_at, attentionNowMs) : null;
   const total = bills.reduce((sum, bill) => sum + bill.amount, 0);
   const paidOnline = bills.some((bill) => bill.paidOnline > 0);
 
@@ -258,8 +271,8 @@ const TableCard = ({
               <span className="flex min-w-0 items-center gap-1">
                 <Clock aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
                 <span className="sr-only">{t('tables.started_at')}</span>
-                <span>{seatedAt}</span>
-                {minutes !== null && <span>· {t('tables.seated_minutes', { minutes })}</span>}
+                <span>{formatTime(seatedAt)}</span>
+                <span>· {t('tables.seated_minutes', { minutes: minutesSeated(seatedAt, attentionNowMs) })}</span>
               </span>
             ) : (
               <span />
@@ -278,7 +291,7 @@ const TableCard = ({
         )}
         {isLockedByReservation && (
           <p className="text-xs font-medium text-foreground">
-            {t('tables.reserved_for', { time: formatReservationTime(activeReservation?.reserved_at) })}
+            {reservedAt ? t('tables.reserved_for', { time: formatTime(reservedAt) }) : t('tables.reserved_badge')}
           </p>
         )}
         {noOrder && <p className="text-xs">{t('tables.no_order_hint')}</p>}

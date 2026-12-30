@@ -19,7 +19,7 @@ import {
   type TableReservation,
   type BranchReservationSettings,
 } from '../lib/table-api';
-import { getMergeGroupMembers, formatMergedTableLabelFromGroup, getTableRenderGroups, sortTablesByMergeGroups, formatReservationTime, isReservationLockWindowActive, filterOperationalTables } from '../lib/table-utils';
+import { getMergeGroupMembers, formatMergedTableLabelFromGroup, getTableRenderGroups, sortTablesByMergeGroups, isReservationLockWindowActive, filterOperationalTables } from '../lib/table-utils';
 import { Spinner } from '@ury/ui';
 import { Button } from '@ury/ui';
 import { Badge } from '@ury/ui';
@@ -36,7 +36,7 @@ import TableMergeDialog from '../components/TableMergeDialog';
 import TableUnmergeDialog from '../components/TableUnmergeDialog';
 import TableTransferDialog from '../components/TableTransferDialog';
 import CaptainTransferDialog from '../components/CaptainTransferDialog';
-import TableCard, { type TableBill } from '../components/TableCard';
+import TableCard, { formatClockTime, type TableBill } from '../components/TableCard';
 import ErrorState from '../components/common/ErrorState';
 import MergeLinkConnector from '../components/MergeLinkConnector';
 import TableReservationDialog, { type ReservationFormData } from '../components/TableReservationDialog';
@@ -185,7 +185,7 @@ const TableView = () => {
         const key = `${res.name || res.reserved_table}_${res.reserved_at}`;
         if (!notifiedLockReservationsRef.current.has(key)) {
           notifiedLockReservationsRef.current.add(key);
-          const timeStr = formatReservationTime(res.reserved_at);
+          const timeStr = formatClockTime(res.reserved_at);
           showToast.warning(
             t('tables.reserved_choose_another', { table: res.reserved_table, time: timeStr })
           );
@@ -452,7 +452,7 @@ const TableView = () => {
       activeLockRes.status === 'Confirmed';
 
     if (isActiveLockRes) {
-      const timeStr = formatReservationTime(activeLockRes.reserved_at);
+      const timeStr = formatClockTime(activeLockRes.reserved_at);
       showToast.error(t('tables.reserved_choose_another', { table: tableName, time: timeStr }));
       return;
     }
@@ -466,7 +466,7 @@ const TableView = () => {
         reservation.status === 'Confirmed';
 
       if (isResLocked) {
-        const timeStr = formatReservationTime(reservation.reserved_at);
+        const timeStr = formatClockTime(reservation.reserved_at);
         showToast.error(t('tables.reserved_choose_another', { table: tableName, time: timeStr }));
         return;
       }

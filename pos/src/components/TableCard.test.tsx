@@ -16,6 +16,7 @@ vi.mock("../i18n", () => ({
   getActiveLanguage: () => "en",
   t: (key: string, params?: any) => {
     if (params?.amount) return `${key} ${params.amount}`;
+    if (params?.minutes !== undefined) return `${key} ${params.minutes}`;
     if (params?.tables) return `Merged with ${params.tables}`;
     return key;
   },
@@ -311,5 +312,17 @@ describe("TableCard", () => {
 
     const headerRow = nameElement.parentElement!;
     expect(headerRow.contains(screen.getByText("tables.occupied"))).toBe(false);
+  });
+
+  it("counts the time seated across midnight", () => {
+    render(
+      <TableCard
+        {...props}
+        table={{ ...mockTable, occupied: 1, latest_invoice_time: "23:45:00" }}
+        nowMs={new Date(2026, 11, 2, 0, 30).getTime()}
+      />
+    );
+
+    expect(screen.getByText("· tables.seated_minutes 45")).toBeInTheDocument();
   });
 });

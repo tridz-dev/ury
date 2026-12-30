@@ -45,6 +45,7 @@ vi.mock("../lib/table-utils", () => ({
 }));
 
 vi.mock("../i18n", () => ({
+  getActiveLanguage: () => "en",
   t: (key: string) => key,
 }));
 

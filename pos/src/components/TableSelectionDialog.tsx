@@ -6,7 +6,8 @@ import { Dialog, DialogContent, Button, Badge, Spinner, showToast, cn } from '@u
 import { getRooms, getTables, getActiveReservations, checkTableReservation, Room, Table, TableReservation } from '../lib/table-api';
 import { getTableOrder } from '../lib/order-api';
 import { TableShapeIcon } from './TableShapeIcon';
-import { getMergeGroupMembers, formatMergedTableLabelFromGroup, formatReservationTime, isReservationLockWindowActive, filterOperationalTables } from '../lib/table-utils';
+import { formatClockTime } from './TableCard';
+import { getMergeGroupMembers, formatMergedTableLabelFromGroup, isReservationLockWindowActive, filterOperationalTables } from '../lib/table-utils';
 import ErrorState from './common/ErrorState';
 import { t } from '../i18n';
 
@@ -54,7 +55,7 @@ const TableSelectionDialog: React.FC<Props> = ({ onClose }) => {
   }, [activeReservationsList]);
 
   const formatReservedLabel = (reservedAt?: string) => {
-    const formatted = reservedAt ? formatReservationTime(reservedAt) : '';
+    const formatted = reservedAt ? formatClockTime(reservedAt) : '';
     return formatted ? t('tables.reserved_for', { time: formatted }) : t('tables.reserved_badge');
   };
 
@@ -71,7 +72,7 @@ const TableSelectionDialog: React.FC<Props> = ({ onClose }) => {
         setRooms(fetchedRooms);
         setSelectedRoom(fetchedRooms[0]?.name ?? null);
         sessionStorage.setItem(sessionKey, JSON.stringify(fetchedRooms));
-      } catch (e) {
+      } catch {
         setRoomsFailed(true);
       } finally {
         setLoadingRooms(false);
@@ -99,7 +100,7 @@ const TableSelectionDialog: React.FC<Props> = ({ onClose }) => {
         const sortedTables = sortTables(visibleTables);
         setTables(sortedTables);
         setTablesCache(prev => ({ ...prev, [selectedRoom]: visibleTables }));
-      } catch (e) {
+      } catch {
         setTablesFailed(true);
         setTables([]);
       } finally {
@@ -235,7 +236,7 @@ const TableSelectionDialog: React.FC<Props> = ({ onClose }) => {
                       }
 
                       if (currentActiveRes) {
-                        const timeStr = formatReservationTime(currentActiveRes.reserved_at);
+                        const timeStr = formatClockTime(currentActiveRes.reserved_at);
                         const warningMsg = t('tables.reserved_choose_another', { table: table.name, time: timeStr });
                         setTableWarning(warningMsg);
                         showToast.error(warningMsg);

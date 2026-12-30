@@ -215,15 +215,15 @@ describe('Table page — attention badge', () => {
 
     await renderTablePage();
 
-    const staleCard = screen.getByText('T-stale').closest('[role="group"]')!;
+    const staleCard = screen.getByText('T-stale').closest<HTMLElement>('[role="group"]')!;
     expect(
       within(staleCard).getByRole('img', { name: 'Needs attention' })
     ).toHaveAttribute('title', 'Occupied for 30 minutes or more — needs attention');
 
-    const freshCard = screen.getByText('T-fresh').closest('[role="group"]')!;
+    const freshCard = screen.getByText('T-fresh').closest<HTMLElement>('[role="group"]')!;
     expect(within(freshCard).queryByRole('img', { name: 'Needs attention' })).toBeNull();
 
-    const freeCard = screen.getByText('T-free').closest('[role="group"]')!;
+    const freeCard = screen.getByText('T-free').closest<HTMLElement>('[role="group"]')!;
     expect(within(freeCard).queryByRole('img', { name: 'Needs attention' })).toBeNull();
   });
 

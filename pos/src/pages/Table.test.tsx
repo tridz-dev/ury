@@ -169,6 +169,7 @@ vi.mock("../components/TableCard", () => ({
     </div>
   ),
   TABLE_STATE_STYLES: {},
+  formatClockTime: () => "",
 }));
 
 vi.mock("../components/LayoutView", () => ({
