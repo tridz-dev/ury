@@ -211,7 +211,10 @@
     "total_changed_print": "Total changed, print again.",
     "print_again": "Print again",
     "print_when_paying": "Print when paying",
-    "prints_when_paying": "Total changed. The new bill prints when you pay."
+    "prints_when_paying": "Total changed. The new bill prints when you pay.",
+    "paid_unconfirmed": "This bill is already paid",
+    "check_other_till_change": "Check whether another till took it before giving change.",
+    "check_other_till": "Check whether another till took it."
   },
   "pos": {
     "not_opened_title": "POS Not Opened",

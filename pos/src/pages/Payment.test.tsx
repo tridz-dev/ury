@@ -973,10 +973,18 @@ describe('getting in and out', () => {
       await press(/^Pay /);
     };
 
-    it('counts it as paid', async () => {
+    /* Another till can send the same rows, so a closed bill does not say whose payment it holds. */
+    const alreadyPaid = async (advice = 'Check whether another till took it before giving change.') => {
+      expect(await screen.findByRole('heading', { name: 'This bill is already paid' })).toBeInTheDocument();
+      expect(screen.getByRole('alert')).toHaveTextContent(advice);
+      expect(screen.queryByTestId('payment-change-due')).toBeNull();
+      expect(screen.queryByText(/75/)).toBeNull();
+    };
+
+    it('says the bill is paid, and shows no change to hand out', async () => {
       loseAnswer([{ mode_of_payment: 'Cash', amount: 200 }]);
       await payWith200();
-      expect(await screen.findByTestId('payment-change-due')).toHaveTextContent('75');
+      await alreadyPaid();
       expect(makeInvoice()).toHaveLength(1);
     });
 
@@ -992,7 +1000,7 @@ describe('getting in and out', () => {
       await ready(/^Pay .*10$/);
       fireEvent.click(screen.getByRole('radio', { name: 'Credit Card' }));
       await press(/^Pay .*10$/);
-      expect(await screen.findByRole('heading', { name: /^Paid .*10$/ })).toBeInTheDocument();
+      await alreadyPaid('Check whether another till took it.');
       expect(makeInvoice()).toHaveLength(1);
     });
 
@@ -1014,7 +1022,7 @@ describe('getting in and out', () => {
       await press(/^Pay /);
       expect(await screen.findByRole('alert')).toBeInTheDocument();
       await press(/^Pay /);
-      expect(await screen.findByTestId('payment-change-due')).toHaveTextContent('75');
+      await alreadyPaid();
       expect(makeInvoice()).toHaveLength(1);
     });
 

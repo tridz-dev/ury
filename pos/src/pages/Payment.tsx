@@ -214,6 +214,25 @@ const Payment = () => {
   };
   const leaveLabel = t(leaveTo === '/tables' ? 'payment.back_to_tables' : 'payment.back_to_orders');
 
+  const buttons = (
+    <div className="flex flex-wrap justify-center gap-3 pt-3">
+      <Button variant="outline" size="xl" onClick={leave}>{leaveLabel}</Button>
+      <Button size="xl" className="min-w-72" onClick={() => navigate('/register', { replace: true })}>{t('payment.new_order')}</Button>
+    </div>
+  );
+  if (result?.unconfirmed) {
+    return (
+      <Outcome
+        icon={<AlertTriangle className="h-16 w-16 text-warning" aria-hidden="true" />}
+        title={t('payment.paid_unconfirmed')}
+      >
+        <p className="text-lg font-medium" role="alert">
+          {t(result.change > 0 ? 'payment.check_other_till_change' : 'payment.check_other_till')}
+        </p>
+        {buttons}
+      </Outcome>
+    );
+  }
   if (result) {
     return (
       <Outcome
@@ -231,10 +250,7 @@ const Payment = () => {
             {t('payment.change_due_label')} <span dir="ltr" className="tabular-nums">{formatCurrency(result.change)}</span>
           </p>
         )}
-        <div className="flex flex-wrap justify-center gap-3 pt-3">
-          <Button variant="outline" size="xl" onClick={leave}>{leaveLabel}</Button>
-          <Button size="xl" className="min-w-72" onClick={() => navigate('/register', { replace: true })}>{t('payment.new_order')}</Button>
-        </div>
+        {buttons}
       </Outcome>
     );
   }

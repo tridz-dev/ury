@@ -25,6 +25,11 @@ export interface PaymentResult {
   paid: number;
   change: number;
   closedOnline: boolean;
+  /**
+   * The answer was lost or refused and the bill is closed with the rows this till sent. Another till can send the
+   * same rows, so nobody may hand out change on this.
+   */
+  unconfirmed?: boolean;
 }
 
 interface PaymentRow {
@@ -293,12 +298,12 @@ export function usePayment({ bill, openedByTap, refreshBill, onPaid }: Options) 
 
   /** A payment that was sent and answered with an error, or not at all. */
   const unanswered = useRef<{ payments: PaymentRow[]; result: PaymentResult } | null>(null);
-  /** False when the bill is closed: by the payment sent before, which then counts, or by someone else. */
+  /** False when the bill is closed: with the payment sent before, or by someone else. */
   const stillOpen = async () => {
     const fresh = await refreshBill();
     if (!fresh || fresh.docstatus === 0) return true;
     const sent = unanswered.current;
-    if (sent && holdsPayment(fresh, sent.payments)) onPaid(sent.result);
+    if (sent && holdsPayment(fresh, sent.payments)) onPaid({ ...sent.result, unconfirmed: true });
     return false;
   };
 

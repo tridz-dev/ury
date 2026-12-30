@@ -190,7 +190,10 @@
     "total_changed_print": "Le total a changé, réimprimez.",
     "print_again": "Réimprimer",
     "print_when_paying": "Imprimer à l'encaissement",
-    "prints_when_paying": "Le total a changé. La nouvelle addition s'imprime à l'encaissement."
+    "prints_when_paying": "Le total a changé. La nouvelle addition s'imprime à l'encaissement.",
+    "paid_unconfirmed": "Cette addition est déjà payée",
+    "check_other_till_change": "Vérifiez si une autre caisse l'a encaissée avant de rendre la monnaie.",
+    "check_other_till": "Vérifiez si une autre caisse l'a encaissée."
   },
   "pos": {
     "not_opened_title": "PDV non ouvert",

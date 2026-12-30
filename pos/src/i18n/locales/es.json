@@ -188,7 +188,10 @@
     "total_changed_print": "El total ha cambiado, vuelva a imprimir.",
     "print_again": "Imprimir de nuevo",
     "print_when_paying": "Imprimir al cobrar",
-    "prints_when_paying": "El total ha cambiado. La nueva cuenta se imprime al cobrar."
+    "prints_when_paying": "El total ha cambiado. La nueva cuenta se imprime al cobrar.",
+    "paid_unconfirmed": "Esta cuenta ya está pagada",
+    "check_other_till_change": "Compruebe si otra caja la cobró antes de dar el cambio.",
+    "check_other_till": "Compruebe si otra caja la cobró."
   },
   "pos": {
     "not_opened_title": "POS no abierto",
