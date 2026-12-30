@@ -535,6 +535,9 @@ export const usePOSStore = create<POSStore>((set, get) => ({
     const leftDineIn = isUpdatingOrder && selectedOrderType !== 'Dine In' && selectedOrderType !== savedOrderType(get());
     const selectedRoom = leftDineIn ? null : get().selectedRoom;
     if (!posProfile?.branch) return;
+    // An aggregator has its own menu and prices, whoever asks for the menu.
+    const aggregator = selectedOrderType === 'Aggregators' ? get().selectedAggregator?.customer : undefined;
+    if (aggregator) return get().fetchAggregatorMenu(aggregator);
     const request = ++latestMenuRequest;
 
     try {
@@ -559,10 +562,11 @@ export const usePOSStore = create<POSStore>((set, get) => ({
       if (request !== latestMenuRequest) return;
       set({ menuItems, activeOrders: cartPricedFrom(menuItems, get()) });
     } catch (error) {
-      set({ error: 'Failed to load menu items' });
+      if (request === latestMenuRequest) set({ error: 'Failed to load menu items' });
       console.error('Error loading menu items:', error);
     } finally {
-      set({ menuLoading: false });
+      // An older request must not end the wait for a newer one.
+      if (request === latestMenuRequest) set({ menuLoading: false });
     }
   },
 
@@ -584,7 +588,7 @@ export const usePOSStore = create<POSStore>((set, get) => ({
       if (request !== latestMenuRequest) return;
       set({ menuItems, activeOrders: cartPricedFrom(menuItems, get()), menuLoading: false });
     } catch (error) {
-      set({ error: 'Failed to load aggregator menu', menuLoading: false });
+      if (request === latestMenuRequest) set({ error: 'Failed to load aggregator menu', menuLoading: false });
       console.error('Error loading aggregator menu:', error);
     }
   },
@@ -791,7 +795,8 @@ export const usePOSStore = create<POSStore>((set, get) => ({
       ...(followDefault ? { selectedCustomer: resolveDefaultCustomer(type, posProfile) } : {}),
     });
     
-    if (type !== 'Aggregators') {
+    // With no aggregator chosen yet, choosing one loads its menu.
+    if (type !== 'Aggregators' || get().selectedAggregator) {
       fetchMenuItems();
     }
   },
@@ -818,7 +823,8 @@ export const usePOSStore = create<POSStore>((set, get) => ({
         ? { selectedTable: null, selectedRoom: null }
         : {}),
     });
-    if (type !== 'Aggregators') {
+    // With no aggregator chosen yet, choosing one loads its menu.
+    if (type !== 'Aggregators' || get().selectedAggregator) {
       fetchMenuItems();
     }
   },
@@ -1028,8 +1034,9 @@ export const usePOSStore = create<POSStore>((set, get) => ({
     if (table) get().setSelectedTable(table, invoice.custom_restaurant_room || null, true);
     // An aggregator order's customer is the aggregator, and it has its own menu.
     if (invoice.order_type === 'Aggregators') {
-      set({ selectedAggregator: { customer: invoice.customer } });
-      get().fetchAggregatorMenu(invoice.customer);
+      const aggregator = invoice.custom_aggregator_id || invoice.customer;
+      set({ selectedAggregator: { customer: aggregator } });
+      get().fetchAggregatorMenu(aggregator);
     }
     get().setSelectedCustomer({ id: invoice.customer, name: invoice.customer_name, phone: invoice.mobile_number });
     // Saving sends both, so the edit must start from the saved values.
