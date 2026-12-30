@@ -293,7 +293,7 @@
     "since": "⁨{{cashier}}⁩، منذ ⁨{{time}}⁩",
     "short": "عجز {{amount}}",
     "over": "زيادة {{amount}}",
-    "saved_as_zero": "لم يُعدّ، يُحفظ 0"
+    "saved_as_zero": "لم يُعدّ (0)"
   },
   "checklist": {
     "title_opening": "قائمة التحقق عند الفتح",

@@ -690,7 +690,8 @@
     "view_open_bills": "Voir les additions ouvertes",
     "choose_shift": "Choisissez le service à clôturer",
     "shift_of": "Service de {{cashier}}",
-    "uncounted_saved_zero": "{{mode}} : non compté, sera enregistré à 0"
+    "uncounted_saved_zero": "{{mode}} : non compté, sera enregistré à 0",
+    "saved_as_zero": "Non compté (0)"
   },
   "checklist": {
     "pass": "PASS",

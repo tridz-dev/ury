@@ -286,7 +286,7 @@
     "since": "{{cashier}}, since {{time}}",
     "short": "Short {{amount}}",
     "over": "Over {{amount}}",
-    "saved_as_zero": "Not counted, saved as 0"
+    "saved_as_zero": "Not counted (0)"
   },
   "checklist": {
     "title_opening": "Opening Checklist",

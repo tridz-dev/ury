@@ -875,7 +875,7 @@ const POSClosingDialog = ({
 
       {showConfirm && openingEntry && (
         <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/50 px-4">
-          <div className="flex max-h-[90vh] w-full max-w-lg flex-col rounded-lg bg-card shadow-xl">
+          <div className="flex max-h-[90vh] w-full max-w-2xl flex-col rounded-lg bg-card shadow-xl">
             <div className="min-h-0 overflow-y-auto p-4">
               <h3 className="text-lg font-semibold text-foreground">
                 {t('pos_closing.confirm_title')}
@@ -904,13 +904,15 @@ const POSClosingDialog = ({
                     <tr key={row.mode_of_payment} className="border-b border-border">
                       <td className="py-2 text-foreground">{row.mode_of_payment}</td>
                       <td className="py-2 ps-2 text-end font-semibold text-foreground">
-                        {uncountedRows.includes(row)
-                          ? t('pos_closing.saved_as_zero')
-                          : formatCurrency(row.closing_amount)}
+                        {uncountedRows.includes(row) ? (
+                          t('pos_closing.saved_as_zero')
+                        ) : (
+                          <span className="whitespace-nowrap">{formatCurrency(row.closing_amount)}</span>
+                        )}
                       </td>
                       {!maskAmounts && (
                         <>
-                          <td className="py-2 ps-2 text-end text-muted-foreground">
+                          <td className="whitespace-nowrap py-2 ps-2 text-end text-muted-foreground">
                             {formatCurrency(row.expected_amount)}
                           </td>
                           <td className="py-2 ps-2 text-end font-medium">

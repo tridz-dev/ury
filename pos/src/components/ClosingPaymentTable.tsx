@@ -74,7 +74,7 @@ const ClosingPaymentTable: React.FC<ClosingPaymentTableProps> = ({
                     onChange={(e) =>
                       handleClosingAmountChange(row.mode_of_payment, e.target.value)
                     }
-                    className="w-full text-end text-lg [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none"
+                    className="w-full min-w-24 max-lg:w-28 text-end text-lg [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none"
                     size="lg"
                     aria-label={`${t('pos_closing.closing')} ${row.mode_of_payment}`}
                   />

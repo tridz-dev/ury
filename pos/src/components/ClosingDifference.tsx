@@ -5,17 +5,17 @@ import { t } from '../i18n';
 export default function ClosingDifference({ difference }: { difference: number }) {
   if (difference < -0.001) {
     return (
-      <span className="text-destructive">
+      <span className="whitespace-nowrap text-destructive">
         {t('pos_closing.short', { amount: formatCurrency(-difference) })}
       </span>
     );
   }
   if (difference > 0.001) {
     return (
-      <span className="text-warning">
+      <span className="whitespace-nowrap text-warning">
         {t('pos_closing.over', { amount: formatCurrency(difference) })}
       </span>
     );
   }
-  return <span className="text-foreground">{formatCurrency(0)}</span>;
+  return <span className="whitespace-nowrap text-foreground">{formatCurrency(0)}</span>;
 }

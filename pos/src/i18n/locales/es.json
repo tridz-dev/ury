@@ -258,7 +258,8 @@
     "view_open_bills": "Ver cuentas abiertas",
     "choose_shift": "Elija el turno que desea cerrar",
     "shift_of": "Turno de {{cashier}}",
-    "uncounted_saved_zero": "{{mode}}: sin contar, se guardará como 0"
+    "uncounted_saved_zero": "{{mode}}: sin contar, se guardará como 0",
+    "saved_as_zero": "Sin contar (0)"
   },
   "checklist": {
     "title_opening": "Lista de apertura",
