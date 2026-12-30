@@ -24,6 +24,7 @@ import {
   getOrdersTabForInvoice,
   getSplitGroup,
   getCombinedOrderTotals,
+  payableTotal,
   isMergedBill,
   resolvePrintFormat,
   mapSplitGroupInvoiceToPOSInvoice,
@@ -466,8 +467,8 @@ export default function Orders() {
                 const splitBill = isSplitBill(order);
                 const mergedBill = isMergedBill(order);
                 const cardTotal = mergedBill
-                  ? order.rounded_total + Math.round(order.custom_merged_total ?? 0)
-                  : order.rounded_total;
+                  ? payableTotal(order) + Math.round(order.custom_merged_total ?? 0)
+                  : payableTotal(order);
 
                 return (
                 <Card 
@@ -855,7 +856,7 @@ export default function Orders() {
                       <span>{formatCurrency(selectedOrderTotals.roundedTotal)}</span>
                     </span>
                   ) : (
-                    formatCurrency(selectedOrder.rounded_total)
+                    formatCurrency(payableTotal(selectedOrder))
                   )}
                 </span>
               </div>

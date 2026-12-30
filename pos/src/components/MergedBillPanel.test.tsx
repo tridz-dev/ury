@@ -5,6 +5,7 @@ import MergedBillPanel from './MergedBillPanel';
 
 vi.mock('../lib/invoice-api', () => ({
   getPOSInvoiceItems: vi.fn(),
+  payableTotal: (o: any) => Number(o.rounded_total) || Number(o.grand_total) || 0,
 }));
 
 vi.mock('@ury/core', () => ({

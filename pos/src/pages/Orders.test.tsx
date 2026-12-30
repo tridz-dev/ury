@@ -109,6 +109,7 @@ vi.mock("../lib/order-api", () => ({
 vi.mock("../lib/invoice-api", () => ({
   getOrdersTabForInvoice: vi.fn(),
   getSplitGroup: vi.fn(),
+  payableTotal: (o: any) => Number(o.rounded_total) || Number(o.grand_total) || 0,
   getCombinedOrderTotals: vi.fn(() => ({
     grandTotal: 1000,
     roundedTotal: 1000,

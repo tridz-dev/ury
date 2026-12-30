@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight, Link2 } from 'lucide-react';
 import { cn } from '@ury/ui';
 import { formatCurrency } from '@ury/core';
-import { getSplitGroup, type SplitGroupInvoice } from '../lib/invoice-api';
+import { getSplitGroup, payableTotal, type SplitGroupInvoice } from '../lib/invoice-api';
 import { t } from '../i18n';
 import { Spinner } from '@ury/ui';
 import { Button } from '@ury/ui';
@@ -169,7 +169,7 @@ const SplitGroupPanel = ({ invoiceName, onOpenInvoice }: SplitGroupPanelProps) =
                 </div>
               </div>
               <span className="ms-3 shrink-0 font-semibold text-gray-900 tabular-nums">
-                {formatCurrency(invoice.rounded_total)}
+                {formatCurrency(payableTotal(invoice))}
               </span>
             </div>
           );
