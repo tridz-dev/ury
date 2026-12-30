@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { usePOSStore } from '../store/pos-store';
 import { useRootStore } from '../store/root-store';
 import { cn } from '@ury/ui';
-import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@ury/ui';
+import { Button } from '@ury/ui';
+import ClearCartDialog from './common/ClearCartDialog';
 import TableSelectionDialog from './TableSelectionDialog';
 import { DEFAULT_ORDER_TYPE, DINE_IN, ORDER_TYPES, orderTypeLabel, type OrderType} from '../data/order-types';
 import { HandPlatter } from 'lucide-react';
@@ -131,32 +132,15 @@ const OrderTypeSelect = ({ disabled }: OrderTypeSelectProps) => {
         )}
       </div>
 
-      <Dialog open={pendingType !== null} onOpenChange={(next) => !next && setPendingType(null)}>
-        <DialogContent showCloseButton={false}>
-          <DialogHeader>
-            <DialogTitle>
-              {t('order_change.title', { type: pendingType ? orderTypeLabel(pendingType) : '' })}
-            </DialogTitle>
-            <DialogDescription>
-              {t(itemCount === 1 ? 'order_change.body_one' : 'order_change.body_other', { count: itemCount })}
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button variant="outline" className="h-11" onClick={() => setPendingType(null)}>
-              {t('order_change.keep')}
-            </Button>
-            <Button
-              className="h-11"
-              onClick={() => {
-                if (pendingType) switchTo(pendingType);
-                setPendingType(null);
-              }}
-            >
-              {t('order_change.confirm')}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <ClearCartDialog
+        to={pendingType ? orderTypeLabel(pendingType) : null}
+        count={itemCount}
+        onKeep={() => setPendingType(null)}
+        onConfirm={() => {
+          if (pendingType) switchTo(pendingType);
+          setPendingType(null);
+        }}
+      />
 
       {showTableDialog && (
         <TableSelectionDialog onClose={handleTableDialogClose} />
