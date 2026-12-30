@@ -288,7 +288,8 @@ const ITEM_STATUS = {
   SERVED: { label: "Served", classes: "border-[var(--gr-b)] bg-[var(--gr-t)] text-[var(--gr)]" },
 };
 
-const clockFormat = new Intl.DateTimeFormat(lang === "ar" ? "ar-u-nu-latn" : lang, {
+// Only English and Arabic have catalogues; an unexpected language tag would throw here.
+const clockFormat = new Intl.DateTimeFormat(lang === "ar" ? "ar-u-nu-latn" : "en", {
   hour: "numeric",
   minute: "2-digit",
 });
