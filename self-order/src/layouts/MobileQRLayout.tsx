@@ -52,6 +52,7 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
     fullMenu,
     order,
     orderStatus,
+    receivedNotice,
     cart,
     loading,
     submitting,
@@ -601,10 +602,16 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
       const invoice = order?.invoice;
       const extras = session && invoice ? loadOrderExtras(session, invoice) : null;
       const paidOnline =
-        !!invoice && (paidInvoice === invoice || extras?.paid_total === order?.grand_total);
+        !!invoice &&
+        // The browser's own note covers the time until the payment is on the bill.
+        (tracking.status?.fully_paid_online === true ||
+          paidInvoice === invoice ||
+          extras?.paid_total === order?.grand_total);
       return (
+        <I18nProvider locale={pageLocale()}>
         <OrderStatusScreen
           status={tracking.status ?? orderStatus}
+          receivedNotice={receivedNotice}
           isPickup={context?.order_type !== "Delivery"}
           pickupCode={order?.pickup_code}
           canAddMore={canAddMore && tracking.stage !== "paid" && !paidOnline}
@@ -640,11 +647,14 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
             ) : undefined
           }
         />
+        </I18nProvider>
       );
     }
     return (
+      <I18nProvider locale={pageLocale()}>
       <OrderStatusScreen
         status={orderStatus}
+        receivedNotice={receivedNotice}
         isPickup={isPickup}
         pickupCode={isPickup ? order?.pickup_code : undefined}
         canAddMore={canAddMore && !isPickup}
@@ -655,6 +665,7 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
         }}
         onDone={resetSession}
       />
+      </I18nProvider>
     );
   }
 

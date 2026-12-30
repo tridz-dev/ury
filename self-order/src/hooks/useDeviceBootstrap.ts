@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { bootstrapDevice, type OrderingContext } from '../lib/api'
+import { bootstrapDevice, getMenu, getStoredContext, type OrderingContext } from '../lib/api'
+import { loadPendingOrder } from '../lib/idempotency'
 
 // Storage keys for a provisioned kiosk/tablet device's credentials. These
 // are set once at provisioning time (out of band — see
@@ -8,6 +9,22 @@ import { bootstrapDevice, type OrderingContext } from '../lib/api'
 // QR scan.
 const DEVICE_ID_KEY = 'ury_device_id'
 const DEVICE_CREDENTIAL_KEY = 'ury_device_credential'
+
+/**
+ * The session of a table tablet that was reloaded while an order had no answer,
+ * if it still works: only that session can tell whether the order arrived. A
+ * kiosk starts afresh, its next guest is someone else.
+ */
+async function unansweredTabletSession(): Promise<OrderingContext | null> {
+  const stored = getStoredContext()
+  if (stored?.source !== 'Table Tablet' || !loadPendingOrder(stored.session)) return null
+  try {
+    await getMenu(stored.session)
+    return stored
+  } catch {
+    return null
+  }
+}
 
 /**
  * On mount, checks localStorage for a stored device_id/device_credential
@@ -37,7 +54,7 @@ export function useDeviceBootstrap() {
 
       setIsDevice(true)
       try {
-        const context = await bootstrapDevice(deviceId, deviceCredential)
+        const context = (await unansweredTabletSession()) ?? await bootstrapDevice(deviceId, deviceCredential)
         setDeviceContext(context)
       } catch (err) {
         setDeviceError(err instanceof Error ? err.message : 'Unable to bootstrap this device.')

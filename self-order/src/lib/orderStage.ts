@@ -9,12 +9,6 @@ export type ProgressStage = (typeof ORDER_STAGES)[number]
  */
 export type OrderStage = ProgressStage | 'paid' | 'cancelled'
 
-export const STAGE_LABELS: Record<ProgressStage, string> = {
-  received: 'Received',
-  preparing: 'Preparing',
-  ready: 'Ready',
-}
-
 /**
  * Where an order is, from the two server answers: the kitchen status of the
  * session's own order and the session/invoice status. Null while there is no

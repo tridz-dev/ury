@@ -1,6 +1,7 @@
 import type { MenuItem } from './api'
 import { sha256Hex } from './sha256'
 import { lineKey } from './cartLine'
+import type { KeyedLine } from './idempotency'
 
 /** One persisted cart line. Rates are never trusted from storage. */
 export interface StoredCartLine {
@@ -77,6 +78,22 @@ export function restoreCart(lines: StoredCartLine[], menu: MenuItem[]) {
     cart[key] = { item, qty: (existing?.qty ?? 0) + line.qty, comment: line.comment, variant: line.variant, addons: line.addons }
   }
   return cart
+}
+
+/** `cart` less the lines that are already ordered. */
+export function withoutLines<T extends { item: MenuItem; qty: number; variant?: string; addons?: string[] }>(
+  cart: Record<string, T>,
+  ordered: KeyedLine[],
+): Record<string, T> {
+  const left = { ...cart }
+  for (const line of ordered) {
+    const key = lineKey(line.item, line.variant ?? undefined, line.addons ?? undefined)
+    if (!left[key]) continue
+    const qty = left[key].qty - line.qty
+    if (qty > 0) left[key] = { ...left[key], qty }
+    else delete left[key]
+  }
+  return left
 }
 
 /** Name, phone and address typed at checkout, kept for the next order. */

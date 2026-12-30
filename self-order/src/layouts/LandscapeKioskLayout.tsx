@@ -39,6 +39,7 @@ function LandscapeKioskLayout({ initialContext }: LayoutProps) {
     menu,
     order,
     orderStatus,
+    receivedNotice,
     cart,
     loading,
     submitting,
@@ -264,6 +265,7 @@ function LandscapeKioskLayout({ initialContext }: LayoutProps) {
         <div className="flex-1">
           <OrderStatusScreen
             status={orderStatus}
+            receivedNotice={receivedNotice}
             isPickup={isPickup}
             pickupCode={order?.pickup_code ?? undefined}
             canAddMore={context?.capabilities.add_to_running_table_enabled ?? false}

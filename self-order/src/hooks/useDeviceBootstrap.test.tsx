@@ -2,12 +2,17 @@ import { renderHook, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const bootstrapDeviceMock = vi.fn()
+const getMenuMock = vi.fn()
+const getStoredContextMock = vi.fn()
 
 vi.mock('../lib/api', () => ({
+  getMenu: () => getMenuMock(),
+  getStoredContext: () => getStoredContextMock(),
   bootstrapDevice: (...args: Parameters<typeof import('../lib/api').bootstrapDevice>) => bootstrapDeviceMock(...args),
 }))
 
 import { useDeviceBootstrap } from './useDeviceBootstrap'
+import { clearPendingOrder, savePendingOrder } from '../lib/idempotency'
 import type { OrderingContext } from '../lib/api'
 
 const DEVICE_ID_KEY = 'ury_device_id'
@@ -39,6 +44,9 @@ describe('useDeviceBootstrap', () => {
   beforeEach(() => {
     localStorage.clear()
     bootstrapDeviceMock.mockReset()
+    getMenuMock.mockReset().mockResolvedValue({ items: [] })
+    getStoredContextMock.mockReset().mockReturnValue(null)
+    clearPendingOrder('OLD')
   })
 
   afterEach(() => {
@@ -109,5 +117,32 @@ describe('useDeviceBootstrap', () => {
     await waitFor(() => expect(result.current.deviceLoading).toBe(false))
 
     expect(result.current.deviceError).toBe('Unable to bootstrap this device.')
+  })
+
+  it.each([
+    ['Table Tablet', true, 'OLD'],
+    ['Table Tablet', false, 'NEW'],
+    ['Kiosk', true, 'NEW'],
+  ])('after a reload a %s with an unanswered order: %s uses session %s', async (source, unanswered, session) => {
+    localStorage.setItem(DEVICE_ID_KEY, 'D1')
+    localStorage.setItem(DEVICE_CREDENTIAL_KEY, 'C1')
+    getStoredContextMock.mockReturnValue(buildContext({ session: 'OLD', source }))
+    bootstrapDeviceMock.mockResolvedValue(buildContext({ session: 'NEW', source }))
+    if (unanswered) savePendingOrder('OLD', [{ item: 'TEA', qty: 1 }])
+    const { result } = renderHook(() => useDeviceBootstrap())
+    await waitFor(() => expect(result.current.deviceLoading).toBe(false))
+    expect(result.current.deviceContext?.session).toBe(session)
+  })
+
+  it('opens a new session when the unanswered one has ended', async () => {
+    localStorage.setItem(DEVICE_ID_KEY, 'D1')
+    localStorage.setItem(DEVICE_CREDENTIAL_KEY, 'C1')
+    getStoredContextMock.mockReturnValue(buildContext({ session: 'OLD', source: 'Table Tablet' }))
+    bootstrapDeviceMock.mockResolvedValue(buildContext({ session: 'NEW' }))
+    getMenuMock.mockRejectedValue(new Error('Ordering session expired.'))
+    savePendingOrder('OLD', [{ item: 'TEA', qty: 1 }])
+    const { result } = renderHook(() => useDeviceBootstrap())
+    await waitFor(() => expect(result.current.deviceLoading).toBe(false))
+    expect(result.current.deviceContext?.session).toBe('NEW')
   })
 })
