@@ -169,8 +169,8 @@
                 :class="itemStatusClass(kotitem.state)"
               >{{ itemStatusLabel(kotitem.state) }}</span>
             </button>
-            <p v-if="kotitem.comments" dir="auto" class="break-words text-xl font-semibold text-[var(--t2)]">{{ kotitem.comments }}</p>
-            <p v-if="kotitem.note_changed" data-testid="note-changed" class="text-xl font-bold text-[var(--rd)]">
+            <p v-if="kotitem.comments" dir="auto" class="ms-12 break-words text-xl font-bold text-[var(--t1)]">{{ kotitem.comments }}</p>
+            <p v-if="kotitem.note_changed" data-testid="note-changed" class="ms-12 text-xl font-bold text-[var(--rd)]">
               {{ kotitem.comments ? __("Note changed") : __("Note removed") }}
             </p>
 
