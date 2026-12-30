@@ -18,3 +18,11 @@ class TestOrderingSessionIndexes(FrappeTestCase):
 		# token_hash: every guest call. invoice: the order's session. table: live session cap.
 		for columns in (["token_hash"], ["invoice"], ["table", "status"]):
 			self.assertIn(columns, indexes)
+
+
+class TestKotIndexes(FrappeTestCase):
+	def test_ticket_lookups(self):
+		indexes = indexed_columns("URY KOT")
+		# invoice: tracking, order list, cancel. The other: the kitchen screen.
+		for columns in (["invoice"], ["branch", "order_status", "creation"]):
+			self.assertIn(columns, indexes)

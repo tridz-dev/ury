@@ -191,3 +191,8 @@ class URYKOT(Document):
 
     def userSetting(self):
         self.user = frappe.get_cached_value("User", self.owner, "full_name")
+
+
+def on_doctype_update():
+    # The kitchen screen reads one branch's tickets in a state, newest first.
+    frappe.db.add_index("URY KOT", ["branch", "order_status", "creation"], "branch_status_creation_index")
