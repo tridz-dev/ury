@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Button, Input, Spinner, cn, messageToPlainText } from '@ury/ui';
+import { Button, Input, Spinner, messageToPlainText } from '@ury/ui';
 import { t } from '../i18n';
 import {
   getChecklist,
@@ -276,9 +276,9 @@ const ChecklistGateDialog = ({ posProfile, checklistType, onComplete }: Checklis
 
   return (
     <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-      <div className="bg-white rounded-lg p-8 max-w-lg w-full mx-4 shadow-xl max-h-[90vh] flex flex-col">
-        <h2 className="text-2xl font-bold text-gray-900 mb-2 text-center">{t(titleKey)}</h2>
-        <p className="text-gray-600 mb-6 text-center">{t('checklist.description')}</p>
+      <div className="bg-card rounded-lg p-8 max-w-lg w-full mx-4 shadow-xl max-h-[90vh] flex flex-col">
+        <h2 className="text-2xl font-bold text-foreground mb-2 text-center">{t(titleKey)}</h2>
+        <p className="text-muted-foreground mb-6 text-center">{t('checklist.description')}</p>
 
         {isLoading ? (
           <div className="flex items-center justify-center py-12">
@@ -286,20 +286,21 @@ const ChecklistGateDialog = ({ posProfile, checklistType, onComplete }: Checklis
           </div>
         ) : loadError ? (
           <div className="py-8 text-center">
-            <p className="text-sm text-red-600 mb-4">{loadError}</p>
+            <p className="text-sm text-destructive mb-4">{loadError}</p>
             <Button
               onClick={() => void loadChecklist()}
               variant="outline"
+              size="lg"
             >
               {t('checklist.retry')}
             </Button>
           </div>
         ) : blockedBy ? (
           <div className="py-10 text-center">
-            <p className="text-lg font-semibold text-gray-900 mb-2">
+            <p className="text-lg font-semibold text-foreground mb-2">
               {t('checklist.blocked_heading', { checklist: t(titleKey) })}
             </p>
-            <p className="text-sm text-gray-600">
+            <p className="text-sm text-muted-foreground">
               {t('checklist.blocked_message', {
                 role: blockedBy.role_label,
                 checklist: t(titleKey),
@@ -314,6 +315,7 @@ const ChecklistGateDialog = ({ posProfile, checklistType, onComplete }: Checklis
             <Button
               onClick={() => void loadChecklist()}
               variant="outline"
+              size="lg"
               className="mt-6"
             >
               {t('checklist.recheck')}
@@ -321,17 +323,17 @@ const ChecklistGateDialog = ({ posProfile, checklistType, onComplete }: Checklis
           </div>
         ) : !started && rows.length > 0 ? (
           <div className="py-10 text-center">
-            <p className="text-lg font-semibold text-gray-900 mb-2">
+            <p className="text-lg font-semibold text-foreground mb-2">
               {t('checklist.blocked_heading', { checklist: t(titleKey) })}
             </p>
-            <p className="text-sm text-gray-600 mb-6">{t('checklist.description')}</p>
+            <p className="text-sm text-muted-foreground mb-6">{t('checklist.description')}</p>
             {/*
               STATE 2: the user is the eligible role -- the checklist has not
               been started yet, so the only action on this screen is Start.
             */}
             <Button
               onClick={() => setStarted(true)}
-              className="bg-blue-600 hover:bg-blue-700 text-white font-medium py-3 px-6 rounded-lg transition-colors duration-200"
+              size="lg"
             >
               {t('checklist.start')}
             </Button>
@@ -341,28 +343,28 @@ const ChecklistGateDialog = ({ posProfile, checklistType, onComplete }: Checklis
             <div className="flex-1 overflow-y-auto space-y-4 mb-6 pe-1">
               {rows.map((row, index) => (
                 <div key={`${row.item_label}-${index}`}>
-                  <span className="text-sm font-medium text-gray-900">
+                  <span className="text-sm font-medium text-foreground">
                     {index + 1}. {row.item_label}
-                    {!!row.is_mandatory && <span className="text-red-600 ms-1">*</span>}
+                    {!!row.is_mandatory && <span className="text-destructive ms-1">*</span>}
                   </span>
                   <div className="flex items-center gap-4 mt-2">
-                    <label className="flex items-center gap-1.5 text-sm text-gray-900 cursor-pointer">
+                    <label className="flex min-h-11 items-center gap-2 pe-3 text-sm text-foreground cursor-pointer">
                       <input
                         type="radio"
                         name={`checklist-result-${index}`}
                         checked={row.status === 'Passed'}
                         onChange={() => handleStatusChange(index, 'Passed')}
-                        className="h-4 w-4"
+                        className="h-5 w-5"
                       />
                       {t('checklist.pass')}
                     </label>
-                    <label className="flex items-center gap-1.5 text-sm text-gray-900 cursor-pointer">
+                    <label className="flex min-h-11 items-center gap-2 pe-3 text-sm text-foreground cursor-pointer">
                       <input
                         type="radio"
                         name={`checklist-result-${index}`}
                         checked={row.status === 'Failed'}
                         onChange={() => handleStatusChange(index, 'Failed')}
-                        className="h-4 w-4"
+                        className="h-5 w-5"
                       />
                       {t('checklist.fail')}
                     </label>
@@ -377,12 +379,12 @@ const ChecklistGateDialog = ({ posProfile, checklistType, onComplete }: Checklis
                           ? t('checklist.fail_remarks_placeholder')
                           : t('checklist.remarks_placeholder')
                       }
-                      size="sm"
+                      size="lg"
                       className="mt-2 w-full"
                     />
                   )}
                   {row.status === 'Failed' && !row.remarks.trim() && (
-                    <p className="text-xs text-red-600 mt-1">
+                    <p className="text-xs text-destructive mt-1">
                       {t('checklist.fail_remarks_required')}
                     </p>
                   )}
@@ -391,16 +393,14 @@ const ChecklistGateDialog = ({ posProfile, checklistType, onComplete }: Checklis
             </div>
 
             {submitError && (
-              <p className="mb-4 text-center text-sm text-red-600">{submitError}</p>
+              <p className="mb-4 text-center text-sm text-destructive">{submitError}</p>
             )}
 
             <Button
               onClick={handleSubmit}
               disabled={!canSubmit || isSubmitting}
-              className={cn(
-                'w-full bg-blue-600 hover:bg-blue-700 text-white font-medium py-3 px-6 rounded-lg transition-colors duration-200',
-                (!canSubmit || isSubmitting) && 'opacity-50 cursor-not-allowed'
-              )}
+              size="lg"
+              className="w-full"
             >
               {isSubmitting ? t('checklist.submitting') : t('checklist.submit')}
             </Button>

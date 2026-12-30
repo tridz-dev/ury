@@ -1,66 +1,92 @@
 import { Grid3X3 } from 'lucide-react';
 import { CategoryIcon } from '../lib/category-icons';
 import { usePOSStore } from '../store/pos-store';
-import { SidebarContainer, SidebarCard, SidebarActiveIndicator, sidebarItemVariants, Button, Badge } from '@ury/ui';
-import CommentDialog from './CommentDialog';
-import { useState } from 'react';
+import { SidebarContainer, SidebarCard, SidebarActiveIndicator, sidebarItemVariants, Button, Badge, cn } from '@ury/ui';
+import { useShallow } from 'zustand/react/shallow';
 import { t, tData } from '../i18n';
 
 interface SidebarProps {
   disabled?: boolean;
+  /** `rail` is the column from 1024px up; `chips` is the row used below that. */
+  variant?: 'rail' | 'chips';
 }
 
-const Sidebar = ({ disabled }: SidebarProps) => {
-  const { selectedCategory, setSelectedCategory, menuItems, categories, orderComment, setOrderComment } = usePOSStore();
-  const [showCommentDialog, setShowCommentDialog] = useState(false);
+const Sidebar = ({ disabled, variant = 'rail' }: SidebarProps) => {
+  const { selectedCategory, setSelectedCategory, menuItems, categories } = usePOSStore(
+    useShallow((s) => ({
+      selectedCategory: s.selectedCategory,
+      setSelectedCategory: s.setSelectedCategory,
+      menuItems: s.menuItems,
+      categories: s.categories,
+    })),
+  );
 
   // Count items per category
-  const getCategoryCount = (category: string) => {
-    const count = menuItems.filter(item => item.course === category).length;
-    return count;
-  };
+  const getCategoryCount = (category: string) => menuItems.filter(item => item.course === category).length;
 
-  const getAllItemsCount = () => {
-    const count = menuItems.length;
-    return count;
-  };
-
-  const handleCommentSave = (comment: string) => {
-    setOrderComment(comment);
-  };
+  if (variant === 'chips') {
+    const chips = [
+      { name: '', label: t('pos_sidebar.all_items'), count: menuItems.length },
+      ...categories.map((category) => ({
+        name: category.name,
+        label: tData(category.label),
+        count: getCategoryCount(category.name),
+      })),
+    ];
+    return (
+      <nav aria-label={t('pos_sidebar.categories')} className="flex gap-2 overflow-x-auto lg:hidden">
+        {chips.map((chip) => (
+          <Button
+            key={chip.name}
+            variant="outline"
+            aria-pressed={selectedCategory === chip.name}
+            onClick={() => setSelectedCategory(chip.name)}
+            className={cn(
+              'h-11 flex-shrink-0 rounded-full px-4',
+              selectedCategory === chip.name && 'border-primary bg-primary-tint text-primary',
+            )}
+            disabled={disabled}
+          >
+            {chip.label}
+            <span className="text-xs text-muted-foreground tabular-nums">{chip.count}</span>
+          </Button>
+        ))}
+      </nav>
+    );
+  }
 
   return (
-    <SidebarContainer disabled={disabled}>
+    <SidebarContainer disabled={disabled} className="hidden lg:flex">
       {/* Categories List */}
-      <nav className="flex-1 p-6 overflow-y-auto">
-        <SidebarCard>
+      <nav className="flex-1 p-3 overflow-y-auto">
+        <SidebarCard className="p-2">
           {/* Section Title */}
-          <h2 className="text-xs font-medium text-gray-500 uppercase tracking-wide mb-3 px-1">
+          <h2 className="text-xs font-medium text-muted-foreground uppercase tracking-wide mb-2 px-1">
             {t('pos_sidebar.categories')}
           </h2>
-          
+
           {/* All Items */}
           <Button
             onClick={() => setSelectedCategory('')}
             variant="ghost"
-            className={sidebarItemVariants({ active: selectedCategory === '' }) + ' mb-1'}
+            className={cn(sidebarItemVariants({ active: selectedCategory === '' }), 'h-11 mb-1')}
             disabled={disabled}
           >
             {/* Active indicator bar */}
             {selectedCategory === '' && <SidebarActiveIndicator />}
-            
+
             <div className="flex items-center gap-3 ms-1">
-              <Grid3X3 className="w-4 h-4 text-gray-500" />
+              <Grid3X3 className="w-4 h-4 text-muted-foreground" />
               <span>{t('pos_sidebar.all_items')}</span>
             </div>
-            
-            <Badge variant="secondary" size="sm" className="text-xs text-gray-500 bg-gray-100 min-w-[24px] text-center">
-              {getAllItemsCount()}
+
+            <Badge variant="secondary" size="sm" className="text-xs min-w-6 text-center">
+              {menuItems.length}
             </Badge>
           </Button>
 
           {/* Divider */}
-          <div className="h-px bg-gray-200 my-3 mx-1" />
+          <div className="h-px bg-border my-2 mx-1" />
 
           {/* Category Items */}
           <div className="space-y-1">
@@ -72,7 +98,7 @@ const Sidebar = ({ disabled }: SidebarProps) => {
                   key={category.name}
                   onClick={() => setSelectedCategory(category.name)}
                   variant="ghost"
-                  className={sidebarItemVariants({ active: isActive })}
+                  className={cn(sidebarItemVariants({ active: isActive }), 'h-auto min-h-11 whitespace-normal')}
                   disabled={disabled}
                 >
                   {/* Active indicator bar */}
@@ -81,11 +107,11 @@ const Sidebar = ({ disabled }: SidebarProps) => {
                     <CategoryIcon
                       name={category.icon}
                       courseName={category.name}
-                      className="w-4 h-4 text-gray-500 flex-shrink-0"
+                      className="w-4 h-4 text-muted-foreground flex-shrink-0"
                     />
                     <span className="text-start">{tData(category.label)}</span>
                   </div>
-                  <Badge variant="secondary" size="sm" className="text-xs text-gray-500 bg-gray-100 min-w-[24px] text-center">
+                  <Badge variant="secondary" size="sm" className="text-xs min-w-6 text-center">
                     {count}
                   </Badge>
                 </Button>
@@ -94,16 +120,8 @@ const Sidebar = ({ disabled }: SidebarProps) => {
           </div>
         </SidebarCard>
       </nav>
-
-      {/* Comment Dialog is rendered from sidebar but triggered from order panel, to not mount it on every order panel render */}
-      <CommentDialog
-        isOpen={showCommentDialog}
-        onClose={() => setShowCommentDialog(false)}
-        onSave={handleCommentSave}
-        initialComment={orderComment}
-      />
     </SidebarContainer>
   );
 };
 
-export default Sidebar; 
+export default Sidebar;

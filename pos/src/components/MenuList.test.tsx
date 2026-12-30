@@ -18,6 +18,12 @@ vi.mock("../i18n", () => ({
 
 // Mock UI components
 vi.mock("@ury/ui", () => ({
+  EmptyState: ({ title, description }: any) => (
+    <div>
+      <p>{title}</p>
+      <p>{description}</p>
+    </div>
+  ),
   Spinner: ({ message }: { message: string }) => (
     <div data-testid="spinner">{message}</div>
   ),

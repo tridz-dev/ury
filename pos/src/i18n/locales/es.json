@@ -32,7 +32,8 @@
     "load_failed_help": "Comprueba la conexión e inténtalo de nuevo.",
     "item_count_one": "{{count}} artículo",
     "item_count_other": "{{count}} artículos",
-    "items_total": "{{items}}, {{amount}}"
+    "items_total": "{{items}}, {{amount}}",
+    "retry": "Reintentar"
   },
   "header": {
     "search_placeholder_default": "Buscar pedidos, menú o clientes...",
@@ -60,10 +61,8 @@
     "empty_title": "Tu carrito está vacío",
     "empty_subtitle": "Agrega artículos para comenzar el pedido",
     "click_to_add": "Haz clic en los artículos para agregarlos",
-    "double_click_hint": "Doble clic para opciones de personalización",
     "clear_cart": "Vaciar carrito",
     "total": "Total",
-    "add_new_order": "Nuevo pedido",
     "update_order": "Actualizar pedido",
     "updating_order": "Actualizando pedido...",
     "processing_order": "Procesando pedido...",
@@ -73,7 +72,7 @@
     "edit_comment": "Editar comentario",
     "pax": "Pax",
     "insufficient_capacity": "Capacidad insuficiente para agregar más de este artículo",
-    "reprint_kot": "Reimprimir KOT",
+    "reprint_kot": "Reimprimir ticket de cocina",
     "save_and_pay": "Guardar y cobrar",
     "save_pay_later": "Guardar y cobrar después",
     "send_to_kitchen": "Enviar a cocina",
@@ -86,7 +85,13 @@
     "remove_item": "Quitar artículo",
     "view_order": "Ver pedido",
     "total_before_tax": "Total sin impuestos",
-    "cleared": "Carrito vaciado"
+    "cleared": "Carrito vaciado",
+    "quantity_range": "La cantidad debe estar entre {{min}} y {{max}}",
+    "quantity_max": "No se puede añadir el artículo. La cantidad total superaría {{max}}",
+    "add_failed": "No se pudo añadir el artículo al carrito",
+    "update_failed": "No se pudo actualizar la cantidad",
+    "remove_failed": "No se pudo quitar el artículo del carrito",
+    "clear_failed": "No se pudo vaciar el carrito"
   },
   "order": {
     "select_to_view": "Selecciona un pedido para ver el detalle",
@@ -153,7 +158,12 @@
     "paid_amount": "Cobrado {{amount}}",
     "new_order": "Nuevo pedido",
     "back_to_orders": "Volver a pedidos",
-    "back_to_tables": "Volver a las mesas"
+    "back_to_tables": "Volver a las mesas",
+    "total_changed": "El total ha cambiado. Revise el nuevo importe y cobre.",
+    "nothing_to_collect": "Nada que cobrar",
+    "closed": "Cuenta cerrada",
+    "includes_tax": "Incluye {{tax}}",
+    "not_allowed": "No tiene permiso para cobrar. Pida ayuda a un cajero o responsable."
   },
   "pos": {
     "not_opened_title": "POS no abierto",
@@ -184,7 +194,7 @@
   },
   "pos_closing": {
     "title": "Cerrar POS",
-    "description": "Revisa las ventas de tu sesión e ingresa los montos reales de cierre.",
+    "description": "Revise las ventas y luego introduzca los importes contados.",
     "loading": "Cargando datos de cierre...",
     "unpaid_bills": "Cuentas sin pagar: {{count}}",
     "unpaid_unknown": "No se pudieron comprobar las cuentas sin pagar. Revíselas antes de cerrar.",
@@ -218,7 +228,10 @@
     "not_counted": "Sin contar todavía",
     "open_bills": "Cuentas abiertas: {{count}}",
     "open_bills_unknown": "No se pudieron comprobar las cuentas abiertas. Revísalas antes de cerrar.",
-    "view_open_bills": "Ver cuentas abiertas"
+    "view_open_bills": "Ver cuentas abiertas",
+    "choose_shift": "Elija el turno que desea cerrar",
+    "shift_of": "Turno de {{cashier}}",
+    "uncounted_saved_zero": "{{mode}}: sin contar, se guardará como 0"
   },
   "checklist": {
     "title_opening": "Lista de apertura",
@@ -259,7 +272,8 @@
     "select_territory": "Seleccionar territorio",
     "adding": "Agregando cliente...",
     "add_button": "Agregar cliente",
-    "failed_create": "Error al crear el cliente. Inténtalo de nuevo."
+    "failed_create": "Error al crear el cliente. Inténtalo de nuevo.",
+    "phone_invalid": "Introduzca un número de teléfono válido para {{country}}"
   },
   "comment": {
     "title": "Comentarios del pedido",
@@ -317,8 +331,7 @@
     "not_sent_to_kitchen": "Pedido guardado. No se envió a la cocina: {{items}}. Avise a la cocina ahora.",
     "printed": "Impreso correctamente",
     "payment_successful": "Pago exitoso",
-    "order_moved_to_draft": "El pedido pasó a Borrador después de imprimir.",
-    "kot_reprinted": "KOT reimpreso."
+    "kot_reprinted": "Ticket de cocina reimpreso."
   },
   "orders": {
     "no_orders_found": "No se encontraron pedidos",
@@ -332,30 +345,45 @@
     "tabs": {
       "draft": "Por cobrar",
       "unbilled": "Mesas sin cuenta impresa",
-      "recently_paid": "Pagadas, las más recientes",
-      "paid": "Pagadas",
+      "recently_paid": "Pagadas, últimas {{count}}",
+      "paid": "Pagadas, turno sin cerrar",
       "consolidated": "Turnos cerrados",
       "return": "Devoluciones"
     },
     "tab_help": {
       "draft": "Cuentas pendientes de cobro.",
       "unbilled": "Pedidos de mesa abiertos, sin cuenta impresa todavía.",
-      "recently_paid": "Cuentas pagadas hace poco.",
-      "paid": "Cuentas ya pagadas.",
+      "recently_paid": "Solo las últimas cuentas pagadas ({{count}}), en una página.",
+      "paid": "Todas las cuentas pagadas que aún no están en un turno cerrado, página por página.",
       "consolidated": "Cuentas de turnos ya cerrados.",
       "return": "Cuentas reembolsadas."
     },
     "pay": "Cobrar",
     "reprint": "Reimprimir",
     "keep_order": "Conservar pedido",
-    "item_removed": "{{item}} se ha quitado del pedido. Comanda de anulación {{kot}} enviada a cocina.",
-    "item_reduced": "{{item}} reducido a {{qty}}. Comanda de anulación {{kot}} enviada a cocina.",
+    "item_removed": "{{item}} quitado. Se avisó a la cocina (ticket {{kot}}).",
+    "item_reduced": "{{item}} ahora es {{qty}}. Se avisó a la cocina (ticket {{kot}}).",
     "cancel_kot_generated": "(generada)",
     "reduce_failed": "No se pudo reducir la cantidad.",
     "reprint_kot_failed": "No se pudo reimprimir la comanda.",
     "change_mode": "Cambiar modalidad",
     "collect": "Entregar pedido",
-    "attach_member": "Asociar socio"
+    "attach_member": "Asociar socio",
+    "reduce_qty_of": "Reducir la cantidad de {{item}}",
+    "remove_sent": "Quitar platos enviados",
+    "remove_sent_help": "Elija un plato. Nada cambia hasta que confirme.",
+    "remove_one": "Quitar 1",
+    "remove_confirm_title": "¿Quitar 1 {{item}}?",
+    "remove_confirm_body": "Se avisará a la cocina.",
+    "keep": "Mantener",
+    "remove": "Quitar",
+    "age_minutes": "{{n}} min",
+    "choose_order": "Elija un pedido",
+    "load_failed": "No se cargaron los pedidos",
+    "bill_load_failed": "No se cargó esta cuenta",
+    "load_failed_help": "Compruebe la conexión.",
+    "cancel_title": "¿Anular {{name}}, {{amount}}?",
+    "subtotal": "Subtotal"
   },
   "tables": {
     "layout_view": "Vista de plano",
@@ -825,7 +853,8 @@
     "closed": "Cuenta cerrada. Pagada en línea.",
     "just_paid": "El cliente acaba de pagar en línea.",
     "edit_warning": "Ya está pagado en línea. Si cambia el total, cobra o devuelve la diferencia.",
-    "action_blocked": "No disponible: esta cuenta se pagó en línea."
+    "action_blocked": "No disponible: esta cuenta se pagó en línea.",
+    "part_badge": "Pagada en parte en línea"
   },
   "screen_size": {
     "title": "Se necesita ordenador o tableta",

@@ -1,88 +1,95 @@
-import { useEffect, useState } from 'react';
-import { Card, CardContent, Spinner } from '@ury/ui';
+import { useCallback, useEffect, useState } from 'react';
+import { Button, Card, CardContent, Spinner } from '@ury/ui';
 import { usePOSStore } from '../store/pos-store';
+import { useRootStore } from '../store/root-store';
 import { getOpenPosOpeningEntries, type OpenPosOpeningEntry } from '../lib/pos-closing-api';
+import { canCloseOthersShifts, formatShiftStart } from '../lib/shift-access';
+import ErrorState from '../components/common/ErrorState';
+import POSClosingDialog from '../components/POSClosingDialog';
 import { t } from '../i18n';
 
 export default function OpenEntries() {
-  const { posProfile } = usePOSStore();
+  const { posProfile, setShowVoluntaryClosing } = usePOSStore();
+  const { user } = useRootStore();
   const [entries, setEntries] = useState<OpenPosOpeningEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // A manager closing another cashier's shift.
+  const [closingEntry, setClosingEntry] = useState<string | null>(null);
 
-  useEffect(() => {
-    async function fetchEntries() {
-      if (!posProfile?.name) {
-        setLoading(false);
-        return;
-      }
-
-      setLoading(true);
-      setError(null);
-      try {
-        const data = await getOpenPosOpeningEntries(posProfile.name);
-        setEntries(data);
-      } catch (err) {
-        console.error('Error fetching open entries:', err);
-        setError(t('open_entries.error_load'));
-      } finally {
-        setLoading(false);
-      }
+  const fetchEntries = useCallback(async () => {
+    if (!posProfile?.name) {
+      setLoading(false);
+      return;
     }
 
-    fetchEntries();
+    setLoading(true);
+    setError(null);
+    try {
+      const data = await getOpenPosOpeningEntries(posProfile.name);
+      setEntries(data);
+    } catch (err) {
+      console.error('Error fetching open entries:', err);
+      setError(t('open_entries.error_load'));
+    } finally {
+      setLoading(false);
+    }
   }, [posProfile?.name]);
 
-  const formatDate = (dateString: string) => {
-    try {
-      const date = new Date(dateString);
-      return date.toLocaleDateString('en-US', {
-        month: 'short',
-        day: 'numeric',
-        year: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit',
-      });
-    } catch {
-      return dateString;
-    }
+  useEffect(() => {
+    void fetchEntries();
+  }, [fetchEntries]);
+
+  const closeButton = (entry: OpenPosOpeningEntry) => {
+    const own = entry.user === user?.name;
+    if (!own && !(user && canCloseOthersShifts(user))) return null;
+    return (
+      <Button
+        variant="outline"
+        className="h-11"
+        // The own shift closes through the shift gate, which then rechecks it.
+        onClick={() => (own ? setShowVoluntaryClosing(true) : setClosingEntry(entry.name))}
+      >
+        {t('header.close_shift')}
+      </Button>
+    );
   };
 
   return (
-    <div className="h-full overflow-y-auto p-6 bg-gray-50">
+    <div className="h-full overflow-y-auto p-page-x bg-muted">
       <div className="max-w-6xl mx-auto">
-        <h1 className="text-2xl font-semibold text-gray-900 mb-6">{t('open_entries.title')}</h1>
+        <h1 className="text-2xl font-semibold text-foreground mb-6">{t('open_entries.title')}</h1>
 
-        <Card className="bg-white border border-border">
-          <CardContent className="p-6">
+        <Card className="bg-card border border-border">
+          <CardContent className="p-3">
             {error ? (
-              <div className="text-center py-8">
-                <p className="text-red-600 text-sm">{error}</p>
-              </div>
+              <ErrorState title={error} onRetry={() => void fetchEntries()} />
             ) : loading ? (
               <div className="flex items-center justify-center py-8">
                 <Spinner size="lg" />
               </div>
             ) : entries.length === 0 ? (
               <div className="text-center py-8">
-                <p className="text-gray-600 text-sm">{t('open_entries.no_sessions')}</p>
+                <p className="text-muted-foreground text-sm">{t('open_entries.no_sessions')}</p>
               </div>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full border-collapse">
                   <thead>
                     <tr className="border-b border-border">
-                      <th className="text-start px-4 py-3 font-semibold text-gray-700 text-sm">{t('open_entries.col_user')}</th>
-                      <th className="text-start px-4 py-3 font-semibold text-gray-700 text-sm">{t('open_entries.col_period_start')}</th>
-                      <th className="text-start px-4 py-3 font-semibold text-gray-700 text-sm">{t('open_entries.col_pos_profile')}</th>
+                      <th className="text-start px-4 py-3 font-semibold text-foreground text-sm">{t('open_entries.col_user')}</th>
+                      <th className="text-start px-4 py-3 font-semibold text-foreground text-sm">{t('open_entries.col_period_start')}</th>
+                      <th className="text-start px-4 py-3 font-semibold text-foreground text-sm">{t('open_entries.col_pos_profile')}</th>
+                      <th />
                     </tr>
                   </thead>
                   <tbody>
                     {entries.map((entry) => (
-                      <tr key={entry.name} className="border-b border-gray-100 hover:bg-gray-50 transition-colors">
-                        <td className="px-4 py-3 text-gray-900 text-sm">{entry.user}</td>
-                        <td className="px-4 py-3 text-gray-700 text-sm">{formatDate(entry.period_start_date)}</td>
-                        <td className="px-4 py-3 text-gray-700 text-sm">{entry.pos_profile}</td>
+                      <tr key={entry.name} className="border-b border-border hover:bg-muted transition-colors">
+                        <td className="px-4 py-3 text-foreground text-sm break-all">{entry.user}</td>
+                        <td className="px-4 py-3 text-muted-foreground text-sm whitespace-nowrap">{formatShiftStart(entry.period_start_date)}</td>
+                        <td className="px-4 py-3 text-muted-foreground text-sm whitespace-nowrap">{entry.pos_profile}</td>
+                        <td className="px-4 py-2 text-end">{closeButton(entry)}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -92,6 +99,17 @@ export default function OpenEntries() {
           </CardContent>
         </Card>
       </div>
+
+      {closingEntry && (
+        <POSClosingDialog
+          open
+          openingEntryName={closingEntry}
+          onOpenChange={(open) => {
+            if (!open) setClosingEntry(null);
+          }}
+          onClosingSubmitted={fetchEntries}
+        />
+      )}
     </div>
   );
 }

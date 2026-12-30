@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { MemoryRouter } from "react-router-dom";
 import OrderPanel from "./OrderPanel";
 import { syncOrder } from "../lib/order-api";
 
@@ -94,22 +95,22 @@ beforeEach(() => {
 
 describe("OrderPanel", () => {
   it("renders empty cart when no orders", () => {
-    render(<OrderPanel />);
+    render(<OrderPanel />, { wrapper: MemoryRouter });
     expect(screen.getByText("cart.empty_title")).toBeInTheDocument();
   });
 
   it("renders order type select", () => {
-    render(<OrderPanel />);
+    render(<OrderPanel />, { wrapper: MemoryRouter });
     expect(screen.getByText("Order Type Select")).toBeInTheDocument();
   });
 
   it("renders customer select", () => {
-    render(<OrderPanel />);
+    render(<OrderPanel />, { wrapper: MemoryRouter });
     expect(screen.getByText("Customer Select")).toBeInTheDocument();
   });
 
   it("displays pax counter", () => {
-    render(<OrderPanel />);
+    render(<OrderPanel />, { wrapper: MemoryRouter });
     expect(screen.getByText("cart.pax")).toBeInTheDocument();
   });
 
@@ -120,8 +121,8 @@ describe("OrderPanel", () => {
       .mockReset()
       .mockRejectedValueOnce(REFUSED)
       .mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }) as never);
-    render(<OrderPanel />);
-    fireEvent.click(screen.getByText("cart.add_new_order"));
+    render(<OrderPanel />, { wrapper: MemoryRouter });
+    fireEvent.click(screen.getByText("cart.send_to_kitchen"));
     const reason = await screen.findByLabelText("service_mode_refusal.reason_label");
     await act(async () => undefined); // the dialog clears the reason in an effect when it opens
     fireEvent.change(reason, { target: { value: "VIP" } });
@@ -152,7 +153,7 @@ describe("OrderPanel", () => {
 
     it("shows the badge by default", async () => {
       open(0);
-      render(<OrderPanel />);
+      render(<OrderPanel />, { wrapper: MemoryRouter });
       expect(await screen.findByTestId("kot-status-badge")).toHaveTextContent("order.kot_sent");
       expect(h.getOrderKotStatus).toHaveBeenCalledWith("INV-1");
     });
@@ -160,14 +161,14 @@ describe("OrderPanel", () => {
     it("shows each line's note, and no badge on a line not yet sent", async () => {
       open(0);
       h.state.activeOrders = [cartItem, { ...cartItem, uniqueId: "u2", comment: "no nuts", unsent: true }];
-      render(<OrderPanel />);
+      render(<OrderPanel />, { wrapper: MemoryRouter });
       expect(await screen.findAllByTestId("kot-status-badge")).toHaveLength(1);
       expect(screen.getByText("no nuts")).toBeInTheDocument();
     });
 
     it("hides the badge and skips the status call when the profile hides it", async () => {
       open(1);
-      render(<OrderPanel />);
+      render(<OrderPanel />, { wrapper: MemoryRouter });
       await Promise.resolve();
       expect(screen.queryByTestId("kot-status-badge")).not.toBeInTheDocument();
       expect(h.getOrderKotStatus).not.toHaveBeenCalled();

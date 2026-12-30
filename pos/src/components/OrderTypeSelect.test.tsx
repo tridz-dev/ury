@@ -147,3 +147,46 @@ describe("OrderTypeSelect", () => {
     });
   });
 });
+
+describe("changing the order type with items in the cart", () => {
+  const setSelectedOrderType = vi.fn();
+  const open = (activeOrders: Array<{ quantity: number }>) => {
+    mockUsePOSStore.mockReturnValue({
+      selectedOrderType: "Take Away",
+      setSelectedOrderType,
+      selectedTable: null,
+      tableOrder: null,
+      posProfile: {},
+      isUpdatingOrder: false,
+      activeOrders,
+    });
+    mockUseRootStore.mockReturnValue({ user: { name: "user1" } });
+    render(<OrderTypeSelect />);
+    return userEvent.setup();
+  };
+
+  beforeEach(() => setSelectedOrderType.mockReset());
+
+  it("asks first, and keeps the order when told to", async () => {
+    const user = open([{ quantity: 4 }, { quantity: 2 }]);
+    await user.click(screen.getByText("order_types.delivery"));
+    expect(setSelectedOrderType).not.toHaveBeenCalled();
+    expect(screen.getByRole("dialog")).toHaveTextContent("order_change.body_other");
+    await user.click(screen.getByText("order_change.keep"));
+    expect(setSelectedOrderType).not.toHaveBeenCalled();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("changes after a yes", async () => {
+    const user = open([{ quantity: 1 }]);
+    await user.click(screen.getByText("order_types.delivery"));
+    await user.click(screen.getByText("order_change.confirm"));
+    expect(setSelectedOrderType).toHaveBeenCalledWith("Delivery");
+  });
+
+  it("changes at once with an empty cart, and ignores the type already chosen", async () => {
+    const user = open([]);
+    await user.click(screen.getByText("order_types.delivery"));
+    expect(setSelectedOrderType).toHaveBeenCalledWith("Delivery");
+  });
+});

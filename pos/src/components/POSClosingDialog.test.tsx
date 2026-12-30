@@ -1,6 +1,7 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { render, screen, waitFor, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
 import POSClosingDialog from "./POSClosingDialog";
 import { shouldMaskAmounts } from "@ury/core";
 
@@ -8,6 +9,7 @@ const getOpenPosOpeningEntriesMock = vi.fn();
 const getSubCashierPosInvoicesMock = vi.fn();
 const getMainCashierPosInvoicesMock = vi.fn();
 const getUnpaidBillCountMock = vi.fn(async () => 0);
+const renderInRouter = (ui: React.ReactElement) => render(ui, { wrapper: MemoryRouter });
 const createSubPosClosingMock = vi.fn();
 const submitSubPosClosingMock = vi.fn();
 const createPosClosingEntryMock = vi.fn();
@@ -133,7 +135,7 @@ describe("POSClosingDialog", () => {
   });
 
   it("renders dialog title when open", async () => {
-    render(
+    renderInRouter(
       <POSClosingDialog
         open={true}
         onOpenChange={vi.fn()}
@@ -146,7 +148,7 @@ describe("POSClosingDialog", () => {
   });
 
   it("loads opening entry and invoices on mount", async () => {
-    render(
+    renderInRouter(
       <POSClosingDialog
         open={true}
         onOpenChange={vi.fn()}
@@ -164,7 +166,7 @@ describe("POSClosingDialog", () => {
       () => new Promise(resolve => setTimeout(() => resolve([mockOpeningEntry]), 100))
     );
 
-    render(
+    renderInRouter(
       <POSClosingDialog
         open={true}
         onOpenChange={vi.fn()}
@@ -177,7 +179,7 @@ describe("POSClosingDialog", () => {
   it("displays error message if no opening entry found", async () => {
     getOpenPosOpeningEntriesMock.mockResolvedValueOnce([]);
 
-    render(
+    renderInRouter(
       <POSClosingDialog
         open={true}
         onOpenChange={vi.fn()}
@@ -189,21 +191,56 @@ describe("POSClosingDialog", () => {
     });
   });
 
-  it("warns about unpaid bills", async () => {
+  it("says how many bills are open, without calling them unpaid, and links to Orders", async () => {
     getUnpaidBillCountMock.mockResolvedValueOnce(3);
-    render(<POSClosingDialog open={true} onOpenChange={vi.fn()} />);
-    expect(await screen.findByText(/unpaid_bills|Unpaid bills: 3/)).toBeInTheDocument();
+    const onOpenChange = vi.fn();
+    renderInRouter(<POSClosingDialog open={true} onOpenChange={onOpenChange} />);
+
+    expect(await screen.findByText("pos_closing.open_bills")).toBeInTheDocument();
+    expect(screen.queryByText(/unpaid/)).not.toBeInTheDocument();
+    const link = screen.getByRole("link", { name: "pos_closing.view_open_bills" });
+    expect(link).toHaveAttribute("href", "/orders");
+    await userEvent.click(link);
+    expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
-  it("says so when unpaid bills cannot be checked", async () => {
+  it("leaves the link out where Orders is blocked", async () => {
+    getUnpaidBillCountMock.mockResolvedValueOnce(3);
+    renderInRouter(<POSClosingDialog open={true} onOpenChange={vi.fn()} canViewOrders={false} />);
+    expect(await screen.findByText("pos_closing.open_bills")).toBeInTheDocument();
+    expect(screen.queryByRole("link")).not.toBeInTheDocument();
+  });
+
+  it("says so when open bills cannot be checked", async () => {
     getUnpaidBillCountMock.mockRejectedValueOnce(new Error("offline"));
-    render(<POSClosingDialog open={true} onOpenChange={vi.fn()} />);
-    expect(await screen.findByText(/unpaid_unknown|could not be checked/)).toBeInTheDocument();
-    expect(screen.queryByText(/unpaid_bills|Unpaid bills: /)).not.toBeInTheDocument();
+    renderInRouter(<POSClosingDialog open={true} onOpenChange={vi.fn()} />);
+    expect(await screen.findByText("pos_closing.open_bills_unknown")).toBeInTheDocument();
+    expect(screen.queryByText("pos_closing.open_bills")).not.toBeInTheDocument();
+  });
+
+  it("words the profile's closing block as open bills", async () => {
+    createPosClosingEntryMock.mockRejectedValue({
+      _server_messages: JSON.stringify([
+        JSON.stringify({ message: "Unpaid bills: 2. Settle or cancel them before closing." }),
+      ]),
+    });
+    renderInRouter(<POSClosingDialog open={true} onOpenChange={vi.fn()} />);
+    await userEvent.type(await screen.findByTestId("Cash"), "1000");
+    await userEvent.click(screen.getByRole("button", { name: "pos_closing.submit" }));
+    await userEvent.click(await screen.findByRole("button", { name: "pos_closing.confirm_submit" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Failed to close POS: pos_closing.open_bills");
+  });
+
+  it("retries a failed load", async () => {
+    getOpenPosOpeningEntriesMock.mockRejectedValueOnce(new Error("offline"));
+    renderInRouter(<POSClosingDialog open={true} onOpenChange={vi.fn()} />);
+    await userEvent.click(await screen.findByRole("button", { name: /common.retry/ }));
+    expect(await screen.findByTestId("Cash")).toBeInTheDocument();
   });
 
   it("displays payment totals", async () => {
-    render(
+    renderInRouter(
       <POSClosingDialog
         open={true}
         onOpenChange={vi.fn()}
@@ -221,7 +258,7 @@ describe("POSClosingDialog", () => {
   it("masks grand and net total when the POS Profile masks amounts for the user", async () => {
     vi.mocked(shouldMaskAmounts).mockReturnValue(true);
     try {
-      render(<POSClosingDialog open={true} onOpenChange={vi.fn()} />);
+      renderInRouter(<POSClosingDialog open={true} onOpenChange={vi.fn()} />);
 
       const grand = (await screen.findByText("pos_closing.grand_total")).nextElementSibling;
       const net = (await screen.findByText("pos_closing.net_total")).nextElementSibling;
@@ -233,14 +270,14 @@ describe("POSClosingDialog", () => {
   });
 
   it("shows grand and net total normally when amounts are not masked", async () => {
-    render(<POSClosingDialog open={true} onOpenChange={vi.fn()} />);
+    renderInRouter(<POSClosingDialog open={true} onOpenChange={vi.fn()} />);
 
     const grand = (await screen.findByText("pos_closing.grand_total")).nextElementSibling;
     expect(grand?.textContent).not.toBe("—");
   });
 
   it("renders closing payment table", async () => {
-    render(
+    renderInRouter(
       <POSClosingDialog
         open={true}
         onOpenChange={vi.fn()}
@@ -253,7 +290,7 @@ describe("POSClosingDialog", () => {
   });
 
   it("allows submission with blank closing amount fields", async () => {
-    render(
+    renderInRouter(
       <POSClosingDialog
         open={true}
         onOpenChange={vi.fn()}
@@ -273,7 +310,7 @@ describe("POSClosingDialog", () => {
 
   it("calls onOpenChange with false when cancel is clicked", async () => {
     const onOpenChange = vi.fn();
-    render(
+    renderInRouter(
       <POSClosingDialog
         open={true}
         onOpenChange={onOpenChange}
@@ -308,7 +345,7 @@ describe("POSClosingDialog", () => {
       taxes: [],
     });
 
-    render(
+    renderInRouter(
       <POSClosingDialog
         open={true}
         onOpenChange={vi.fn()}
@@ -338,7 +375,7 @@ describe("POSClosingDialog", () => {
       },
     ]);
 
-    render(
+    renderInRouter(
       <POSClosingDialog
         open={true}
         onOpenChange={vi.fn()}
@@ -358,7 +395,7 @@ describe("POSClosingDialog", () => {
       .mockResolvedValueOnce({ logStatus: null })
       .mockResolvedValue({ logStatus: "Complete" });
 
-    render(
+    renderInRouter(
       <POSClosingDialog
         open={true}
         onOpenChange={vi.fn()}
@@ -413,7 +450,7 @@ describe("POSClosingDialog", () => {
       exc_type: "NegativeStockError",
     });
 
-    render(
+    renderInRouter(
       <POSClosingDialog
         open={true}
         onOpenChange={vi.fn()}
@@ -448,7 +485,7 @@ describe("POSClosingDialog", () => {
   const submitAndFail = async () => {
     createPosClosingEntryMock.mockResolvedValue({ name: "PCE-1" });
     submitPosClosingEntryMock.mockRejectedValue(new Error("refused"));
-    render(<POSClosingDialog open={true} onOpenChange={vi.fn()} />);
+    renderInRouter(<POSClosingDialog open={true} onOpenChange={vi.fn()} />);
     await waitFor(() => expect(screen.getByTestId("Cash")).toBeInTheDocument());
     await userEvent.type(screen.getByTestId("Cash"), "1000");
   };

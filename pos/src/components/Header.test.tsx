@@ -262,4 +262,22 @@ describe("Header", () => {
     expect(screen.getAllByRole("button", { name: /Test User/i })).toHaveLength(1);
     expect(screen.getAllByTestId("printer-status-button")).toHaveLength(1);
   });
+
+  it("asks before clearing the cache", async () => {
+    render(
+      <BrowserRouter>
+        <Header />
+      </BrowserRouter>
+    );
+    localStorage.setItem("keep", "1");
+
+    await userEvent.click(screen.getByRole("button", { name: /Test User/i }));
+    await userEvent.click(screen.getByText("header.clear_cache"));
+    expect(screen.getByText("header.clear_cache_title")).toBeInTheDocument();
+    expect(localStorage.getItem("keep")).toBe("1");
+
+    await userEvent.click(screen.getByRole("button", { name: "common.cancel" }));
+    expect(screen.queryByText("header.clear_cache_title")).not.toBeInTheDocument();
+    expect(localStorage.getItem("keep")).toBe("1");
+  });
 });

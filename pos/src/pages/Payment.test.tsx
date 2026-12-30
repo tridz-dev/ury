@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { call } from '@ury/core';
 import { showToast } from '@ury/ui';
 import Payment from './Payment';
-import PaymentDialog from '../components/PaymentDialog';
+import recorded from '../test/payment-bodies.json';
 import { printOrder } from '../lib/print';
 
 /* A small stand-in for the server: one bill, its discount, its points and what was paid online. */
@@ -33,6 +33,8 @@ vi.mock('../store/root-store', () => {
   return { useRootStore };
 });
 vi.mock('../lib/print', () => ({ printOrder: vi.fn() }));
+const panel = vi.hoisted(() => ({ mount: vi.fn() }));
+vi.mock('/assets/demo/panel.js', () => panel);
 vi.mock('@ury/core', async (original) => ({
   ...(await original<typeof import('@ury/core')>()),
   call: { get: vi.fn(), post: vi.fn() },
@@ -141,31 +143,7 @@ const afterChange = () => new Promise((resolve) => setTimeout(resolve, 650));
 const settle = (n = 1) => waitFor(() => expect(makeInvoice()).toHaveLength(n));
 const noPrint = () => fireEvent.click(screen.getByRole('checkbox'));
 
-/* The dialog as Orders opens it, for the comparison below. */
-const openDialog = () => {
-  const { bill } = server;
-  render(
-    <PaymentDialog
-      order={{ invoice_printed: bill.invoice_printed }}
-      onClose={() => {}}
-      invoice={bill.name}
-      customer={bill.customer}
-      posProfile="Main"
-      table={bill.restaurant_table}
-      cashier="cashier@x"
-      owner="cashier@x"
-      fetchOrders={async () => {}}
-      clearSelectedOrder={() => {}}
-      discountPercentage={bill.additional_discount_percentage}
-      discountAmount={bill.discount_amount}
-    />
-  );
-};
-const dialogAmounts = () => screen.getAllByPlaceholderText('Amount') as HTMLInputElement[];
 const type = (el: HTMLElement, value: string) => fireEvent.change(el, { target: { value } });
-const dialogPay = async () => press(/^Pay /);
-const dialogReady = () => waitFor(() => expect(dialogAmounts()[0].value).not.toBe(''));
-
 const redeemPoints = async () => {
   fireEvent.click(await screen.findByTestId('loyalty-open'));
   type(screen.getByLabelText(/phone/i), '501234567');
@@ -189,15 +167,9 @@ const withLoyalty = () => {
 interface Case {
   name: string;
   setup?: () => void;
-  dialog: () => Promise<void>;
   page: () => Promise<void>;
   payments: Array<{ mode_of_payment: string; amount: number }>;
 }
-const applyInDialog = async (kind: '%' | 'Amount', value: string) => {
-  fireEvent.click(screen.getByRole('button', { name: kind }));
-  type(screen.getByPlaceholderText(kind === '%' ? 'Enter %' : 'Enter amount'), value);
-  fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
-};
 const applyInPage = async (kind: 'Percentage' | 'Amount', value: string) => {
   fireEvent.click(await ready('Add: Discount'));
   const sheet = within(screen.getByRole('dialog'));
@@ -207,22 +179,19 @@ const applyInPage = async (kind: 'Percentage' | 'Amount', value: string) => {
 };
 
 const CASES: Case[] = [
-  { name: 'cash, exact', dialog: async () => {}, page: async () => {}, payments: [{ mode_of_payment: 'Cash', amount: 125 }] },
+  { name: 'cash, exact', page: async () => {}, payments: [{ mode_of_payment: 'Cash', amount: 125 }] },
   {
     name: 'cash with change',
-    dialog: async () => { type(dialogAmounts()[0], '200'); },
     page: async () => { fireEvent.click(await ready('200')); },
     payments: [{ mode_of_payment: 'Cash', amount: 200 }],
   },
   {
     name: 'card in full',
-    dialog: async () => { type(dialogAmounts()[0], ''); type(dialogAmounts()[1], '125'); },
     page: async () => { fireEvent.click(screen.getByRole('radio', { name: 'Credit Card' })); },
     payments: [{ mode_of_payment: 'Credit Card', amount: 125 }],
   },
   {
     name: 'split',
-    dialog: async () => { type(dialogAmounts()[0], '25'); type(dialogAmounts()[1], '100'); },
     page: async () => {
       fireEvent.click(await ready('Split payment'));
       type(screen.getByLabelText('Credit Card'), '100');
@@ -232,66 +201,193 @@ const CASES: Case[] = [
   },
   {
     name: 'percentage discount',
-    dialog: async () => { await applyInDialog('%', '10'); await waitFor(() => expect(dialogAmounts()[0].value).toBe('112.5')); },
     page: async () => { await applyInPage('Percentage', '10'); await ready(/^Pay .*112.5/); },
     payments: [{ mode_of_payment: 'Cash', amount: 112.5 }],
   },
   {
     name: 'amount discount',
-    dialog: async () => { await applyInDialog('Amount', '15'); await waitFor(() => expect(dialogAmounts()[0].value).toBe('110')); },
     page: async () => { await applyInPage('Amount', '15'); await ready(/^Pay .*110/); },
     payments: [{ mode_of_payment: 'Cash', amount: 110 }],
   },
   {
     name: 'a discount already on the bill',
     setup: () => { server.bill.discount_amount = 25; },
-    dialog: async () => {},
     page: async () => {},
     payments: [{ mode_of_payment: 'Cash', amount: 100 }],
   },
   {
     name: 'points',
     setup: withLoyalty,
-    dialog: async () => { await redeemPoints(); await waitFor(() => expect(dialogAmounts()[0].value).toBe('105')); },
     page: async () => { await redeemPoints(); await ready(/^Pay .*105/); },
     payments: [{ mode_of_payment: 'Cash', amount: 105 }],
   },
   {
     name: 'a table bill',
     setup: () => { server.bill.restaurant_table = 'T2'; server.bill.order_type = 'Dine In'; },
-    dialog: async () => {},
     page: async () => {},
     payments: [{ mode_of_payment: 'Cash', amount: 125 }],
   },
 ];
 
-describe('sends the same requests as the dialog', () => {
+/* The requests the old payment dialog sent for these cases, recorded before it was removed. */
+describe('sends the recorded requests', () => {
   it.each(CASES.flatMap((c) => [true, false].map((print) => ({ ...c, print, title: `${c.name}, ${print ? 'printing' : 'not printing'}` }))))(
     '$title',
-    async ({ setup, dialog, page, payments, print }) => {
+    async ({ title, setup, page, payments, print }) => {
       setup?.();
-      openDialog();
-      await dialogReady();
-      await dialog();
-      if (!print) noPrint();
-      await dialogPay();
-      await settle();
-      await waitFor(() => expect(sequence()).toEqual(print ? ['make_invoice', 'print', 'submit_order_invoice'] : ['make_invoice']));
-      const before = server.posts;
-      expect(before[0].body.payments).toEqual(payments);
-
-      cleanup();
-      server.posts = [];
-      server.points = 0;
       await openPage();
       await ready(/^Pay /);
       await page();
       if (!print) noPrint();
       await press(/^Pay /);
       await screen.findByRole('button', { name: 'New order' });
-      expect(server.posts).toEqual(before);
+      expect(makeInvoice()[0].payments).toEqual(payments);
+      expect(server.posts).toEqual((recorded as Record<string, unknown>)[title]);
     }
   );
+});
+
+describe('discounts', () => {
+  it('offers none on a profile without discounts', async () => {
+    env.profile.enable_discount = 0;
+    await openPage();
+    await ready(/^Pay /);
+    expect(screen.queryByTestId('payment-discount-row')).toBeNull();
+  });
+
+  it('refuses an amount above the bill', async () => {
+    env.profile.max_discount_percentage = 0;
+    await openPage();
+    await applyInPage('Amount', '500');
+    expect(within(screen.getByRole('dialog')).getByRole('alert')).toBeInTheDocument();
+    expect(sequence()).toEqual([]);
+  });
+
+  it('holds Pay until the total of a new discount has loaded', async () => {
+    await openPage();
+    await ready(/^Pay /);
+    const usual = vi.mocked(call.get).getMockImplementation()!;
+    let answer = () => {};
+    vi.mocked(call.get).mockImplementation((async (method: string, args: any) => {
+      if (last(method) === 'get_payment_totals') await new Promise<void>((resolve) => (answer = resolve));
+      return usual(method, args);
+    }) as any);
+    await applyInPage('Percentage', '10');
+    expect(screen.queryByRole('button', { name: /^Pay .*125/ })?.hasAttribute('disabled') ?? true).toBe(true);
+    await waitFor(() => expect(vi.mocked(call.get).mock.calls.some(([, a]: any) => a?.additionalDiscount === 10)).toBe(true));
+    answer();
+    await ready(/^Pay .*112.5/);
+  });
+
+  it('goes back to the full bill when the server refuses the discount', async () => {
+    await openPage();
+    await ready(/^Pay /);
+    const usual = vi.mocked(call.get).getMockImplementation()!;
+    vi.mocked(call.get).mockImplementation((async (method: string, args: any) => {
+      if (args?.additionalDiscount) throw new Error('Discount not allowed');
+      return usual(method, args);
+    }) as any);
+    await applyInPage('Percentage', '10');
+    expect(await screen.findByText('Discount not allowed')).toBeInTheDocument();
+    noPrint();
+    await press(/^Pay .*125/);
+    await settle();
+    expect(makeInvoice()[0]).toMatchObject({ additionalDiscount: null, payments: [{ mode_of_payment: 'Cash', amount: 125 }] });
+  });
+});
+
+describe('loyalty on a server with codes and discounts', () => {
+  const useOlderServer = () => {
+    (window as any).frappe = { boot: { ury_pos_loyalty: { method_root: 'urysquare.api.v1.pos_loyalty' } } };
+    const usual = vi.mocked(call.post).getMockImplementation()!;
+    const replies: Record<string, unknown> = {
+      lookup: { found: true, customer: 'MEMBER', member_id: 'M1', name: 'Asha', tier: 'Gold', has_points: true },
+      send_code: { sent: true, channel: 'SMS', expires_in: 300 },
+      verify_code: { ok: true, redeem_token: 'tok', balance: 400, point_value: 0.25, min_points: 0, max_points: 400 },
+      apply_points: { ok: true, discount_amount: 50, hold_id: 'H-9' },
+    };
+    vi.mocked(call.post).mockImplementation((async (method: string, body: any) => {
+      if (!method.startsWith('urysquare.')) return usual(method, body);
+      if (last(method) === 'apply_points') server.bill.discount_amount = 50;
+      return { message: replies[last(method)!] };
+    }) as any);
+  };
+  const findMember = async () => {
+    fireEvent.click(await screen.findByTestId('loyalty-open'));
+    type(screen.getByLabelText(/phone/i), '501234567');
+    fireEvent.click(screen.getByRole('button', { name: 'Find' }));
+  };
+
+  it('sends the member, the hold and no cashier discount', async () => {
+    useOlderServer();
+    await openPage();
+    await findMember();
+    fireEvent.click(await screen.findByTestId('loyalty-send-code'));
+    fireEvent.paste(await screen.findByTestId('loyalty-code-0'), { clipboardData: { getData: () => '123456' } });
+    type(await screen.findByTestId('loyalty-points'), '200');
+    fireEvent.click(screen.getByTestId('loyalty-apply'));
+    await ready(/^Pay .*75/);
+    noPrint();
+    await press(/^Pay /);
+    await settle();
+    expect(makeInvoice()[0]).toMatchObject({
+      customer: 'MEMBER',
+      additionalDiscount: null,
+      extension_payload: { pos_loyalty: { hold_id: 'H-9', points: 200, member_id: 'M1' } },
+    });
+  });
+
+  it('holds Pay while loyalty is half done, and Cancel gives it back', async () => {
+    useOlderServer();
+    await openPage();
+    await findMember();
+    await screen.findByTestId('loyalty-member');
+    await waitFor(() => expect(screen.queryByRole('button', { name: /^Pay /, hidden: true })?.hasAttribute('disabled')).toBe(true));
+    fireEvent.click(screen.getByTestId('loyalty-cancel'));
+    noPrint();
+    await press(/^Pay /);
+    await settle();
+    expect(makeInvoice()[0].customer).toBe('Walk-in');
+  });
+
+  it.each([undefined, { boot: { ury_pos_loyalty: { lookup_only: true } } }])('offers no loyalty with %o', async (frappe) => {
+    (window as any).frappe = frappe;
+    await openPage();
+    await ready(/^Pay /);
+    expect(screen.queryByTestId('loyalty-open')).toBeNull();
+  });
+});
+
+describe('payment panels of other apps', () => {
+  it('mounts a registered panel and applies what it reports', async () => {
+    (window as any).frappe = { boot: { ury_payment_panels: [{ name: 'demo', script: '/assets/demo/panel.js' }] } };
+    let ctx: any;
+    const unmount = vi.fn();
+    panel.mount.mockImplementation((_el: HTMLElement, c: any) => {
+      ctx = c;
+      return { unmount };
+    });
+    const view = await openPage();
+    await waitFor(() => expect(panel.mount).toHaveBeenCalledTimes(1));
+    expect(ctx).toMatchObject({ invoice: 'INV-1', customer: 'Walk-in' });
+
+    server.bill.discount_amount = 50;
+    act(() => {
+      ctx.setDiscount({ amount: 50, roundedTotal: 75 });
+      ctx.setCustomer('MEMBER-CUSTOMER');
+      ctx.setPayload({ ref: 'H1' });
+    });
+    await ready(/^Pay .*75/);
+    noPrint();
+    await press(/^Pay /);
+    await settle();
+    const args = makeInvoice()[0];
+    expect(args).toMatchObject({ customer: 'MEMBER-CUSTOMER', additionalDiscount: null, extension_payload: { demo: { ref: 'H1' } } });
+    expect('discountType' in args).toBe(false); // the draft keeps the discount the panel's app put on it
+    expect(args.payments).toEqual([{ mode_of_payment: 'Cash', amount: 75 }]);
+    view.unmount();
+    expect(unmount).toHaveBeenCalled();
+  });
 });
 
 describe('paying', () => {
@@ -565,7 +661,7 @@ describe('nothing to collect', () => {
     withLoyalty();
     await openPage();
     await ready('Close bill');
-    expect(screen.getByTestId('payment-due')).toHaveTextContent('payment.nothing_to_collect');
+    expect(screen.getByTestId('payment-due')).toHaveTextContent('Nothing to collect');
     expect(screen.queryByRole('radiogroup')).toBeNull();
     expect(screen.queryByLabelText('Cash received')).toBeNull();
     expect(screen.getByTestId('payment-loyalty-row')).toBeInTheDocument();
@@ -585,14 +681,14 @@ describe('nothing to collect', () => {
     await press('Close bill');
     await settle();
     expect(makeInvoice()[0]).toMatchObject({ additionalDiscount: 100, discountType: 'percentage', payments: [{ mode_of_payment: 'Cash', amount: 0 }] });
-    expect(await screen.findByRole('heading', { name: 'payment.closed' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Bill closed' })).toBeInTheDocument();
   });
 
   it('cannot close it without any payment method', async () => {
     server.points = 125;
     env.modes = [];
     await openPage();
-    await screen.findByText('payment.nothing_to_collect');
+    await screen.findByText('Nothing to collect');
     expect(button('Close bill')).toBeDisabled();
   });
 });
@@ -604,7 +700,7 @@ describe('the bill adds up', () => {
   it('says tax in the prices is included, after the total', async () => {
     await openPage();
     await ready(/^Pay /);
-    expect(figures()).toEqual([expect.stringMatching(/^Total to pay.*125$/), expect.stringMatching(/^payment.includes_tax.*5.95$/)]);
+    expect(figures()).toEqual([expect.stringMatching(/^Total to pay.*125$/), expect.stringMatching(/^Includes VAT 5%.*5.95$/)]);
   });
 
   it('puts the included tax under the bill total, not under what is left to pay', async () => {
@@ -613,7 +709,7 @@ describe('the bill adds up', () => {
     await ready(/^Pay /);
     expect(figures()).toEqual([
       expect.stringMatching(/^Bill total.*125$/),
-      expect.stringMatching(/^payment.includes_tax.*5.95$/),
+      expect.stringMatching(/^Includes VAT 5%.*5.95$/),
       expect.stringMatching(/^Paid online-.*100$/),
       expect.stringMatching(/^Total to pay.*25$/),
     ]);

@@ -77,7 +77,8 @@ const ProductDialog: React.FC<ProductDialogProps> = ({
         setQuantity(existingCartItem.quantity.toString());
         setComments(existingCartItem.comment || '');
       } else {
-        setQuantity(getItemQuantityFromCart(selectedItem).toString());
+        // A dish not in the cart yet starts at one, so Add works straight away.
+        setQuantity((getItemQuantityFromCart(selectedItem) || 1).toString());
       }
     }
   }, [selectedItem, editMode, getItemQuantityFromCart, existingCartItem]);

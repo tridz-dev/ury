@@ -1,5 +1,6 @@
 import { FC, useEffect, useState } from 'react';
-import { MenuItemCard } from '@ury/ui';
+import { SlidersHorizontal } from 'lucide-react';
+import { Button, MenuItemCard } from '@ury/ui';
 import { formatCurrency } from '@ury/core';
 import { t } from '../i18n';
 import {
@@ -16,6 +17,8 @@ interface MenuCardProps {
   course?: string;
   item: string;
   onClick?: () => void;
+  /** Opens notes, variants and add-ons; adds the button for it. */
+  onOptions?: () => void;
   disabled?: boolean;
   branch?: string;
   company?: string;
@@ -30,6 +33,7 @@ const MenuCard: FC<MenuCardProps> = ({
   course,
   item,
   onClick,
+  onOptions,
   disabled,
   branch,
   company,
@@ -71,47 +75,24 @@ const MenuCard: FC<MenuCardProps> = ({
     ? getAvailabilityMessage(availability?.reason_code)
     : null;
 
-  // Determine badge variant and text for availability status
-  const getAvailabilityTag = (): {
-    variant: 'tagDestructive' | 'tagWarning' | 'tagSuccess';
-    text: string;
-    showDot: boolean;
-  } | null => {
+  // Stock state is shown only where the cashier has to act on it: low, or not for sale.
+  const getAvailabilityTag = (): { variant: 'tagDestructive' | 'tagWarning'; text: string } | null => {
     if (!availability) return null;
 
-    if (
-      !availability.sellable ||
-      (availability.available_qty != null && availability.available_qty <= 0)
-    ) {
-      return {
-        variant: 'tagDestructive',
-        text: unavailableMessage || t('menu.unavailable'),
-        showDot: false,
-      };
+    if (isUnavailable) {
+      return { variant: 'tagDestructive', text: unavailableMessage || t('menu.unavailable') };
     }
 
     if (availability.available_qty != null && availability.available_qty < 5) {
-      return {
-        variant: 'tagWarning',
-        text: t('menu.qty_left', { qty: availability.available_qty }),
-        showDot: false,
-      };
+      return { variant: 'tagWarning', text: t('menu.qty_left', { qty: availability.available_qty }) };
     }
 
-    if (availability.available_qty == null) {
-      return { variant: 'tagSuccess', text: t('menu.available_chip'), showDot: true };
-    }
-
-    return {
-      variant: 'tagSuccess',
-      text: t('menu.qty_left', { qty: availability.available_qty }),
-      showDot: true,
-    };
+    return null;
   };
 
   const availabilityTag = getAvailabilityTag();
 
-  return (
+  const card = (
     <MenuItemCard
       name={name}
       priceLabel={formatCurrency(price)}
@@ -121,6 +102,26 @@ const MenuCard: FC<MenuCardProps> = ({
       disabled={disabled || isUnavailable}
       availabilityTag={availabilityTag}
     />
+  );
+
+  if (!onOptions) return card;
+
+  return (
+    <div className="relative">
+      {card}
+      {/* Beside the card, not inside it: a press here must not also add the dish. */}
+      <Button
+        variant="outline"
+        size="icon"
+        className="absolute bottom-2 end-2"
+        onClick={onOptions}
+        disabled={disabled || isUnavailable}
+        aria-label={`${t('cart.item_options')}: ${name}`}
+        title={t('cart.item_options')}
+      >
+        <SlidersHorizontal className="w-4 h-4" />
+      </Button>
+    </div>
   );
 };
 

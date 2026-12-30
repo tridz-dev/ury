@@ -57,6 +57,14 @@ describe("ProductDialog opened from the menu", () => {
     );
   });
 
+  it("starts at one for a dish that is not in the cart", async () => {
+    store.activeOrders = [];
+    render(<ProductDialog onClose={vi.fn()} />);
+    expect(screen.getByLabelText("quantity")).toHaveValue("1");
+    await userEvent.click(screen.getByText("save"));
+    expect(store.addToOrder).toHaveBeenCalledWith(expect.objectContaining({ quantity: 1, price: 320 }), undefined);
+  });
+
   it("adds a new line for a dish that is not in the cart", async () => {
     store.activeOrders = [];
     render(<ProductDialog onClose={vi.fn()} />);

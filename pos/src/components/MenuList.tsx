@@ -1,16 +1,47 @@
-import { useEffect, useMemo } from 'react';
-import { usePOSStore } from '../store/pos-store';
+import { memo, useEffect, useMemo } from 'react';
+import { useShallow } from 'zustand/react/shallow';
+import { usePOSStore, type MenuItem } from '../store/pos-store';
 import MenuCard from './MenuCard';
+import ErrorState from './common/ErrorState';
+import type { ItemAvailability } from '../lib/availability-api';
 import { Spinner } from '@ury/ui';
 import { cn } from '@ury/ui';
 import { t } from '../i18n';
 import { useMenuAvailability, sortMenuItemsByAvailability } from '../lib/use-menu-availability';
 
 interface MenuListProps {
-  onItemClick: (item: any) => void;
+  onItemClick: (item: MenuItem) => void;
+  onItemOptions?: (item: MenuItem) => void;
 }
 
-const MenuList: React.FC<MenuListProps> = ({ onItemClick }) => {
+interface TileProps extends MenuListProps {
+  item: MenuItem;
+  disabled: boolean;
+  branch?: string;
+  company?: string;
+  availability?: ItemAvailability;
+  showImage: boolean;
+}
+
+/** One dish; redrawn only when the dish itself changes. */
+const Tile = memo(function Tile({ item, onItemClick, onItemOptions, disabled, ...rest }: TileProps) {
+  return (
+    <MenuCard
+      id={item.id}
+      name={item.name}
+      price={item.price}
+      item_image={item.image}
+      course={item.course_label || item.course}
+      item={item.item}
+      onClick={() => onItemClick(item)}
+      onOptions={onItemOptions && (() => onItemOptions(item))}
+      disabled={disabled}
+      {...rest}
+    />
+  );
+});
+
+const MenuList: React.FC<MenuListProps> = ({ onItemClick, onItemOptions }) => {
   const {
     menuItems,
     menuLoading,
@@ -22,7 +53,22 @@ const MenuList: React.FC<MenuListProps> = ({ onItemClick }) => {
     isMenuInteractionDisabled,
     isOrderInteractionDisabled,
     posProfile
-  } = usePOSStore();
+  } = usePOSStore(
+    useShallow((s) => ({
+      menuItems: s.menuItems,
+      menuLoading: s.menuLoading,
+      error: s.error,
+      selectedCategory: s.selectedCategory,
+      searchQuery: s.searchQuery,
+      quickFilter: s.quickFilter,
+      fetchMenuItems: s.fetchMenuItems,
+      isMenuInteractionDisabled: s.isMenuInteractionDisabled,
+      isOrderInteractionDisabled: s.isOrderInteractionDisabled,
+      posProfile: s.posProfile,
+      profileLoading: s.profileLoading,
+      orderLoading: s.orderLoading,
+    })),
+  );
 
   useEffect(() => {
     fetchMenuItems();
@@ -53,41 +99,37 @@ const MenuList: React.FC<MenuListProps> = ({ onItemClick }) => {
   const isInteractionDisabled = isMenuInteractionDisabled() || isOrderInteractionDisabled();
 
   return (
-    <div className="flex-1 overflow-auto bg-gray-50 [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
-      <div className="max-w-screen-xl mx-auto p-4 pb-40">
+    <div className="flex-1 min-h-0 overflow-auto bg-muted [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
+      <div className="max-w-screen-xl mx-auto p-3 pb-8">
         {menuLoading ? (
           <div className="h-96">
             <Spinner message={t('common.loading_menu_items')} />
           </div>
         ) : error ? (
-          <div className="flex items-center justify-center h-96">
-            <div className="text-red-600 text-center">
-              <p className="text-lg font-medium">{t('common.error_loading_menu_items')}</p>
-              <p className="text-sm mt-2">{error}</p>
-            </div>
-          </div>
+          <ErrorState
+            title={t('common.error_loading_menu_items')}
+            description={error}
+            onRetry={() => fetchMenuItems()}
+          />
         ) : filteredItems.length === 0 ? (
           <div className="flex items-center justify-center h-96">
-            <div className="text-gray-500 text-center">
+            <div className="text-muted-foreground text-center">
               <p className="text-lg font-medium">{t('common.no_items_found')}</p>
               <p className="text-sm mt-2">{t('common.try_adjusting_filters')}</p>
             </div>
           </div>
         ) : (
           <div className={cn(
-            "grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3",
+            // As many columns as fit, so names stay readable beside the cart.
+            "grid grid-cols-[repeat(auto-fill,minmax(theme(spacing.36),1fr))] gap-3",
             isInteractionDisabled && "opacity-50 pointer-events-none"
           )}>
             {filteredItems.map((item) => (
-              <MenuCard
+              <Tile
                 key={item.id}
-                id={item.id}
-                name={item.name}
-                price={item.price}
-                item_image={item.image}
-                course={item.course_label || item.course}
-                item={item.item}
-                onClick={() => onItemClick(item)}
+                item={item}
+                onItemClick={onItemClick}
+                onItemOptions={onItemOptions}
                 disabled={isInteractionDisabled}
                 branch={posProfile?.branch}
                 company={posProfile?.company}
@@ -102,4 +144,4 @@ const MenuList: React.FC<MenuListProps> = ({ onItemClick }) => {
   );
 };
 
-export default MenuList; 
+export default memo(MenuList);

@@ -8,12 +8,14 @@ vi.mock("../store/root-store", () => ({
   useRootStore: () => mockUseRootStore(),
 }));
 
-vi.mock("@ury/ui", () => ({
+vi.mock("@ury/ui", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
   Button: ({ children, ...props }: any) => <button {...props}>{children}</button>,
   Spinner: ({ message }: any) => <div data-testid="spinner">{message}</div>,
 }));
 
-vi.mock("lucide-react", () => ({
+vi.mock("lucide-react", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
   RefreshCw: () => <div>RefreshIcon</div>,
 }));
 
@@ -173,5 +175,16 @@ describe("AuthGuard", () => {
     render(<AuthGuard><div>Content</div></AuthGuard>);
     
     expect(fetchPosProfile).toHaveBeenCalled();
+  });
+
+  it("retries a failed load", async () => {
+    const checkAuth = vi.fn();
+    mockUseRootStore.mockReturnValue({ checkAuth, user: null, error: "Auth failed", fetchPosProfile: vi.fn() });
+
+    render(<AuthGuard><div>Content</div></AuthGuard>);
+    checkAuth.mockClear();
+    screen.getByRole("button", { name: /common.retry/ }).click();
+
+    expect(checkAuth).toHaveBeenCalled();
   });
 });
