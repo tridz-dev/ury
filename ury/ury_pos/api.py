@@ -1985,6 +1985,7 @@ def merge_bills(primary_invoice, secondary_invoice):
                 "Cannot merge bills from different branches.",
                 frappe.PermissionError,
             )
+        check_permitted_branches([primary_doc.branch])
 
         # Validation
         if (primary_doc.docstatus != 0 or secondary_doc.docstatus != 0):

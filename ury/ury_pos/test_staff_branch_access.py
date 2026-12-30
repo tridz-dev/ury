@@ -55,5 +55,22 @@ class TestOpenShifts(Case):
 		self.assertEqual(self.names(), ["POE-1"])
 
 
+class TestMergeBills(Case):
+	def merge(self):
+		doc = lambda dt, name: MagicMock(  # noqa: E731
+			branch="Branch 1", docstatus=0, custom_merged_pos_invoice=None, items=[], **{"get.return_value": None})
+		with patch.object(frappe, "get_doc", side_effect=doc), patch.object(frappe, "log_error"):
+			return api.merge_bills("POS-1", "POS-2")
+
+	def test_bills_of_another_branch_are_refused(self):
+		self.as_user("cashier@example.com", ["URY Cashier"], ["Branch 2"])
+		with self.assertRaises(frappe.PermissionError):
+			self.merge()
+
+	def test_bills_of_the_own_branch_get_past_the_check(self):
+		self.as_user("cashier@example.com", ["URY Cashier"], ["Branch 1"])
+		self.assertEqual(self.merge()["message"], "The selected bill has no items to merge.")
+
+
 if __name__ == "__main__":
 	unittest.main()
