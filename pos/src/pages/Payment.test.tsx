@@ -421,7 +421,7 @@ describe('paying', () => {
     expect(screen.queryByTestId('payment-change')).toBeNull(); // nothing to give back
     type(screen.getByLabelText('Cash received'), '100');
     expect(button('Exact')).toHaveAttribute('aria-pressed', 'false');
-    expect(screen.getByTestId('payment-remaining')).toHaveTextContent(/payment\.still_to_pay_label.*25$/);
+    expect(screen.getByTestId('payment-remaining')).toHaveTextContent(/Still to pay.*25$/);
     expect(screen.queryByTestId('payment-change')).toBeNull();
     expect(button(/^Pay .*125/)).toBeDisabled();
     expect(screen.getByText(/25 still to pay/)).toBeInTheDocument();
@@ -436,7 +436,7 @@ describe('paying', () => {
     type(screen.getByLabelText('Credit Card'), '175');
     expect(button(/^Pay /)).toBeDisabled();
     expect(screen.queryByTestId('payment-change')).toBeNull();
-    expect(screen.getByText('payment.only_cash_over')).toBeInTheDocument();
+    expect(screen.getByText(/too much\. Only cash can be more than the amount due\.$/)).toBeInTheDocument();
     type(screen.getByLabelText('Cash'), '10'); // cash does not excuse the card
     expect(button(/^Pay /)).toBeDisabled();
 
@@ -651,7 +651,7 @@ describe('already paid online', () => {
     server.subtotal = 160;
     server.paid_online = 184;
     await openPage();
-    expect(await screen.findByText('paid_online.refund')).toBeInTheDocument();
+    expect(await screen.findByText(/^Refund .*24$/)).toBeInTheDocument();
     expect(screen.queryByTestId('payment-to-pay')).toBeNull(); // "Total to pay 0" would mislead
     expect(button('Close bill')).toBeDisabled();
     expect(server.posts).toEqual([]);
@@ -874,7 +874,7 @@ describe('getting in and out', () => {
     fireEvent.click(await ready('200'));
     await press(/^Pay /);
     const alert = await screen.findByRole('alert');
-    expect(alert).toHaveTextContent('errors.server_busy Payment was not taken.');
+    expect(alert).toHaveTextContent('The server is busy. Try again in a moment. Payment was not taken.');
     expect(alert).not.toHaveTextContent('1205');
     await ready(/^Pay /);
     expect(screen.getByLabelText('Cash received')).toHaveValue(200); // nothing to type again
@@ -953,7 +953,7 @@ describe('getting in and out', () => {
       await act(() => vi.advanceTimersByTimeAsync(1000));
       expect(screen.getByText('Do not close this page.')).toBeInTheDocument();
       await act(() => vi.advanceTimersByTimeAsync(8000));
-      expect(screen.getByText('payment.still_working Do not close this page.')).toBeInTheDocument();
+      expect(screen.getByText('Still working. Do not close this page.')).toBeInTheDocument();
       expect(button('Processing...')).toBeDisabled();
     } finally {
       vi.useRealTimers();
