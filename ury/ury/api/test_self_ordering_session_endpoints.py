@@ -1997,6 +1997,12 @@ class TestResolveHook(HookFixtures):
 						out, _kot = self.order(raw)
 					self.assertTrue(out["invoice"])
 
+	def test_an_unpaid_order_with_a_minimum_does_not_look_paid(self):
+		with self.hook(lambda *a: {"min_total": 1, "charges": [self.fee(10)]}):
+			invoice = self.invoice(self.order(self.web_session("Delivery"))[0])
+		self.assertEqual([row.amount for row in invoice.payments], [0])
+		self.assertEqual(invoice.paid_amount, 0)
+
 	def test_minimum_ignores_the_charge(self):
 		"""The minimum is on the net total, so a fee cannot make up for it."""
 		raw = self.web_session("Delivery")

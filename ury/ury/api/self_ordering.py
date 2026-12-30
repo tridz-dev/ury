@@ -2010,7 +2010,9 @@ def _add_customer_items(session, items, idempotency_key=None, table_pin=None):
             default_mode = posprofile.payments[0].mode_of_payment if posprofile.payments else None
             if not default_mode:
                 frappe.throw(_("POS Profile has no mode of payment configured"), frappe.ValidationError)
-            invoice.append("payments", dict(mode_of_payment=default_mode, amount=invoice.grand_total))
+            # Only a placeholder: nothing is paid yet, so an amount here would
+            # make the bill look paid and block closing one paid online.
+            invoice.append("payments", dict(mode_of_payment=default_mode, amount=0))
             invoice.invoice_created = 1
 
         try:
