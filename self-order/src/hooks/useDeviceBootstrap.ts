@@ -14,9 +14,13 @@ const DEVICE_ID_KEY = 'ury_device_id'
 const DEVICE_CREDENTIAL_KEY = 'ury_device_credential'
 
 function credentials(): { id: string; credential: string } | null {
-  const id = localStorage.getItem(DEVICE_ID_KEY)
-  const credential = localStorage.getItem(DEVICE_CREDENTIAL_KEY)
-  return id && credential ? { id, credential } : null
+  try {
+    const id = localStorage.getItem(DEVICE_ID_KEY)
+    const credential = localStorage.getItem(DEVICE_CREDENTIAL_KEY)
+    return id && credential ? { id, credential } : null
+  } catch {
+    return null // storage blocked by the browser: not a device we set up
+  }
 }
 
 /**

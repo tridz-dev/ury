@@ -67,6 +67,20 @@ describe('useDeviceBootstrap', () => {
     expect(bootstrapDeviceMock).not.toHaveBeenCalled()
   })
 
+  it('starts as a phone page, without a crash, when the browser blocks storage', async () => {
+    const blocked = vi.spyOn(window, 'localStorage', 'get').mockImplementation(() => {
+      throw new DOMException('The operation is insecure.', 'SecurityError')
+    })
+    try {
+      const { result } = renderHook(() => useDeviceBootstrap())
+      await waitFor(() => expect(result.current.deviceLoading).toBe(false))
+      expect(result.current.isDevice).toBe(false)
+      expect(bootstrapDeviceMock).not.toHaveBeenCalled()
+    } finally {
+      blocked.mockRestore()
+    }
+  })
+
   it('does not bootstrap when only one of the two credential keys is present', async () => {
     localStorage.setItem(DEVICE_ID_KEY, 'device-1')
     // no credential stored
