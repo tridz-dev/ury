@@ -204,6 +204,13 @@ describe("serving a ticket", () => {
     expect(find(wrapper, "serve").attributes("disabled")).toBeUndefined();
   });
 
+  it.each([null, "", undefined])("reads Takeaway for a ticket whose table is %o", async (restaurant_table) => {
+    const wrapper = await mountKot([order({ restaurant_table })]);
+
+    expect(wrapper.find("h2").text()).toBe("Takeaway");
+    expect(find(wrapper, "serve").text()).toBe("Serve #3165");
+  });
+
   it("is not undone by a reply requested before it", async () => {
     api.post.mockResolvedValue({ message: {} });
     const wrapper = await mountKot([order()]);

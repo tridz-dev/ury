@@ -781,25 +781,17 @@ export default {
     },
 
     updateTable(kot, restaurant_table, table_takeaway, custom_merged_tables) {
-      if (restaurant_table === undefined) {
+      // No table (the server sends null) or a packed order. The ticket does not say whether it goes out for
+      // delivery, so both read Takeaway.
+      if (!restaurant_table || table_takeaway == 1) {
         kot.tableortakeaway = "Takeaway";
-      } else {
-        if (table_takeaway == 1) {
-          kot.tableortakeaway = "Takeaway";
-        } else {
-          let label = restaurant_table;
-          if (custom_merged_tables) {
-            const partners = custom_merged_tables
-              .split(",")
-              .map((name) => name.trim())
-              .filter(Boolean);
-            if (partners.length) {
-              label = [restaurant_table, ...partners].join(" + ");
-            }
-          }
-          kot.tableortakeaway = label;
-        }
+        return;
       }
+      const partners = (custom_merged_tables || "")
+        .split(",")
+        .map((name) => name.trim())
+        .filter(Boolean);
+      kot.tableortakeaway = [restaurant_table, ...partners].join(" + ");
     },
     prepareTicket(kot) {
       this.updateTable(
