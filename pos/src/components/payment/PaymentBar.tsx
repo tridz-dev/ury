@@ -67,7 +67,7 @@ const PaymentBar = ({ payment }: { payment: Payment }) => {
                   ? t('payment.processing')
                   : printFirst
                     ? t('payment.print_bill')
-                    : payment.nothingToCollect
+                    : payment.nothingToCollect || payment.nothingDue
                       ? t('paid_online.close_bill')
                       : payment.due > 0
                         ? t('payment.pay_button', { amount: formatCurrency(payment.due) })

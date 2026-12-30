@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { call, derivePOSCapabilities, formatCurrency, parseFrappeError } from '@ury/core';
+import { call, derivePOSCapabilities, parseFrappeError } from '@ury/core';
 import { showToast } from '@ury/ui';
 import { usePOSStore } from '../../store/pos-store';
 import { useRootStore } from '../../store/root-store';
@@ -160,6 +160,8 @@ export function usePayment({ bill, refreshBill, onPaid }: Options) {
   const isPrepaid = paidOnBill || (prepaid !== null && prepaid.state !== 'none');
   const nothingToCollect = prepaid?.state === 'covered';
   const due = prepaid?.toCollect ?? 0;
+  // Points or a discount cover all of it.
+  const nothingDue = prepaid?.state === 'none' && due === 0;
 
   const mode =
     chosenMode && paymentModes.includes(chosenMode)
@@ -169,14 +171,19 @@ export function usePayment({ bill, refreshBill, onPaid }: Options) {
         : paymentModes[0];
   const isCash = mode === DEFAULT_PAYMENT_MODE;
 
+  const entries = split
+    ? paymentModes.map((id) => ({ mode_of_payment: id, amount: toNumber(splitAmounts[id]) }))
+    : mode
+      ? [{ mode_of_payment: mode, amount: isCash && cashReceived !== null ? toNumber(cashReceived) : due }]
+      : [];
   const rows: PaymentRow[] = nothingToCollect
     ? []
-    : (split
-        ? paymentModes.map((id) => ({ mode_of_payment: id, amount: toNumber(splitAmounts[id]) }))
-        : mode
-          ? [{ mode_of_payment: mode, amount: isCash && cashReceived !== null ? toNumber(cashReceived) : due }]
-          : []
-      ).filter((row) => row.amount > 0);
+    : nothingDue
+      ? // ERPNext needs a payment line on every bill, also when there is nothing to pay.
+        mode
+        ? [{ mode_of_payment: mode, amount: 0 }]
+        : []
+      : entries.filter((row) => row.amount > 0);
   const entered = roundMoney(rows.reduce((sum, row) => sum + row.amount, 0));
   const remaining = Math.max(0, roundMoney(due - entered));
   const change = Math.max(0, roundMoney(entered - due));
@@ -353,9 +360,6 @@ export function usePayment({ bill, refreshBill, onPaid }: Options) {
         reloadTotals();
         return;
       }
-      showToast.success(
-        nothingToCollect ? t('paid_online.closed') : t('payment.success', { amount: formatCurrency(entered) })
-      );
       onPaid({ paid: due, change, closedOnline: nothingToCollect });
     });
 
@@ -373,6 +377,7 @@ export function usePayment({ bill, refreshBill, onPaid }: Options) {
     prepaid,
     isPrepaid,
     nothingToCollect,
+    nothingDue,
     due,
     entered,
     remaining,

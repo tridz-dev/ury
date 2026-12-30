@@ -113,13 +113,17 @@ const OpenBill = ({ bill, notSent, onDismissNotSent, refreshBill, onPaid, onBack
               <div className="space-y-3">
                 <div>
                   <p className="text-sm font-medium text-muted-foreground">{t('payment.amount_due')}</p>
-                  <p className="text-4xl font-semibold tabular-nums" data-testid="payment-due">
-                    <span dir="ltr">{payment.totals ? formatCurrency(payment.due) : '...'}</span>
-                  </p>
+                  {payment.nothingDue ? (
+                    <p className="text-2xl font-semibold" data-testid="payment-due">{t('payment.nothing_to_collect')}</p>
+                  ) : (
+                    <p className="text-4xl font-semibold tabular-nums" data-testid="payment-due">
+                      <span dir="ltr">{payment.totals ? formatCurrency(payment.due) : '...'}</span>
+                    </p>
+                  )}
                 </div>
                 {payment.mayBill && (
                   <>
-                    <MethodPicker payment={payment} />
+                    {!payment.nothingDue && <MethodPicker payment={payment} />}
                     <LoyaltySection payment={payment} invoice={bill.name} />
                     {payment.discountAllowed && <DiscountRow payment={payment} />}
                   </>
@@ -199,7 +203,13 @@ const Payment = () => {
     return (
       <Outcome
         icon={<CheckCircle2 className="h-16 w-16 text-success" aria-hidden="true" />}
-        title={result.closedOnline ? t('paid_online.closed') : t('payment.paid_amount', { amount: formatCurrency(result.paid) })}
+        title={
+          result.closedOnline
+            ? t('paid_online.closed')
+            : result.paid > 0
+              ? t('payment.paid_amount', { amount: formatCurrency(result.paid) })
+              : t('payment.closed')
+        }
       >
         {result.change > 0 && (
           <p className="text-4xl font-semibold" data-testid="payment-change-due">

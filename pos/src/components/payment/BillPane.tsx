@@ -43,7 +43,29 @@ const BillPane = ({ lines, payment }: { lines: BillLines | null; payment: Paymen
   const pointsPaid = totals?.loyalty ?? 0;
   const billTotal = totals ? (totals.bill_total ?? totals.payable + pointsPaid) : 0;
   const adjustment = totals ? roundMoney(billTotal - (totals.subtotal - totals.discount)) : 0;
+  // Taxes on top are listed only while they add up to the server's total before discount, which includes them.
+  const added = lines?.addedTaxes ?? [];
+  const taxesAddUp =
+    totals !== null &&
+    lines !== null &&
+    added.length > 0 &&
+    roundMoney(added.reduce((sum, tax) => sum + tax.amount, lines.subtotal)) === roundMoney(totals.subtotal);
   const discountShown = totals ? totals.discount || (panelOwnsDiscount ? panelDiscount : 0) : 0;
+  // Part of the bill already paid: the total and what is left to pay are then two figures, and the tax is in the first.
+  const showBillTotal = pointsPaid > 0 || isPrepaid;
+  // From the saved bill: wrong while a discount is not saved yet, so hidden then.
+  const includedTaxes = payment.discountUnsaved
+    ? null
+    : lines?.includedTaxes.map((tax) => (
+        <div
+          key={tax.description}
+          className="flex justify-between gap-4 text-sm text-muted-foreground"
+          data-testid="payment-tax-included"
+        >
+          <span>{t('payment.includes_tax', { tax: tax.description })}</span>
+          <span dir="ltr" className="tabular-nums">{formatCurrency(tax.amount)}</span>
+        </div>
+      ));
 
   return (
     <section
@@ -73,12 +95,17 @@ const BillPane = ({ lines, payment }: { lines: BillLines | null; payment: Paymen
         </ul>
         {totals && (
           <div className="space-y-1.5 border-t border-border px-panelX py-panelY">
-            {/* The saved bill's tax: wrong while a discount is not saved yet, so hidden then. */}
-            {!payment.discountUnsaved &&
-              lines?.taxes.map((tax, i) => (
-                <Row key={i} label={tax.description}>{formatCurrency(tax.rate)}</Row>
+            {(taxesAddUp || discountShown > 0 || adjustment !== 0) && (
+              <Row label={t('payment.subtotal')} testId="payment-subtotal">
+                {formatCurrency(taxesAddUp && lines ? lines.subtotal : totals.subtotal)}
+              </Row>
+            )}
+            {taxesAddUp &&
+              added.map((tax) => (
+                <Row key={tax.description} label={tax.description} testId="payment-tax-added">
+                  {formatCurrency(tax.amount)}
+                </Row>
               ))}
-            <Row label={t('payment.subtotal')}>{formatCurrency(totals.subtotal)}</Row>
             {discountShown > 0 && (
               <Row
                 label={panelOwnsDiscount && loyaltyDiscount ? t('payment.loyalty_points') : t('payment.discount')}
@@ -94,9 +121,8 @@ const BillPane = ({ lines, payment }: { lines: BillLines | null; payment: Paymen
                 {formatCurrency(adjustment)}
               </Row>
             )}
-            {(pointsPaid > 0 || isPrepaid) && billTotal !== totals.subtotal && (
-              <Row label={t('payment.bill_total')}>{formatCurrency(billTotal)}</Row>
-            )}
+            {showBillTotal && <Row label={t('payment.bill_total')}>{formatCurrency(billTotal)}</Row>}
+            {showBillTotal && includedTaxes}
             {pointsPaid > 0 && (
               <Row
                 label={t('payment.paid_with_points', { label: payment.loyaltyLabel })}
@@ -114,6 +140,7 @@ const BillPane = ({ lines, payment }: { lines: BillLines | null; payment: Paymen
             <Row label={t('payment.total_to_pay')} strong testId="payment-to-pay">
               {formatCurrency(payment.due)}
             </Row>
+            {!showBillTotal && includedTaxes}
           </div>
         )}
       </div>

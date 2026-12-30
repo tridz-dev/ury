@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { call } from '@ury/core';
+import { showToast } from '@ury/ui';
 import Payment from './Payment';
 import PaymentDialog from '../components/PaymentDialog';
 import { printOrder } from '../lib/print';
@@ -37,6 +38,8 @@ vi.mock('@ury/core', async (original) => ({
   call: { get: vi.fn(), post: vi.fn() },
 }));
 
+vi.spyOn(showToast, 'success').mockReturnValue(undefined as never);
+
 const last = (method: string) => method.split('.').pop();
 const makeInvoice = () => server.posts.filter((p) => p.method === 'make_invoice').map((p) => p.body);
 const sequence = () => server.posts.map((p) => p.method);
@@ -46,7 +49,9 @@ beforeEach(() => {
   Object.assign(server, { subtotal: 125, paid_online: 0, points: 0, posts: [] });
   server.bill = {
     name: 'INV-1', docstatus: 0, customer: 'Walk-in', customer_name: 'Walk-in', order_type: 'Take Away',
-    restaurant_table: null, invoice_printed: 1, additional_discount_percentage: 0, discount_amount: 0,
+    restaurant_table: null, invoice_printed: 1, additional_discount_percentage: 0, discount_amount: 0, total: 125,
+    items: [{ name: 'r1', item_name: 'Biryani', qty: 1, amount: 125 }],
+    taxes: [{ description: 'VAT 5%', included_in_print_rate: 1, tax_amount: 5.95, tax_amount_after_discount_amount: 5.95 }],
   };
   env.profile = {
     name: 'Main', cashier: 'cashier@x', print_format: 'POS', enable_discount: 1, max_discount_percentage: 20,
@@ -61,8 +66,6 @@ beforeEach(() => {
     switch (last(method)) {
       case 'get':
         return { message: { ...server.bill } };
-      case 'getPosInvoiceItems':
-        return { message: [[{ name: 'r1', item_name: 'Biryani', qty: 1, amount: 125 }], [{ description: 'VAT 5%', rate: 5.95 }]] };
       case 'get_value':
         return { message: { discount_amount: server.bill.discount_amount } };
       case 'get_payment_totals': {
@@ -307,6 +310,7 @@ describe('paying', () => {
     await press(/^Pay .*125/); // the amount due, not the amount received
     expect(await screen.findByTestId('payment-change-due')).toHaveTextContent('75');
     expect(screen.getByRole('heading')).toHaveTextContent(/Paid .*125/);
+    expect(showToast.success).not.toHaveBeenCalled(); // the page says it
     fireEvent.click(button('New order'));
     expect(await screen.findByText('Register page')).toBeInTheDocument();
   });
@@ -467,6 +471,102 @@ describe('already paid online', () => {
     const retry = await screen.findByRole('button', { name: 'Try again' });
     expect(button(/^Pay/)).toBeDisabled();
     expect(retry).toBeInTheDocument();
+  });
+});
+
+describe('nothing to collect', () => {
+  // Bench case: that ERPNext accepts the line of 0 is read from its code, not run.
+  it('closes a bill covered by points with one line of 0, and keeps the points removable', async () => {
+    server.points = 125;
+    withLoyalty();
+    await openPage();
+    await ready('Close bill');
+    expect(screen.getByTestId('payment-due')).toHaveTextContent('payment.nothing_to_collect');
+    expect(screen.queryByRole('radiogroup')).toBeNull();
+    expect(screen.queryByLabelText('Cash received')).toBeNull();
+    expect(screen.getByTestId('payment-loyalty-row')).toBeInTheDocument();
+    noPrint();
+    fireEvent.click(button('Close bill'));
+    await screen.findByRole('button', { name: 'New order' });
+    expect(makeInvoice()).toHaveLength(1);
+    expect(makeInvoice()[0].payments).toEqual([{ mode_of_payment: 'Cash', amount: 0 }]);
+  });
+
+  it('closes a fully discounted bill, and drops cash typed before the discount', async () => {
+    env.profile.max_discount_percentage = 100;
+    await openPage();
+    noPrint();
+    fireEvent.click(await ready('200'));
+    await applyInPage('Percentage', '100');
+    await press('Close bill');
+    await settle();
+    expect(makeInvoice()[0]).toMatchObject({ additionalDiscount: 100, discountType: 'percentage', payments: [{ mode_of_payment: 'Cash', amount: 0 }] });
+    expect(await screen.findByRole('heading', { name: 'payment.closed' })).toBeInTheDocument();
+  });
+
+  it('cannot close it without any payment method', async () => {
+    server.points = 125;
+    env.modes = [];
+    await openPage();
+    await screen.findByText('payment.nothing_to_collect');
+    expect(button('Close bill')).toBeDisabled();
+  });
+});
+
+describe('the bill adds up', () => {
+  const figures = () =>
+    Array.from(screen.getByTestId('payment-to-pay').parentElement!.children).map((row) => row.textContent!.replace(/\u00a0/g, ' '));
+
+  it('says tax in the prices is included, after the total', async () => {
+    await openPage();
+    await ready(/^Pay /);
+    expect(figures()).toEqual([expect.stringMatching(/^Total to pay.*125$/), expect.stringMatching(/^payment.includes_tax.*5.95$/)]);
+  });
+
+  it('puts the included tax under the bill total, not under what is left to pay', async () => {
+    server.paid_online = 100;
+    await openPage();
+    await ready(/^Pay /);
+    expect(figures()).toEqual([
+      expect.stringMatching(/^Bill total.*125$/),
+      expect.stringMatching(/^payment.includes_tax.*5.95$/),
+      expect.stringMatching(/^Paid online-.*100$/),
+      expect.stringMatching(/^Total to pay.*25$/),
+    ]);
+  });
+
+  it('adds tax that is on top of the prices, before the discount and the total', async () => {
+    server.subtotal = 131.25;
+    Object.assign(server.bill, {
+      discount_amount: 31.25,
+      taxes: [{ description: 'VAT 5%', included_in_print_rate: 0, tax_amount: 6.25, tax_amount_after_discount_amount: 4.76 }],
+    });
+    await openPage();
+    await ready(/^Pay /);
+    expect(figures()).toEqual([
+      expect.stringMatching(/^Subtotal.*125$/),
+      expect.stringMatching(/^VAT 5%.*6.25$/),
+      expect.stringMatching(/^Discount-.*31.25$/),
+      expect.stringMatching(/^Total to pay.*100$/),
+    ]);
+  });
+
+  it('leaves the added tax out when it does not match the total, rather than show a wrong sum', async () => {
+    server.subtotal = 140;
+    server.bill.taxes[0].included_in_print_rate = 0;
+    await openPage();
+    await ready(/^Pay /);
+    expect(figures()).toEqual([expect.stringMatching(/^Total to pay.*140$/)]);
+  });
+
+  it('adds up two merged bills, with one line per tax', async () => {
+    server.subtotal = 250;
+    server.bill.custom_merged_pos_invoice = 'INV-2';
+    await openPage();
+    await ready(/^Pay /);
+    expect(screen.getAllByText('Biryani')).toHaveLength(2);
+    expect(screen.getAllByTestId('payment-tax-included')).toHaveLength(1);
+    expect(screen.getByTestId('payment-tax-included')).toHaveTextContent('11.9');
   });
 });
 

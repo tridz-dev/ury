@@ -1,5 +1,5 @@
 import { call } from '@ury/core';
-import { getPOSInvoiceItems, type POSInvoiceItem, type POSInvoiceTax } from '../../lib/invoice-api';
+import type { POSInvoiceItem } from '../../lib/invoice-api';
 import { formatMergedTableLabel } from '../../lib/table-utils';
 import { roundMoney } from '../../lib/prepaid';
 import type { DiscountType } from '../../lib/payment-api';
@@ -17,11 +17,29 @@ export interface Bill {
   invoice_printed: number | string;
   additional_discount_percentage?: number | null;
   discount_amount?: number | null;
+  /** The dishes added up, before discount and before any tax that is added on top. */
+  total: number;
+  items: POSInvoiceItem[];
+  taxes?: Array<{
+    description: string;
+    included_in_print_rate?: number;
+    tax_amount: number;
+    tax_amount_after_discount_amount: number;
+  }>;
+}
+
+export interface BillTax {
+  description: string;
+  amount: number;
 }
 
 export interface BillLines {
   items: POSInvoiceItem[];
-  taxes: POSInvoiceTax[];
+  subtotal: number;
+  /** On top of the prices, before a discount on the whole bill, so subtotal plus these less the discount is the total. */
+  addedTaxes: BillTax[];
+  /** Already in the prices: the part of the total that is tax. */
+  includedTaxes: BillTax[];
 }
 
 export async function fetchBill(invoice: string): Promise<Bill> {
@@ -33,8 +51,27 @@ export async function fetchBill(invoice: string): Promise<Bill> {
 /** The dishes of the bill, with those of the bill merged into it: they are paid together. */
 export async function fetchBillLines(bill: Bill): Promise<BillLines> {
   const names = [bill.name, bill.custom_merged_pos_invoice].filter((name): name is string => !!name);
-  const parts = await Promise.all(names.map(getPOSInvoiceItems));
-  return { items: parts.flatMap((part) => part.items), taxes: parts.flatMap((part) => part.taxes) };
+  const bills = await Promise.all(names.map(fetchBill));
+  const taxes = bills.flatMap((part) => part.taxes ?? []);
+  return {
+    items: bills.flatMap((part) => part.items),
+    subtotal: roundMoney(bills.reduce((sum, part) => sum + part.total, 0)),
+    addedTaxes: byDescription(
+      taxes.filter((tax) => !tax.included_in_print_rate).map((tax) => ({ description: tax.description, amount: tax.tax_amount }))
+    ),
+    includedTaxes: byDescription(
+      taxes
+        .filter((tax) => tax.included_in_print_rate)
+        .map((tax) => ({ description: tax.description, amount: tax.tax_amount_after_discount_amount }))
+    ),
+  };
+}
+
+/** One line per tax: two merged bills carry the same one. */
+function byDescription(taxes: BillTax[]): BillTax[] {
+  const sums = new Map<string, number>();
+  for (const { description, amount } of taxes) sums.set(description, roundMoney((sums.get(description) ?? 0) + amount));
+  return [...sums].map(([description, amount]) => ({ description, amount })).filter((tax) => tax.amount !== 0);
 }
 
 export const billTableLabel = (bill: Bill) =>
