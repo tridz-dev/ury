@@ -1,7 +1,7 @@
 import { StateCreator } from 'zustand';
 import { OrderType } from '../../data/order-types';
 import { call } from '@ury/core';
-import { getPOSInvoices, getPOSInvoiceItems, getSplitGroup, mapSplitGroupInvoiceToPOSInvoice, POSInvoiceItem, POSInvoiceTax } from '../../lib/invoice-api';
+import { getPOSInvoices, getPOSInvoiceItems, getSplitGroup, getPaidOnline, mapSplitGroupInvoiceToPOSInvoice, POSInvoiceItem, POSInvoiceTax } from '../../lib/invoice-api';
 import { searchPosInvoice } from '../../lib/invoice-api';
 
 export interface POSInvoice {
@@ -31,6 +31,7 @@ export interface POSInvoice {
   custom_merged_total?: number | null;
   additional_discount_percentage?: number;
   discount_amount?: number;
+  paid_online?: number;
 }
 
 export interface OrdersState {
@@ -169,15 +170,20 @@ export const createOrdersSlice: StateCreator<
         selectedOrderError: null 
       });
 
-      const [{ items, taxes }, splitGroup] = await Promise.all([
+      // A row opened from a split group does not say what was paid online, and unknown is not "nothing".
+      const unknown = order.paid_online === undefined && (order.status === 'Draft' || order.status === 'Unbilled');
+      const [{ items, taxes }, splitGroup, paidOnline] = await Promise.all([
         getPOSInvoiceItems(order.name),
         getSplitGroup(order.name).catch(() => ({ invoices: [], current: order.name, group: null })),
+        unknown ? getPaidOnline(order.name, order.restaurant_table) : order.paid_online,
       ]);
 
       const splitMatch = splitGroup.invoices.find((inv) => inv.name === order.name);
-      const enrichedOrder = splitMatch
-        ? { ...order, ...mapSplitGroupInvoiceToPOSInvoice(splitMatch) }
-        : order;
+      const enrichedOrder = {
+        ...order,
+        ...(splitMatch ? mapSplitGroupInvoiceToPOSInvoice(splitMatch) : null),
+        paid_online: paidOnline,
+      };
       
       set((state) => ({ 
         selectedOrder: enrichedOrder,
