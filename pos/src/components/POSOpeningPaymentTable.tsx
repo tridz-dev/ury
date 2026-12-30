@@ -38,10 +38,6 @@ const POSOpeningPaymentTable = ({
 
   return (
     <div className="space-y-3">
-      <p className="text-sm text-muted-foreground">
-        {t('pos_opening.opening_balance_help')}
-      </p>
-
       <div className="border border-border rounded-lg overflow-hidden">
         <table className="w-full text-sm">
           <thead className="bg-muted">
@@ -94,14 +90,12 @@ const POSOpeningPaymentTable = ({
         </table>
       </div>
 
-      <div className="flex justify-between items-center text-sm px-1">
-        <span className="font-medium text-foreground">
-          {t('pos_opening.total_opening_balance')}
-        </span>
-        <span className="font-semibold text-foreground">
-          {formatCurrency(total)}
-        </span>
-      </div>
+      {payments.length > 1 && (
+        <div className="flex justify-between items-center text-sm px-1">
+          <span className="font-medium text-foreground">{t('pos_opening.total_opening_balance')}</span>
+          <span className="font-semibold text-foreground">{formatCurrency(total)}</span>
+        </div>
+      )}
     </div>
   );
 };

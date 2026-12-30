@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Store, RefreshCw, AlertTriangle, Lock } from 'lucide-react';
+import { RefreshCw, AlertTriangle, Lock } from 'lucide-react';
 import { Button, Select, SelectItem, Spinner, showToast } from '@ury/ui';
 import { formatCurrency } from '@ury/core';
 import { useRootStore } from '../store/root-store';
@@ -247,23 +247,12 @@ const POSOpeningScreen = ({ onSuccess, onError }: POSOpeningScreenProps) => {
     <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
       <div className="flex max-h-full w-full max-w-2xl flex-col rounded-xl bg-card shadow-xl">
         {/* Header */}
-        <div className="px-8 pt-8 pb-6 border-b border-border">
-          <div className="flex items-center gap-3 mb-3">
-            <div className="p-2 bg-primary-tint rounded-lg">
-              <Store className="w-6 h-6 text-primary" />
-            </div>
-            <div>
-              <h1 className="text-2xl font-bold text-foreground">
-                {t('pos_opening.title')}
-              </h1>
-              <p className="text-sm text-muted-foreground">
-                {t('pos_opening.subtitle')}
-              </p>
-            </div>
-          </div>
+        <div className="border-b border-border px-6 py-4">
+          <h1 className="text-lg font-semibold text-foreground">{t('pos_opening.title')}</h1>
+          <p className="text-sm text-muted-foreground">{t('pos_opening.subtitle')}</p>
         </div>
 
-        <div className="min-h-0 space-y-6 overflow-y-auto px-8 py-6">
+        <div className="min-h-0 space-y-6 overflow-y-auto px-6 py-4">
           {/* Who is opening which register */}
           <section className="space-y-3">
             <p className="text-base text-foreground">
@@ -296,13 +285,9 @@ const POSOpeningScreen = ({ onSuccess, onError }: POSOpeningScreenProps) => {
             ) : null}
           </section>
 
-          {/* Opening Balance */}
+          {/* The cash in the drawer */}
           {context && context.payment_modes.length > 0 && (
             <section className="space-y-4">
-              <h2 className="text-lg font-semibold text-foreground">
-                {t('pos_opening.opening_balance')}
-              </h2>
-
               <POSOpeningPaymentTable
                 payments={balances}
                 onChange={(next) => {
@@ -365,7 +350,7 @@ const POSOpeningScreen = ({ onSuccess, onError }: POSOpeningScreenProps) => {
             <Button
               onClick={handleSubmit}
               disabled={!canSubmit}
-              size="xl"
+              size="lg"
               className="w-full sm:w-auto"
             >
               {isSubmitting ? (

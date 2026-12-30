@@ -204,7 +204,6 @@
     "opening": {
       "title": "Abrir sesión de POS",
       "session_details": "Detalle de la sesión",
-      "opening_balance": "Saldo de apertura",
       "payment_mode": "Modo de pago",
       "opening_amount": "Monto de apertura",
       "open_session_button": "Abrir sesión de POS",
@@ -687,10 +686,9 @@
     "restaurant": "Restaurante",
     "session_start": "Inicio de sesión",
     "select_profile": "Selecciona un perfil de POS",
-    "opening_balance": "Saldo de apertura",
-    "mode_of_payment": "Modo de pago",
-    "opening_amount": "Monto de apertura",
-    "total_opening_balance": "Saldo total de apertura",
+    "mode_of_payment": "Método",
+    "opening_amount": "En el cajón",
+    "total_opening_balance": "Total",
     "open_session": "Abrir sesión de POS",
     "opening": "Abriendo...",
     "loading": "Cargando datos de apertura...",
@@ -708,9 +706,8 @@
     "back_to_dashboard": "Volver al panel",
     "error_loading": "Error al cargar los datos de apertura. Inténtalo de nuevo.",
     "error_opening": "Error al abrir la sesión de POS. Inténtalo de nuevo.",
-    "opening_balance_help": "El saldo de apertura es el efectivo/medios de pago con los que declaras el inicio del turno. Se usa para cuadrar contra las ventas al cerrar.",
-    "zero_balance_warning": "Estás abriendo con $0 en todos los modos de pago. Toca \"Confirmar y abrir\" de nuevo para continuar de todos modos.",
-    "confirm_zero_balance": "Confirmar y abrir",
+    "zero_balance_warning": "Va a abrir con {{amount}}. Toque de nuevo para confirmar.",
+    "confirm_zero_balance": "Abrir con cero",
     "session_opened_success": "Sesión de POS abierta"
   },
   "open_entries": {

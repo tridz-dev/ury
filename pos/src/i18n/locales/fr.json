@@ -206,7 +206,6 @@
     "opening": {
       "title": "Ouvrir la session PDV",
       "session_details": "Détails de la session",
-      "opening_balance": "Solde d'ouverture",
       "payment_mode": "Mode de paiement",
       "opening_amount": "Montant d'ouverture",
       "open_session_button": "Ouvrir la session PDV",
@@ -627,10 +626,9 @@
     "restaurant": "Restaurant",
     "session_start": "Début de session",
     "select_profile": "Sélectionnez un profil PDV",
-    "opening_balance": "Solde d'ouverture",
-    "mode_of_payment": "Mode de paiement",
-    "opening_amount": "Montant d'ouverture",
-    "total_opening_balance": "Solde d'ouverture total",
+    "mode_of_payment": "Mode",
+    "opening_amount": "Dans le tiroir",
+    "total_opening_balance": "Total",
     "open_session": "Ouvrir la session PDV",
     "opening": "Ouverture...",
     "loading": "Chargement des données d'ouverture...",
@@ -648,9 +646,8 @@
     "back_to_dashboard": "Retour au tableau de bord",
     "error_loading": "Échec du chargement des données d'ouverture. Veuillez réessayer.",
     "error_opening": "Échec de l'ouverture de la session PDV. Veuillez réessayer.",
-    "opening_balance_help": "Le solde d'ouverture est le montant de départ en espèces/paiement que vous déclarez pour cette équipe. Il sert à rapprocher les ventes à la fermeture.",
-    "zero_balance_warning": "Vous ouvrez avec {{amount}} sur tous les modes de paiement. Appuyez à nouveau sur « Confirmer et ouvrir » pour continuer quand même.",
-    "confirm_zero_balance": "Confirmer et ouvrir",
+    "zero_balance_warning": "Vous ouvrez avec {{amount}}. Touchez de nouveau pour confirmer.",
+    "confirm_zero_balance": "Ouvrir avec zéro",
     "session_opened_success": "Session PDV ouverte"
   },
   "pos_closing": {

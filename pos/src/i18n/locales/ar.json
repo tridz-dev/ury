@@ -234,7 +234,6 @@
     "opening": {
       "title": "فتح وردية نقطة البيع",
       "session_details": "تفاصيل الوردية",
-      "opening_balance": "رصيد الافتتاح",
       "payment_mode": "طريقة الدفع",
       "opening_amount": "مبلغ الافتتاح",
       "open_session_button": "فتح وردية نقطة البيع",
@@ -737,10 +736,9 @@
     "restaurant": "المطعم",
     "session_start": "بداية الوردية",
     "select_profile": "اختر الصندوق",
-    "opening_balance": "رصيد الافتتاح",
-    "mode_of_payment": "طريقة الدفع",
-    "opening_amount": "مبلغ الافتتاح",
-    "total_opening_balance": "إجمالي رصيد الافتتاح",
+    "mode_of_payment": "الطريقة",
+    "opening_amount": "الموجود في الدرج",
+    "total_opening_balance": "الإجمالي",
     "open_session": "فتح الوردية",
     "opening": "جاري الفتح...",
     "loading": "جاري تحميل الوردية...",
@@ -758,9 +756,8 @@
     "back_to_dashboard": "العودة إلى لوحة التحكم",
     "error_loading": "تعذر تحميل الوردية. حاول مرة أخرى.",
     "error_opening": "تعذر فتح الوردية. حاول مرة أخرى.",
-    "opening_balance_help": "رصيد الافتتاح هو المبلغ النقدي/الدفوعات المبدئية التي تبدأ بها الوردية وتُستخدم للمطابقة عند الإغلاق.",
-    "zero_balance_warning": "أنت تفتح الوردية برصيد {{amount}} في جميع طرق الدفع. اضغط \"تأكيد وفتح\" مرة أخرى للمتابعة.",
-    "confirm_zero_balance": "تأكيد وفتح",
+    "zero_balance_warning": "أنت تفتح الوردية بمبلغ {{amount}}. اضغط مرة أخرى للتأكيد.",
+    "confirm_zero_balance": "الفتح برصيد صفر",
     "session_opened_success": "تم فتح الوردية"
   },
   "open_entries": {
