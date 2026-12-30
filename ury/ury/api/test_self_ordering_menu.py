@@ -9,6 +9,7 @@ import frappe
 from frappe.tests.utils import FrappeTestCase
 
 from ury.ury.api import self_ordering
+from ury.ury.api.test_self_ordering_session_endpoints import site_hooks_off
 from ury.ury.doctype.ury_order.ury_order import (
     _resolve_or_create_pos_invoice,
     get_restaurant_and_menu_name,
@@ -64,7 +65,7 @@ class TestSelfOrderingMenu(FrappeTestCase):
         profile = frappe._dict(
             branch=self.branch, enabled=1, allow_add_to_running_table=1, pos_profile="P", default_customer="C"
         )
-        session = MagicMock(table=table, invoice="INV", ordering_profile="SOP")
+        session = MagicMock(table=table, invoice="INV", ordering_profile="SOP", order_type=None, source="QR Table", service_mode=None)
         real_get_doc, real_get_value = frappe.get_doc, frappe.db.get_value
 
         def get_doc(*args, **kwargs):
@@ -75,6 +76,14 @@ class TestSelfOrderingMenu(FrappeTestCase):
                 return self.branch
             return real_get_value(doctype, *args, **kwargs)
 
+        # The locks need a real session row; site hooks and service-mode stamping are not under test.
+        for patcher in (
+            patch(f"{MOD}._lock_session"), patch(f"{MOD}._order_lock"), site_hooks_off(),
+            patch("ury.ury.api.self_ordering_modes.stamp_invoice"),
+            patch("ury.ury.api.self_ordering_modes.check_session_mode"),
+        ):
+            patcher.start()
+            self.addCleanup(patcher.stop)
         for target, kwargs in (
             (f"{MOD}._resolve_session", {"return_value": session}),
             (f"{MOD}.frappe.get_doc", {"side_effect": get_doc}),

@@ -77,7 +77,7 @@ def resolve_restaurant_menu(branch, room=None, order_type=None, cashier=False):
 def getRestaurantMenu(pos_profile, room=None, order_type=None):
     # Orders of every role are priced from the order type's menu
     # (`get_menu_name`), so every role is shown that menu.
-    return resolve_restaurant_menu(getBranch(), room, order_type, True)
+    return resolve_restaurant_menu(getBranch(), room, order_type, cashier=True)
 
 @frappe.whitelist()
 def getMenuCourses():

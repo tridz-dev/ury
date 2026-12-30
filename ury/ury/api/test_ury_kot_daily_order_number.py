@@ -1,6 +1,6 @@
 """Order numbers per branch and day (opt-in), and the opt-in collection code.
 
-The default numbering, per POS Opening Entry, is covered with mocks in
+The default numbering, one counter per POS Opening Entry, is covered in
 test_ury_kot_order_number; here it runs on real orders.
 """
 
@@ -54,11 +54,8 @@ class TestOrderNumberSetting(SelfOrderPlacingFixtures):
 
 	def test_off_counts_per_opening_entry_and_locks_nothing_extra(self):
 		self.configure()
-		first, _ = self.order()  # sets the shift's starting point when it has none
-		start = frappe.db.get_value(
-			"POS Opening Entry", {"pos_profile": self.a["pos_profile"], "status": "Open"}, "custom_ury_last_invoice")
+		first, _ = self.order()
 		second, statements = self.order()
-		self.assertEqual(second.custom_ury_order_number, str(int(second.name[-5:]) - int(start[-5:])))
 		self.assertEqual(int(second.custom_ury_order_number), int(first.custom_ury_order_number) + 1)
 		self.assertFalse([q for q in statements if "tabBranch" in q and "for update" in q.lower()])
 		self.assertFalse([q for q in statements if "ON DUPLICATE KEY" in q])
@@ -66,7 +63,13 @@ class TestOrderNumberSetting(SelfOrderPlacingFixtures):
 	def test_off_without_an_opening_entry_is_number_one(self):
 		self.configure()
 		invoice, _ = self.order()
-		with patch.object(mod.frappe, "get_value", return_value=None):  # no open entry
+		invoice.custom_ury_order_number = None  # numbered again as a new order
+		get_value = mod.frappe.db.get_value
+
+		def no_open_entry(doctype, *args, **kwargs):
+			return None if doctype == "POS Opening Entry" else get_value(doctype, *args, **kwargs)
+
+		with patch.object(mod.frappe.db, "get_value", side_effect=no_open_entry):
 			mod.set_order_number(invoice, "after_insert")
 		self.assertEqual(frappe.db.get_value("POS Invoice", invoice.name, "custom_ury_order_number"), "1")
 

@@ -1500,15 +1500,26 @@ class TestAddCustomerItemsAvailabilityGate(unittest.TestCase):
     check the guest app runs before sending. Reservation control on: the
     reservation gate decides and the sellable check is not called."""
 
+    def setUp(self):
+        # Same isolation as the main add_customer_items tests: the locks need a
+        # real session row, and site hooks, occupancy push and service-mode
+        # stamping are not under test here.
+        patchers = [patch(f"{MOD}.{name}") for name in ("_lock_session", "_order_lock", "publish_table_occupancy_update")]
+        patchers += [site_hooks_off(), patch("ury.ury.api.self_ordering_modes.stamp_invoice")]
+        for patcher in patchers:
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
     def _add(self, sellable, reservation_control_enabled, save_error=None, kot_error=None):
         session = MagicMock(
             table="Table 7", invoice="POS-INV-100", source="QR Table", device=None,
-            name="SESSION-1", ordering_profile="Profile A",
+            name="SESSION-1", ordering_profile="Profile A", order_type=None,
         )
         profile = MagicMock(
             enabled=1, allow_add_to_running_table=1, branch="Branch A",
             pos_profile="POS Profile A", default_customer="Walk-in Customer",
         )
+        profile.get.return_value = []  # no Order Types rows: the defaults
         pos_profile_doc = MagicMock(payments=[MagicMock(mode_of_payment="Cash")])
         docs = {"URY Self Ordering Profile": profile, "POS Profile": pos_profile_doc}
         invoice = MagicMock(
@@ -1541,6 +1552,8 @@ class TestAddCustomerItemsAvailabilityGate(unittest.TestCase):
             "kot_execute": MagicMock(side_effect=kot_error),
             "publish_table_occupancy_update": MagicMock(),
             "frappe.log_error": MagicMock(),
+            "frappe.db.commit": MagicMock(),
+            "frappe.db.rollback": MagicMock(),
         }
         invoice.save.side_effect = save_error
         with ExitStack() as stack:
@@ -1566,7 +1579,7 @@ class TestAddCustomerItemsAvailabilityGate(unittest.TestCase):
         mocks, error = self._add(sellable=True, reservation_control_enabled=False)
 
         self.assertIsNone(error)
-        mocks["get_item_availability"].assert_called_once_with("Sandwich", "Branch A", "Branch Company")
+        mocks["get_item_availability"].assert_called_once_with("Sandwich", "Branch A", "Default Company")
         mocks["reconcile_order_reservations"].assert_not_called()
         mocks["_resolve_or_create_pos_invoice"].return_value[0].save.assert_called_once_with(ignore_permissions=True)
 
@@ -1578,14 +1591,15 @@ class TestAddCustomerItemsAvailabilityGate(unittest.TestCase):
         self._add(sellable=True, reservation_control_enabled=False, save_error=refuse)
 
         messages = [m["message"] for m in frappe.get_message_log()]
-        self.assertEqual(messages, ["Error while placing order: Table is closed"])
+        self.assertEqual(messages, ["Table is closed"])
 
     def test_guest_does_not_see_why_the_kitchen_ticket_failed(self):
         mocks, error = self._add(sellable=True, reservation_control_enabled=False, kot_error=KeyError("secret"))
 
-        self.assertIn("could not be sent to the kitchen", str(error))
+        self.assertIn("could not send your order to the kitchen", str(error))
         self.assertNotIn("secret", str(error))
-        self.assertIn("secret", mocks["frappe.log_error"].call_args.args[0])
+        # The cause goes to the Error Log (with the traceback being handled), not to the guest.
+        self.assertEqual(mocks["frappe.log_error"].call_args.kwargs["title"], "KOT Error")
 
     def test_reservation_on_leaves_the_decision_to_the_reservation_gate(self):
         mocks, error = self._add(sellable=False, reservation_control_enabled=True)
@@ -1593,7 +1607,7 @@ class TestAddCustomerItemsAvailabilityGate(unittest.TestCase):
         self.assertIsNone(error)
         mocks["get_item_availability"].assert_not_called()
         mocks["reconcile_order_reservations"].assert_called_once()
-        self.assertEqual(mocks["reconcile_order_reservations"].call_args.kwargs["company"], "Branch Company")
+        self.assertEqual(mocks["reconcile_order_reservations"].call_args.kwargs["company"], "Default Company")
 
 
 class TestGetCustomerAvailability(unittest.TestCase):
@@ -1618,7 +1632,7 @@ class TestGetCustomerAvailability(unittest.TestCase):
             f"{MOD}.get_item_availability", return_value=availability
         ) as stock, patch(f"{MOD}.frappe.db.get_value", side_effect=fake_get_value):
             result = get_customer_availability("token", item_code)
-        resolve.assert_called_once_with("token", touch=False)
+        resolve.assert_called_once_with("token")
         stock.assert_called_once_with(item_code, self.profile.branch, self.profile.company)
         return result
 

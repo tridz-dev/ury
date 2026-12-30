@@ -540,6 +540,8 @@ website_redirects = [
     # /brief is the short link to URY Brief.
     {"source": "/brief", "target": "/ury/brief/", "redirect_http_status": 302},
     {"source": "/brief/", "target": "/ury/brief/", "redirect_http_status": 302},
+    # The Serve app routes under /ury/serve; at /serve its router matched nothing and showed a blank page.
+    {"source": "/serve", "target": "/ury/serve", "redirect_http_status": 302},
 ]
 
 extend_bootinfo = [

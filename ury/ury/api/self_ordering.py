@@ -397,13 +397,23 @@ def _session_menu(session, branch):
             order_type=_session_order_type(session),
             cashier=own_menus,
         )
-        # URY Menu Item rows don't carry Item.disabled, so drop those here (one
-        # query). Returns a new dict; the menu returned above is not mutated.
-        item_codes = [row["item"] for row in menu["items"]]
-        disabled = set()
-        if item_codes:
-            disabled = set(frappe.get_all("Item", filters={"name": ["in", item_codes], "disabled": 1}, pluck="name"))
-        return {**menu, "items": [row for row in menu["items"] if row["item"] not in disabled]}
+    return _without_disabled_items(menu)
+
+
+def _without_disabled_items(menu):
+    """`menu` without the Items that are disabled: URY Menu Item rows don't
+    carry Item.disabled. Returns a new dict; `menu` is not changed."""
+    item_codes = [row["item"] for row in menu.get("items") or []]
+    if not item_codes:
+        return menu
+    disabled = {
+        name for (name,) in frappe.db.sql(
+            "select name from `tabItem` where disabled = 1 and name in %(items)s", {"items": item_codes}
+        )
+    }
+    if not disabled:
+        return menu
+    return {**menu, "items": [row for row in menu["items"] if row["item"] not in disabled]}
 
 
 def reprice_draft(invoice, order_type):
@@ -1921,17 +1931,19 @@ def _add_customer_items(session, items, idempotency_key=None, table_pin=None):
         elif _self_order_company:
             # The guest app checks sellable before sending, but that check can
             # be bypassed or stale, so the server enforces it here as well.
+            # An item without production setup (CONFIGURATION_ERROR) is not refused:
+            # staff orders take it too, and the guest app treats it as unknown.
             for item_code in {row["item"] for row in clean_items}:
-                if not get_item_availability(item_code, invoice.branch, _self_order_company)["sellable"]:
+                availability = get_item_availability(item_code, invoice.branch, _self_order_company)
+                if not availability["sellable"] and availability.get("reason_code") != "CONFIGURATION_ERROR":
+                    names = {row.get("item"): row.get("item_name") for row in shown_menu["items"]}
                     _throw(
                         "ITEM_UNAVAILABLE",
-                        _("{0} is not available right now").format(
-                            next((row.get("item_name") for row in clean_items if row["item"] == item_code), None)
-                            or item_code
-                        ),
+                        _("{0} is not available right now").format(names.get(item_code) or item_code),
                     )
 
-        menu = shown_menu["name"] if separate_menus_on(profile.branch) else frappe.db.get_value("URY Menu", {"branch": invoice.branch}, "name")
+        # The menu the guest was shown; not just any menu of the branch.
+        menu = shown_menu["name"]
         priced_items = price_items_for_invoice(
             clean_items, invoice.selling_price_list, profile.pos_profile, invoice.branch, menu,
         )

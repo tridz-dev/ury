@@ -43,7 +43,7 @@ class TestGetRestaurantMenuPhase1(unittest.TestCase):
             mock_resolve.return_value = {"items": [], "modified_time": None, "name": "Menu A"}
             getRestaurantMenu("Test POS Profile")
             # Every role is billed from the order type's menu.
-            mock_resolve.assert_called_once_with("Branch A", None, None, True)
+            mock_resolve.assert_called_once_with("Branch A", None, None, cashier=True)
 
 
 class TestMergeBillsSEC07(unittest.TestCase):
