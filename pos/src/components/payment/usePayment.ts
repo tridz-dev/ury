@@ -1,0 +1,433 @@
+import { useEffect, useRef, useState } from 'react';
+import { call, derivePOSCapabilities, formatCurrency, parseFrappeError } from '@ury/core';
+import { showToast } from '@ury/ui';
+import { usePOSStore } from '../../store/pos-store';
+import { useRootStore } from '../../store/root-store';
+import { DEFAULT_PAYMENT_MODE } from '../../data/order-types';
+import { t } from '../../i18n';
+import { resolvePrintFormat } from '../../lib/invoice-api';
+import type { PaymentTotals } from '../../lib/payment-api';
+import { getRegisteredPaymentPanels } from '../../lib/payment-panels';
+import { loyaltyConfig } from '../../lib/pos-loyalty-api';
+import { prepaidOf, readTotals, roundMoney, savedDiscountFields } from '../../lib/prepaid';
+import { printOrder } from '../../lib/print';
+import { savedDiscount, type Bill, type Discount } from './bill';
+
+const ORDER_API = 'ury.ury.doctype.ury_order.ury_order';
+
+export interface PaymentResult {
+  /** What the bill asked the cashier to collect. */
+  paid: number;
+  change: number;
+  closedOnline: boolean;
+}
+
+interface PaymentRow {
+  mode_of_payment: string;
+  amount: number;
+}
+
+interface Options {
+  bill: Bill;
+  /** Reads the bill again; resolves to false when it is no longer open (the page then says so). */
+  refreshBill: () => Promise<boolean>;
+  onPaid: (result: PaymentResult) => void;
+}
+
+const toNumber = (value: string | undefined) => {
+  const amount = parseFloat(value ?? '');
+  return amount > 0 ? amount : 0;
+};
+
+/** Everything the payment page knows and does: totals, what the cashier entered, printing and the payment itself. */
+export function usePayment({ bill, refreshBill, onPaid }: Options) {
+  const user = useRootStore((state) => state.user);
+  const { paymentModes, fetchPaymentModes, posProfile, currency } = usePOSStore();
+  const profileName = posProfile?.name || '';
+  const cashier = posProfile?.cashier || '';
+  const table = bill.restaurant_table || null;
+  // The server decides; this only avoids offering a payment it will refuse. Same rule: a billing role of the profile
+  // (a profile that names none limits nobody), or Administrator or System Manager.
+  const mayBill =
+    !user ||
+    !posProfile?.role_allowed_for_billing?.length ||
+    user.name === 'Administrator' ||
+    user.roles.includes('System Manager') ||
+    derivePOSCapabilities(user, posProfile).canSettlePayment;
+  const invoice = bill.name;
+
+  // Printing
+  const printOptional =
+    Number(posProfile?.enable_payment_without_printing) === 1 ||
+    Number(posProfile?.custom_enable_payment_without_printing) === 1;
+  const [printWithPayment, setPrintWithPayment] = useState(printOptional);
+  const [printFailed, setPrintFailed] = useState(false);
+  const mustPrintFirst = !printOptional && String(bill.invoice_printed) === '0';
+
+  // Totals: always the server's figures, so the amount collected is the amount on the saved bill.
+  const [discount, setDiscount] = useState<Discount>(() => savedDiscount(bill));
+  const [totals, setTotals] = useState<PaymentTotals | null>(null);
+  const [loadingTotals, setLoadingTotals] = useState(true);
+  const [version, setVersion] = useState(0);
+  const reloadTotals = () => setVersion((v) => v + 1);
+  // Money was already received online: the bill keeps the discount it has.
+  const [paidOnBill, setPaidOnBill] = useState(false);
+  const lastPaidOnline = useRef<number | null>(null);
+  // The discount the server last accepted: a later failure to read the totals is then not about the discount.
+  const acceptedDiscount = useRef<string | null>(null);
+
+  // Loyalty and the payment panels of other apps. One that put a discount on the draft owns the bill's discount.
+  const [panels] = useState(getRegisteredPaymentPanels);
+  const [loyalty] = useState(() => loyaltyConfig());
+  const [panelDiscount, setPanelDiscount] = useState(0);
+  const [loyaltyDiscount, setLoyaltyDiscount] = useState(false);
+  const [loyaltyActive, setLoyaltyActive] = useState(false);
+  const [reloadingBill, setReloadingBill] = useState(false);
+  const [customer, setCustomer] = useState(bill.customer);
+  const [panelPayload, setPanelPayload] = useState<Record<string, unknown>>({});
+  const panelOwnsDiscount = panelDiscount > 0;
+
+  // What the cashier entered
+  const [chosenMode, setChosenMode] = useState<string | null>(null);
+  /** null: not typed, so it follows the amount due. */
+  const [cashReceived, setCashReceived] = useState<string | null>(null);
+  const [split, setSplit] = useState(false);
+  const [splitAmounts, setSplitAmounts] = useState<Record<string, string>>({});
+
+  const [working, setWorking] = useState<'pay' | 'print' | null>(null);
+  const busy = useRef(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetchPaymentModes();
+  }, [fetchPaymentModes]);
+
+  // Without a discount the type does not change the total.
+  const discountType = discount.value === null ? 'percentage' : discount.type;
+  const discountKey = `${discountType}:${discount.value}`;
+  const savedFields = savedDiscountFields(savedDiscount(bill), posProfile?.enable_discount === 1);
+  const totalsParams = {
+    invoice,
+    pos_profile: profileName,
+    table,
+    ...(panelOwnsDiscount ? { additionalDiscount: null } : paidOnBill ? savedFields : { additionalDiscount: discount.value, discountType }),
+  };
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoadingTotals(true);
+    readTotals(totalsParams)
+      .then((result) => {
+        if (cancelled) return;
+        if (result.paid_online > 0 !== paidOnBill) {
+          // Read again with the discount the bill will be closed with.
+          setPaidOnBill(result.paid_online > 0);
+          return;
+        }
+        if (lastPaidOnline.current !== null && lastPaidOnline.current !== result.paid_online) {
+          // Typed for another amount
+          setCashReceived(null);
+          setSplitAmounts({});
+        }
+        lastPaidOnline.current = result.paid_online;
+        acceptedDiscount.current = discountKey;
+        setTotals(result);
+        setLoadingTotals(false);
+      })
+      .catch(async (err) => {
+        if (cancelled) return;
+        const message = parseFrappeError(err, t('payment.total_load_failed'));
+        if (discount.value !== null && !paidOnBill && acceptedDiscount.current !== discountKey) {
+          // The server refused the discount: go back to the full bill.
+          setError(message);
+          setDiscount({ type: discount.type, value: null });
+          return;
+        }
+        // It may have been closed on another screen.
+        const open = await refreshBill();
+        if (cancelled || !open) return;
+        setError(message);
+        setTotals(null);
+        setLoadingTotals(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [invoice, profileName, table, discount.value, discountType, panelOwnsDiscount, paidOnBill, version]);
+
+  const prepaid = totals ? prepaidOf(totals) : null;
+  const isPrepaid = paidOnBill || (prepaid !== null && prepaid.state !== 'none');
+  const nothingToCollect = prepaid?.state === 'covered';
+  const due = prepaid?.toCollect ?? 0;
+
+  const mode =
+    chosenMode && paymentModes.includes(chosenMode)
+      ? chosenMode
+      : paymentModes.includes(DEFAULT_PAYMENT_MODE)
+        ? DEFAULT_PAYMENT_MODE
+        : paymentModes[0];
+  const isCash = mode === DEFAULT_PAYMENT_MODE;
+
+  const rows: PaymentRow[] = nothingToCollect
+    ? []
+    : (split
+        ? paymentModes.map((id) => ({ mode_of_payment: id, amount: toNumber(splitAmounts[id]) }))
+        : mode
+          ? [{ mode_of_payment: mode, amount: isCash && cashReceived !== null ? toNumber(cashReceived) : due }]
+          : []
+      ).filter((row) => row.amount > 0);
+  const entered = roundMoney(rows.reduce((sum, row) => sum + row.amount, 0));
+  const remaining = Math.max(0, roundMoney(due - entered));
+  const change = Math.max(0, roundMoney(entered - due));
+
+  const loyaltyOpen = loyaltyActive && !isPrepaid;
+  const settled = totals !== null && !loadingTotals && !reloadingBill && working === null;
+  const canPay =
+    settled &&
+    mayBill &&
+    !mustPrintFirst &&
+    prepaid?.state !== 'over' &&
+    !loyaltyOpen &&
+    (nothingToCollect || (rows.length > 0 && remaining === 0));
+
+  const restHere = (id: string) =>
+    setSplitAmounts((amounts) => {
+      const others = paymentModes.reduce((sum, other) => (other === id ? sum : sum + toNumber(amounts[other])), 0);
+      const rest = Math.max(0, roundMoney(due - others));
+      return { ...amounts, [id]: rest > 0 ? String(rest) : '' };
+    });
+
+  const chooseMode = (id: string) => {
+    setChosenMode(id);
+    setCashReceived(null);
+  };
+
+  const applyDiscount = (next: Discount) => {
+    setError(null);
+    setDiscount(next);
+  };
+
+  const handlePanelDiscount = ({ amount }: { amount: number }) => {
+    setPanelDiscount(amount > 0 ? amount : 0);
+    if (amount > 0) setDiscount((current) => ({ type: current.type, value: null }));
+    reloadTotals(); // the panel changed the draft on the server
+  };
+
+  // Points were applied or removed on the server: re-read the draft's discount before payment can go ahead,
+  // so make_invoice never resends a discount the bill no longer has.
+  const handleLoyaltyDiscount = async (amount: number) => {
+    setReloadingBill(true);
+    try {
+      let onBill = amount;
+      try {
+        const res = (await call.get('frappe.client.get_value', {
+          doctype: 'POS Invoice',
+          filters: { name: invoice },
+          fieldname: ['discount_amount'],
+        })) as { message?: { discount_amount?: number } };
+        if (res?.message) onBill = Number(res.message.discount_amount) || 0;
+      } catch (err) {
+        console.error('Reloading the invoice failed:', err);
+      }
+      handlePanelDiscount({ amount: onBill });
+      setLoyaltyDiscount(amount > 0 && onBill > 0);
+    } finally {
+      setReloadingBill(false);
+    }
+  };
+
+  const handlePanelPayload = (panel: string, payload: unknown) =>
+    setPanelPayload((prev) => {
+      const next = { ...prev };
+      if (payload === undefined) delete next[panel];
+      else next[panel] = payload;
+      return next;
+    });
+
+  const print = () =>
+    printOrder({
+      orderId: invoice,
+      posProfile: posProfile!,
+      printFormat: resolvePrintFormat(
+        { custom_merged_pos_invoice: bill.custom_merged_pos_invoice },
+        posProfile!.print_format
+      ),
+    });
+  const printReason = (err: unknown) =>
+    t('errors.print_failed', { reason: (err as Error)?.message || parseFrappeError(err) || 'Unknown error' });
+  const fail = (message: string) => {
+    setError(message);
+    showToast.error(message);
+  };
+
+  /** Runs one action at a time: a second press does nothing. */
+  const exclusive = async (kind: 'pay' | 'print', action: () => Promise<void>) => {
+    if (busy.current) return;
+    busy.current = true;
+    setWorking(kind);
+    setError(null);
+    try {
+      await action();
+    } finally {
+      busy.current = false;
+      setWorking(null);
+    }
+  };
+
+  /** Prints only. Used where a print comes first, and to try again after a failed print. */
+  const printBill = () =>
+    exclusive('print', async () => {
+      try {
+        await print();
+      } catch (err) {
+        fail(printReason(err));
+        return;
+      }
+      setPrintFailed(false);
+      setPrintWithPayment(false); // it is on paper now
+      showToast.success(t('success.printed'));
+      await refreshBill();
+      reloadTotals();
+    });
+
+  const pay = () =>
+    exclusive('pay', async () => {
+      if (!canPay || !totals) return;
+      setPrintFailed(false);
+
+      // The customer may have paid online while this was open: never collect on an old total.
+      let fresh: PaymentTotals;
+      try {
+        fresh = await readTotals(totalsParams);
+      } catch (err) {
+        if (!(await refreshBill())) return;
+        setTotals(null);
+        fail(parseFrappeError(err, t('payment.total_load_failed')));
+        return;
+      }
+      if (fresh.paid_online !== totals.paid_online || fresh.payable !== totals.payable) {
+        setTotals(null);
+        fail(t(fresh.paid_online > totals.paid_online ? 'paid_online.just_paid' : 'payment.total_changed'));
+        reloadTotals();
+        return;
+      }
+
+      const request = {
+        ...(panelOwnsDiscount
+          ? { additionalDiscount: null }
+          : isPrepaid
+            ? savedFields
+            : { additionalDiscount: discount.value, discountType: discount.type }),
+        cashier,
+        customer,
+        invoice,
+        owner: cashier,
+        payments: rows,
+        pos_profile: profileName,
+        table,
+        submit_invoice: printWithPayment ? 0 : 1,
+        // Sent only when a panel handed something over.
+        ...(Object.keys(panelPayload).length > 0 ? { extension_payload: panelPayload } : {}),
+      };
+
+      try {
+        await call.post(`${ORDER_API}.make_invoice`, request);
+        if (printWithPayment) {
+          // The draft now has the payment and discount, so they are on the paper. Submit only once it printed.
+          try {
+            await print();
+          } catch (err) {
+            console.error('Print failed:', err);
+            setPrintFailed(true);
+            await refreshBill(); // the draft was saved with this discount
+            fail(`${printReason(err)} ${t('payment.not_taken')}`);
+            return;
+          }
+          await call.post(`${ORDER_API}.submit_order_invoice`, { invoice });
+        }
+      } catch (err) {
+        console.error('Payment failed:', err);
+        fail(parseFrappeError(err, t('errors.payment_failed')));
+        // The server may have refused because the bill changed: show what it asks for now.
+        reloadTotals();
+        return;
+      }
+      showToast.success(
+        nothingToCollect ? t('paid_online.closed') : t('payment.success', { amount: formatCurrency(entered) })
+      );
+      onPaid({ paid: due, change, closedOnline: nothingToCollect });
+    });
+
+  return {
+    currency,
+    paymentModes,
+    maxDiscountPercentage: Number(posProfile?.max_discount_percentage) || 0,
+    totals,
+    totalsFailed: totals === null && !loadingTotals,
+    retryTotals: () => {
+      setError(null);
+      reloadTotals();
+    },
+    version,
+    prepaid,
+    isPrepaid,
+    nothingToCollect,
+    due,
+    entered,
+    remaining,
+    change,
+    // methods
+    mode,
+    isCash,
+    chooseMode,
+    cashReceived: cashReceived ?? (due > 0 ? String(due) : ''),
+    setCashReceived,
+    split,
+    setSplit: (on: boolean) => {
+      setSplit(on);
+      setSplitAmounts({});
+      setCashReceived(null);
+    },
+    splitAmounts,
+    setSplitAmount: (id: string, value: string) => setSplitAmounts((amounts) => ({ ...amounts, [id]: value })),
+    restHere,
+    // discount
+    discount,
+    discountAllowed: posProfile?.enable_discount === 1 && !isPrepaid,
+    discountUnsaved: !isPrepaid && !panelOwnsDiscount && discountKeyOf(savedDiscount(bill)) !== discountKey,
+    applyDiscount,
+    panelOwnsDiscount,
+    panelDiscount,
+    loyaltyDiscount,
+    // loyalty and panels
+    panels: isPrepaid ? [] : panels,
+    loyalty: isPrepaid ? null : loyalty,
+    loyaltyLabel: loyalty?.capabilities.provider_label || t('payment.loyalty'),
+    loyaltyOpen,
+    customer,
+    setCustomer,
+    resetCustomer: () => setCustomer(bill.customer),
+    setLoyaltyActive,
+    handlePanelDiscount,
+    handlePanelPayload,
+    handleLoyaltyDiscount,
+    handleLoyaltyTender: async () => reloadTotals(),
+    // printing and paying
+    printOptional,
+    printWithPayment,
+    setPrintWithPayment,
+    mustPrintFirst,
+    printFailed,
+    printBill,
+    pay,
+    canPay,
+    mayBill,
+    working,
+    error,
+  };
+}
+
+const discountKeyOf = (discount: Discount) => `${discount.type}:${discount.value}`;
+
+export type Payment = ReturnType<typeof usePayment>;
