@@ -140,7 +140,7 @@ class TestServeSkipsRemovedItems(FrappeTestCase):
             "ury.ury.api.ury_kot_display.frappe.db.get_value", return_value="INV-1"
         ), patch(
             "ury.ury.api.ury_kot_display.get_reduced_quantities", return_value={"ROW-1": 2, "ROW-2": 0}
-        ), patch("ury.ury.api.ury_kot_item_execution_service.mark_item_ready") as mark_ready:
+        ), patch("ury.ury.api.ury_kot_item_execution_service.mark_item_ready_for_serve") as mark_ready:
             _ensure_ready_before_serve("KOT-1")
 
         self.assertEqual([c.args[0] for c in mark_ready.call_args_list], ["ROW-1", "ROW-3"])

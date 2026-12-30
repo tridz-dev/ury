@@ -57,7 +57,7 @@ def _ensure_ready_before_serve(kot_name):
     own savepoint guarantees a failed READY never half-applies. Rows removed
     from the order are skipped: nothing was made, so nothing may be posted.
     """
-    from ury.ury.api.ury_kot_item_execution_service import mark_item_ready
+    from ury.ury.api.ury_kot_item_execution_service import mark_item_ready_for_serve
 
     pending_rows = frappe.get_all(
         "URY KOT Item Execution",
@@ -70,7 +70,7 @@ def _ensure_ready_before_serve(kot_name):
         if reduced.get(kot_item, 1) <= 0:
             continue
         try:
-            mark_item_ready(kot_item, f"serve-auto-ready:{kot_name}:{kot_item}")
+            mark_item_ready_for_serve(kot_item, f"serve-auto-ready:{kot_name}:{kot_item}")
         except Exception:
             frappe.log_error(
                 title="ury_kot_display._ensure_ready_before_serve",

@@ -142,7 +142,7 @@ class TestServeKotEnsuresReadyBeforeServe(FrappeTestCase):
 
 	def test_pending_rows_are_marked_ready_before_serve(self):
 		with patch(f"{MODULE}.frappe.get_all", return_value=["URYKOTITM00180"]), \
-			patch("ury.ury.api.ury_kot_item_execution_service.mark_item_ready") as mock_ready:
+			patch("ury.ury.api.ury_kot_item_execution_service.mark_item_ready_for_serve") as mock_ready:
 			calls = self._serve()
 
 		mock_ready.assert_called_once_with(
@@ -152,7 +152,7 @@ class TestServeKotEnsuresReadyBeforeServe(FrappeTestCase):
 
 	def test_no_pending_rows_skips_ready_transition(self):
 		with patch(f"{MODULE}.frappe.get_all", return_value=[]), \
-			patch("ury.ury.api.ury_kot_item_execution_service.mark_item_ready") as mock_ready:
+			patch("ury.ury.api.ury_kot_item_execution_service.mark_item_ready_for_serve") as mock_ready:
 			calls = self._serve()
 
 		mock_ready.assert_not_called()
@@ -163,7 +163,7 @@ class TestServeKotEnsuresReadyBeforeServe(FrappeTestCase):
 		# hiccup; the failure is logged (the READY transition's own savepoint
 		# guarantees it never half-applies).
 		with patch(f"{MODULE}.frappe.get_all", return_value=["URYKOTITM00180"]), \
-			patch("ury.ury.api.ury_kot_item_execution_service.mark_item_ready", side_effect=Exception("boom")), \
+			patch("ury.ury.api.ury_kot_item_execution_service.mark_item_ready_for_serve", side_effect=Exception("boom")), \
 			patch(f"{MODULE}.frappe.log_error") as mock_log_error:
 			calls = self._serve()
 
