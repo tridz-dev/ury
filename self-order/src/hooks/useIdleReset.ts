@@ -6,16 +6,19 @@ import { useEffect, useRef } from 'react'
  * about cart/session state; the caller is responsible for clearing that
  * state and navigating back to an idle screen when `onIdle` fires.
  */
-export function useIdleReset(onIdle: () => void, timeoutMs = 90000) {
+export function useIdleReset(onIdle: () => void, timeoutMs: number | null = 90000) {
   const onIdleRef = useRef(onIdle)
   onIdleRef.current = onIdle
 
   useEffect(() => {
+    // null turns the reset off (web portal sessions keep the customer's cart).
+    if (timeoutMs === null) return
+    const delay = timeoutMs
     let timer: ReturnType<typeof setTimeout>
 
     function reset() {
       clearTimeout(timer)
-      timer = setTimeout(() => onIdleRef.current(), timeoutMs)
+      timer = setTimeout(() => onIdleRef.current(), delay)
     }
 
     reset()

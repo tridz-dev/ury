@@ -11,6 +11,11 @@
   "session_section",
   "ordering_profile",
   "source",
+  "order_type",
+  "service_mode",
+  "service_location",
+  "timing",
+  "mode_fields",
   "device",
   "table",
   "token_hash",
@@ -19,7 +24,10 @@
   "opened_at",
   "expires_at",
   "last_activity",
-  "invoice"
+  "invoice",
+  "last_idempotency_key",
+  "phone_verified",
+  "verified_phone"
  ],
  "fields": [
   {
@@ -38,8 +46,42 @@
    "fieldname": "source",
    "fieldtype": "Select",
    "label": "Source",
-   "options": "\nQR Table\nQR Pickup\nKiosk\nTable Tablet",
+   "options": "\nQR Table\nQR Pickup\nKiosk\nTable Tablet\nWeb",
    "reqd": 1
+  },
+  {
+   "fieldname": "order_type",
+   "fieldtype": "Select",
+   "label": "Order Type",
+   "options": "\nDine In\nTake Away\nDelivery",
+   "read_only": 1
+  },
+  {
+   "fieldname": "service_mode",
+   "fieldtype": "Link",
+   "label": "Service Mode",
+   "options": "URY Service Mode",
+   "read_only": 1
+  },
+  {
+   "fieldname": "service_location",
+   "fieldtype": "Select",
+   "label": "Location",
+   "options": "\nAT_TABLE\nIN_STORE\nAWAY",
+   "read_only": 1
+  },
+  {
+   "fieldname": "timing",
+   "fieldtype": "Select",
+   "label": "Timing",
+   "options": "\nASAP\nSCHEDULED",
+   "read_only": 1
+  },
+  {
+   "fieldname": "mode_fields",
+   "fieldtype": "JSON",
+   "label": "Mode Fields",
+   "read_only": 1
   },
   {
    "fieldname": "device",
@@ -96,11 +138,36 @@
    "label": "Invoice",
    "options": "POS Invoice",
    "read_only": 1
+  },
+  {
+   "description": "Hashed key and items of the last order placed through add_customer_items; repeating them returns that order instead of adding items.",
+   "fieldname": "last_idempotency_key",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "label": "Last Idempotency Key",
+   "read_only": 1
+  },
+  {
+   "fieldname": "phone_verified",
+   "fieldtype": "Check",
+   "label": "Phone verified",
+   "read_only": 1,
+   "default": "0",
+   "no_copy": 1,
+   "description": "Set by the server only, after the customer proved they own the phone in Verified phone. Never taken from a request."
+  },
+  {
+   "fieldname": "verified_phone",
+   "fieldtype": "Data",
+   "label": "Verified phone",
+   "read_only": 1,
+   "no_copy": 1,
+   "options": "Phone"
   }
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-08-19 02:25:00.000000",
+ "modified": "2026-12-22 20:00:00.000000",
  "modified_by": "Administrator",
  "module": "URY",
  "name": "URY Ordering Session",

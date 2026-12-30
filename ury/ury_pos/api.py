@@ -6,7 +6,8 @@ from frappe.utils import flt, validate_phone_number
 
 from ury.ury_pos.default_customer import get_default_customer_config
 from ury.ury.api.ury_business_day import get_business_day_hours
-from ury.ury.utils.branch_settings import get_branch_menu
+from ury.ury.utils.totals import payable_total
+from ury.ury.utils.branch_settings import get_branch_menu, separate_menus_on
 
 
 #GetTable  decripted temporarily
@@ -225,9 +226,19 @@ def _backfill_split_groups(invoices):
             inv["custom_split_group"] = parent_group_map.get(inv["custom_split_from"])
 
 
+def _fill_payable_totals(invoices):
+    """With rounding disabled `rounded_total` is 0; report grand_total instead."""
+    for inv in invoices or []:
+        if "rounded_total" in inv and "grand_total" in inv:
+            inv["rounded_total"] = payable_total(inv)
+    return invoices
+
+
 def _enrich_split_group_meta(invoices):
     if not invoices:
         return invoices
+
+    _fill_payable_totals(invoices)
 
     _backfill_split_groups(invoices)
 
@@ -363,7 +374,7 @@ def get_split_group(invoice):
         if not frappe.has_permission("POS Invoice", "read", doc=inv.get("name")):
             continue
         valid_invoices.append(inv)
-    invoices = valid_invoices
+    invoices = _fill_payable_totals(valid_invoices)
 
     total = len(invoices)
     for index, inv in enumerate(invoices, start=1):
@@ -822,6 +833,7 @@ def getPosProfile():
         "multiple_cashier":multiple_cashier,
         "owner":owner,
         "edit_order_type":edit_order_type,
+        "separate_menus": int(separate_menus_on(branch)),
         "enable_kot_reprint":enable_kot_reprint,
         "custom_invoice_warning_time":invoice_warning_time,
         "enable_payment_without_printing":enable_payment_without_printing,
@@ -2022,7 +2034,7 @@ def merge_bills(primary_invoice, secondary_invoice):
                     },
                 )
 
-            doc.custom_merged_total = source_invoice.rounded_total
+            doc.custom_merged_total = payable_total(source_invoice)
 
             doc.flags.ignore_version = True
 

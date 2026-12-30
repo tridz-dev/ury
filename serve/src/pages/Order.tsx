@@ -38,6 +38,8 @@ import { getVacantTablesForBranch, type Table } from '../lib/table-api'
 import { DINE_IN, TAKEAWAY } from '../data/order-types'
 import { useTableOrderContext, type OrderDeltaLine } from '../hooks/useTableOrderContext'
 import ServeMenu from '../components/ServeMenu'
+import AttachLoyaltyMember from '../components/AttachLoyaltyMember'
+import type { LoyaltyMemberInfo } from '../lib/loyalty-member-api'
 import CaptainOrderLine from '../components/CaptainOrderLine'
 import CaptainActionsMenu from '../components/CaptainActionsMenu'
 import { canCancelOrder, cancelOrder } from '../lib/cancel-api'
@@ -116,6 +118,7 @@ export default function OrderPage() {
   } = useServeStore()
 
   const [orderNoteOpen, setOrderNoteOpen] = useState(false)
+  const [loyaltyMember, setLoyaltyMember] = useState<LoyaltyMemberInfo | null>(null)
   const [mode, setMode] = useState<Mode>('order')
   const initializedTable = useRef<string | null>(null)
   // Taken before the first await in handleSend; `submitting` state lags behind a fast second tap.
@@ -505,6 +508,16 @@ export default function OrderPage() {
             searching: 'Searching…',
             createTitle: 'New customer',
           }}
+        />
+      )}
+
+      {canModify && (
+        <AttachLoyaltyMember
+          currentCustomerId={selectedCustomer?.id}
+          onAttach={setSelectedCustomer}
+          attached={loyaltyMember}
+          onAttached={setLoyaltyMember}
+          disabled={isInteractionDisabled}
         />
       )}
 

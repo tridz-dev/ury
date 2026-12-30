@@ -31,6 +31,12 @@ def get_context(context):
 	boot_json = json.dumps(boot_json)
 
 	context.update(
-		{"build_version": frappe.utils.get_build_version(), "boot": boot_json, "csrf_token": csrf_token}
+		{
+			"build_version": frappe.utils.get_build_version(),
+			"boot": boot_json,
+			"csrf_token": csrf_token,
+			# Kill switch for the /ury/order service worker (site config ury_order_sw_disabled).
+			"order_sw": "off" if frappe.conf.get("ury_order_sw_disabled") else "on",
+		}
 	)
 	return context

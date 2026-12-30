@@ -254,6 +254,9 @@ function baselinesDiffer(baseline: DraftBaseline, state: {
   return false
 }
 
+/** Number of the newest menu request: an answer to an older one is dropped. */
+let latestMenuRequest = 0
+
 export const useServeStore = create<ServeState>((set, get) => ({
   menuItems: [],
   categories: [],
@@ -327,9 +330,11 @@ export const useServeStore = create<ServeState>((set, get) => ({
   fetchMenuItems: async () => {
     const { posProfile, selectedRoom, selectedOrderType } = get()
     if (!posProfile?.name) return
+    const request = ++latestMenuRequest
     set({ menuLoading: true })
     try {
       const items = await getRestaurantMenu(posProfile.name, selectedRoom, selectedOrderType)
+      if (request !== latestMenuRequest) return
       const mapped = mapMenuItems(items)
       const courses = Array.from(new Set(mapped.map((i) => i.course).filter(Boolean)))
       set({

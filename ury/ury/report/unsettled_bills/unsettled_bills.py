@@ -2,6 +2,7 @@
 # For license information, please see license.txt
 
 import frappe
+from ury.ury.utils.totals import payable_total
 
 from datetime import datetime, timedelta
 from frappe.utils import get_datetime, today
@@ -29,7 +30,9 @@ def execute(filters=None):
 		billed = frappe.db.get_value("POS Invoice", comment.reference_name, "invoice_printed")
 		status = frappe.db.get_value("POS Invoice", comment.reference_name, "docstatus")
 		invoiceBranch = frappe.db.get_value("POS Invoice", comment.reference_name, "branch")
-		amount = frappe.db.get_value("POS Invoice", comment.reference_name, "rounded_total")
+		amount = payable_total(
+			frappe.db.get_value("POS Invoice", comment.reference_name, ["rounded_total", "grand_total"], as_dict=True) or {}
+		)
 		table = frappe.db.get_value("POS Invoice", comment.reference_name, "restaurant_table")
 		order_type = frappe.db.get_value("POS Invoice", comment.reference_name, "order_type")
 		printed_time = comment.creation

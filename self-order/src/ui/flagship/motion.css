@@ -1,0 +1,78 @@
+/*
+ * Flagship motion tokens (web mirror of design_system HpMotion). Import once from the menu shell.
+ * Durations and curves are the only source: components use var(--hp-*), never literals.
+ * Reduced motion collapses every duration to zero.
+ */
+:root {
+  --hp-dur-fast: 120ms;
+  --hp-dur-base: 200ms;
+  --hp-dur-slow: 320ms;
+  --hp-dur-sheet: 360ms;
+  --hp-dur-fly: 520ms;
+  --hp-dur-tick: 220ms;
+  --hp-stagger: 40ms;
+  --hp-ease-standard: cubic-bezier(0.65, 0, 0.35, 1);
+  --hp-ease-enter: cubic-bezier(0.33, 1, 0.68, 1);
+  --hp-ease-exit: cubic-bezier(0.32, 0, 0.67, 0);
+  --hp-ease-emphasized: cubic-bezier(0.2, 0, 0, 1);
+  --hp-ease-sheet: cubic-bezier(0.16, 1, 0.3, 1);
+  --hp-ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --hp-bump-scale: 1.2;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --hp-dur-fast: 0ms;
+    --hp-dur-base: 0ms;
+    --hp-dur-slow: 0ms;
+    --hp-dur-sheet: 0ms;
+    --hp-dur-fly: 0ms;
+    --hp-dur-tick: 0ms;
+    --hp-stagger: 0ms;
+  }
+}
+
+@keyframes hp-shimmer {
+  from { background-position: 200% 0; }
+  to { background-position: -200% 0; }
+}
+
+@keyframes hp-bump {
+  0% { transform: scale(1); }
+  50% { transform: scale(var(--hp-bump-scale)); }
+  100% { transform: scale(1); }
+}
+
+@keyframes hp-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes hp-sheet-in {
+  from { transform: translateY(100%); }
+  to { transform: translateY(0); }
+}
+
+/* Skeleton block: set width/height/border-radius on the element. */
+.hp-skeleton {
+  background: linear-gradient(90deg, var(--hp-skeleton-base, #e9e9ee) 25%, var(--hp-skeleton-hi, #f6f6f9) 50%, var(--hp-skeleton-base, #e9e9ee) 75%);
+  background-size: 200% 100%;
+  animation: hp-shimmer 1.28s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hp-skeleton { animation: none; }
+}
+
+.hp-bump { animation: hp-bump var(--hp-dur-base) var(--hp-ease-spring); }
+.hp-greet { animation: hp-fade-in var(--hp-dur-base) var(--hp-ease-enter) both; }
+.hp-sheet { animation: hp-sheet-in var(--hp-dur-sheet) var(--hp-ease-sheet) both; }
+.hp-stagger > * { animation: hp-fade-in var(--hp-dur-base) var(--hp-ease-enter) both; }
+.hp-stagger > :nth-child(2) { animation-delay: calc(var(--hp-stagger) * 1); }
+.hp-stagger > :nth-child(3) { animation-delay: calc(var(--hp-stagger) * 2); }
+.hp-stagger > :nth-child(4) { animation-delay: calc(var(--hp-stagger) * 3); }
+.hp-stagger > :nth-child(n + 5) { animation-delay: calc(var(--hp-stagger) * 4); }
+
+@media (prefers-color-scheme: dark) {
+  :root { --hp-skeleton-base: #26262c; --hp-skeleton-hi: #33333a; }
+}

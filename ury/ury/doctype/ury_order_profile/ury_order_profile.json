@@ -1,0 +1,106 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "autoname": "field:ordering_profile",
+ "creation": "2026-12-22 20:00:00.000000",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "ordering_profile",
+  "column_break_profile",
+  "enable_request_assistance",
+  "enable_pack_leftovers",
+  "assistance_cooldown_seconds",
+  "allow_takeaway_from_table"
+ ],
+ "fields": [
+  {
+   "fieldname": "ordering_profile",
+   "fieldtype": "Link",
+   "label": "Self Ordering Profile",
+   "options": "URY Self Ordering Profile",
+   "reqd": 1,
+   "unique": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "column_break_profile",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "1",
+   "fieldname": "enable_request_assistance",
+   "fieldtype": "Check",
+   "label": "Guests Can Call Staff",
+   "in_list_view": 1
+  },
+  {
+   "default": "1",
+   "fieldname": "enable_pack_leftovers",
+   "fieldtype": "Check",
+   "label": "Guests Can Ask To Pack Leftovers"
+  },
+  {
+   "default": "60",
+   "fieldname": "assistance_cooldown_seconds",
+   "fieldtype": "Int",
+   "label": "Assistance Cooldown (seconds)",
+   "description": "After staff resolve a call, the same table can call again only after this many seconds."
+  },
+  {
+   "default": "0",
+   "fieldname": "allow_takeaway_from_table",
+   "fieldtype": "Check",
+   "label": "Allow Take Away From Table",
+   "description": "A guest at a table may switch the order to Pickup (in store)."
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-12-22 20:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "URY",
+ "name": "URY Order Profile",
+ "naming_rule": "By fieldname",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "select": 1,
+   "write": 1,
+   "export": 1,
+   "print": 1
+  },
+  {
+   "create": 1,
+   "delete": 1,
+   "read": 1,
+   "report": 1,
+   "role": "URY Admin",
+   "select": 1,
+   "write": 1,
+   "export": 1,
+   "print": 1
+  },
+  {
+   "create": 1,
+   "delete": 1,
+   "read": 1,
+   "report": 1,
+   "role": "URY Manager",
+   "select": 1,
+   "write": 1,
+   "export": 1,
+   "print": 1
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 1
+}

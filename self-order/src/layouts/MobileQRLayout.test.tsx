@@ -98,6 +98,7 @@ describe("MobileQRLayout", () => {
       payment_link_enabled: false,
       pay_at_counter_enabled: false,
       add_to_running_table_enabled: false,
+      flagship_menu: false,
     },
   }
 
