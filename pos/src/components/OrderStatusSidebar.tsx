@@ -18,6 +18,8 @@ const OrderStatusSidebar = ({ disabled, selectedStatus, setSelectedStatus }: Ord
 
   // Get the appropriate status types based on POS profile settings
   const statusTypes = getOrderStatusTypes(posProfile?.view_all_status, posProfile?.paid_limit);
+  // "Recently paid" is the newest `paid_limit` bills of the same list "Paid" pages through.
+  const help = (status: string) => t(`orders.tab_help.${statusKey(status)}`, { count: posProfile?.paid_limit ?? 0 });
 
   return (
     <div
@@ -47,14 +49,14 @@ const OrderStatusSidebar = ({ disabled, selectedStatus, setSelectedStatus }: Ord
               >
                 <span className="text-sm leading-tight">{t(`orders.tabs.${statusKey(status.value)}`)}</span>
                 <span className="hidden text-xs font-normal leading-snug text-muted-foreground lg:block">
-                  {t(`orders.tab_help.${statusKey(status.value)}`)}
+                  {help(status.value)}
                 </span>
               </Button>
             );
           })}
         </div>
         <p className="px-3 pt-1 text-xs text-muted-foreground lg:hidden">
-          {t(`orders.tab_help.${statusKey(selectedStatus)}`)}
+          {help(selectedStatus)}
         </p>
       </nav>
     </div>

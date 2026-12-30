@@ -90,8 +90,12 @@ function payLabel(order: POSInvoice) {
   return t('orders.pay');
 }
 
-function PaidOnlineBadge() {
-  return <Badge variant="success">{t('paid_online.badge')}</Badge>;
+/** Green only when nothing is left to collect, so a bill with money still due is not handed over as paid. */
+function PaidOnlineBadge({ order }: { order: POSInvoice }) {
+  const due = isOpenBill(order.status) && prepaidFor(order).state === 'part';
+  return (
+    <Badge variant={due ? 'warning' : 'success'}>{t(due ? 'paid_online.part_badge' : 'paid_online.badge')}</Badge>
+  );
 }
 
 function PaidOnlineNotice({ order }: { order: POSInvoice }) {
@@ -100,7 +104,10 @@ function PaidOnlineNotice({ order }: { order: POSInvoice }) {
   return (
     <div
       data-testid="paid-online-notice"
-      className="mb-3 rounded-lg border border-success-tint-border bg-success-tint p-3 text-sm text-foreground"
+      className={cn(
+        'mb-3 rounded-lg border p-3 text-sm text-foreground',
+        state === 'covered' ? 'border-success-tint-border bg-success-tint' : 'border-warning-tint-border bg-warning-tint',
+      )}
     >
       {state === 'covered' && <p>{t('paid_online.nothing_to_collect', { amount: formatCurrency(paidOnline) })}</p>}
       {state === 'part' && (
@@ -583,7 +590,7 @@ export default function Orders() {
                     <Card
                       key={order.name}
                       className={cn(
-                        'flex flex-col overflow-hidden bg-card p-0',
+                        'flex flex-col overflow-hidden bg-card p-0 hover:bg-accent',
                         selectedOrder?.name === order.name && 'ring-2 ring-ring',
                         (splitBill || mergedBill) && 'border-s-4 border-s-primary',
                       )}
@@ -592,7 +599,7 @@ export default function Orders() {
                         <button
                           type="button"
                           aria-current={selectedOrder?.name === order.name ? 'true' : undefined}
-                          className="flex w-full flex-1 flex-col gap-1 p-3 text-start hover:bg-accent"
+                          className="flex w-full flex-1 flex-col gap-1 p-3 text-start"
                           onClick={() => openOrder(order)}
                         >
                           <span className="flex items-start justify-between gap-2">
@@ -623,7 +630,7 @@ export default function Orders() {
                             </span>
                           )}
                           <span className="flex flex-wrap items-center gap-1">
-                            {paid > 0 && <PaidOnlineBadge />}
+                            {paid > 0 && <PaidOnlineBadge order={order} />}
                             {mergedBill && <LinkTag icon={GitMerge}>{t('bill_merge.merged_bill')}</LinkTag>}
                             {splitBill && (
                               <LinkTag icon={GitBranch}>
@@ -703,12 +710,14 @@ export default function Orders() {
                     <p className="truncate text-xs text-muted-foreground">
                       <span dir="ltr">{selectedOrder.name}</span>
                     </p>
+                    <div className="mt-1">
+                      {paidOnline > 0 ? (
+                        <PaidOnlineBadge order={selectedOrder} />
+                      ) : (
+                        <Badge variant="secondary">{statusLabel(selectedOrder.status)}</Badge>
+                      )}
+                    </div>
                   </div>
-                  {paidOnline > 0 ? (
-                    <PaidOnlineBadge />
-                  ) : (
-                    <Badge variant="secondary">{statusLabel(selectedOrder.status)}</Badge>
-                  )}
                   {editable && (
                     <OrderActionsMenu
                       isOpen={orderActionsMenuOpen}

@@ -348,6 +348,13 @@ describe("Orders Page", () => {
     });
   });
 
+  it("marks a bill with money still due apart from a fully paid one", () => {
+    mockPosStore.posProfile = { name: "POS-001" };
+    show({ ...bill, paid_online: 164 });
+    expect(screen.getAllByText("paid_online.part_badge")).toHaveLength(2);
+    expect(screen.queryByText("paid_online.badge")).not.toBeInTheDocument();
+  });
+
   describe("Selection", () => {
     beforeEach(() => {
       mockPosStore.posProfile = { name: "POS-001" };
