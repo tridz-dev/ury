@@ -34,6 +34,25 @@ describe('MenuCard availability gating', () => {
     getItemAvailabilityMock.mockReset();
   });
 
+  it.each([
+    [null, null],
+    [5, null],
+    [4, /qty_left|4 left/i],
+  ])('shows stock only when it is low (quantity %s)', async (available_qty, shown) => {
+    getItemAvailabilityMock.mockResolvedValueOnce({
+      item_code: 'ITEM-BIRYANI',
+      sellable: true,
+      available_qty,
+      reason_code: 'AVAILABLE',
+    });
+
+    render(<MenuCard {...baseProps} onClick={vi.fn()} />);
+    await waitFor(() => expect(getItemAvailabilityMock).toHaveBeenCalled());
+
+    if (shown) expect(await screen.findByText(shown)).toBeInTheDocument();
+    else expect(screen.queryByText(/available|left/i)).not.toBeInTheDocument();
+  });
+
   it('stays clickable and shows no badge for a sellable item', async () => {
     getItemAvailabilityMock.mockResolvedValueOnce({
       item_code: 'ITEM-BIRYANI',

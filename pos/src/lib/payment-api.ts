@@ -42,8 +42,10 @@ export interface PaymentTotals {
   /** Paid with loyalty points: a payment line, not a discount. */
   loyalty?: number;
   loyalty_points?: number;
-  /** Amount the payment rows must reach: the bill total less the points, rounded by the server */
+  /** The bill total less the points, rounded by the server. The online payment is not taken off: see lib/prepaid.ts. */
   payable: number;
+  /** Money already received online for this bill and still held (0 when none). */
+  paid_online: number;
 }
 
 /** The totals the server will save for this bill and discount. */
@@ -51,7 +53,8 @@ export async function getPaymentTotals(params: {
   invoice: string;
   pos_profile: string;
   table: string | null;
-  additionalDiscount: number | null;
+  /** Left out together with the type to keep the discount amount already on the bill. */
+  additionalDiscount?: number | null;
   /** Left out when a payment panel's discount is already on the draft and must be kept. */
   discountType?: DiscountType;
 }): Promise<PaymentTotals> {

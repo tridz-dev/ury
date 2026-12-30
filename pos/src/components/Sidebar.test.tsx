@@ -29,6 +29,7 @@ vi.mock("@ury/ui", () => ({
   Button: ({ children, disabled, ...props }: any) => <button {...props} disabled={disabled}>{children}</button>,
   Badge: ({ children }: any) => <div>{children}</div>,
   sidebarItemVariants: ({ active }: any) => active ? "active-sidebar-item" : "sidebar-item",
+  cn: (...args: any[]) => args.filter(Boolean).join(" "),
 }));
 
 describe("Sidebar", () => {

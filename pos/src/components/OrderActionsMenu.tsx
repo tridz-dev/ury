@@ -1,28 +1,54 @@
 import { useEffect, useRef, type MouseEvent as ReactMouseEvent } from 'react';
-import { GitMerge, MoreVertical, Printer, SplitSquareHorizontal } from 'lucide-react';
-import { Button } from '@ury/ui';
+import { GitMerge, MinusCircle, MoreVertical, Pencil, Printer, SplitSquareHorizontal, XCircle, type LucideIcon } from 'lucide-react';
+import { Button, cn } from '@ury/ui';
 import { t } from '../i18n';
 
 interface OrderActionsMenuProps {
   isOpen: boolean;
   onOpenChange: (open: boolean) => void;
+  showEdit?: boolean;
+  editDisabled?: boolean;
+  onEdit?: () => void;
   showSplitBill?: boolean;
   onSplitBill?: () => void;
   showMergeBill?: boolean;
   onMergeBill?: () => void;
   showReprintKOT?: boolean;
   onReprintKOT?: () => void;
+  showRemoveSent?: boolean;
+  onRemoveSent?: () => void;
+  showCancel?: boolean;
+  onCancel?: () => void;
+  /** Already translated. When set, split, merge and cancel are disabled and this says why. */
+  blockedReason?: string;
+}
+
+interface Action {
+  show: boolean;
+  icon: LucideIcon;
+  label: string;
+  run?: () => void;
+  disabled?: boolean;
+  destructive?: boolean;
 }
 
 const OrderActionsMenu = ({
   isOpen,
   onOpenChange,
+  showEdit = false,
+  editDisabled = false,
+  onEdit,
   showSplitBill = false,
   onSplitBill,
   showMergeBill = false,
   onMergeBill,
   showReprintKOT = false,
   onReprintKOT,
+  showRemoveSent = false,
+  onRemoveSent,
+  showCancel = false,
+  onCancel,
+  blockedReason,
 }: OrderActionsMenuProps) => {
   const menuRef = useRef<HTMLDivElement>(null);
 
@@ -39,7 +65,17 @@ const OrderActionsMenu = ({
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, [isOpen, onOpenChange]);
 
-  if (!showSplitBill && !showMergeBill && !showReprintKOT) {
+  const blocked = Boolean(blockedReason);
+  const actions: Action[] = [
+    { show: showEdit, icon: Pencil, label: t('orders.edit_order'), run: onEdit, disabled: editDisabled },
+    { show: showSplitBill, icon: SplitSquareHorizontal, label: t('bill_split.split_bill'), run: onSplitBill, disabled: blocked },
+    { show: showMergeBill, icon: GitMerge, label: t('bill_merge.merge_bill'), run: onMergeBill, disabled: blocked },
+    { show: showReprintKOT, icon: Printer, label: t('cart.reprint_kot'), run: onReprintKOT },
+    { show: showRemoveSent, icon: MinusCircle, label: t('orders.remove_sent'), run: onRemoveSent },
+    { show: showCancel, icon: XCircle, label: t('orders.cancel_order'), run: onCancel, disabled: blocked, destructive: true },
+  ].filter((action) => action.show);
+
+  if (actions.length === 0) {
     return null;
   }
 
@@ -48,68 +84,38 @@ const OrderActionsMenu = ({
     onOpenChange(!isOpen);
   };
 
-  const handleSplitBill = (event: ReactMouseEvent<HTMLButtonElement>) => {
-    event.stopPropagation();
-    onOpenChange(false);
-    onSplitBill?.();
-  };
-
-  const handleMergeBill = (event: ReactMouseEvent<HTMLButtonElement>) => {
-    event.stopPropagation();
-    onOpenChange(false);
-    onMergeBill?.();
-  };
-
-  const handleReprintKOT = (event: ReactMouseEvent<HTMLButtonElement>) => {
-    event.stopPropagation();
-    onOpenChange(false);
-    onReprintKOT?.();
-  };
-
   return (
     <div className="relative shrink-0" ref={menuRef}>
       <Button
-        variant="ghost"
+        variant="outline"
         size="icon"
-        className="h-8 w-8 shrink-0 text-gray-600 hover:text-gray-900"
         onClick={handleToggle}
         aria-label={t('order.order_actions')}
         aria-expanded={isOpen}
       >
-        <MoreVertical className="h-4 w-4" />
+        <MoreVertical className="h-5 w-5" />
       </Button>
 
       {isOpen && (
-        <div className="absolute end-0 top-full z-50 mt-1 w-48 rounded-lg border border-border bg-white py-1 shadow-lg">
-          {showMergeBill && (
+        <div className="absolute end-0 top-full z-50 mt-1 w-64 rounded-lg border border-border bg-popover py-1 shadow-lg">
+          {actions.map(({ icon: Icon, label, run, disabled, destructive }) => (
             <Button
+              key={label}
               variant="ghost"
-              className="flex h-auto w-full justify-start gap-2 rounded-none px-4 py-2 text-sm font-normal text-gray-700 hover:bg-gray-100"
-              onClick={handleMergeBill}
+              disabled={disabled}
+              className={cn('h-12 w-full justify-start gap-2 rounded-none px-4', destructive && 'text-destructive')}
+              onClick={(event) => {
+                event.stopPropagation();
+                onOpenChange(false);
+                run?.();
+              }}
             >
-              <GitMerge className="h-4 w-4 shrink-0" />
-              {t('bill_merge.merge_bill')}
+              <Icon className="h-4 w-4" />
+              {label}
             </Button>
-          )}
-          {showSplitBill && (
-            <Button
-              variant="ghost"
-              className="flex h-auto w-full justify-start gap-2 rounded-none px-4 py-2 text-sm font-normal text-gray-700 hover:bg-gray-100"
-              onClick={handleSplitBill}
-            >
-              <SplitSquareHorizontal className="h-4 w-4 shrink-0" />
-              {t('bill_split.split_bill')}
-            </Button>
-          )}
-          {showReprintKOT && (
-            <Button
-              variant="ghost"
-              className="flex h-auto w-full justify-start gap-2 rounded-none px-4 py-2 text-sm font-normal text-gray-700 hover:bg-gray-100"
-              onClick={handleReprintKOT}
-            >
-              <Printer className="h-4 w-4 shrink-0" />
-              {t('cart.reprint_kot')}
-            </Button>
+          ))}
+          {blocked && actions.some((action) => action.disabled) && (
+            <p className="border-t border-border px-4 py-2 text-sm text-muted-foreground">{blockedReason}</p>
           )}
         </div>
       )}

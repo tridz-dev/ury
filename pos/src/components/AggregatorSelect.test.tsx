@@ -17,6 +17,13 @@ vi.mock("../store/pos-store", () => ({
 
 // Mock @ury/ui components
 vi.mock("@ury/ui", () => ({
+  Button: ({ children, onClick }: any) => <button type="button" onClick={onClick}>{children}</button>,
+  Dialog: ({ children }: any) => <div role="dialog">{children}</div>,
+  DialogContent: ({ children }: any) => <div>{children}</div>,
+  DialogHeader: ({ children }: any) => <div>{children}</div>,
+  DialogFooter: ({ children }: any) => <div>{children}</div>,
+  DialogTitle: ({ children }: any) => <h2>{children}</h2>,
+  DialogDescription: ({ children }: any) => <p>{children}</p>,
   Select: ({ 
     value, 
     onValueChange, 
@@ -153,5 +160,55 @@ describe("AggregatorSelect", () => {
     
     const select = screen.getByTestId("aggregator-select");
     expect(select).toHaveAttribute("data-placeholder", "Loading aggregators...");
+  });
+
+  describe("switching with lines in the cart", () => {
+    const setSelectedAggregator = vi.fn();
+    const fetchAggregatorMenu = vi.fn();
+    const clearOrder = vi.fn();
+
+    const pickSwiggy = async (over: Record<string, unknown> = {}) => {
+      getAggregatorsMock.mockResolvedValue(mockAggregators);
+      setSelectedAggregator.mockReset();
+      fetchAggregatorMenu.mockReset();
+      clearOrder.mockReset();
+      usePOSStoreMock.mockReturnValue({
+        selectedAggregator: { customer: "Zomato" },
+        setSelectedAggregator,
+        fetchAggregatorMenu,
+        clearOrder,
+        activeOrders: [{ quantity: 2 }],
+        isUpdatingOrder: false,
+        ...over,
+      });
+      render(<AggregatorSelect />);
+      await waitFor(() => screen.getByText("Swiggy"));
+      await userEvent.selectOptions(screen.getByTestId("aggregator-select"), "Swiggy");
+    };
+
+    it("asks first and changes nothing when the current order is kept", async () => {
+      await pickSwiggy();
+      expect(screen.getByRole("dialog")).toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "Keep current order" }));
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(clearOrder).not.toHaveBeenCalled();
+      expect(setSelectedAggregator).not.toHaveBeenCalled();
+      expect(fetchAggregatorMenu).not.toHaveBeenCalled();
+    });
+
+    it("clears the cart and switches when confirmed", async () => {
+      await pickSwiggy();
+      await userEvent.click(screen.getByRole("button", { name: "Change and clear" }));
+      expect(clearOrder).toHaveBeenCalled();
+      expect(setSelectedAggregator).toHaveBeenCalledWith({ customer: "Swiggy" });
+      expect(fetchAggregatorMenu).toHaveBeenCalledWith("Swiggy");
+    });
+
+    it.each([{ activeOrders: [] }, { isUpdatingOrder: true }])("switches straight away with %o", async (over) => {
+      await pickSwiggy(over);
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(clearOrder).not.toHaveBeenCalled();
+      expect(fetchAggregatorMenu).toHaveBeenCalledWith("Swiggy");
+    });
   });
 });

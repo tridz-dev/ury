@@ -32,7 +32,7 @@ const ClosingPaymentTable: React.FC<ClosingPaymentTableProps> = ({
   };
 
   const th = 'py-3 px-3 text-sm font-semibold text-foreground';
-  const td = 'py-2 px-3 text-end text-sm text-muted-foreground';
+  const td = 'whitespace-nowrap py-2 px-3 text-end text-sm text-muted-foreground';
 
   return (
     <div className="w-full overflow-x-auto">

@@ -759,7 +759,7 @@ const POSClosingDialog = ({
               <legend className="mb-2 text-sm font-medium text-foreground">
                 {t('pos_closing.choose_shift')}
               </legend>
-              <div className="flex flex-wrap gap-2">
+              <div className="grid gap-2 sm:grid-cols-2">
                 {shifts.map((entry) => (
                   <Button
                     key={entry.name}
@@ -769,7 +769,7 @@ const POSClosingDialog = ({
                     disabled={isSubmitting}
                     onClick={() => handleSelectShift(entry.name)}
                     className={cn(
-                      'h-auto min-h-12 flex-col items-start gap-1 py-2',
+                      'h-auto min-h-12 min-w-0 flex-col items-start gap-1 whitespace-normal break-words py-2 text-start',
                       entry.name === openingEntry?.name && selectedClass,
                     )}
                   >

@@ -17,6 +17,7 @@ import { formatMergedTableLabel } from '../lib/table-utils';
 import {
   getLinkedMergeSecondaries,
   getMergeBillCandidates,
+  getPaidOnline,
   mergeBills,
   type MergeBillCandidate,
 } from '../lib/invoice-api';
@@ -163,6 +164,10 @@ const BillMergeDialog = ({
     setIsSubmitting(true);
     setError(null);
     try {
+      // Who refunds is undecided, so a bill paid online is not merged, on either side.
+      const table = candidates.find((row) => row.name === selected)?.restaurant_table ?? null;
+      const paid = await Promise.all([getPaidOnline(invoiceName), getPaidOnline(selected, table)]);
+      if (paid.some((amount) => amount > 0)) throw new Error(t('paid_online.action_blocked'));
       await mergeBills(invoiceName, selected);
       showToast.success(t('bill_merge.merge_success', { invoice: invoiceName }));
       await onConfirm(selected);
@@ -184,11 +189,11 @@ const BillMergeDialog = ({
     }
 
     if (loadError) {
-      return <p className="py-4 text-sm text-red-600">{loadError}</p>;
+      return <p className="py-4 text-sm text-destructive">{loadError}</p>;
     }
 
     if (candidates.length === 0 && !searchLoading) {
-      return <p className="py-4 text-sm text-gray-500">{t('bill_merge.no_candidates')}</p>;
+      return <p className="py-4 text-sm text-muted-foreground">{t('bill_merge.no_candidates')}</p>;
     }
 
     return (
@@ -214,18 +219,18 @@ const BillMergeDialog = ({
               className={cn(
                 'flex w-full items-center justify-between rounded-lg border p-3 text-start transition-colors',
                 isSelected
-                  ? 'border-primary bg-primary-50/40'
+                  ? 'border-primary bg-primary-tint'
                   : 'border-border hover:border-border'
               )}
             >
               <div className="min-w-0">
-                <p className="font-medium text-gray-900">{row.name}</p>
-                <p className="text-xs text-gray-500">
+                <p className="font-medium text-foreground">{row.name}</p>
+                <p className="text-sm text-muted-foreground">
                   {row.customer_name || row.customer}
                   {tableLabel ? ` • ${t('pos_ui.table')} ${tableLabel}` : ''}
                 </p>
               </div>
-              <span className="ms-3 shrink-0 text-sm font-semibold text-gray-900 tabular-nums">
+              <span className="ms-3 shrink-0 text-sm font-semibold text-foreground tabular-nums">
                 {formatCurrency(row.rounded_total ?? row.grand_total)}
               </span>
             </button>
@@ -237,6 +242,7 @@ const BillMergeDialog = ({
             <Button
               type="button"
               variant="outline"
+              size="touch"
               className="w-full"
               onClick={handleLoadMore}
               disabled={isSubmitting || loadingMore}
@@ -269,7 +275,7 @@ const BillMergeDialog = ({
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder={t('header.search_placeholder_orders')}
-            className="w-full rounded-lg border border-border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary-500"
+            className="h-11 w-full rounded-lg border border-input bg-background px-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
             disabled={isSubmitting}
           />
         </div>
@@ -278,13 +284,14 @@ const BillMergeDialog = ({
           {renderListContent()}
         </div>
 
-        {error && <p className="shrink-0 px-6 pb-2 text-sm text-red-600">{error}</p>}
+        {error && <p className="shrink-0 px-6 pb-2 text-sm text-destructive">{error}</p>}
 
         <DialogFooter className="shrink-0">
-          <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={isSubmitting}>
+          <Button variant="outline" size="lg" onClick={() => handleOpenChange(false)} disabled={isSubmitting}>
             {t('common.cancel')}
           </Button>
           <Button
+            size="lg"
             onClick={handleConfirm}
             disabled={isSubmitting || !selected || initialLoading}
           >
