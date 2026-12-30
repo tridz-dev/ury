@@ -3557,7 +3557,7 @@ def _check_billing_access(invoice, pos_profile=None):
     """
     if is_administrator():
         return
-    check_permitted_branches([invoice.branch])
+    check_permitted_branches([invoice.branch or frappe.get_cached_value("POS Profile", pos_profile, "branch")])
     roles = frappe.get_roles()
     saved_profile = frappe.db.get_value("POS Invoice", invoice.name, "pos_profile") if invoice.name else None
     for name in {saved_profile, pos_profile} - {None, ""}:

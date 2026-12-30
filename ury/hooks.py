@@ -303,8 +303,12 @@ doc_events = {
     },
     "POS Invoice": {
         "before_insert": "ury.ury.hooks.ury_pos_invoice.before_insert",
-        # Loyalty: the bill's program (shared program, earn) and shared points, before ERPNext validates them
-        "before_validate": "ury.loyalty.invoice.before_validate",
+        "before_validate": [
+            # A bill is closed with the online money still held, before ERPNext adds up its payments
+            "ury.ury.hooks.ury_pos_invoice.before_validate",
+            # Loyalty: the bill's program (shared program, earn) and shared points, before ERPNext validates them
+            "ury.loyalty.invoice.before_validate",
+        ],
         "validate": "ury.ury.hooks.ury_pos_invoice.validate",
         "after_insert":"ury.ury.api.ury_kot_order_number.set_order_number",
         "before_submit": [

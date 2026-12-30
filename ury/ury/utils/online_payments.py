@@ -18,6 +18,8 @@ import frappe
 from frappe import _
 from frappe.utils import flt
 
+from ury.ury.utils.totals import amount_due
+
 HELD_HOOK = "ury_online_payments_held"
 
 
@@ -94,6 +96,49 @@ def keep_online_rows(invoice):
 	rows = online_rows(invoice)
 	_lower_to_held(rows)
 	invoice.set("payments", [row for row in rows if row.amount > 0])
+
+
+def is_settling(invoice):
+	"""False for a return, and for the submit that cancelling a draft needs."""
+	return not (invoice.get("is_return") or invoice.flags.get("ury_cancel_order"))
+
+
+def take_off_refunds(invoice):
+	"""Before a bill is closed: its online rows go down to the money still held, and that must be enough with the rest."""
+	rows = online_rows(invoice)
+	if not rows or not _lower_to_held(rows):
+		return
+	invoice.set("payments", [row for row in invoice.payments if row.amount > 0 or not row.get("reference_no")])
+	invoice.flags.ury_refund_taken_off = True
+	# What is left pays this bill; it must not be copied to the bill merged with it.
+	invoice.flags.ignore_payment_sync = True
+	if flt(amount_due(invoice) - money_on(invoice), invoice.precision("grand_total")) > 0:
+		frappe.throw(_("The online payment of bill {0} was refunded. Take the payment again.").format(invoice.name))
+
+
+def money_on(invoice):
+	"""What pays the bill besides points: till rows, online money still held, and the amount written off."""
+	till = sum(flt(row.get("amount")) for row in invoice.get("payments") or [] if not row.get("reference_no"))
+	return flt(till + paid_online(invoice) + flt(invoice.get("write_off_amount")), 6)
+
+
+def check_online_rows_kept(invoice):
+	"""Refuse a save that removes or lowers an online payment that was not refunded."""
+	before = invoice.get_doc_before_save()
+	if not before or before.docstatus != 0 or not is_settling(invoice):
+		return
+	rows = online_rows(before)
+	now = _by_reference(online_rows(invoice))
+	if all(now.get(ref, 0) >= amount for ref, amount in _by_reference(rows).items()):
+		return
+	for ref, held in held_amounts(rows).items():
+		if flt(held - now.get(ref, 0), 6) > 0:
+			frappe.throw(
+				_("{0} was paid online for bill {1} ({2}). This payment cannot be removed or lowered.").format(
+					held, invoice.name, ref
+				),
+				title=_("Already Paid Online"),
+			)
 
 
 def paid_online_by_invoice(names):
