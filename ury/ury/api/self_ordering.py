@@ -2329,6 +2329,9 @@ def get_order_status(session):
             invoice_fields = frappe.db.get_value(
                 "POS Invoice", session.invoice, ["docstatus", "invoice_printed"], as_dict=True,
             )
+            paid_online = bool(
+                invoice_fields and invoice_fields.docstatus == 0 and _is_paid_online(session.invoice)
+            )
             open_requests = frappe.get_all(
                 "URY Service Request",
                 filters={"invoice": session.invoice, "status": ["!=", "Resolved"]},
@@ -2338,6 +2341,8 @@ def get_order_status(session):
         result["submitted"] = bool(invoice_fields and invoice_fields.docstatus == 1)
         # A cancelled order (by the guest, a verified member or staff) is final.
         result["cancelled"] = bool(invoice_fields and invoice_fields.docstatus == 2)
+        # Online money covers the whole open bill. A further round makes it False again.
+        result["fully_paid_online"] = paid_online
         result["open_requests"] = open_requests
 
     for extras in run_call_site("order_status", session, result):
@@ -2390,6 +2395,21 @@ def _online_payment_row(invoice, account):
     ):
         return None
     return rows[0] if rows else None
+
+
+def _is_paid_online(invoice_name):
+    # Polled by every open order page: read the whole bill only when money came in.
+    if not (
+        frappe.db.exists("Sales Invoice Payment", {
+            "parenttype": "POS Invoice", "parent": invoice_name, "reference_no": ["is", "set"],
+        })
+        or frappe.db.exists("Payment Request", {
+            "reference_doctype": "POS Invoice", "reference_name": invoice_name, "docstatus": 1,
+            "status": ["in", ["Paid", "Partially Paid"]],
+        })
+    ):
+        return False
+    return _online_amount_due(frappe.get_doc("POS Invoice", invoice_name)) <= 0
 
 
 def _online_amount_due(invoice):

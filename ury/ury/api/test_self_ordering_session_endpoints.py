@@ -2287,6 +2287,29 @@ class TestPayOnline(HookFixtures):
 		invoice.save(ignore_permissions=True)
 		self.assertEqual(self.pay(raw)["amount"], 120)
 
+	def test_the_order_status_says_when_the_bill_is_paid_online(self):
+		def paid():
+			return get_order_status(raw)["fully_paid_online"]
+
+		raw = self.web_session()
+		out, _kot = self.order(raw)
+		request = self.pay(raw)["payment_request"]
+		self.assertFalse(paid(), "asking is not paying")
+		frappe.db.set_value("Payment Request", request, {"status": "Paid", "outstanding_amount": 0})
+		self.assertTrue(paid())
+		self.order(raw)
+		self.assertFalse(paid(), "the next round is still to be paid")
+		# the same with a payment another app recorded on the bill
+		frappe.db.set_value("Payment Request", request, "docstatus", 2)
+		row = self.invoice(out).payments[0].name
+		frappe.db.set_value("Sales Invoice Payment", row, {"amount": 120, "reference_no": "gateway:1"})
+		self.assertFalse(paid(), "only half of it")
+		frappe.db.set_value("Sales Invoice Payment", row, "amount", 240)
+		self.assertTrue(paid())
+		# till cash has no reference: the guest did not pay online
+		frappe.db.set_value("Sales Invoice Payment", row, "reference_no", None)
+		self.assertFalse(paid())
+
 	def test_a_phone_prompt_is_sent_again_only_after_a_while(self):
 		self.use_channel("Phone")
 		raw = self.web_session()

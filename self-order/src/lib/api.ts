@@ -181,6 +181,8 @@ export interface OrderStatus {
   submitted?: boolean
   /** The order was cancelled (by the guest, a verified member or staff). */
   cancelled?: boolean
+  /** Online money covers the whole open bill. */
+  fully_paid_online?: boolean
   open_requests?: { name: string; request_type: string; status: string }[]
 }
 

@@ -9,7 +9,8 @@ const reorderPayload = vi.fn()
 vi.mock('../hooks/useOrderingSession', () => ({ useOrderingSession: () => session() }))
 vi.mock('../hooks/useOtpVerification', () => ({ useOtpVerification: () => verification() }))
 vi.mock('../hooks/useIdleReset', () => ({ useIdleReset: vi.fn() }))
-vi.mock('../hooks/useOrderTracking', () => ({ useOrderTracking: () => ({ status: null, stage: 'received', error: null }) }))
+const orderStatus = vi.fn()
+vi.mock('../hooks/useOrderTracking', () => ({ useOrderTracking: () => ({ status: orderStatus(), stage: 'received', error: null }) }))
 vi.mock('../lib/account', () => ({
   listMyOrders: (...a: unknown[]) => listMyOrders(...a),
   reorderPayload: (...a: unknown[]) => reorderPayload(...a),
@@ -56,6 +57,7 @@ function ctrl(over: Record<string, unknown> = {}) {
 describe('MobileQRLayout account screens (portal)', () => {
   beforeEach(() => {
     localStorage.clear()
+    orderStatus.mockReset().mockReturnValue(null)
     fillCart.mockReset()
     goToCart.mockReset()
     session.mockReturnValue(hook())
@@ -149,6 +151,20 @@ describe('MobileQRLayout account screens (portal)', () => {
     show(40)
     expect(screen.getByTestId('payment-start')).toBeInTheDocument()
     vi.unstubAllGlobals()
+  })
+
+  it('shows an order paid on another device as paid, once the server says so', () => {
+    const h = hook({ order: { invoice: 'INV-1', items: [], grand_total: 25, billed: false } })
+    h.context.capabilities = { add_to_running_table_enabled: true } as never
+    Object.assign(h.context.portal, { payment: { provider: 'mock', environment: 'test', order_types: [], endpoints: { create: 'p.create', status: 'p.status' } } })
+    session.mockReturnValue(h)
+    const { rerender } = render(<MobileQRLayout />)
+    expect(screen.getByTestId('payment-start')).toBeInTheDocument()
+    orderStatus.mockReturnValue({ session_status: 'Active', invoice: 'INV-1', fully_paid_online: true })
+    rerender(<MobileQRLayout />)
+    expect(screen.getByTestId('payment-paid')).toHaveTextContent('Paid. Thank you!')
+    expect(screen.queryByTestId('payment-start')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Add more items' })).toBeNull()
   })
 
   it('does not offer the account screens outside portal mode', () => {

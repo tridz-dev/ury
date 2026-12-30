@@ -602,7 +602,11 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
       const invoice = order?.invoice;
       const extras = session && invoice ? loadOrderExtras(session, invoice) : null;
       const paidOnline =
-        !!invoice && (paidInvoice === invoice || extras?.paid_total === order?.grand_total);
+        !!invoice &&
+        // The browser's own note covers the time until the payment is on the bill.
+        (tracking.status?.fully_paid_online === true ||
+          paidInvoice === invoice ||
+          extras?.paid_total === order?.grand_total);
       return (
         <OrderStatusScreen
           status={tracking.status ?? orderStatus}

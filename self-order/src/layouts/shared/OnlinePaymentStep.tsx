@@ -17,7 +17,7 @@ export interface OnlinePaymentStepProps {
   config: PortalPayment
   session: string
   invoice: string
-  /** The order was already paid here, before a reload. */
+  /** The order is already paid, here or on another device. */
   paid?: boolean
   onPaid?: () => void
   /** Poll spacing and count while the provider confirms (delayed webhook). */
@@ -36,7 +36,8 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
  * and unavailable (pay at the counter) all have a visible state.
  */
 function OnlinePaymentStep({ config, session, invoice, paid = false, onPaid, pollMs = 1500, maxPolls = 8 }: OnlinePaymentStepProps) {
-  const [phase, setPhase] = useState<Phase>(paid ? 'paid' : 'idle')
+  const [ownPhase, setPhase] = useState<Phase>('idle')
+  const phase: Phase = paid && (ownPhase === 'idle' || ownPhase === 'failed' || ownPhase === 'pending') ? 'paid' : ownPhase
   const [payment, setPayment] = useState<OnlinePayment | null>(null)
   const [challenge, setChallenge] = useState(false)
   const [message, setMessage] = useState<string | null>(null)
