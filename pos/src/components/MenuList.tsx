@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useRef } from 'react';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { usePOSStore, type MenuItem } from '../store/pos-store';
 import CartCount from './CartCount';
@@ -7,6 +7,7 @@ import ErrorState from './common/ErrorState';
 import type { ItemAvailability } from '../lib/availability-api';
 import { Button, cn, Spinner } from '@ury/ui';
 import { t } from '../i18n';
+import { useCompact, useRegisterDisplayStore, viewFor, type DishView } from '../lib/register-display';
 import { useMenuAvailability, sortMenuItemsByAvailability } from '../lib/use-menu-availability';
 
 interface MenuListProps {
@@ -21,7 +22,17 @@ interface TileProps extends MenuListProps {
   company?: string;
   availability?: ItemAvailability;
   showImage: boolean;
+  view: DishView;
+  compact: boolean;
 }
+
+/** As many columns as fit, so names stay readable beside the cart. */
+const COLUMNS: Record<DishView, string> = {
+  'small-pictures': 'grid-cols-[repeat(auto-fill,minmax(theme(spacing.48),1fr))]',
+  'large-pictures': 'grid-cols-[repeat(auto-fill,minmax(theme(spacing.36),1fr))]',
+  'no-pictures': 'grid-cols-[repeat(auto-fill,minmax(theme(spacing.32),1fr))]',
+  list: 'grid-cols-[repeat(auto-fill,minmax(theme(spacing.72),1fr))]',
+};
 
 /** One dish; redrawn only when the dish itself changes. */
 const Tile = memo(function Tile({ item, onItemClick, onItemOptions, disabled, ...rest }: TileProps) {
@@ -105,9 +116,31 @@ const MenuList: React.FC<MenuListProps> = ({ onItemClick, onItemOptions }) => {
     if (scroller.current) scroller.current.scrollTop = 0;
   }, [selectedCategory, quickFilter, searchQuery]);
 
-  // Dishes with a photo need a wider tile. Without any photo, more fit in a row.
   const showImage = Boolean(posProfile?.show_image);
   const hasPhotos = showImage && menuItems.some((item) => item.image);
+  const view = viewFor(useRegisterDisplayStore((s) => s.dishes), hasPhotos);
+  const compact = useCompact();
+
+  // Another view keeps the dish at the top where it was. The store tells this before anything is redrawn.
+  const grid = useRef<HTMLDivElement>(null);
+  const topDish = useRef<Element | null>(null);
+  useEffect(
+    () =>
+      useRegisterDisplayStore.subscribe(() => {
+        const top = scroller.current?.getBoundingClientRect().top ?? 0;
+        topDish.current = scroller.current?.scrollTop
+          ? Array.from(grid.current?.children ?? []).find((dish) => dish.getBoundingClientRect().bottom > top) ?? null
+          : null;
+      }),
+    [],
+  );
+  useLayoutEffect(() => {
+    if (topDish.current && scroller.current) {
+      scroller.current.scrollTop +=
+        topDish.current.getBoundingClientRect().top - scroller.current.getBoundingClientRect().top;
+    }
+    topDish.current = null;
+  }, [view, compact]);
 
   const isInteractionDisabled = isMenuInteractionDisabled() || isOrderInteractionDisabled();
 
@@ -135,12 +168,10 @@ const MenuList: React.FC<MenuListProps> = ({ onItemClick, onItemOptions }) => {
             )}
           </div>
         ) : (
-          <div className={cn(
-            // As many columns as fit, so names stay readable beside the cart.
-            'grid gap-2',
-            hasPhotos
-              ? 'grid-cols-[repeat(auto-fill,minmax(theme(spacing.48),1fr))]'
-              : 'grid-cols-[repeat(auto-fill,minmax(theme(spacing.36),1fr))]',
+          <div ref={grid} data-testid="dishes" className={cn(
+            'grid',
+            COLUMNS[view],
+            view === 'list' ? 'overflow-hidden rounded-lg border border-border bg-card' : compact ? 'gap-1.5' : 'gap-2',
             isInteractionDisabled && "opacity-50 pointer-events-none"
           )}>
             {filteredItems.map((item) => (
@@ -154,6 +185,8 @@ const MenuList: React.FC<MenuListProps> = ({ onItemClick, onItemOptions }) => {
                 company={posProfile?.company}
                 availability={availabilityMap[item.item]}
                 showImage={showImage}
+                view={view}
+                compact={compact}
               />
             ))}
           </div>

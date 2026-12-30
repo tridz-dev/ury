@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { toast } from 'react-toastify';
 import { Loader2, Minus, Plus, X } from 'lucide-react';
 import { usePOSStore } from '../store/pos-store';
 import { cn } from '@ury/ui';
@@ -20,7 +19,9 @@ import { Button, Badge } from '@ury/ui';
 import { getOrderKotStatus, type KotItemState } from '../lib/kot-status-api';
 import { Spinner } from '@ury/ui';
 import { syncOrder, type POSInvoice, type SyncOrderRequest, type SyncOrderResponse } from '../lib/order-api';
+import SavedBillButton from './SavedBillButton';
 import { paymentPath, type PaymentRouteState } from '../lib/payment-route';
+import { useCompact } from '../lib/register-display';
 import { mayTakePayment } from '../lib/may-take-payment';
 import { isReloadRefusal } from '../lib/order-reload';
 import { parseServiceModeRefusal, type ServiceModeRefusal } from '../lib/service-mode-refusal';
@@ -41,7 +42,7 @@ const KOT_BADGE: Record<KotItemState, { label: string; variant: 'cancelled' | 'w
 
 /**
  * What the cashier asked for when saving: only send it, send it and pay at once,
- * or send it and pay later (offered as a way to the bill in the toast).
+ * or send it and pay later (the empty cart then offers the bill).
  */
 type SaveIntent = 'send' | 'pay' | 'later';
 
@@ -50,9 +51,13 @@ interface OrderPanelProps {
   open?: boolean;
   /** Closes the drawer. */
   onClose?: () => void;
+  /** The order just saved for later, whose bill the empty cart offers. */
+  savedBill?: string | null;
+  /** An order was saved for later, or (null) the next one has started. */
+  onSavedBill?: (bill: string | null) => void;
 }
 
-const OrderPanel = ({ open = false, onClose }: OrderPanelProps) => {
+const OrderPanel = ({ open = false, onClose, savedBill, onSavedBill }: OrderPanelProps) => {
   const { 
     activeOrders, 
     removeFromOrder, 
@@ -99,8 +104,7 @@ const OrderPanel = ({ open = false, onClose }: OrderPanelProps) => {
   const [reloading, setReloading] = useState(false);
   // The lines a "Clear cart" removed, and the order they belonged to.
   const [cleared, setCleared] = useState<{ lines: typeof activeOrders; context: string } | null>(null);
-  // The order just saved for later, until the next one starts.
-  const [savedBill, setSavedBill] = useState<string | null>(null);
+  const compact = useCompact();
   const context = `${orderId}|${selectedTable}|${selectedOrderType}`;
   const closeRef = useRef<HTMLButtonElement>(null);
 
@@ -123,8 +127,8 @@ const OrderPanel = ({ open = false, onClose }: OrderPanelProps) => {
   useEffect(() => {
     if (activeOrders.length === 0) return;
     setCleared(null);
-    setSavedBill(null);
-  }, [activeOrders.length]);
+    onSavedBill?.(null);
+  }, [activeOrders.length, onSavedBill]);
 
   useEffect(() => {
     if (!open) return;
@@ -193,31 +197,6 @@ const OrderPanel = ({ open = false, onClose }: OrderPanelProps) => {
     setOrderComment(comment);
   };
 
-  const openBill = (bill: string) =>
-    navigate(paymentPath(bill), { state: { from: '/register' } satisfies PaymentRouteState });
-
-  /** Offers the bill of an order saved without paying: in the empty cart, or in a toast where the cart is a drawer. */
-  const offerPayment = (bill: string) => {
-    if (window.matchMedia?.('(min-width: 1024px)').matches) {
-      setSavedBill(bill);
-      return;
-    }
-    toast.success(
-      <div className="flex items-center justify-between gap-3">
-        <span>{t('cart.order_saved')}</span>
-        <Button
-          variant="outline"
-          size="touch"
-          className="flex-shrink-0 text-foreground"
-          onClick={() => openBill(bill)}
-        >
-          {t('cart.pay_now')}
-        </Button>
-      </div>,
-      { toastId: `saved-${bill}`, autoClose: 8000, closeOnClick: false },
-    );
-  };
-
   /** Both save paths end here. */
   const afterSave = (reply: SyncOrderResponse | undefined, order: SyncOrderRequest, intent: SaveIntent) => {
     const saved = reply as POSInvoice | undefined;
@@ -238,7 +217,7 @@ const OrderPanel = ({ open = false, onClose }: OrderPanelProps) => {
       showToast.warning(t('success.not_sent_to_kitchen', { items: notSent.join(', ') }), { autoClose: false });
     }
     if (intent === 'later' && bill) {
-      offerPayment(bill);
+      onSavedBill?.(bill);
     } else if (!notSent.length) {
       showToast.success(order.invoice ? t('success.order_updated') : t('success.order_created'));
     }
@@ -400,12 +379,7 @@ const OrderPanel = ({ open = false, onClose }: OrderPanelProps) => {
     <div className="flex-1 min-h-0 overflow-y-auto flex flex-col items-center justify-center p-6 text-center">
       <h3 className="text-base font-semibold text-foreground">{t('cart.empty_title')}</h3>
       <p className="mt-1 max-w-xs text-sm text-muted-foreground">{t('cart.empty_hint')}</p>
-      {savedBill && (
-        <Button variant="outline" size="touch" className="mt-6" onClick={() => openBill(savedBill)}>
-          <span role="status">{t('cart.order_saved')}</span>
-          <span className="text-primary">{t('cart.pay_now')}</span>
-        </Button>
-      )}
+      {savedBill && <SavedBillButton bill={savedBill} className="mt-6" />}
       {cleared?.context === context && (
         <Button variant="outline" size="touch" className="mt-6" onClick={() => restoreCart(cleared.lines)}>
           <span role="status">{t('cart.cleared')}</span>
@@ -541,7 +515,10 @@ const OrderPanel = ({ open = false, onClose }: OrderPanelProps) => {
                   <button
                     type="button"
                     aria-expanded={isOpen}
-                    className="flex min-h-12 w-full touch-manipulation items-start gap-3 px-4 py-3 text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                    className={cn(
+                      'flex w-full touch-manipulation items-start gap-3 px-4 text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
+                      compact ? 'min-h-11 py-2' : 'min-h-12 py-3',
+                    )}
                     onClick={() => setOpenLine(isOpen ? null : item.uniqueId ?? null)}
                     disabled={isInteractionDisabled}
                   >

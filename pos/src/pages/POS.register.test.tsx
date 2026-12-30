@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import POS from './POS';
+import { useRootStore } from '../store/root-store';
 import { usePOSStore } from '../store/pos-store';
 
 /** The register with the real store, menu and cart; only the server is mocked. */
@@ -164,5 +165,22 @@ describe('under 1024px', () => {
     expect(drawer).not.toHaveClass('hidden');
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(drawer).toHaveClass('hidden');
+  });
+});
+
+describe('display', () => {
+  it('draws no picture for a user who turned them off, not even at first', () => {
+    localStorage.setItem('ury_register_display:x', '{"dishes":"no-pictures"}');
+    useRootStore.setState({ user: { name: 'x' } } as never);
+    usePOSStore.setState({ menuItems: [{ ...dish('A', 'Biryani'), image: '/a.jpg' }], posProfile: { name: 'Till', show_image: 1 } } as never);
+    const created = vi.spyOn(document, 'createElement');
+    try {
+      open();
+      expect(card('Biryani')).toBeInTheDocument();
+      expect(created.mock.calls.filter(([tag]) => tag === 'img')).toHaveLength(0);
+    } finally {
+      created.mockRestore();
+      localStorage.clear();
+    }
   });
 });
