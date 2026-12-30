@@ -5,11 +5,6 @@ vi.mock("../i18n", () => ({
   t: (key) => key,
 }));
 
-vi.mock("@ury/ui", () => ({
-  Card: ({ children }) => <div>{children}</div>,
-  CardContent: ({ children }) => <div>{children}</div>,
-}));
-
 vi.mock("../components/POSCloseFlow", () => ({
   default: () => <div>POSCloseFlow</div>,
 }));
@@ -30,11 +25,6 @@ describe("Settings", () => {
   it("renders POSCloseFlow component", () => {
     render(<Settings />);
     expect(screen.getByText("POSCloseFlow")).toBeInTheDocument();
-  });
-
-  it("renders coming soon message", () => {
-    render(<Settings />);
-    expect(screen.getByText("settings.coming_soon")).toBeInTheDocument();
   });
 
   it("has proper layout structure", () => {
