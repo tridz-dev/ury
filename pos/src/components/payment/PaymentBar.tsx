@@ -37,17 +37,17 @@ const PaymentBar = ({ payment, narrow }: { payment: Payment; narrow: boolean }) 
           <div className="flex flex-wrap items-center justify-between gap-3 pt-3" role="alert">
             <p className="min-w-0 flex-1 text-sm font-medium text-destructive">{error ?? t('payment.total_load_failed')}</p>
             {payment.totalsFailed && (
-              <Button variant="outline" className="h-11" onClick={payment.retryTotals}>{t('common.try_again')}</Button>
+              <Button variant="outline" size="touch" onClick={payment.retryTotals}>{t('common.try_again')}</Button>
             )}
             {payment.printFailed && !payment.totalsFailed && (
-              <Button variant="outline" className="h-11" onClick={payment.printBill} disabled={working !== null}>
+              <Button variant="outline" size="touch" onClick={payment.printBill} disabled={working !== null}>
                 {t('payment.try_print_again')}
               </Button>
             )}
           </div>
         )}
         <div className="flex items-center justify-between gap-grid-gap py-3">
-          {payment.printOptional && payment.mayBill && working === null && (
+          {payment.printOptional && payment.mayBill && !over && working === null && (
             <label className="flex min-h-12 shrink-0 cursor-pointer select-none items-center gap-3 text-sm font-medium">
               <Checkbox
                 checked={payment.printWithPayment}
@@ -69,10 +69,10 @@ const PaymentBar = ({ payment, narrow }: { payment: Payment; narrow: boolean }) 
             {payment.mayBill && twoSteps && (
               <>
                 <Button size="lg" className="min-w-48" onClick={payment.printBill}>
-                  <span className="tabular-nums">1</span> {t('payment.print_bill')}
+                  <span className="me-1 tabular-nums">1</span> {t('payment.print_bill')}
                 </Button>
                 <Button size="lg" variant="outline" className="min-w-48" disabled>
-                  <span className="tabular-nums">2</span> {mainLabel}
+                  <span className="me-1 tabular-nums">2</span> {mainLabel}
                 </Button>
               </>
             )}

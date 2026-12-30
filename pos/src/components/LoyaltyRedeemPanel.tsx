@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Gift, X, Check, Loader2 } from 'lucide-react';
 import { formatCurrency } from '@ury/core';
-import { Button, Checkbox, Input } from '@ury/ui';
+import { Button, Checkbox, Input, selectedClass } from '@ury/ui';
 import { t } from '../i18n';
 import {
   LEGACY_CAPABILITIES,
@@ -477,7 +477,7 @@ const LoyaltyRedeemPanel: React.FC<LoyaltyRedeemPanelProps> = ({
 
   const cancelFooter = (
     <div className="flex justify-end border-t border-border pt-3">
-      <Button type="button" variant="ghost" className="h-11" onClick={cancel} disabled={busy} data-testid="loyalty-cancel">
+      <Button type="button" variant="ghost" size="touch" onClick={cancel} disabled={busy} data-testid="loyalty-cancel">
         {t('loyalty.cancel')}
       </Button>
     </div>
@@ -560,7 +560,7 @@ const LoyaltyRedeemPanel: React.FC<LoyaltyRedeemPanelProps> = ({
             <div className="flex items-center justify-between gap-3 rounded-md bg-muted px-3 py-2" data-testid="loyalty-not-found">
               <p className="text-sm text-foreground">{caps.enrol ? t('loyalty.not_member_enrol') : t('loyalty.error_not_member')}</p>
               {caps.enrol && (
-                <Button type="button" variant="outline" className="h-11" onClick={() => setStep('enrol')} data-testid="loyalty-enrol-open">
+                <Button type="button" variant="outline" size="touch" onClick={() => setStep('enrol')} data-testid="loyalty-enrol-open">
                   {t('loyalty.enrol')}
                 </Button>
               )}
@@ -696,11 +696,11 @@ const LoyaltyRedeemPanel: React.FC<LoyaltyRedeemPanelProps> = ({
           )}
           {errorLine}
           <div className="flex justify-between">
-            <Button variant="ghost" className="h-11" onClick={() => setStep('member')} disabled={busy}>{t('loyalty.back')}</Button>
+            <Button variant="ghost" size="touch" onClick={() => setStep('member')} disabled={busy}>{t('loyalty.back')}</Button>
             {cashierSends && (
               <Button
                 variant="ghost"
-                className="h-11"
+                size="touch"
                 onClick={() => void sendCode()}
                 disabled={busy || error?.code === 'ATTEMPTS_EXCEEDED'}
                 data-testid="loyalty-resend"
@@ -759,14 +759,15 @@ const LoyaltyRedeemPanel: React.FC<LoyaltyRedeemPanelProps> = ({
               data-testid="loyalty-points"
             />
           </div>
-          <div className="flex flex-wrap gap-2" data-testid="loyalty-quick">
+          <div className="grid grid-cols-2 gap-2" data-testid="loyalty-quick">
             {quick.map((q) => (
               <Button
                 key={q.key}
                 type="button"
-                variant={pointsNum === q.value && pointsNum > 0 ? 'default' : 'outline'}
+                variant="outline"
                 size="lg"
-                className="flex-1"
+                className={pointsNum === q.value && pointsNum > 0 ? selectedClass : undefined}
+                aria-pressed={pointsNum === q.value && pointsNum > 0}
                 onClick={() => {
                   setPoints(String(q.value));
                   setError(null);

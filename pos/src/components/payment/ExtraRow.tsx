@@ -22,7 +22,8 @@ interface RowActionProps {
 export const RowAction = ({ children, onClick, disabled, label, testId }: RowActionProps) => (
   <Button
     variant="ghost"
-    className="-me-3 h-11 min-w-0 px-3 text-sm"
+    size="touch"
+    className="-me-4 min-w-0"
     onClick={onClick}
     disabled={disabled}
     aria-label={label}

@@ -47,7 +47,7 @@ const DiscountRow = ({ payment }: { payment: Payment }) => {
           </span>
         ) : applied ? (
           <>
-            <Button variant="ghost" className="h-11 text-sm tabular-nums" onClick={show} disabled={locked}>
+            <Button variant="ghost" size="touch" className="tabular-nums" onClick={show} disabled={locked}>
               <span dir="ltr">
                 {discount.type === 'percentage' ? `${discount.value}%` : `-${formatCurrency(discount.value ?? 0)}`}
               </span>
@@ -88,7 +88,7 @@ const DiscountRow = ({ payment }: { payment: Payment }) => {
         >
           <SegmentedControl<DiscountType>
             aria-label={t('payment.discount')}
-            className="w-full [&_button]:h-11 [&_button]:flex-1"
+            className="w-full [&_button]:h-12 [&_button]:flex-1"
             value={type}
             options={[
               { value: 'percentage', label: t('payment.discount_percent') },
@@ -103,7 +103,7 @@ const DiscountRow = ({ payment }: { payment: Payment }) => {
           {type === 'percentage' && (
             <div className="grid grid-cols-4 gap-2">
               {QUICK.filter((n) => !max || n <= max).map((n) => (
-                <Button key={n} type="button" variant="outline" className="h-11" onClick={() => setValue(String(n))}>
+                <Button key={n} type="button" variant="outline" size="lg" onClick={() => setValue(String(n))}>
                   {n}%
                 </Button>
               ))}

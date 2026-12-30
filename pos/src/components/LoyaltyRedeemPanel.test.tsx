@@ -10,6 +10,7 @@ vi.mock('@ury/core', () => ({
 vi.mock('@ury/ui', async () => {
   const React = await import('react');
   return {
+    selectedClass: 'selected',
     Button: ({ children, ...props }: any) => <button {...props}>{children}</button>,
     Input: React.forwardRef(({ variant: _v, size: _s, ...props }: any, ref: any) => <input ref={ref} {...props} />),
     Checkbox: React.forwardRef(({ size: _s, ...props }: any, ref: any) => <input type="checkbox" ref={ref} {...props} />),

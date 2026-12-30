@@ -51,6 +51,7 @@ vi.mock('@ury/core', () => ({
   },
 }));
 vi.mock('@ury/ui', () => ({
+  selectedClass: 'selected',
   Button: ({ children, ...props }: any) => <button {...props}>{children}</button>,
   Input: ({ variant: _v, size: _s, ...props }: any) => <input {...props} />,
   Checkbox: ({ size: _s, ...props }: any) => <input type="checkbox" {...props} />,

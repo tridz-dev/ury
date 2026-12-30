@@ -39,6 +39,7 @@ vi.mock('@ury/core', async (original) => ({
 }));
 
 vi.spyOn(showToast, 'success').mockReturnValue(undefined as never);
+vi.spyOn(showToast, 'error').mockReturnValue(undefined as never);
 
 const last = (method: string) => method.split('.').pop();
 const makeInvoice = () => server.posts.filter((p) => p.method === 'make_invoice').map((p) => p.body);
@@ -135,8 +136,8 @@ const ready = (name: string | RegExp) =>
 const press = async (name: string | RegExp) => {
   fireEvent.click(await ready(name));
 };
-/** Taps on the button are ignored just after a print. */
-const afterPrint = () => new Promise((resolve) => setTimeout(resolve, 650));
+/** Taps are ignored just after the button has changed. */
+const afterChange = () => new Promise((resolve) => setTimeout(resolve, 650));
 const settle = (n = 1) => waitFor(() => expect(makeInvoice()).toHaveLength(n));
 const noPrint = () => fireEvent.click(screen.getByRole('checkbox'));
 
@@ -385,7 +386,7 @@ describe('printing', () => {
     expect(env.selectedOrder.invoice_printed).toBe(1);
     expect(screen.queryByTestId('print-first')).toBeNull();
     expect(screen.getByText(/^\. Pay .*125/).closest('[role=status]')).not.toBeNull(); // read out: the button has changed
-    await afterPrint();
+    await afterChange();
     await press(/^Pay /);
     await settle();
     expect(makeInvoice()[0].submit_invoice).toBe(1);
@@ -406,6 +407,20 @@ describe('printing', () => {
     await settle();
   });
 
+  it('a double tap on Pay does not pay a total that has just changed', async () => {
+    await openPage();
+    noPrint();
+    await ready(/^Pay .*125/);
+    server.subtotal = 150;
+    fireEvent.click(button(/^Pay .*125/));
+    fireEvent.click(await ready(/^Pay .*150/));
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(server.posts).toEqual([]);
+    await afterChange();
+    fireEvent.click(button(/^Pay .*150/));
+    await settle();
+  });
+
   it('says payment was not taken when printing fails, and can print again', async () => {
     vi.mocked(printOrder).mockRejectedValueOnce(new Error('Paper out'));
     await openPage();
@@ -416,7 +431,7 @@ describe('printing', () => {
     await press('Try printing again');
     await waitFor(() => expect(sequence()).toEqual(['make_invoice', 'print']));
     await ready(/^Pay /);
-    await afterPrint();
+    await afterChange();
     await press(/^Pay /); // already on paper: submits directly
     await settle(2);
     expect(makeInvoice()[1].submit_invoice).toBe(1);
@@ -430,7 +445,10 @@ describe('loyalty sheet', () => {
     await ready(/^Pay /);
     fireEvent.click(screen.getByTestId('loyalty-open'));
     type(await screen.findByLabelText(/phone/i), '501234567');
-    expect(screen.getByRole('button', { name: /^Pay /, hidden: true })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Find' }));
+    fireEvent.click(await screen.findByTestId('loyalty-use-points'));
+    await screen.findByTestId('loyalty-points');
+    await waitFor(() => expect(screen.getByRole('button', { name: /^Pay /, hidden: true })).toBeDisabled());
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Close' }));
     expect(screen.queryByRole('dialog')).toBeNull();
     noPrint();
@@ -451,7 +469,7 @@ describe('already paid online', () => {
     fireEvent.click(button('1 Print bill'));
     fireEvent.click(await ready('Close bill'));
     expect(sequence()).toEqual(['print']);
-    await afterPrint();
+    await afterChange();
     fireEvent.click(button('Close bill'));
     await settle();
     expect(makeInvoice()[0].payments).toEqual([]);
@@ -519,6 +537,8 @@ describe('already paid online', () => {
     fireEvent.click(button(/^Pay .*204/));
     expect((await screen.findAllByText('The customer has just paid online.')).length).toBeGreaterThan(0);
     expect(server.posts).toEqual([]);
+    await ready(/^Pay .*20$/);
+    await afterChange();
     await press(/^Pay .*20$/);
     await settle();
     expect(makeInvoice()[0].payments).toEqual([{ mode_of_payment: 'Cash', amount: 20 }]);

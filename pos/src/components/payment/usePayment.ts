@@ -12,7 +12,7 @@ import { prepaidOf, readTotals, roundMoney, savedDiscountFields } from '../../li
 import { printOrder } from '../../lib/print';
 import { amountText, savedDiscount, type Bill, type Discount } from './bill';
 
-/** A second tap on Print bill lands on Pay, which takes its place. */
+/** A second tap must not land on a button that has just changed: Print bill into Pay, or Pay into another amount. */
 const DOUBLE_TAP_MS = 600;
 
 const ORDER_API = 'ury.ury.doctype.ury_order.ury_order';
@@ -328,6 +328,7 @@ export function usePayment({ bill, refreshBill, onPaid }: Options) {
         // Good news is told with the new amounts, not as an error.
         if (fresh.paid_online > totals.paid_online) setJustPaidOnline(true);
         else setError(t('payment.total_changed'));
+        ignoreTaps.current = 'until ready';
         reloadTotals();
         return;
       }

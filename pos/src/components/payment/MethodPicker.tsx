@@ -1,6 +1,6 @@
 import { Banknote, Check, CreditCard, Landmark, Smartphone, Wallet, type LucideIcon } from 'lucide-react';
 import { formatCurrency } from '@ury/core';
-import { Button, cn, Input } from '@ury/ui';
+import { Button, cn, Input, selectedClass } from '@ury/ui';
 import { t } from '../../i18n';
 import { nextNotes } from './bill';
 import ExtraRow, { RowAction } from './ExtraRow';
@@ -14,8 +14,8 @@ const ICONS: Array<[RegExp, LucideIcon]> = [
 ];
 const iconFor = (mode: string) => ICONS.find(([pattern]) => pattern.test(mode))?.[1] ?? Wallet;
 
-/** The one selected look of the POS. */
-const SELECTED = 'border-primary bg-primary-tint text-primary hover:border-primary hover:bg-primary-tint hover:text-primary';
+/** Stays selected under the pointer: the outline button changes colour on hover. */
+const SELECTED = `${selectedClass} hover:border-primary hover:bg-primary-tint hover:text-primary`;
 
 const Outcome = ({ label, amount, testId, short }: { label: string; amount: number; testId: string; short?: boolean }) => (
   <div className={cn('flex w-full items-center justify-between', short && 'text-warning-700')} data-testid={testId}>
@@ -115,7 +115,8 @@ const MethodPicker = ({ payment }: { payment: Payment }) => {
           <div className="grid grid-cols-4 gap-2">
             <Button
               variant="outline"
-              className={cn('h-12 text-base', payment.cashIsExact && SELECTED)}
+              size="lg"
+              className={cn(payment.cashIsExact && SELECTED)}
               aria-pressed={payment.cashIsExact}
               onClick={() => payment.setCashReceived(null)}
               disabled={disabled}
@@ -128,7 +129,8 @@ const MethodPicker = ({ payment }: { payment: Payment }) => {
                 <Button
                   key={note}
                   variant="outline"
-                  className={cn('h-12 text-base tabular-nums', selected && SELECTED)}
+                  size="lg"
+                  className={cn('tabular-nums', selected && SELECTED)}
                   aria-pressed={selected}
                   onClick={() => payment.setCashReceived(String(note))}
                   disabled={disabled}

@@ -30,7 +30,7 @@ const Shell = ({ title, invoice, onBack, backDisabled, narrow = false, children 
   <div className="flex min-h-0 flex-1 flex-col bg-background text-foreground">
     <header className="shrink-0 border-b border-border bg-card">
       <div className={cn('mx-auto flex h-14 w-full items-center gap-grid-gap px-page-x', narrow ? 'max-w-screen-sm' : 'max-w-screen-xl')}>
-        <Button variant="ghost" className="-ms-3 h-11 text-sm" onClick={onBack} disabled={backDisabled}>
+        <Button variant="ghost" size="touch" className="-ms-3" onClick={onBack} disabled={backDisabled}>
           <ArrowLeft className="h-5 w-5 rtl:rotate-180" aria-hidden="true" />
           {t('common.back')}
         </Button>
@@ -235,8 +235,8 @@ const Payment = () => {
           </p>
         )}
         <div className="flex flex-wrap justify-center gap-3 pt-3">
-          <Button variant="outline" size="lg" className="h-14" onClick={leave}>{leaveLabel}</Button>
-          <Button size="lg" className="h-14 min-w-72 text-lg" onClick={() => navigate('/register', { replace: true })}>{t('payment.new_order')}</Button>
+          <Button variant="outline" size="xl" onClick={leave}>{leaveLabel}</Button>
+          <Button size="xl" className="min-w-72" onClick={() => navigate('/register', { replace: true })}>{t('payment.new_order')}</Button>
         </div>
       </Outcome>
     );
