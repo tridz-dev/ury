@@ -694,6 +694,18 @@ def check_online_payment(doc):
         )
 
 
+def _must_close_together(doc, target, error):
+    """One bill of a merged pair closed and the other left open would be collected again.
+
+    So the submit fails as a whole when online money is involved, or when somebody else has just saved or is settling
+    the other bill: the cashier tries again and sees the current state.
+    """
+    busy = (frappe.TimestampMismatchError, frappe.QueryDeadlockError, frappe.QueryTimeoutError)
+    return isinstance(error, busy) or any(
+        online_rows(bill) or bill.flags.get("ury_refund_taken_off") for bill in (doc, target) if bill
+    )
+
+
 def sync_merged_invoice(doc):
     if getattr(frappe.flags, "in_bill_merge_sync", False):
         return
@@ -703,6 +715,7 @@ def sync_merged_invoice(doc):
         return
 
     frappe.flags.in_bill_merge_sync = True
+    target = None
 
     try:
         if not frappe.db.exists("POS Invoice", linked_invoice):
@@ -747,7 +760,9 @@ def sync_merged_invoice(doc):
             }
         )
 
-    except Exception:
+    except Exception as error:
+        if doc.docstatus == 1 and _must_close_together(doc, target, error):
+            raise
         frappe.log_error(
             frappe.get_traceback(),
             "Merged Invoice Sync Failed"
