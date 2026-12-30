@@ -74,7 +74,7 @@ beforeEach(() => {
 const REQUEST = { cashier: 'c', customer: 'Guest', invoice: 'INV001', owner: 'c', pos_profile: 'POS001', table: null };
 
 describe('bill already paid online', () => {
-  it('asks for nothing and closes with no payments and no discount fields, after printing', async () => {
+  it('asks for nothing and closes with no payments, after printing', async () => {
     open();
     const close = await screen.findByRole('button', { name: 'paid_online.close_bill' });
     expect(screen.getByTestId('prepaid-covered').textContent).toContain('paid_online.nothing_to_collect {"amount":"AED 184"}');
@@ -91,6 +91,41 @@ describe('bill already paid online', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'paid_online.close_bill' }));
     await waitFor(() => expect(sent).toEqual(['make_invoice']));
     expect(bodies('make_invoice')).toEqual([{ ...REQUEST, payments: [], submit_invoice: 1 }]);
+  });
+
+  it('sends the saved discount back so the server keeps it', async () => {
+    open({ discountAmount: 16 });
+    fireEvent.click(await screen.findByRole('checkbox'));
+    fireEvent.click(await screen.findByRole('button', { name: 'paid_online.close_bill' }));
+    await waitFor(() => expect(sent).toEqual(['make_invoice']));
+    expect(bodies('make_invoice')).toEqual([
+      { ...REQUEST, additionalDiscount: 16, discountType: 'amount', payments: [], submit_invoice: 1 },
+    ]);
+  });
+
+  it('leaves the discount alone on a profile without discounts, where the server refuses any value', async () => {
+    store.profile = { enable_discount: 0, enable_payment_without_printing: 1 };
+    open({ discountAmount: 16 });
+    fireEvent.click(await screen.findByRole('checkbox'));
+    fireEvent.click(await screen.findByRole('button', { name: 'paid_online.close_bill' }));
+    await waitFor(() => expect(sent).toEqual(['make_invoice']));
+    expect(bodies('make_invoice')).toEqual([{ ...REQUEST, payments: [], submit_invoice: 1 }]);
+  });
+
+  // The server takes cash above the rest as change, so only the screen can prevent this one.
+  it('never sends the full total in cash when part of it is paid online while the window is open', async () => {
+    server.payable = 204;
+    server.paid_online = 0;
+    open();
+    fireEvent.click(await screen.findByRole('checkbox'));
+    await waitFor(() => expect(button(/pay_button/)).not.toBeDisabled());
+    server.paid_online = 184;
+    fireEvent.click(button(/pay_button/));
+    expect(await screen.findByText('paid_online.just_paid')).toBeInTheDocument();
+    expect(call.post).not.toHaveBeenCalled();
+    fireEvent.click(await screen.findByRole('button', { name: /pay_button.*AED 20"/ }));
+    await waitFor(() => expect(sent).toEqual(['make_invoice']));
+    expect(bodies('make_invoice')[0].payments).toEqual([{ mode_of_payment: 'Cash', amount: 20 }]);
   });
 
   it('asks for the rest only when items were added', async () => {

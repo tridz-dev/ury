@@ -5,7 +5,7 @@ import { formatCurrency, parseFrappeError } from '@ury/core';
 import { Button, Input, Dialog, DialogContent, showToast } from '@ury/ui';
 import { call } from '@ury/core';
 import type { DiscountType, PaymentTotals } from '../lib/payment-api';
-import { prepaidOf, readTotals, roundMoney } from '../lib/prepaid';
+import { prepaidOf, readTotals, roundMoney, savedDiscountFields } from '../lib/prepaid';
 import { DEFAULT_PAYMENT_MODE } from '../data/order-types';
 import { t } from '../i18n';
 import { printOrder } from '../lib/print';
@@ -91,6 +91,11 @@ const PaymentDialog: React.FC<PaymentDialogProps> = ({
   const [loyaltyTouched, setLoyaltyTouched] = useState(false);
   // Loyalty is part-way (member found, code or points step not applied): Pay waits until the cashier finishes or cancels.
   const [loyaltyActive, setLoyaltyActive] = useState(false);
+  // The discount on the saved bill. Printing saves the draft, and with it the discount applied here.
+  const savedDiscount = useRef<{ type: DiscountType; value: number | null }>({
+    type: initialDiscountType,
+    value: parseFloat(initialDiscountValue) || null,
+  });
   // Money was already received online. The bill then keeps the discount it has: no discount, loyalty or panel is offered,
   // because they would change a total that is already paid.
   const [paidOnBill, setPaidOnBill] = useState(false);
@@ -112,9 +117,11 @@ const PaymentDialog: React.FC<PaymentDialogProps> = ({
     invoice,
     pos_profile: posProfile,
     table,
-    // A panel's discount, or the discount of a bill paid online, is already on the draft: leave it as it is.
-    ...(panelOwnsDiscount || paidOnBill
+    // A panel's discount is already on the draft: leave it as it is.
+    ...(panelOwnsDiscount
       ? { additionalDiscount: null }
+      : paidOnBill
+      ? savedDiscountFields(savedDiscount.current, storePosProfile?.enable_discount === 1)
       : { additionalDiscount: appliedDiscountValue, discountType: appliedDiscountType }),
   };
 
@@ -261,11 +268,10 @@ const PaymentDialog: React.FC<PaymentDialogProps> = ({
   const finalTotal = prepaid?.toCollect ?? 0;
   const pointsPaid = totals?.loyalty ?? 0;
   const billTotal = totals?.bill_total ?? (totals?.payable ?? 0) + pointsPaid;
-  // A bill paid online keeps its own discount: sending a type without a discount would clear it.
-  const discountFields = isPrepaid
-    ? {}
-    : panelOwnsDiscount
+  const discountFields = panelOwnsDiscount
     ? { additionalDiscount: null }
+    : isPrepaid
+    ? savedDiscountFields(savedDiscount.current, storePosProfile?.enable_discount === 1)
     : { additionalDiscount: appliedDiscountValue, discountType };
   const finalAdjustment = roundMoney(billTotal - (subtotal - appliedDiscount));
   const loyaltyLabel = loyaltyCfg?.capabilities.provider_label || t('payment.loyalty');
@@ -362,6 +368,8 @@ const PaymentDialog: React.FC<PaymentDialogProps> = ({
           submit_invoice: 0,
           ...extensionFields,
         });
+
+        if (!isPrepaid) savedDiscount.current = { type: discountType, value: panelOwnsDiscount ? null : appliedDiscountValue };
 
         // Step 2: Print invoice with discount and payment modes included
         if (storePosProfile) {
