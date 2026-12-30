@@ -70,6 +70,9 @@ export type Screen = 'menu' | 'detail' | 'cart' | 'checkout' | 'status'
 /** The status screen shows an order whose reply was lost; `cart-kept`: what was added since is still in the cart. */
 export type ReceivedNotice = 'received' | 'cart-kept'
 
+/** How long "New Order" waits for the look-up of an unanswered order before it goes on. */
+export const LOOKUP_TIMEOUT_MS = 5000
+
 /**
  * Owns all the stateful ordering logic shared across layouts: token
  * bootstrap, menu/order loading, cart management, order submission, and
@@ -270,7 +273,29 @@ export function useOrderingSession(initialContext?: OrderingContext) {
   }
 
   /**
-   * This guest is done (New Order, Done or the idle timeout): forget the
+   * Before a new session replaces this one: ask about an order that had no
+   * answer. When it did not arrive, the server closes the session, so it cannot
+   * be placed there later. When it did, true is returned and the order is shown,
+   * so the guest does not place it again; after the idle timeout it is not, the
+   * guest has left. Without an answer from the server the caller goes on.
+   */
+  const settleUnanswered = useCallback(
+    async (ctx: OrderingContext, idle: boolean): Promise<boolean> => {
+      setLoading(true)
+      const giveUp = new Promise<null>((resolve) => setTimeout(resolve, LOOKUP_TIMEOUT_MS, null))
+      const received = await Promise.race([findReceived(ctx.session, true).catch(() => null), giveUp])
+      if (!received || idle) return false
+      setError(null)
+      showReceived(ctx, received, {})
+      setLoading(false)
+      return true
+    },
+    [showReceived],
+  )
+
+  /**
+   * This guest is done (New Order, Done or the idle timeout, all through
+   * `resetSession`): forget the
    * session, its cart and its unanswered order, so nothing reaches the next one.
    *
    * On a device (`initialContext`) the next guest then gets a session of their
@@ -282,9 +307,7 @@ export function useOrderingSession(initialContext?: OrderingContext) {
    * For QR/link-based sessions there is no device credential: `init` opens a
    * session from the token in the URL, or asks for a branch.
    */
-  const resetSession = useCallback(() => {
-    // An idle timer of the guest before must not end the next guest's session.
-    if (handedOver.current) return
+  const startOver = useCallback(() => {
     if (context) clearPendingOrder(context.session)
     if (initialContext) {
       handedOver.current = true
@@ -311,6 +334,21 @@ export function useOrderingSession(initialContext?: OrderingContext) {
     setDetailItemCode(null)
     init()
   }, [init, context, initialContext, restartDevice])
+
+  const resetSession = useCallback(
+    ({ idle = false }: { idle?: boolean } = {}) => {
+      // An idle timer of the guest before must not end the next guest's session.
+      if (handedOver.current) return
+      const ctx = context ?? initialContext
+      if (!ctx || !loadPendingOrder(ctx.session)) return startOver()
+      handedOver.current = true
+      settleUnanswered(ctx, idle).then((shown) => {
+        handedOver.current = false
+        if (!shown) startOver()
+      })
+    },
+    [context, initialContext, settleUnanswered, startOver],
+  )
 
   /**
    * Add one of `item` with these options. Lines are keyed by item, variant and
@@ -508,7 +546,8 @@ export function useOrderingSession(initialContext?: OrderingContext) {
    * "Order again" on the status page: forget the finished session so the page
    * opens a new one, with a full page load like the status page itself.
    */
-  function startNewOrder() {
+  async function startNewOrder() {
+    if (context && loadPendingOrder(context.session) && (await settleUnanswered(context, false))) return
     if (context) clearPendingOrder(context.session)
     if (context?.source === 'Web') clearCartLines(context.session)
     clearStoredContext()

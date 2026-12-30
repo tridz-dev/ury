@@ -438,6 +438,26 @@ describe('useOrderingSession portal mode', () => {
       expect(placed).toHaveLength(1)
     })
 
+    it.each([
+      ['New Order on a QR page', () => qr(), 'resetSession'],
+      ['Order again on the web', () => webContext(), 'startNewOrder'],
+    ] as const)('%s asks first: shows it when it arrived, else closes the session', async (_name, ctx, action) => {
+      for (const arrive of [true, false]) {
+        server({ arrive })
+        offline()
+        const { result, unmount } = await open(ctx())
+        act(() => result.current.addToCart(item('TEA')))
+        await submit(result)
+        api.clearStoredContext.mockClear()
+        await act(async () => { await result.current[action]() })
+        expect(api.findSentOrder.mock.lastCall?.[3]).toBe(true)
+        expect(api.clearStoredContext).toHaveBeenCalledTimes(arrive ? 0 : 1)
+        if (arrive) expect([result.current.screen, result.current.receivedNotice]).toEqual(['status', 'received'])
+        unmount()
+        clearPendingOrder(ctx().session)
+      }
+    })
+
     describe('and pickup was then changed to delivery', () => {
       async function switchMode(opts: { arrive: boolean }) {
         const { placed } = server(opts)
