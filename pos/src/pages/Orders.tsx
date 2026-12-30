@@ -954,6 +954,7 @@ export default function Orders() {
           open={showMergeDialog}
           onOpenChange={setShowMergeDialog}
           invoiceName={selectedOrder.name}
+          table={selectedOrder.restaurant_table}
           onConfirm={handleMergeBill}
         />
       )}

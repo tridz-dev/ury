@@ -52,6 +52,7 @@ describe("BillMergeDialog", () => {
         open={false}
         onOpenChange={vi.fn()}
         invoiceName="INV-001"
+        table={null}
         onConfirm={vi.fn()}
       />
     );
@@ -67,6 +68,7 @@ describe("BillMergeDialog", () => {
         open={true}
         onOpenChange={vi.fn()}
         invoiceName="INV-001"
+        table={null}
         onConfirm={vi.fn()}
       />
     );
@@ -85,6 +87,7 @@ describe("BillMergeDialog", () => {
         open={true}
         onOpenChange={vi.fn()}
         invoiceName="INV-001"
+        table={null}
         onConfirm={vi.fn()}
       />
     );
@@ -116,6 +119,7 @@ describe("BillMergeDialog", () => {
         open={true}
         onOpenChange={vi.fn()}
         invoiceName="INV-001"
+        table={null}
         onConfirm={vi.fn()}
       />
     );
@@ -136,6 +140,7 @@ describe("BillMergeDialog", () => {
         open={true}
         onOpenChange={vi.fn()}
         invoiceName="INV-001"
+        table={null}
         onConfirm={vi.fn()}
       />
     );
@@ -157,6 +162,7 @@ describe("BillMergeDialog", () => {
         open={true}
         onOpenChange={onOpenChangeMock}
         invoiceName="INV-001"
+        table={null}
         onConfirm={vi.fn()}
       />
     );
@@ -178,12 +184,14 @@ describe("BillMergeDialog", () => {
   it("does not merge a bill that was paid online, on either side", async () => {
     getLinkedMergeSecondariesMock.mockResolvedValueOnce([]);
     getMergeBillCandidatesMock.mockResolvedValueOnce({
-      data: [{ name: "INV-002", customer: "John", restaurant_table: null, grand_total: 5, rounded_total: 5 }],
+      data: [{ name: "INV-002", customer: "John", restaurant_table: "T2", grand_total: 5, rounded_total: 5 }],
       hasMore: false,
     });
-    getPaidOnlineMock.mockResolvedValueOnce(0).mockResolvedValueOnce(5);
+    // The server answers 0 for a table bill that is asked without its table.
+    getPaidOnlineMock.mockImplementation(async (invoice: string, table: string | null) =>
+      invoice === "INV-001" && table === "T1" ? 5 : 0);
     const user = userEvent.setup();
-    render(<BillMergeDialog open={true} onOpenChange={vi.fn()} invoiceName="INV-001" onConfirm={vi.fn()} />);
+    render(<BillMergeDialog open={true} onOpenChange={vi.fn()} invoiceName="INV-001" table="T1" onConfirm={vi.fn()} />);
 
     await user.click(await screen.findByText("INV-002"));
     await user.click(screen.getByText("bill_merge.merge_confirm"));
