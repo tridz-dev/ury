@@ -663,7 +663,9 @@ def searchPosInvoice(query,status):
             "additional_discount_percentage",
             "discount_amount"
         ],
-        limit_page_length=10 
+        # Newest first, as in getPosInvoice: an index on branch, status and modified stops at the tenth match.
+        order_by="modified desc",
+        limit_page_length=10,
     )
     pos_invoices = _enrich_split_group_meta(pos_invoices)
     

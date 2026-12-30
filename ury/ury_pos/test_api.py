@@ -169,6 +169,7 @@ class TestSearchPosInvoiceBranchScoping(FrappeTestCase):
         called_args = mock_get_all.call_args[1]
         self.assertEqual(called_args["filters"]["branch"], "Branch A")
         self.assertEqual(called_args["filters"]["status"], "Paid")
+        self.assertEqual(called_args["order_by"], "modified desc")
 
     @patch("ury.ury_pos.api.frappe.get_all")
     @patch("ury.ury_pos.api._enrich_split_group_meta")
