@@ -1037,6 +1037,29 @@ describe('getting in and out', () => {
     });
   });
 
+  it('says the payment may have gone through when no answer comes, and keeps Pay to look again', async () => {
+    const read = vi.mocked(call.get).getMockImplementation()!;
+    let offline = false;
+    const lost = { httpStatus: 0, message: 'Network Error' };
+    vi.mocked(call.get).mockImplementation(((method: string, args: any) =>
+      offline ? Promise.reject(lost) : read(method, args)) as any);
+    vi.mocked(call.post).mockImplementation((async () => {
+      offline = true;
+      throw lost;
+    }) as any);
+    await openPage();
+    noPrint();
+    await press(/^Pay /);
+    const message = 'No answer from the server. The payment may have gone through. Tap Pay to check the bill and try again.';
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(message));
+    const reads = vi.mocked(call.get).mock.calls.length;
+    await press(/^Pay /);
+    await waitFor(() => expect(vi.mocked(call.get).mock.calls.length).toBeGreaterThan(reads + 1));
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(message));
+    // It looked first, and sent nothing again without an answer.
+    expect(call.post).toHaveBeenCalledTimes(1);
+  });
+
   it('says that it is still working when the server takes long', async () => {
     await openPage();
     noPrint();

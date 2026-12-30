@@ -291,7 +291,9 @@
       "session_elsewhere": "Vous avez déjà une session ouverte ailleurs.",
       "generic": "Impossible d'ouvrir la session PDV. {{message}}",
       "load_failed": "Impossible de vérifier l'état de la session PDV. Veuillez réessayer."
-    }
+    },
+    "payment_no_answer": "Pas de réponse du serveur. Le paiement a peut-être été enregistré. Touchez Payer pour vérifier l'addition et réessayer.",
+    "no_connection": "Pas de connexion. Vérifiez le réseau, puis réessayez."
   },
   "success": {
     "order_cancelled": "Commande annulée avec succès",

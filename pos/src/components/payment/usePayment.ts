@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { call, parseFrappeError } from '@ury/core';
+import { call, parseFrappeError, isServerAnswer } from '@ury/core';
 import { usePOSStore } from '../../store/pos-store';
 import { useRootStore } from '../../store/root-store';
 import { DEFAULT_PAYMENT_MODE } from '../../data/order-types';
@@ -52,6 +52,15 @@ const isServerBusy = (err: unknown) => {
   return /Query(Timeout|Deadlock)Error|Lock wait timeout|Deadlock found/i.test(
     [exc_type, exception, message, _server_messages].join(' ')
   );
+};
+
+/** The request did not come back: the server may or may not have run it. */
+const isNoAnswer = (err: unknown) =>
+  typeof (err as { httpStatus?: unknown } | null)?.httpStatus === 'number' && !isServerAnswer(err) && !isServerBusy(err);
+
+const totalsFailure = (err: unknown) => {
+  if (isServerBusy(err)) return t('errors.server_busy');
+  return isNoAnswer(err) ? t('errors.no_connection') : parseFrappeError(err, t('payment.total_load_failed'));
 };
 
 /** The server marks a payment made online with this in front of its reference. */
@@ -177,7 +186,7 @@ export function usePayment({ bill, openedByTap, refreshBill, onPaid }: Options) 
       })
       .catch(async (err) => {
         if (cancelled) return;
-        const message = isServerBusy(err) ? t('errors.server_busy') : parseFrappeError(err, t('payment.total_load_failed'));
+        const message = totalsFailure(err);
         if (discount.value !== null && !paidOnBill && acceptedDiscount.current !== discountKey) {
           // The server refused the discount: go back to the full bill.
           setError(message);
@@ -378,8 +387,13 @@ export function usePayment({ bill, openedByTap, refreshBill, onPaid }: Options) 
         fresh = await readTotals(totalsParams);
       } catch (err) {
         if (!(await stillOpen())) return;
+        // A payment sent before is still unanswered: keep saying so, with Pay there to look again.
+        if (unanswered.current && isNoAnswer(err)) {
+          setError(t('errors.payment_no_answer'));
+          return;
+        }
         setTotals(null);
-        setError(isServerBusy(err) ? t('errors.server_busy') : parseFrappeError(err, t('payment.total_load_failed')));
+        setError(totalsFailure(err));
         return;
       }
       if (fresh.paid_online !== totals.paid_online || fresh.payable !== totals.payable) {
@@ -435,6 +449,11 @@ export function usePayment({ bill, openedByTap, refreshBill, onPaid }: Options) 
         // It may have gone through although the answer was lost.
         unanswered.current = { payments: rows, result };
         if (!(await stillOpen())) return;
+        // Pay stays: the next tap reads the bill first. Reading the total now would only fail and hide this.
+        if (isNoAnswer(err)) {
+          setError(t('errors.payment_no_answer'));
+          return;
+        }
         setError(
           isServerBusy(err)
             ? `${t('errors.server_busy')} ${t('payment.not_taken')}`

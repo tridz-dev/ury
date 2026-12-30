@@ -379,7 +379,9 @@
       "session_elsewhere": "You already have an open session elsewhere.",
       "generic": "Could not open the shift. {{message}}",
       "load_failed": "Could not check the shift. Try again."
-    }
+    },
+    "payment_no_answer": "No answer from the server. The payment may have gone through. Tap Pay to check the bill and try again.",
+    "no_connection": "No connection. Check the network, then try again."
   },
   "success": {
     "order_cancelled": "Order cancelled successfully",

@@ -351,7 +351,9 @@
       "session_elsewhere": "Ya tienes una sesión abierta en otro lugar.",
       "generic": "No se pudo abrir la sesión de POS. {{message}}",
       "load_failed": "No se pudo verificar el estado de la sesión de POS. Inténtalo de nuevo."
-    }
+    },
+    "payment_no_answer": "El servidor no respondió. Es posible que el pago se haya realizado. Toque Pagar para comprobar la cuenta e intentarlo de nuevo.",
+    "no_connection": "Sin conexión. Compruebe la red e inténtelo de nuevo."
   },
   "success": {
     "order_cancelled": "Pedido cancelado correctamente",

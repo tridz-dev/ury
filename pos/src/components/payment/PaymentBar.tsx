@@ -39,8 +39,7 @@ const PaymentBar = ({ payment, narrow }: { payment: Payment; narrow: boolean }) 
     <div className="shrink-0 border-t border-border bg-card">
       <div className={cn('mx-auto w-full px-page-x', narrow ? 'max-w-screen-sm' : 'max-w-screen-xl')}>
         {(error || payment.totalsFailed) && (
-          <div className="flex flex-wrap items-center justify-between gap-3 pt-3" role="alert">
-            <p className="min-w-0 flex-1 text-sm font-medium text-destructive">{error ?? t('payment.total_load_failed')}</p>
+          <div className="flex flex-wrap items-center justify-end gap-3 pt-3" role="alert">
             {payment.totalsFailed && (
               <Button variant="outline" size="touch" onClick={payment.retryTotals}>{t('common.try_again')}</Button>
             )}
@@ -49,6 +48,7 @@ const PaymentBar = ({ payment, narrow }: { payment: Payment; narrow: boolean }) 
                 {t('payment.try_print_again')}
               </Button>
             )}
+            <p className="min-w-0 text-end text-sm font-medium text-destructive">{error ?? t('payment.total_load_failed')}</p>
           </div>
         )}
         <div className="flex items-center justify-between gap-grid-gap py-3">
