@@ -815,6 +815,8 @@ class TestMakeInvoice(FrappeTestCase):
         invoice = self._invoice()
         with ExitStack() as stack:
             stack.enter_context(patch(f"{MODULE}.frappe.get_doc", return_value=invoice))
+            stack.enter_context(patch(f"{MODULE}.frappe.get_cached_doc"))
+            stack.enter_context(patch(f"{MODULE}._get_closing_user", return_value="cashier@example.com"))
             mock_free = stack.enter_context(patch(f"{MODULE}._free_tables_if_no_open_invoices"))
             res = submit_order_invoice(invoice.name)
         self.assertEqual(res, {"name": invoice.name, "status": "Submitted"})

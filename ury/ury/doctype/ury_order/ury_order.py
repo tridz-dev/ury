@@ -3763,6 +3763,11 @@ def submit_order_invoice(invoice):
         bills, [row for bill in bills for row in bill.get("payments") or [] if not row.get("reference_no")]
     )
 
+    # A bill closed without make_invoice (paid online) must reach the cashier's shift closing too.
+    closing_user = _get_closing_user(frappe.get_cached_doc("POS Profile", doc.pos_profile))
+    for bill in bills:
+        _set_closing_owner(bill, closing_user)
+
     _submit_and_release_tables(doc)
     return {"name": doc.name, "status": "Submitted"}
         

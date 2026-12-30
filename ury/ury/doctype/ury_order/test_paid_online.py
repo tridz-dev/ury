@@ -173,7 +173,9 @@ class TestSubmitSavedBill(Case):
 		with (
 			patch.object(frappe, "get_doc", side_effect=lambda dt, name: docs[name]),
 			patch.object(ury_order, "_check_billing_access", create=True),
-			patch.object(ury_order, "_give_to_closing_user", create=True),
+			patch.object(frappe, "get_cached_doc", return_value=frappe._dict(name="Till 1")),
+			patch.object(ury_order, "_get_closing_user", return_value="cashier@example.com"),
+			patch.object(ury_order, "_set_closing_owner") as self.owner,
 			patch.object(frappe, "get_cached_value", side_effect=lambda dt, mode, field: "Cash" if mode == "Cash" else "Bank"),
 			patch.object(ury_order, "_submit_and_release_tables") as submit,
 		):
@@ -191,6 +193,14 @@ class TestSubmitSavedBill(Case):
 		with self.assertRaisesRegex(frappe.ValidationError, "already paid online"):
 			self.submit(bill(payments=[row("Cash", 184.0), row("Card", 184.0, ONLINE)]))
 		self.assertFalse(self.submitted)
+
+	def test_the_bill_goes_to_the_shift_that_closes_it(self):
+		doc, other = bill(custom_merged_pos_invoice="POS-2"), bill(50.0, name="POS-2", payments=[row("Cash", 50.0)])
+		self.submit(bill())
+		self.assertEqual(self.owner.call_args.args[1], "cashier@example.com")
+		doc.payments, other.payments = [row("Card", 184.0, ONLINE)], [row("Card", 50.0, "urysquare:PAY-2")]
+		self.submit(doc, other)
+		self.assertEqual([c.args for c in self.owner.call_args_list], [(doc, "cashier@example.com"), (other, "cashier@example.com")])
 
 	def test_the_other_merged_bill_is_checked_too(self):
 		other = bill(50.0, name="POS-2", payments=[row("Cash", 50.0), row("Card", 50.0, "urysquare:PAY-2")])
