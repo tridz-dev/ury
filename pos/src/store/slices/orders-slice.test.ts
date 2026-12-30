@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { create } from 'zustand';
 import { createOrdersSlice, type OrdersSlice, type POSInvoice } from './orders-slice';
-import { getPaidOnline } from '../../lib/invoice-api';
+import { getPaidOnline, getPOSInvoices } from '../../lib/invoice-api';
 
 vi.mock('@ury/core', () => ({ call: { get: vi.fn(), post: vi.fn() } }));
 vi.mock('../../lib/invoice-api', () => ({
@@ -37,5 +37,15 @@ describe('selectOrder and money already paid online', () => {
     vi.mocked(getPaidOnline).mockRejectedValue(new Error('Could not load the total.'));
     await store.getState().selectOrder(row);
     expect(store.getState().selectedOrderError).toBe('Could not load the total.');
+  });
+});
+
+describe('a list that cannot be loaded', () => {
+  it('leaves the sign-in error alone, which would replace the whole app', async () => {
+    vi.mocked(getPOSInvoices).mockRejectedValue(new Error('Network down'));
+    const store = create<OrdersSlice & { error?: string }>()(createOrdersSlice);
+    await store.getState().fetchOrders();
+    expect(store.getState().ordersError).toBe('Network down');
+    expect(store.getState().error).toBeUndefined();
   });
 });

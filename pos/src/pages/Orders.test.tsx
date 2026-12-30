@@ -46,7 +46,7 @@ vi.mock("@ury/ui", () => ({
 const mockRootStoreState = {
   orders: [],
   orderLoading: false,
-  error: null,
+  ordersError: null,
   selectedStatus: "Unbilled",
   pagination: { currentPage: 1, hasNextPage: false },
   selectedOrder: null,
@@ -376,11 +376,11 @@ describe("Orders Page", () => {
   });
 
   it("offers Retry when the list cannot be loaded", () => {
-    mockRootStoreState.error = "Network down" as never;
+    mockRootStoreState.ordersError = "Network down" as never;
     renderPage();
     mockRootStoreState.fetchOrders.mockClear();
     fireEvent.click(screen.getByRole("button", { name: "common.retry" }));
-    mockRootStoreState.error = null;
+    mockRootStoreState.ordersError = null;
     expect(mockRootStoreState.fetchOrders).toHaveBeenCalled();
   });
 

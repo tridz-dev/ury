@@ -144,7 +144,7 @@ export default function Orders() {
   const { 
     orders,
     orderLoading,
-    error,
+    ordersError,
     selectedStatus,
     pagination,
     selectedOrder,
@@ -278,7 +278,7 @@ export default function Orders() {
         await fetchOrders();
       }
       const state = useRootStore.getState();
-      if (!wanted || state.error) return;
+      if (!wanted || state.ordersError) return;
       // Read the bill afresh: it may have been paid or printed since it was selected.
       const match = (rows?: POSInvoice[]) => rows?.find((o) => o.name === wanted);
       const found =
@@ -563,8 +563,8 @@ export default function Orders() {
         {/* Order cards, with the pager always in view under them */}
         <div className="flex flex-1 min-w-0 flex-col">
           <div className="flex-1 min-h-0 overflow-y-auto bg-muted p-grid-gap">
-            {error ? (
-              <ErrorState title={t('orders.failed_to_load')} description={error} onRetry={() => fetchOrders()} />
+            {ordersError ? (
+              <ErrorState title={t('orders.failed_to_load')} description={ordersError} onRetry={() => fetchOrders()} />
             ) : orderLoading ? (
               <div className="flex items-center justify-center h-full">
                 <Spinner message={t('common.loading')} />
@@ -596,7 +596,7 @@ export default function Orders() {
                           onClick={() => openOrder(order)}
                         >
                           <span className="flex items-start justify-between gap-2">
-                            <span className="min-w-0 truncate text-base font-semibold text-foreground">
+                            <span dir="auto" className="min-w-0 line-clamp-2 break-words text-base font-semibold text-foreground">
                               {orderTitle(order)}
                             </span>
                             <span className="shrink-0 text-base font-semibold text-foreground tabular-nums">
@@ -655,7 +655,7 @@ export default function Orders() {
               </div>
             )}
           </div>
-          {!orderLoading && !error && (
+          {!orderLoading && !ordersError && (
             <div className="flex shrink-0 items-center justify-center gap-x-4 border-t border-border bg-card p-2">
               <Button
                 onClick={goToPreviousPage}
@@ -699,7 +699,7 @@ export default function Orders() {
               <div className="border-b border-border px-4 py-3">
                 <div className="flex items-center justify-between gap-2">
                   <div className="min-w-0 flex-1">
-                    <h2 className="truncate text-lg font-semibold text-foreground">{orderTitle(selectedOrder)}</h2>
+                    <h2 dir="auto" className="line-clamp-2 break-words text-lg font-semibold text-foreground">{orderTitle(selectedOrder)}</h2>
                     <p className="truncate text-xs text-muted-foreground">
                       <span dir="ltr">{selectedOrder.name}</span>
                     </p>

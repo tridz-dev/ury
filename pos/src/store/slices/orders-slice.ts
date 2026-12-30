@@ -37,7 +37,8 @@ export interface POSInvoice {
 export interface OrdersState {
   orders: POSInvoice[];
   orderLoading: boolean;
-  error: string | null;
+  /** Not `error`: the root store's `error` belongs to sign-in, and AuthGuard replaces the app with it. */
+  ordersError: string | null;
   pagination: {
     currentPage: number;
     hasNextPage: boolean;
@@ -76,7 +77,7 @@ export const createOrdersSlice: StateCreator<
   // Initial state
   orders: [],
   orderLoading: false,
-  error: null,
+  ordersError: null,
   pagination: {
     currentPage: 1,
     hasNextPage: false,
@@ -93,7 +94,7 @@ export const createOrdersSlice: StateCreator<
   // Actions
   fetchOrders: async (page = 1) => {
     try {
-      set({ orderLoading: true, error: null });
+      set({ orderLoading: true, ordersError: null });
       const { orderSearchQuery, selectedStatus } = get();
       
       // Get POS profile to access paid_limit
@@ -135,7 +136,7 @@ export const createOrdersSlice: StateCreator<
       });
     } catch (error) {
       set({ 
-        error: error instanceof Error ? error.message : 'Failed to fetch orders',
+        ordersError: error instanceof Error ? error.message : 'Failed to fetch orders',
         orderLoading: false 
       });
     }
@@ -213,7 +214,7 @@ export const createOrdersSlice: StateCreator<
 
   updateOrderStatus: async (orderId: string, status: POSInvoice['status']) => {
     try {
-      set({ orderLoading: true, error: null });
+      set({ orderLoading: true, ordersError: null });
 
       await call.post('ury.ury_pos.api.updatePosInvoiceStatus', {
         invoice: orderId,
@@ -226,7 +227,7 @@ export const createOrdersSlice: StateCreator<
       set({ orderLoading: false });
     } catch (error) {
       set({ 
-        error: error instanceof Error ? error.message : 'Failed to update order status',
+        ordersError: error instanceof Error ? error.message : 'Failed to update order status',
         orderLoading: false 
       });
     }
