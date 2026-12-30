@@ -15,7 +15,6 @@ from frappe.utils import (
     get_time,
 )
 from datetime import datetime, timedelta, time
-from ury.ury.api.table_occupancy import publish_table_occupancy_updates
 from ury.ury.utils.branch_access import check_staff_branch
 from ury.ury.report.average_table_time.average_table_time import (
     get_branch_last_day_avg_time,
@@ -673,78 +672,6 @@ def update_reservation_status(reservation_name, status, pos_invoice=None):
     return True
 
 
-def sync_branch_table_occupancy(branch=None):
-    """
-    Ensures table occupied flags in `tabURY Table` accurately reflect active state.
-    A table should be `occupied = 1` ONLY IF:
-      1. An active draft POS Invoice (docstatus = 0) exists for the table, OR
-      2. An active lock-window reservation exists for the table, OR
-      3. A guest arrival confirmation (status = 'Completed') occurred recently within the active dining window without an order created yet.
-    Otherwise, if no active draft invoice and no active reservation lock exists, reset occupied = 0.
-    """
-    from ury.ury.doctype.ury_order.ury_order import _invoices_holding_table
-
-    try:
-        filters = {"occupied": 1}
-        if branch:
-            filters["branch"] = branch
-
-        occupied_tables = frappe.db.get_all(
-            "URY Table",
-            filters=filters,
-            fields=["name", "branch"]
-        )
-
-        if not occupied_tables:
-            return
-
-        now = now_datetime()
-        released_tables = []
-
-        for t in occupied_tables:
-            table_name = t.name
-
-            # 1. Check for active draft POS Invoice (docstatus = 0)
-            has_draft_invoice = bool(_invoices_holding_table(table_name))
-
-            if has_draft_invoice:
-                continue
-
-            # 2. Check for active lock-window reservation
-            active_res = check_table_reservation(table_name)
-            if active_res and active_res.get("is_lock_window_active") and active_res.get("status") in ("Confirmed", "Active"):
-                continue
-
-            # 3. Check for recent guest arrival (Completed status within last 30 minutes without invoice created yet)
-            completed_res = frappe.db.get_all(
-                "URY Table Reservation",
-                filters={
-                    "reserved_table": table_name,
-                    "status": "Completed",
-                    "modified": [">", add_to_date(now, minutes=-30)]
-                },
-                limit=1
-            )
-            if completed_res:
-                continue
-
-            # If no draft invoice, no active lock window, and no recent guest arrival -> table is NOT occupied
-            frappe.db.set_value(
-                "URY Table",
-                table_name,
-                {
-                    "occupied": 0,
-                    "latest_invoice_time": None
-                },
-                update_modified=False
-            )
-            released_tables.append(table_name)
-
-        publish_table_occupancy_updates(released_tables)
-    except Exception as e:
-        frappe.log_error(f"Error in sync_branch_table_occupancy: {str(e)}", "Table Sync Error")
-
-
 @frappe.whitelist()
 def get_active_reservations(branch=None, date=None):
     """
@@ -753,7 +680,7 @@ def get_active_reservations(branch=None, date=None):
     If date is not provided, returns reservations for current calendar date onwards (today + all future dates).
     Past calendar dates (< today) are excluded.
     Read-only. A Confirmed reservation past its grace period is returned as
-    'No Show'; the scheduled jobs store that status and free stale tables.
+    'No Show'; the scheduled job stores that status.
     """
     _require_reservation_access("read", *([branch] if branch else []))
     try:

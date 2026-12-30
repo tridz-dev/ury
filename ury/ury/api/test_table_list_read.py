@@ -8,6 +8,7 @@ from frappe.tests.utils import FrappeTestCase
 from frappe.utils import now_datetime
 
 from ury.ury.api import table_reservation as tr
+from ury.ury.api.reservation_scheduler import process_reservation_no_shows
 from ury.ury.api.test_table_reservation_access import make_branch
 
 BRANCH = "_Test Read Branch"
@@ -45,12 +46,15 @@ class TestReservationListRead(FrappeTestCase):
 		)
 		self.assertEqual(frappe.db.get_value("URY Table", TABLE, "occupied"), 1)
 
-	def test_the_scheduled_job_frees_the_table(self):
-		self.assertIn(
-			"ury.ury.api.table_reservation.sync_branch_table_occupancy",
-			str(frappe.get_hooks("scheduler_events", app_name="ury")),
+	def test_the_scheduled_job_marks_the_no_show_and_leaves_the_table(self):
+		process_reservation_no_shows()
+
+		self.assertEqual(
+			frappe.db.get_value("URY Table Reservation", self.reservation.name, "status"), "No Show"
 		)
+		# A table set occupied by hand, or for seated guests with no order yet, stays so.
+		self.assertEqual(frappe.db.get_value("URY Table", TABLE, "occupied"), 1)
 
-		tr.sync_branch_table_occupancy()
-
-		self.assertEqual(frappe.db.get_value("URY Table", TABLE, "occupied"), 0)
+	def test_no_scheduled_job_frees_tables(self):
+		scheduled = frappe.get_hooks("scheduler_events", app_name="ury")
+		self.assertNotIn("occupancy", str(scheduled))

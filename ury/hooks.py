@@ -453,7 +453,6 @@ scheduler_events = {
 			"ury.ury.api.ury_kot_validation.kotValidationThread",
 			"ury.ury.api.ury_fulfilment_posting_service.recover_pending_posting_intents",
 			"ury.ury.api.reservation_scheduler.process_reservation_no_shows",
-			"ury.ury.api.table_reservation.sync_branch_table_occupancy",
 			"ury.ury.printing.print_job_poller.poll_active_print_jobs",
 			"ury.ury.printing.file_store.prune_expired_jobs",
 			"ury.ury.api.fire_gate.auto_cancel_unpaid",

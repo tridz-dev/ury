@@ -74,7 +74,6 @@ class TestReservationAccess(FrappeTestCase):
 			"get_branch_reservation_settings",
 			"check_table_reservation",
 			"get_completed_reservation_for_table",
-			"sync_branch_table_occupancy",
 			"create_table_reservation",
 			"update_table_reservation",
 			"update_reservation_status",
@@ -88,7 +87,6 @@ class TestReservationAccess(FrappeTestCase):
 		for name in (
 			"check_table_reservation",
 			"get_completed_reservation_for_table",
-			"sync_branch_table_occupancy",
 		):
 			with self.subTest(name):
 				self.assertNotIn(getattr(tr, name), frappe.whitelisted)
