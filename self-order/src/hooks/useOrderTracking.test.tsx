@@ -30,6 +30,7 @@ describe('useOrderTracking', () => {
     await flush()
     expect(api.getCustomerOrderStatus).toHaveBeenCalledTimes(1)
     expect(result.current.stage).toBe('received')
+    expect(result.current.statusAt).toBe(Date.now())
 
     api.getCustomerOrderStatus.mockResolvedValue({ invoice: 'POS-1', stage: 'IN_PREPARATION', items: {} })
     await tick(TRACKING_INTERVAL_MS)

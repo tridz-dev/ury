@@ -1,5 +1,5 @@
-import { useRef, useState } from 'react'
-import type { PortalPayment } from '../../lib/api'
+import { useEffect, useRef, useState } from 'react'
+import { getStatus, type PortalPayment } from '../../lib/api'
 import {
   PaymentApiError,
   createPayment,
@@ -18,7 +18,7 @@ export interface OnlinePaymentStepProps {
   config: PortalPayment
   session: string
   invoice: string
-  /** The order is already paid, here or on another device. */
+  /** Whether the whole order is paid, here or on another device. False also ends the paid view of this page. */
   paid?: boolean
   onPaid?: () => void
   /** Poll spacing and count while the provider confirms (delayed webhook). */
@@ -36,16 +36,23 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
  * until the provider confirms. Paid, failed (retry), pending (check again)
  * and unavailable (pay at the counter) all have a visible state.
  */
-function OnlinePaymentStep({ config, session, invoice, paid = false, onPaid, pollMs = 1500, maxPolls = 8 }: OnlinePaymentStepProps) {
+function OnlinePaymentStep({ config, session, invoice, paid, onPaid, pollMs = 1500, maxPolls = 8 }: OnlinePaymentStepProps) {
   const { t, locale } = useI18n()
   // The server's own texts are English only.
   const serverText = (err: Error) => (locale === 'en' ? err.message : null)
   const [ownPhase, setPhase] = useState<Phase>('idle')
-  const phase: Phase = paid && (ownPhase === 'idle' || ownPhase === 'failed' || ownPhase === 'pending') ? 'paid' : ownPhase
+  const phase: Phase = paid && ownPhase !== 'working' && ownPhase !== 'sheet' ? 'paid' : ownPhase
   const [payment, setPayment] = useState<OnlinePayment | null>(null)
   const [challenge, setChallenge] = useState(false)
   const [message, setMessage] = useState<string | null>(null)
   const keyRef = useRef<string | null>(null)
+
+  // Another round or a refund after the payment: there is something to pay again.
+  useEffect(() => {
+    if (paid !== false || ownPhase !== 'paid') return
+    setPhase('idle')
+    setPayment(null)
+  }, [paid, ownPhase])
 
   function settle(p: OnlinePayment) {
     setPayment(p)
@@ -87,7 +94,7 @@ function OnlinePaymentStep({ config, session, invoice, paid = false, onPaid, pol
       setChallenge(p.state === 'REQUIRES_ACTION')
       setPhase('sheet')
     } catch (err) {
-      fail(err)
+      await fail(err)
     }
   }
 
@@ -109,7 +116,7 @@ function OnlinePaymentStep({ config, session, invoice, paid = false, onPaid, pol
       }
       await poll(p)
     } catch (err) {
-      fail(err)
+      await fail(err)
     }
   }
 
@@ -119,20 +126,38 @@ function OnlinePaymentStep({ config, session, invoice, paid = false, onPaid, pol
     try {
       settle(await getPayment(config, session, payment.payment, true))
     } catch (err) {
-      fail(err)
+      await fail(err)
     }
   }
 
-  function fail(err: unknown) {
+  /**
+   * The payment service refuses a second payment of an order, also when a later
+   * round or a refund left something to pay. Only the bill knows which it is.
+   */
+  async function alreadyPaid() {
+    try {
+      const status = await getStatus(session)
+      if (status.fully_paid_online || status.submitted) {
+        setPhase('paid')
+        onPaid?.()
+      } else {
+        setMessage(t('status.pay.earlier'))
+        setPhase('unavailable')
+      }
+    } catch {
+      setMessage(null)
+      setPhase('failed')
+    }
+  }
+
+  async function fail(err: unknown) {
     if (err instanceof PaymentApiError && err.code === 'PAYMENT_NOT_AVAILABLE') {
       setMessage(serverText(err))
       setPhase('unavailable')
       return
     }
     if (err instanceof PaymentApiError && err.code === 'ALREADY_PAID') {
-      setPhase('paid')
-      onPaid?.()
-      return
+      return alreadyPaid()
     }
     keyRef.current = null
     setMessage(err instanceof Error ? serverText(err) : null)

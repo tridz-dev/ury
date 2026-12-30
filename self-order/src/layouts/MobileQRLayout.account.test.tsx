@@ -10,7 +10,7 @@ vi.mock('../hooks/useOrderingSession', () => ({ useOrderingSession: () => sessio
 vi.mock('../hooks/useOtpVerification', () => ({ useOtpVerification: () => verification() }))
 vi.mock('../hooks/useIdleReset', () => ({ useIdleReset: vi.fn() }))
 const orderStatus = vi.fn()
-vi.mock('../hooks/useOrderTracking', () => ({ useOrderTracking: () => ({ status: orderStatus(), stage: 'received', error: null }) }))
+vi.mock('../hooks/useOrderTracking', () => ({ useOrderTracking: () => ({ status: orderStatus(), statusAt: orderStatus() ? Date.now() + 1 : 0, stage: 'received', error: null }) }))
 vi.mock('../lib/account', () => ({
   listMyOrders: (...a: unknown[]) => listMyOrders(...a),
   reorderPayload: (...a: unknown[]) => reorderPayload(...a),
@@ -148,6 +148,12 @@ describe('MobileQRLayout account screens (portal)', () => {
     expect(screen.getByTestId('payment-paid')).toHaveTextContent('Paid. Thank you!')
     expect(screen.queryByRole('button', { name: 'Add more items' })).toBeNull()
     second.unmount()
+    // Refunded since, or a round was added: the server's later answer counts.
+    orderStatus.mockReturnValue({ session_status: 'Active', invoice: 'INV-1', fully_paid_online: false })
+    const third = show(25)
+    expect(screen.getByTestId('payment-start')).toBeInTheDocument()
+    third.unmount()
+    orderStatus.mockReturnValue(null)
     show(40)
     expect(screen.getByTestId('payment-start')).toBeInTheDocument()
     vi.unstubAllGlobals()

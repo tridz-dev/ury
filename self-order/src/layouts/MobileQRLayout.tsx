@@ -113,8 +113,8 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [orderError]);
 
-  // The order paid online on this page: nothing more can be added to it.
-  const [paidInvoice, setPaidInvoice] = useState<string | null>(null);
+  // Set again when an order is paid on this page, to read the note of it.
+  const [, setPaidAt] = useState(0);
 
   // Account screens (portal only, and only when the server named the endpoints).
   const [accountView, setAccountView] = useState<
@@ -609,12 +609,12 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
       const session = context?.session;
       const invoice = order?.invoice;
       const extras = session && invoice ? loadOrderExtras(session, invoice) : null;
+      // The server knows about further rounds and refunds. The browser's own
+      // note only covers the time until it has answered after the payment.
       const paidOnline =
         !!invoice &&
-        // The browser's own note covers the time until the payment is on the bill.
         (tracking.status?.fully_paid_online === true ||
-          paidInvoice === invoice ||
-          extras?.paid_total === order?.grand_total);
+          (extras?.paid_total === order?.grand_total && !(tracking.statusAt > (extras?.paid_at ?? 0))));
       return (
         <I18nProvider locale={pageLocale()}>
         <OrderStatusScreen
@@ -648,8 +648,9 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
                 paid={paidOnline}
                 onPaid={() => {
                   if (!session || !invoice) return;
-                  saveOrderExtras(session, { ...extras, invoice, paid_total: order.grand_total });
-                  setPaidInvoice(invoice);
+                  const now = Date.now();
+                  saveOrderExtras(session, { ...extras, invoice, paid_total: order.grand_total, paid_at: now });
+                  setPaidAt(now);
                 }}
               />
             ) : undefined
