@@ -1,6 +1,5 @@
-import { FC, useEffect, useState } from 'react';
-import { SlidersHorizontal } from 'lucide-react';
-import { Button, MenuItemCard } from '@ury/ui';
+import { FC, ReactNode, useEffect, useId, useRef, useState } from 'react';
+import { cn } from '@ury/ui';
 import { formatCurrency } from '@ury/core';
 import { t } from '../i18n';
 import {
@@ -8,6 +7,10 @@ import {
   getItemAvailability,
   ItemAvailability,
 } from '../lib/availability-api';
+
+const HOLD_MS = 500;
+/** How far a finger may drift before a hold counts as a scroll. */
+const HOLD_SLOP_PX = 10;
 
 interface MenuCardProps {
   id: string;
@@ -17,8 +20,10 @@ interface MenuCardProps {
   course?: string;
   item: string;
   onClick?: () => void;
-  /** Opens notes, variants and add-ons; adds the button for it. */
+  /** Opens notes, variants and add-ons: press and hold, right click, or Shift+Enter. */
   onOptions?: () => void;
+  /** Shown beside the price: how many are in the cart. */
+  count?: ReactNode;
   disabled?: boolean;
   branch?: string;
   company?: string;
@@ -34,6 +39,7 @@ const MenuCard: FC<MenuCardProps> = ({
   item,
   onClick,
   onOptions,
+  count,
   disabled,
   branch,
   company,
@@ -76,52 +82,102 @@ const MenuCard: FC<MenuCardProps> = ({
     : null;
 
   // Stock state is shown only where the cashier has to act on it: low, or not for sale.
-  const getAvailabilityTag = (): { variant: 'tagDestructive' | 'tagWarning'; text: string } | null => {
-    if (!availability) return null;
+  const lowStock = !isUnavailable && availability?.available_qty != null && availability.available_qty < 5;
+  const stockText = isUnavailable
+    ? unavailableMessage || t('menu.unavailable')
+    : lowStock
+      ? t('menu.qty_left', { qty: availability?.available_qty ?? 0 })
+      : null;
 
-    if (isUnavailable) {
-      return { variant: 'tagDestructive', text: unavailableMessage || t('menu.unavailable') };
-    }
+  const [imageFailed, setImageFailed] = useState(false);
+  useEffect(() => setImageFailed(false), [item_image]);
+  const showPhoto = showImage && Boolean(item_image) && !imageFailed;
 
-    if (availability.available_qty != null && availability.available_qty < 5) {
-      return { variant: 'tagWarning', text: t('menu.qty_left', { qty: availability.available_qty }) };
-    }
+  const detailsId = useId();
+  const hold = useRef<{ timer: ReturnType<typeof setTimeout>; x: number; y: number } | null>(null);
+  // The click that ends a hold must not also add the dish.
+  const held = useRef(false);
 
-    return null;
+  const endHold = () => {
+    if (hold.current) clearTimeout(hold.current.timer);
+    hold.current = null;
+  };
+  useEffect(() => endHold, []);
+
+  const openOptions = () => {
+    endHold();
+    held.current = true;
+    onOptions?.();
   };
 
-  const availabilityTag = getAvailabilityTag();
-
-  const card = (
-    <MenuItemCard
-      name={name}
-      priceLabel={formatCurrency(price)}
-      imageUrl={showImage ? item_image : null}
-      course={course}
-      onClick={onClick}
-      disabled={disabled || isUnavailable}
-      availabilityTag={availabilityTag}
-    />
-  );
-
-  if (!onOptions) return card;
-
   return (
-    <div className="relative">
-      {card}
-      {/* Beside the card, not inside it: a press here must not also add the dish. */}
-      <Button
-        variant="outline"
-        size="icon"
-        className="absolute bottom-2 end-2"
-        onClick={onOptions}
-        disabled={disabled || isUnavailable}
-        aria-label={`${t('cart.item_options')}: ${name}`}
-        title={t('cart.item_options')}
-      >
-        <SlidersHorizontal className="w-4 h-4" />
-      </Button>
-    </div>
+    <button
+      type="button"
+      aria-label={name}
+      aria-describedby={detailsId}
+      aria-keyshortcuts={onOptions ? 'Shift+Enter' : undefined}
+      title={course}
+      disabled={disabled || isUnavailable}
+      className={cn(
+        'relative flex h-20 w-full touch-manipulation select-none overflow-hidden rounded-lg border border-border bg-card text-start text-card-foreground transition-colors [-webkit-touch-callout:none]',
+        'hover:border-hair2 active:bg-primary-tint',
+        'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
+        isUnavailable && 'bg-transparent text-muted-foreground',
+      )}
+      onClick={() => {
+        if (held.current) {
+          held.current = false;
+          return;
+        }
+        onClick?.();
+      }}
+      onPointerDown={(e) => {
+        held.current = false;
+        if (!onOptions || (e.pointerType === 'mouse' && e.button !== 0)) return;
+        endHold();
+        hold.current = { timer: setTimeout(openOptions, HOLD_MS), x: e.clientX, y: e.clientY };
+      }}
+      onPointerMove={(e) => {
+        const start = hold.current;
+        if (start && Math.hypot(e.clientX - start.x, e.clientY - start.y) > HOLD_SLOP_PX) endHold();
+      }}
+      onPointerUp={endHold}
+      onPointerCancel={endHold}
+      onPointerLeave={endHold}
+      onContextMenu={(e) => {
+        if (!onOptions) return;
+        e.preventDefault();
+        // Touch screens send this for the hold itself, which may have opened the options already.
+        if (!held.current) openOptions();
+      }}
+      onKeyDown={(e) => {
+        held.current = false;
+        if (onOptions && e.key === 'Enter' && e.shiftKey) {
+          e.preventDefault();
+          onOptions();
+        }
+      }}
+    >
+      {showPhoto && (
+        <img
+          src={item_image!}
+          alt={name}
+          draggable={false}
+          loading="lazy"
+          className={cn('h-full w-14 flex-shrink-0 lg:w-16 object-cover', isUnavailable && 'opacity-50 grayscale')}
+          onError={() => setImageFailed(true)}
+        />
+      )}
+      <span className="flex h-full min-w-0 flex-1 flex-col justify-between px-3 py-2">
+        <span className="line-clamp-2 text-sm font-semibold leading-5">{name}</span>
+        <span id={detailsId} className="flex h-5 items-center gap-2 text-sm text-muted-foreground">
+          {/* A dish that cannot be sold says why instead of what it would cost. */}
+          <span className="me-auto truncate tabular-nums">{isUnavailable ? stockText : formatCurrency(price)}</span>
+          {lowStock && <span className="whitespace-nowrap font-medium text-warning">{stockText}</span>}
+          {count}
+        </span>
+      </span>
+    </button>
   );
 };
 

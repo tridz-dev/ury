@@ -4,6 +4,7 @@ import { Button } from './button'
 import { Dialog, DialogContent } from './dialog'
 import { Input } from './input'
 import { cn } from '../lib/cn'
+import { selectedClass } from '../lib/selected'
 
 export interface ProductOption {
   id: string
@@ -85,98 +86,43 @@ export function ProductConfigurator({
     setImageFailed(false)
   }, [imageUrl])
 
+  const choice = (selected: boolean) =>
+    cn(
+      'h-auto min-h-12 w-full justify-between gap-3 whitespace-normal rounded-lg px-3 py-2 text-start text-sm leading-tight',
+      selected && cn(selectedClass, 'hover:border-primary hover:bg-primary-tint hover:text-primary')
+    )
+  const heading = 'mb-2 text-sm font-medium text-muted-foreground'
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent
-        variant="xlarge"
-        className="flex max-h-dialog-max-h w-full max-w-[90rem] flex-col overflow-y-auto bg-white p-0 md:flex-row"
-        showCloseButton={false}
-      >
-        <div className="relative h-40 shrink-0 sm:h-48 md:h-auto md:min-h-[16rem] md:w-1/3 md:self-stretch">
-          {showImage ? (
-            <img
-              src={imageUrl!}
-              alt={itemName}
-              className="h-full w-full rounded-t-lg object-cover md:absolute md:inset-0 md:rounded-s-lg md:rounded-se-none"
-              style={{ filter: 'saturate(0.75) brightness(0.95)' }}
-              onError={() => setImageFailed(true)}
-            />
-          ) : (
-            <div className="flex h-full w-full items-center justify-center rounded-t-lg bg-gray-200 text-4xl font-medium text-gray-400 sm:text-5xl md:absolute md:inset-0 md:rounded-s-lg md:rounded-se-none md:text-6xl">
-              {itemName.slice(0, 2).toUpperCase()}
+      <DialogContent variant="large" className="flex max-h-dialog-max-h flex-col" showCloseButton={false}>
+        <div className="flex flex-shrink-0 items-center gap-4 border-b border-border py-4 pe-3 ps-6">
+          {showImage && (
+            <div className="h-16 w-16 flex-shrink-0 overflow-hidden rounded-lg">
+              <img
+                src={imageUrl!}
+                alt={itemName}
+                className="h-full w-full object-cover"
+                onError={() => setImageFailed(true)}
+              />
             </div>
           )}
-          <Button
-            type="button"
-            onClick={() => onOpenChange(false)}
-            variant="outline"
-            size="icon"
-            className="absolute end-3 top-3 bg-white shadow-lg"
-            aria-label="Close"
-          >
+          <div className="min-w-0 flex-1">
+            <h2 className="text-lg font-semibold leading-tight text-foreground">{itemName}</h2>
+            <p className="mt-1 truncate text-sm text-muted-foreground">
+              {courseLabel ? `${courseLabel} · ${itemCode}` : itemCode}
+            </p>
+          </div>
+          <Button type="button" onClick={() => onOpenChange(false)} variant="ghost" size="icon" aria-label="Close">
             <X className="h-5 w-5" />
           </Button>
         </div>
 
-        <div className="overflow-y-auto p-6 md:w-1/3">
-          <h2 className="text-2xl font-bold text-gray-900">{itemName}</h2>
-          <div className="mt-1 flex items-center gap-2">
-            <span className="text-sm text-gray-500">{itemCode}</span>
-            {courseLabel && (
-              <>
-                <span className="text-gray-300">•</span>
-                <span className="text-sm font-medium text-blue-600">{courseLabel}</span>
-              </>
-            )}
-          </div>
-
-          <div className="mt-6">
-            <h3 className="mb-3 text-lg font-semibold">{labels.specialInstructions}</h3>
-            <Input
-              placeholder={labels.specialInstructionsPlaceholder}
-              value={comments}
-              onChange={(e) => onCommentsChange(e.target.value)}
-            />
-          </div>
-
-          <div className="mt-6">
-            <h3 className="mb-3 text-lg font-semibold">{labels.quantity}</h3>
-            <div className="flex items-center gap-2" role="group" aria-label={labels.quantity}>
-              <Button
-                type="button"
-                onClick={onDecrement}
-                variant="outline"
-                size="icon"
-                aria-label={`Decrease ${labels.quantity}`}
-              >
-                <Minus className="h-4 w-4" />
-              </Button>
-              <Input
-                type="number"
-                min="0"
-                max="99"
-                value={quantity}
-                onChange={(e) => onQuantityChange(e.target.value)}
-                onBlur={() => onQuantityBlur?.()}
-                aria-label={labels.quantity}
-                className="h-11 w-16 text-center [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
-              />
-              <Button
-                type="button"
-                onClick={onIncrement}
-                variant="outline"
-                size="icon"
-                aria-label={`Increase ${labels.quantity}`}
-              >
-                <Plus className="h-4 w-4" />
-              </Button>
-            </div>
-          </div>
-
+        <div className="min-h-0 flex-1 space-y-6 overflow-y-auto px-6 py-5">
           {variants.length > 0 && (
-            <div className="mt-6">
-              <h3 className="mb-3 text-lg font-semibold">{labels.variants}</h3>
-              <div className="flex flex-wrap gap-2">
+            <section>
+              <h3 className={heading}>{labels.variants}</h3>
+              <div className="grid gap-2 sm:grid-cols-2">
                 {variants.map((variant) => (
                   <Button
                     key={variant.id}
@@ -184,68 +130,101 @@ export function ProductConfigurator({
                     onClick={() => onSelectVariant(variant.id)}
                     variant="outline"
                     aria-pressed={variant.id === selectedVariantId}
-                    className={cn(
-                      'flex w-full items-center justify-between rounded-lg p-2 text-start',
-                      variant.id === selectedVariantId
-                        ? 'border-blue-500 bg-blue-50 hover:border-blue-500'
-                        : 'border-border hover:border-blue-200'
-                    )}
+                    className={choice(variant.id === selectedVariantId)}
                   >
-                    <div className="font-medium">{variant.name}</div>
-                    <div className="text-sm text-gray-500">{variant.priceLabel}</div>
+                    <span>{variant.name}</span>
+                    <span className="whitespace-nowrap tabular-nums">{variant.priceLabel}</span>
                   </Button>
                 ))}
               </div>
-            </div>
+            </section>
           )}
+
+          {addonsLoading ? (
+            <p className="text-sm text-muted-foreground">{labels.loadingAddons}</p>
+          ) : addonsError ? (
+            <p className="text-sm text-destructive">{addonsError}</p>
+          ) : addons.length > 0 ? (
+            <section>
+              <h3 className={heading}>{labels.addons}</h3>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {addons.map((addon) => (
+                  <Button
+                    key={addon.id}
+                    type="button"
+                    onClick={() => onToggleAddon(addon.id)}
+                    variant="outline"
+                    aria-pressed={selectedAddonIds.includes(addon.id)}
+                    className={choice(selectedAddonIds.includes(addon.id))}
+                  >
+                    <span>{addon.name}</span>
+                    <span className="whitespace-nowrap tabular-nums">+{addon.priceLabel}</span>
+                  </Button>
+                ))}
+              </div>
+            </section>
+          ) : null}
+
+          <section>
+            <h3 className={heading}>{labels.specialInstructions}</h3>
+            <Input
+              size="lg"
+              aria-label={labels.specialInstructions}
+              placeholder={labels.specialInstructionsPlaceholder}
+              value={comments}
+              onChange={(e) => onCommentsChange(e.target.value)}
+            />
+          </section>
         </div>
 
-        <div className="flex h-auto flex-col overflow-y-auto border-t border-border p-6 md:w-1/3 md:border-s md:border-t-0">
-          <div className="mb-6 overflow-y-auto">
-            {addonsLoading ? (
-              <div className="flex items-center justify-center text-gray-500">{labels.loadingAddons}</div>
-            ) : addonsError ? (
-              <div className="flex items-center justify-center text-red-500">{addonsError}</div>
-            ) : addons.length > 0 ? (
-              <div>
-                <h3 className="mb-3 text-lg font-semibold">{labels.addons}</h3>
-                <div className="space-y-2">
-                  {addons.map((addon) => (
-                    <Button
-                      key={addon.id}
-                      type="button"
-                      onClick={() => onToggleAddon(addon.id)}
-                      variant="outline"
-                      aria-pressed={selectedAddonIds.includes(addon.id)}
-                      className={cn(
-                        'w-full rounded-lg p-3 text-start',
-                        selectedAddonIds.includes(addon.id)
-                          ? 'border-blue-500 bg-blue-50 hover:border-blue-500'
-                          : 'border-border hover:border-blue-200'
-                      )}
-                    >
-                      <div className="flex items-center justify-between">
-                        <span>{addon.name}</span>
-                        <span className="text-sm text-gray-500">+{addon.priceLabel}</span>
-                      </div>
-                    </Button>
-                  ))}
-                </div>
-              </div>
-            ) : (
-              <div className="flex items-center justify-center text-sm text-gray-400">{labels.noAddons}</div>
-            )}
-          </div>
-
-          <div className="mt-auto border-t border-border pt-2">
-            <div className="flex items-center justify-between text-lg font-semibold">
-              <span>{labels.total}&nbsp;</span>
-              <span>{totalLabel}</span>
-            </div>
-            <Button type="button" onClick={onSubmit} className="mt-4 w-full" size="lg" disabled={submitDisabled}>
-              {labels.submit}
+        <div className="flex flex-shrink-0 flex-wrap items-center gap-4 border-t border-border px-6 py-4">
+          <div
+            className="flex h-14 items-center rounded-md border border-input px-1"
+            role="group"
+            aria-label={labels.quantity}
+          >
+            <Button
+              type="button"
+              onClick={onDecrement}
+              variant="ghost"
+              size="icon"
+              aria-label={`Decrease ${labels.quantity}`}
+            >
+              <Minus className="h-5 w-5" />
+            </Button>
+            <Input
+              type="number"
+              min="0"
+              max="99"
+              value={quantity}
+              onChange={(e) => onQuantityChange(e.target.value)}
+              onBlur={() => onQuantityBlur?.()}
+              aria-label={labels.quantity}
+              className="h-11 w-14 border-0 bg-transparent px-0 text-center text-base font-semibold shadow-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+            />
+            <Button
+              type="button"
+              onClick={onIncrement}
+              variant="ghost"
+              size="icon"
+              aria-label={`Increase ${labels.quantity}`}
+            >
+              <Plus className="h-5 w-5" />
             </Button>
           </div>
+          <p className="ms-auto text-end">
+            <span className="block text-sm text-muted-foreground">{labels.total}</span>
+            <span className="block text-lg font-semibold leading-tight tabular-nums">{totalLabel}</span>
+          </p>
+          <Button
+            type="button"
+            onClick={onSubmit}
+            size="xl"
+            className="flex-1 basis-48"
+            disabled={submitDisabled}
+          >
+            {labels.submit}
+          </Button>
         </div>
       </DialogContent>
     </Dialog>
