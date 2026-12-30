@@ -578,8 +578,8 @@ describe('a printed bill whose total has changed', () => {
     expect(notice()).toBeNull();
     await redeemPoints();
     await ready(/^Pay .*105/);
-    expect(notice()).toHaveTextContent('payment.total_changed_print');
-    fireEvent.click(within(notice()!).getByRole('button', { name: 'payment.print_again' }));
+    expect(notice()).toHaveTextContent('Total changed, print again.');
+    fireEvent.click(within(notice()!).getByRole('button', { name: 'Print again' }));
     await waitFor(() => expect(sequence()).toEqual(['print']));
     await waitFor(() => expect(notice()).toBeNull());
   });
@@ -590,8 +590,8 @@ describe('a printed bill whose total has changed', () => {
     await ready(/^Pay .*125/);
     await applyInPage('Percentage', '10');
     await ready(/^Pay .*112.5/);
-    fireEvent.click(within(notice()!).getByRole('button', { name: 'payment.print_when_paying' }));
-    expect(notice()).toHaveTextContent('payment.prints_when_paying');
+    fireEvent.click(within(notice()!).getByRole('button', { name: 'Print when paying' }));
+    expect(notice()).toHaveTextContent('Total changed. The new bill prints when you pay.');
     expect(within(notice()!).queryByRole('button')).toBeNull();
     await press(/^Pay .*112.5/);
     await waitFor(() => expect(sequence()).toEqual(['make_invoice', 'print', 'submit_order_invoice']));
@@ -631,7 +631,7 @@ describe('loyalty sheet', () => {
     type(await screen.findByLabelText(/phone/i), '501234567');
     fireEvent.click(screen.getByRole('button', { name: 'Find' }));
     fireEvent.click(await screen.findByTestId('loyalty-use-points'));
-    expect(await screen.findByTestId('loyalty-not-enough')).toHaveTextContent('loyalty.continue_to_pay');
+    expect(await screen.findByTestId('loyalty-not-enough')).toHaveTextContent('Continue without points to go back to Pay.');
     expect(screen.queryByTestId('loyalty-apply')).toBeNull(); // nothing it could do
     fireEvent.click(screen.getByRole('button', { name: 'Continue without points' }));
     noPrint();
