@@ -1010,8 +1010,7 @@ def _lock_session(session_token):
     written yet, and the next statement, the locking read, starts a fresh
     one.
 
-    The row is locked by name: `token_hash` has no index, so a locking search
-    on it would lock every session and make all guests wait for each other."""
+    The row is locked by name, so only this session's row is held."""
     if not session_token:
         _throw("SESSION_EXPIRED", _("Missing ordering session"), frappe.PermissionError)
     token_hash = hashlib.sha256(session_token.encode()).hexdigest()
