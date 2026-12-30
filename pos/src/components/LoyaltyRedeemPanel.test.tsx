@@ -229,6 +229,8 @@ describe('LoyaltyRedeemPanel', () => {
     fireEvent.click(screen.getByTestId('loyalty-enrol-consent'));
     fireEvent.click(screen.getByTestId('loyalty-enrol-submit'));
     expect((await screen.findByTestId('loyalty-error')).textContent).toBe('loyalty.error_opted_out');
+    // no point retrying: the guest re-joins from the app
+    expect((screen.getByTestId('loyalty-enrol-submit') as HTMLButtonElement).disabled).toBe(true);
   });
 
   it('shows amounts in the bill currency and keeps points to the step', async () => {

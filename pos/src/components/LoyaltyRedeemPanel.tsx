@@ -485,7 +485,7 @@ const LoyaltyRedeemPanel: React.FC<LoyaltyRedeemPanelProps> = ({
             <span>{t('loyalty.enrol_consent')}</span>
           </label>
           {errorLine}
-          <Button type="submit" className="w-full" disabled={busy || !enrolName.trim() || !consent} data-testid="loyalty-enrol-submit">
+          <Button type="submit" className="w-full" disabled={busy || !enrolName.trim() || !consent || error?.code === 'OPTED_OUT'} data-testid="loyalty-enrol-submit">
             {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : t('loyalty.enrol_submit')}
           </Button>
           {cancelFooter}
