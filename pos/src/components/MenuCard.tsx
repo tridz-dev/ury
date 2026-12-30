@@ -215,7 +215,7 @@ const MenuCard: FC<MenuCardProps> = ({
           className={cn(
             'flex min-w-0 flex-col justify-between',
             compact ? 'py-1' : 'py-2',
-            view === 'no-pictures' ? 'px-2.5' : 'px-3',
+            view === 'no-pictures' ? 'px-2' : 'px-3',
             large && showPhoto ? 'w-full flex-shrink-0' : 'w-full flex-1',
             large && !showPhoto && 'pt-3',
           )}
