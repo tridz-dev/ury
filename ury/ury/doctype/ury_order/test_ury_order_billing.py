@@ -1460,12 +1460,12 @@ class TestSplitBillGuards(FrappeTestCase):
         fields.update(overrides)
         return _FakeInvoice(**fields)
 
-    def _run(self, source, items_to_move, permitted=True, user_branch="Test Branch"):
+    def _run(self, source, items_to_move, permitted=True, user_branch="Test Branch", new=None):
         with ExitStack() as stack:
             stack.enter_context(patch(f"{MODULE}.frappe.has_permission", return_value=permitted))
             stack.enter_context(patch(f"{MODULE}.frappe.get_doc", return_value=source))
             stack.enter_context(
-                patch(f"{MODULE}.frappe.new_doc", return_value=_FakeInvoice(items=[], payments=[]))
+                patch(f"{MODULE}.frappe.new_doc", return_value=new or _FakeInvoice(items=[], payments=[]))
             )
             stack.enter_context(patch(f"{MODULE}.getBranch", return_value=user_branch))
             stack.enter_context(patch(f"{MODULE}._enforce_order_access"))
@@ -1502,6 +1502,12 @@ class TestSplitBillGuards(FrappeTestCase):
         self.assertTrue(self._run(self._source(payments=paid(200)), move)["new_invoice"])
         with self.assertRaisesRegex(frappe.ValidationError, "paid online"):
             self._run(self._source(payments=paid(300)), move)
+
+    def test_the_new_bill_starts_without_money_on_it(self):
+        new = _FakeInvoice(items=[], payments=[], invoice_created=0, rounded_total=50)
+        source = self._source(payments=[_FakeRow(mode_of_payment="Cash", amount=250)])
+        self._run(source, [{"name": "ITEM-ROW-B", "qty": 1}], new=new)
+        self.assertEqual([(p.mode_of_payment, p.amount) for p in new.payments], [("Cash", 0)])
 
     def test_denies_a_caller_without_write_permission(self):
         source = self._source()

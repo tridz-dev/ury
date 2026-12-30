@@ -754,7 +754,8 @@ def split_bill(source_invoice, items_to_move, customer=None):
         if payment_mode and new_invoice.invoice_created == 0:
             new_invoice.append(
                 "payments",
-                dict(mode_of_payment=payment_mode, amount=amount_due(new_invoice)),
+                # Not money: with an amount it would pay for the bill it is later merged with.
+                dict(mode_of_payment=payment_mode, amount=0),
             )
             new_invoice.invoice_created = 1
 
