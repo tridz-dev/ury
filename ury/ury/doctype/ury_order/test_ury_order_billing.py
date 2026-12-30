@@ -737,6 +737,7 @@ class TestMakeInvoice(FrappeTestCase):
              closing_user="cashier@example.com", discount_type=None, limits=None):
         stack.enter_context(patch(f"{MODULE}.get_order_invoice", return_value=invoice))
         stack.enter_context(patch(f"{MODULE}._get_closing_user", return_value=closing_user))
+        stack.enter_context(patch(f"{MODULE}._check_billing_access"))
         stack.enter_context(
             patch(f"{MODULE}.frappe.get_value", return_value=("Dine In", 0))
         )
@@ -815,6 +816,9 @@ class TestMakeInvoice(FrappeTestCase):
         invoice = self._invoice()
         with ExitStack() as stack:
             stack.enter_context(patch(f"{MODULE}.frappe.get_doc", return_value=invoice))
+            stack.enter_context(patch(f"{MODULE}.frappe.get_cached_doc"))
+            stack.enter_context(patch(f"{MODULE}._check_billing_access"))
+            stack.enter_context(patch(f"{MODULE}._get_closing_user", return_value="cashier@example.com"))
             mock_free = stack.enter_context(patch(f"{MODULE}._free_tables_if_no_open_invoices"))
             res = submit_order_invoice(invoice.name)
         self.assertEqual(res, {"name": invoice.name, "status": "Submitted"})
@@ -1272,34 +1276,34 @@ class TestGetPaymentTotals(FrappeTestCase):
 
     def test_a_discounted_bill_is_rounded_by_the_server(self):
         invoice = self._invoice(99)
-        self.assertEqual(self._run(invoice, discount=10), {"subtotal": 99, "discount": 9.9, "bill_total": 89, "loyalty": 0, "loyalty_points": 0, "payable": 89})
+        self.assertEqual(self._run(invoice, discount=10), {"subtotal": 99, "discount": 9.9, "bill_total": 89, "loyalty": 0, "loyalty_points": 0, "payable": 89, "paid_online": 0})
         invoice.save.assert_not_called()
 
     def test_a_fixed_amount_discount(self):
         totals = self._run(self._invoice(99), discount=9.6, discount_type="amount")
-        self.assertEqual(totals, {"subtotal": 99, "discount": 9.6, "bill_total": 89, "loyalty": 0, "loyalty_points": 0, "payable": 89})
+        self.assertEqual(totals, {"subtotal": 99, "discount": 9.6, "bill_total": 89, "loyalty": 0, "loyalty_points": 0, "payable": 89, "paid_online": 0})
 
     def test_the_decimals_are_kept_when_rounding_is_disabled(self):
         totals = self._run(self._invoice(2.31, rounding_disabled=True))
-        self.assertEqual(totals, {"subtotal": 2.31, "discount": 0, "bill_total": 2.31, "loyalty": 0, "loyalty_points": 0, "payable": 2.31})
+        self.assertEqual(totals, {"subtotal": 2.31, "discount": 0, "bill_total": 2.31, "loyalty": 0, "loyalty_points": 0, "payable": 2.31, "paid_online": 0})
 
     def test_a_removed_discount_gives_the_full_bill(self):
         invoice = self._invoice(99, additional_discount_percentage=10, discount_amount=9.9)
-        self.assertEqual(self._run(invoice), {"subtotal": 99, "discount": 0, "bill_total": 99, "loyalty": 0, "loyalty_points": 0, "payable": 99})
+        self.assertEqual(self._run(invoice), {"subtotal": 99, "discount": 0, "bill_total": 99, "loyalty": 0, "loyalty_points": 0, "payable": 99, "paid_online": 0})
 
     def test_merged_bills_are_rounded_one_by_one(self):
         invoice = self._invoice(10.4, custom_merged_pos_invoice="POS-INV-OTHER")
         other_bill = self._invoice(20.4, name="POS-INV-OTHER")
         # Each bill is saved with its own rounding: 10 + 20, not round(30.8)
         totals = self._run(invoice, other_bill=other_bill)
-        self.assertEqual(totals, {"subtotal": 30.8, "discount": 0, "bill_total": 30, "loyalty": 0, "loyalty_points": 0, "payable": 30})
+        self.assertEqual(totals, {"subtotal": 30.8, "discount": 0, "bill_total": 30, "loyalty": 0, "loyalty_points": 0, "payable": 30, "paid_online": 0})
         other_bill.save.assert_not_called()
 
     def test_a_percentage_covers_both_merged_bills(self):
         invoice = self._invoice(600, custom_merged_pos_invoice="POS-INV-OTHER")
         other_bill = self._invoice(400, name="POS-INV-OTHER")
         totals = self._run(invoice, discount=10, other_bill=other_bill)
-        self.assertEqual(totals, {"subtotal": 1000, "discount": 100, "bill_total": 900, "loyalty": 0, "loyalty_points": 0, "payable": 900})
+        self.assertEqual(totals, {"subtotal": 1000, "discount": 100, "bill_total": 900, "loyalty": 0, "loyalty_points": 0, "payable": 900, "paid_online": 0})
 
     def test_a_discount_above_the_limit_is_refused(self):
         with self.assertRaises(frappe.ValidationError):
@@ -1491,6 +1495,13 @@ class TestSplitBillGuards(FrappeTestCase):
         source = self._source()
         self._run(source, [{"name": "ITEM-ROW-A", "qty": 2}])
         self.assertEqual([item.name for item in source.items], ["ITEM-ROW-B"])
+
+    def test_the_online_payment_must_stay_covered_by_the_original_bill(self):
+        paid = lambda amount: [_FakeRow(mode_of_payment="Card", amount=amount, reference_no="urysquare:PAY-1")]  # noqa: E731
+        move = [{"name": "ITEM-ROW-B", "qty": 1}]
+        self.assertTrue(self._run(self._source(payments=paid(200)), move)["new_invoice"])
+        with self.assertRaisesRegex(frappe.ValidationError, "paid online"):
+            self._run(self._source(payments=paid(300)), move)
 
     def test_denies_a_caller_without_write_permission(self):
         source = self._source()

@@ -3,6 +3,7 @@ from frappe.utils import get_datetime, get_time, getdate
 from frappe import _
 from datetime import datetime, timedelta
 
+from ury.ury.utils.branch_access import check_closing_access
 from ury.ury_pos.api import (
 	_validate_checklist_branch,
 	_goal_submitted_since,
@@ -14,6 +15,7 @@ def before_save(doc, method):
     sub_pos_close_check(doc, method)
 
 def validate(doc, method):
+    check_closing_access(doc)
     populate_pos_transactions(doc, method)
     populate_draft_stock_correction(doc)
     calculate_closing_amount(doc, method)

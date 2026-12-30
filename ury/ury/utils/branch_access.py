@@ -51,3 +51,23 @@ def get_branch_scope(branch=None):
 def check_branch_access(branch):
 	if get_branch_scope(branch) is not None and not branch:
 		frappe.throw(_("Select a branch"))
+
+
+def check_closing_access(doc):
+	"""A shift is closed in one of the user's branches, under its own cashier, by that cashier or a URY Manager.
+
+	Administrator (the day rollover) and System Manager may close any shift, but not under another name: the closing
+	takes the bills of its `user`, so the cashier's would be left out.
+	"""
+	opening = frappe.db.get_value("POS Opening Entry", doc.pos_opening_entry, ["user", "pos_profile"], as_dict=True)
+	opening = opening or frappe._dict()
+	profiles = {doc.pos_profile, opening.pos_profile} - {None, ""}
+	branches = {frappe.db.get_value("POS Profile", name, "branch") for name in profiles} - {None, ""}
+	if not branches:
+		return  # A POS Profile without a branch is not a URY till.
+
+	check_permitted_branches(branches)
+	if doc.user != opening.user:
+		frappe.throw(_("This shift was opened by {0}. Close it for that cashier, not for {1}.").format(opening.user, doc.user))
+	if opening.user != frappe.session.user and not is_administrator() and "URY Manager" not in frappe.get_roles():
+		frappe.throw(_("Only {0} or a manager can close this shift.").format(opening.user), frappe.PermissionError)
