@@ -330,6 +330,9 @@
     "subtotal": "Sous-total"
   },
   "tables": {
+    "bill_printed": "Addition imprimée",
+    "no_order_hint": "Aucune commande. Ouvrez une commande puis annulez-la pour libérer la table.",
+    "seated_minutes": "{{minutes}} min",
     "layout_view": "Vue de mise en page",
     "grid_view": "Vue en grille",
     "edit_layout": "Modifier le plan",
