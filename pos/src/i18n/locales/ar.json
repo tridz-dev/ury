@@ -32,7 +32,18 @@
     "retry": "إعادة المحاولة",
     "today": "اليوم",
     "refresh": "تحديث",
-    "dismiss": "إخفاء"
+    "dismiss": "إخفاء",
+    "back": "رجوع",
+    "close": "إغلاق",
+    "add": "إضافة",
+    "remove": "إزالة",
+    "undo": "تراجع",
+    "try_again": "حاول مرة أخرى",
+    "load_failed": "تعذّر التحميل",
+    "load_failed_help": "تحقق من الاتصال ثم حاول مرة أخرى.",
+    "item_count_one": "صنف واحد ({{count}})",
+    "item_count_other": "عدد الأصناف: {{count}}",
+    "items_total": "{{items}}، {{amount}}"
   },
   "header": {
     "search_placeholder_default": "ابحث عن الطلبات، عناصر القائمة، أو العملاء...",
@@ -46,7 +57,9 @@
     "switch_to_dashboard": "الذهاب إلى لوحة التحكم",
     "switch_to_desk": "التبديل إلى المكتب",
     "search_placeholder_reservations": "ابحث في الحجوزات بالعميل أو الطاولة...",
-    "user_fallback": "مستخدم"
+    "user_fallback": "مستخدم",
+    "clear_cache_title": "مسح الذاكرة المؤقتة؟",
+    "clear_cache_body": "ستُمسح البيانات المحفوظة على هذا الجهاز ويُعاد تحميل التطبيق."
   },
   "menu": {
     "special_items": "أصناف مميزة",
@@ -82,7 +95,20 @@
     "edit_comment": "تعديل التعليق",
     "pax": "عدد الأشخاص",
     "insufficient_capacity": "السعة غير كافية لإضافة المزيد من هذا الصنف",
-    "reprint_kot": "إعادة طباعة أمر المطبخ"
+    "reprint_kot": "إعادة طباعة أمر المطبخ",
+    "save_and_pay": "حفظ والدفع",
+    "save_pay_later": "حفظ والدفع لاحقًا",
+    "send_to_kitchen": "إرسال إلى المطبخ",
+    "both_send_kitchen": "كلا الخيارين يرسل الطلب إلى المطبخ.",
+    "order_saved": "تم حفظ الطلب",
+    "pay_now": "ادفع الآن",
+    "reload_order": "إعادة تحميل الطلب",
+    "reload_needed": "عُدّل هذا الطلب من مكان آخر. أعد تحميله قبل الحفظ.",
+    "item_options": "خيارات الصنف",
+    "remove_item": "حذف الصنف",
+    "view_order": "عرض الطلب",
+    "total_before_tax": "الإجمالي قبل الضريبة",
+    "cleared": "تم إفراغ السلة"
   },
   "order": {
     "select_to_view": "حدد طلبًا لعرض التفاصيل",
@@ -125,7 +151,40 @@
     "finish_loyalty": "أكمل الولاء أو ألغِه للدفع.",
     "loyalty": "الولاء",
     "paid_with_points": "مدفوع بـ {{label}}",
-    "to_pay": "المبلغ المطلوب"
+    "to_pay": "المبلغ المطلوب",
+    "bill_heading": "الفاتورة",
+    "pay_heading": "الدفع",
+    "amount_due": "المبلغ المستحق",
+    "bill_total": "إجمالي الفاتورة",
+    "total_to_pay": "الإجمالي المطلوب دفعه",
+    "points": "النقاط",
+    "split": "تقسيم الدفع",
+    "single_method": "الدفع بطريقة واحدة",
+    "remaining": "المتبقي",
+    "rest_here": "الباقي هنا",
+    "cash_received": "المبلغ النقدي المستلم",
+    "exact": "المبلغ بالضبط",
+    "change_due_label": "الباقي للعميل",
+    "add_loyalty_number": "إضافة رقم الولاء",
+    "member_earns": "{{name}}، يكسب نقاطًا",
+    "member_earns_tier": "{{name}}، {{tier}}، يكسب نقاطًا",
+    "points_used_row": "النقاط: {{points}}، -{{amount}}",
+    "discount_up_to": "حتى {{limit}}",
+    "discount_percent": "نسبة مئوية",
+    "discount_by_loyalty": "يحدده برنامج الولاء",
+    "print_bill": "طباعة الفاتورة",
+    "print_before": "اطبع الفاتورة قبل استلام الدفع.",
+    "still_to_pay": "المتبقي للدفع: {{amount}}.",
+    "updating_total": "جارٍ تحديث الإجمالي",
+    "do_not_close": "لا تغلق هذه الصفحة.",
+    "try_print_again": "إعادة محاولة الطباعة",
+    "not_taken": "لم يتم استلام الدفع.",
+    "total_load_failed": "تعذّر تحميل الإجمالي.",
+    "already_closed": "هذه الفاتورة مغلقة بالفعل",
+    "paid_amount": "تم دفع {{amount}}",
+    "new_order": "طلب جديد",
+    "back_to_orders": "العودة إلى الطلبات",
+    "back_to_tables": "العودة إلى الطاولات"
   },
   "pos": {
     "not_opened_title": "نقطة البيع غير مفتوحة",
@@ -187,7 +246,11 @@
     "opening": "الافتتاح",
     "expected": "المتوقع",
     "closing": "الإغلاق",
-    "difference": "الفرق"
+    "difference": "الفرق",
+    "not_counted": "لم يُعدّ بعد",
+    "open_bills": "الفواتير المفتوحة: {{count}}",
+    "open_bills_unknown": "تعذّر التحقق من الفواتير المفتوحة. راجعها قبل الإغلاق.",
+    "view_open_bills": "عرض الفواتير المفتوحة"
   },
   "checklist": {
     "title_opening": "قائمة التحقق عند الفتح",
@@ -304,7 +367,34 @@
     "failed_to_load_details": "تعذر تحميل تفاصيل الطلب",
     "edit_order": "تعديل الطلب",
     "cancel_order": "إلغاء الطلب",
-    "qty_label": "الكمية: {{qty}}"
+    "qty_label": "الكمية: {{qty}}",
+    "tabs": {
+      "draft": "بانتظار الدفع",
+      "unbilled": "طاولات لم تُطبع فاتورتها",
+      "recently_paid": "المدفوعة، الأحدث أولًا",
+      "paid": "مدفوعة",
+      "consolidated": "ورديات مغلقة",
+      "return": "المبالغ المستردة"
+    },
+    "tab_help": {
+      "draft": "فواتير بانتظار الدفع.",
+      "unbilled": "طلبات طاولات ما زالت مفتوحة ولم تُطبع فاتورتها.",
+      "recently_paid": "الفواتير المدفوعة مؤخرًا.",
+      "paid": "فواتير تم دفعها.",
+      "consolidated": "فواتير من ورديات أُغلقت.",
+      "return": "فواتير رُدّ مبلغها."
+    },
+    "pay": "دفع",
+    "reprint": "إعادة الطباعة",
+    "keep_order": "الإبقاء على الطلب",
+    "item_removed": "أُزيل {{item}} من الطلب. أُرسل أمر الإلغاء {{kot}} إلى المطبخ.",
+    "item_reduced": "خُفّضت كمية {{item}} إلى {{qty}}. أُرسل أمر الإلغاء {{kot}} إلى المطبخ.",
+    "cancel_kot_generated": "(تم إنشاؤه)",
+    "reduce_failed": "تعذّر تقليل الكمية.",
+    "reprint_kot_failed": "تعذّرت إعادة طباعة أمر المطبخ.",
+    "change_mode": "تغيير طريقة الخدمة",
+    "collect": "تسليم الطلب",
+    "attach_member": "ربط عضو"
   },
   "tables": {
     "layout_view": "عرض المخطط",
@@ -399,7 +489,9 @@
     "zoom_out": "تصغير",
     "reset_zoom": "إعادة ضبط التكبير والتحريك",
     "attention_badge_label": "يحتاج إلى انتباه",
-    "attention_badge_tooltip": "مشغول منذ {{minutes}} دقيقة أو أكثر — يحتاج إلى انتباه"
+    "attention_badge_tooltip": "مشغول منذ {{minutes}} دقيقة أو أكثر — يحتاج إلى انتباه",
+    "pay": "دفع",
+    "open_order": "فتح الطلب"
   },
   "reservations": {
     "page_title": "الحجوزات",
@@ -720,8 +812,8 @@
     "use_v1": "يمكنك استخدام الإصدار 1 من URY POS للأجهزة المحمولة.",
     "switch_v1": "التبديل إلى الإصدار 1",
     "current_width": "عرض الشاشة الحالي: {{px}}px",
-    "required": "المطلوب: 1024px أو أكبر",
-    "mobile_note": "سيتوفر دعم الأجهزة المحمولة في تحديث قادم. يرجى استخدام جهاز بعرض شاشة 1024px أو أكبر."
+    "required": "المطلوب: 768px أو أكبر",
+    "mobile_note": "سيتوفر دعم الأجهزة المحمولة في تحديث قادم. يرجى استخدام جهاز بعرض شاشة 768px أو أكبر."
   },
   "dash_cards": {
     "no_baseline": "لا يوجد خط أساس بعد",
@@ -919,5 +1011,25 @@
     "error_cap": "عدد النقاط أكبر مما تسمح به هذه الفاتورة.",
     "error_not_supported": "هذه الميزة غير متاحة في إعداد الولاء الحالي.",
     "paid_as_payment": "مدفوع كبند دفع للولاء؛ والباقي نقدًا أو بالبطاقة."
+  },
+  "order_change": {
+    "title": "التغيير إلى {{type}}؟",
+    "body_one": "سيؤدي هذا إلى حذف صنف واحد ({{count}}) لأن القائمة قد تختلف.",
+    "body_other": "ستُحذف الأصناف المضافة (عددها {{count}}) لأن القائمة قد تختلف.",
+    "confirm": "تغيير وإفراغ السلة",
+    "keep": "إبقاء الطلب الحالي"
+  },
+  "paid_online": {
+    "badge": "مدفوع عبر الإنترنت",
+    "nothing_to_collect": "مدفوع عبر الإنترنت: {{amount}}. لا يوجد مبلغ للتحصيل.",
+    "partial": "دُفع {{paid}} عبر الإنترنت. المتبقي: {{left}}.",
+    "over": "المدفوع عبر الإنترنت {{paid}} والفاتورة {{total}}. المبلغ الواجب رده: {{refund}}.",
+    "refund_first": "اطلب من المدير رد الفرق أولًا.",
+    "close_bill": "إغلاق الفاتورة",
+    "close_help": "أغلقها بعد استلام العميل للطلب.",
+    "closed": "أُغلقت الفاتورة. مدفوعة عبر الإنترنت.",
+    "just_paid": "دفع العميل للتو عبر الإنترنت.",
+    "edit_warning": "سبق الدفع عبر الإنترنت. إذا تغيّر الإجمالي فحصّل الفرق أو ردّه.",
+    "action_blocked": "غير متاح: هذه الفاتورة مدفوعة عبر الإنترنت."
   }
 }

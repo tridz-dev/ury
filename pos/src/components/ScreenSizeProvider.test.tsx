@@ -126,4 +126,38 @@ describe("ScreenSizeProvider", () => {
       configurable: true,
     });
   });
+
+  // Acceptance for the 768px floor: every Cashier route opens at 768 and every
+  // one shows the same message at 767. Captain routes stay usable on phones.
+  const renderAt = (width: number, pathname: string) => {
+    vi.stubGlobal("innerWidth", width);
+    window.history.pushState({}, "", pathname);
+    render(
+      <ScreenSizeProvider>
+        <div>Test Content</div>
+      </ScreenSizeProvider>
+    );
+  };
+  const cashierRoutes = [
+    "/pos/", "/pos/dashboard", "/pos/register", "/pos/tables", "/pos/table", "/pos/orders",
+    "/pos/orders/INV-1/pay", "/pos/reservations", "/pos/settings", "/pos/open-entries",
+  ];
+
+  it.each(cashierRoutes)("opens %s at 768px", (path) => {
+    renderAt(768, path);
+    expect(screen.getByText("Test Content")).toBeInTheDocument();
+    vi.unstubAllGlobals();
+  });
+
+  it.each(cashierRoutes)("blocks %s at 767px", (path) => {
+    renderAt(767, path);
+    expect(screen.getByText("Screen Size Dialog")).toBeInTheDocument();
+    vi.unstubAllGlobals();
+  });
+
+  it.each(["/pos/order", "/pos/order/table/T1"])("keeps %s usable on a phone", (path) => {
+    renderAt(390, path);
+    expect(screen.getByText("Test Content")).toBeInTheDocument();
+    vi.unstubAllGlobals();
+  });
 });

@@ -25,7 +25,18 @@
     "retry": "Retry",
     "today": "Today",
     "refresh": "Refresh",
-    "dismiss": "Dismiss"
+    "dismiss": "Dismiss",
+    "back": "Back",
+    "close": "Close",
+    "add": "Add",
+    "remove": "Remove",
+    "undo": "Undo",
+    "try_again": "Try again",
+    "load_failed": "Could not load this",
+    "load_failed_help": "Check the connection and try again.",
+    "item_count_one": "{{count}} item",
+    "item_count_other": "{{count}} items",
+    "items_total": "{{items}}, {{amount}}"
   },
   "header": {
     "search_placeholder_default": "Search orders, menu items, or customers...",
@@ -39,7 +50,9 @@
     "switch_to_dashboard": "Switch to Dashboard",
     "switch_to_desk": "Switch To Desk",
     "search_placeholder_reservations": "Search reservations by customer, table...",
-    "user_fallback": "User"
+    "user_fallback": "User",
+    "clear_cache_title": "Clear cache?",
+    "clear_cache_body": "Saved data on this device is cleared and the app reloads."
   },
   "menu": {
     "special_items": "Special Items",
@@ -75,7 +88,20 @@
     "edit_comment": "Edit comment",
     "pax": "Pax",
     "insufficient_capacity": "Insufficient capacity to add more of this item",
-    "reprint_kot": "Reprint KOT"
+    "reprint_kot": "Reprint KOT",
+    "save_and_pay": "Save and pay",
+    "save_pay_later": "Save, pay later",
+    "send_to_kitchen": "Send to kitchen",
+    "both_send_kitchen": "Both send the order to the kitchen.",
+    "order_saved": "Order saved",
+    "pay_now": "Pay now",
+    "reload_order": "Reload order",
+    "reload_needed": "This order was changed elsewhere. Reload it before saving.",
+    "item_options": "Item options",
+    "remove_item": "Remove item",
+    "view_order": "View order",
+    "total_before_tax": "Total before tax",
+    "cleared": "Cart cleared"
   },
   "order": {
     "select_to_view": "Select an order to view details",
@@ -118,7 +144,40 @@
     "finish_loyalty": "Finish or cancel loyalty to pay.",
     "loyalty": "Loyalty",
     "paid_with_points": "Paid with {{label}}",
-    "to_pay": "To pay"
+    "to_pay": "To pay",
+    "bill_heading": "Bill",
+    "pay_heading": "Pay",
+    "amount_due": "Amount due",
+    "bill_total": "Bill total",
+    "total_to_pay": "Total to pay",
+    "points": "Points",
+    "split": "Split payment",
+    "single_method": "Use one method",
+    "remaining": "Remaining",
+    "rest_here": "Rest here",
+    "cash_received": "Cash received",
+    "exact": "Exact",
+    "change_due_label": "Change due",
+    "add_loyalty_number": "Add loyalty number",
+    "member_earns": "{{name}}, earns points",
+    "member_earns_tier": "{{name}}, {{tier}}, earns points",
+    "points_used_row": "{{points}} points, -{{amount}}",
+    "discount_up_to": "Up to {{limit}}",
+    "discount_percent": "Percentage",
+    "discount_by_loyalty": "Set by loyalty",
+    "print_bill": "Print bill",
+    "print_before": "Print the bill before taking payment.",
+    "still_to_pay": "{{amount}} still to pay.",
+    "updating_total": "Updating total",
+    "do_not_close": "Do not close this page.",
+    "try_print_again": "Try printing again",
+    "not_taken": "Payment was not taken.",
+    "total_load_failed": "Could not load the total.",
+    "already_closed": "This bill is already closed",
+    "paid_amount": "Paid {{amount}}",
+    "new_order": "New order",
+    "back_to_orders": "Back to orders",
+    "back_to_tables": "Back to tables"
   },
   "pos": {
     "not_opened_title": "POS Not Opened",
@@ -180,7 +239,11 @@
     "opening": "Opening",
     "expected": "Expected",
     "closing": "Closing",
-    "difference": "Difference"
+    "difference": "Difference",
+    "not_counted": "Not counted yet",
+    "open_bills": "Open bills: {{count}}",
+    "open_bills_unknown": "Open bills could not be checked. Check for open bills before closing.",
+    "view_open_bills": "View open bills"
   },
   "checklist": {
     "title_opening": "Opening Checklist",
@@ -297,7 +360,34 @@
     "failed_to_load_details": "Failed to load order details",
     "edit_order": "Edit order",
     "cancel_order": "Cancel order",
-    "qty_label": "Qty: {{qty}}"
+    "qty_label": "Qty: {{qty}}",
+    "tabs": {
+      "draft": "To pay",
+      "unbilled": "Tables, bill not printed",
+      "recently_paid": "Paid, newest first",
+      "paid": "Paid",
+      "consolidated": "Closed shifts",
+      "return": "Refunds"
+    },
+    "tab_help": {
+      "draft": "Bills waiting for payment.",
+      "unbilled": "Table orders still open, with no bill printed yet.",
+      "recently_paid": "Recently paid bills.",
+      "paid": "Bills already paid.",
+      "consolidated": "Bills from shifts that are already closed.",
+      "return": "Bills that were refunded."
+    },
+    "pay": "Pay",
+    "reprint": "Reprint",
+    "keep_order": "Keep order",
+    "item_removed": "{{item}} removed from the order. Cancel-KOT {{kot}} sent to kitchen.",
+    "item_reduced": "{{item}} reduced to qty {{qty}}. Cancel-KOT {{kot}} sent to kitchen.",
+    "cancel_kot_generated": "generated",
+    "reduce_failed": "Could not reduce the quantity.",
+    "reprint_kot_failed": "Could not reprint the kitchen ticket.",
+    "change_mode": "Change mode",
+    "collect": "Collect",
+    "attach_member": "Attach member"
   },
   "tables": {
     "layout_view": "Layout View",
@@ -392,7 +482,9 @@
     "zoom_out": "Zoom Out",
     "reset_zoom": "Reset Zoom & Pan",
     "attention_badge_label": "Needs attention",
-    "attention_badge_tooltip": "Occupied for {{minutes}} minutes or more — needs attention"
+    "attention_badge_tooltip": "Occupied for {{minutes}} minutes or more — needs attention",
+    "pay": "Pay",
+    "open_order": "Open order"
   },
   "reservations": {
     "page_title": "Reservations",
@@ -713,8 +805,8 @@
     "use_v1": "You can use URY POS Version 1 for mobile devices.",
     "switch_v1": "Switch to Version 1",
     "current_width": "Current screen width: {{px}}px",
-    "required": "Required: 1024px or larger",
-    "mobile_note": "Mobile support will be available in a future update. Please use a device with a screen width of 1024px or larger."
+    "required": "Required: 768px or larger",
+    "mobile_note": "Mobile support will be available in a future update. Please use a device with a screen width of 768px or larger."
   },
   "dash_cards": {
     "no_baseline": "no baseline yet",
@@ -912,5 +1004,25 @@
     "error_cap": "That is more points than this bill can take.",
     "error_not_supported": "This is not available with the current loyalty setup.",
     "paid_as_payment": "Paid as a Loyalty payment line; the rest is paid by cash or card."
+  },
+  "order_change": {
+    "title": "Change to {{type}}?",
+    "body_one": "This clears {{count}} item, because the menu may differ.",
+    "body_other": "This clears {{count}} items, because the menu may differ.",
+    "confirm": "Change and clear",
+    "keep": "Keep current order"
+  },
+  "paid_online": {
+    "badge": "Paid online",
+    "nothing_to_collect": "Paid online, {{amount}}. Nothing to collect.",
+    "partial": "{{paid}} paid online. {{left}} left to pay.",
+    "over": "Paid online {{paid}}, bill is {{total}}. {{refund}} to refund.",
+    "refund_first": "Ask a manager to refund the difference first.",
+    "close_bill": "Close bill",
+    "close_help": "Close it when the customer has the order.",
+    "closed": "Bill closed. Paid online.",
+    "just_paid": "The customer has just paid online.",
+    "edit_warning": "Already paid online. If the total changes, collect or refund the difference.",
+    "action_blocked": "Not available: this bill was paid online."
   }
 }
