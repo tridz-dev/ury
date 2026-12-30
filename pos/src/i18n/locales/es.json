@@ -184,7 +184,11 @@
     "nothing_to_collect": "Nada que cobrar",
     "closed": "Cuenta cerrada",
     "includes_tax": "Incluye {{tax}}",
-    "not_allowed": "No tiene permiso para cobrar. Pida ayuda a un cajero o responsable."
+    "not_allowed": "No tiene permiso para cobrar. Pida ayuda a un cajero o responsable.",
+    "total_changed_print": "El total ha cambiado, vuelva a imprimir.",
+    "print_again": "Imprimir de nuevo",
+    "print_when_paying": "Imprimir al cobrar",
+    "prints_when_paying": "El total ha cambiado. La nueva cuenta se imprime al cobrar."
   },
   "pos": {
     "not_opened_title": "POS no abierto",
@@ -858,7 +862,8 @@
     "error_opted_out": "Este cliente se dio de baja del programa. Puede volver a unirse desde la app.",
     "error_wrong_branch": "Esta cuenta pertenece a otra sucursal.",
     "step_hint": "Los puntos se usan en múltiplos de {{n}}.",
-    "apply_empty": "Elige los puntos que aplicar"
+    "apply_empty": "Elige los puntos que aplicar",
+    "continue_to_pay": "Continúe sin puntos para volver al cobro."
   },
   "order_change": {
     "title": "¿Cambiar a {{type}}?",

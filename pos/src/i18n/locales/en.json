@@ -207,7 +207,11 @@
     "nothing_to_collect": "Nothing to collect",
     "closed": "Bill closed",
     "includes_tax": "Includes {{tax}}",
-    "not_allowed": "You are not allowed to take payment. Ask a cashier or manager."
+    "not_allowed": "You are not allowed to take payment. Ask a cashier or manager.",
+    "total_changed_print": "Total changed, print again.",
+    "print_again": "Print again",
+    "print_when_paying": "Print when paying",
+    "prints_when_paying": "Total changed. The new bill prints when you pay."
   },
   "pos": {
     "not_opened_title": "POS Not Opened",
@@ -1063,7 +1067,8 @@
     "source_or": "or",
     "error_cap": "That is more points than this bill can take.",
     "error_not_supported": "This is not available with the current loyalty setup.",
-    "paid_as_payment": "Paid as a Loyalty payment line; the rest is paid by cash or card."
+    "paid_as_payment": "Paid as a Loyalty payment line; the rest is paid by cash or card.",
+    "continue_to_pay": "Continue without points to go back to Pay."
   },
   "order_change": {
     "title": "Change to {{type}}?",

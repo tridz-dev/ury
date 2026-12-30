@@ -186,7 +186,11 @@
     "nothing_to_collect": "Rien à encaisser",
     "closed": "Addition clôturée",
     "includes_tax": "{{tax}} incluse",
-    "not_allowed": "Vous n'êtes pas autorisé à encaisser. Demandez à un caissier ou à un responsable."
+    "not_allowed": "Vous n'êtes pas autorisé à encaisser. Demandez à un caissier ou à un responsable.",
+    "total_changed_print": "Le total a changé, réimprimez.",
+    "print_again": "Réimprimer",
+    "print_when_paying": "Imprimer à l'encaissement",
+    "prints_when_paying": "Le total a changé. La nouvelle addition s'imprime à l'encaissement."
   },
   "pos": {
     "not_opened_title": "PDV non ouvert",
@@ -851,7 +855,8 @@
     "error_opted_out": "Ce client s'est désinscrit du programme. Il peut le rejoindre à nouveau depuis l'application.",
     "error_wrong_branch": "Cette addition appartient à une autre succursale.",
     "step_hint": "Les points s'utilisent par multiples de {{n}}.",
-    "apply_empty": "Choisissez les points à appliquer"
+    "apply_empty": "Choisissez les points à appliquer",
+    "continue_to_pay": "Continuez sans points pour revenir au paiement."
   },
   "order_change": {
     "title": "Passer à {{type}} ?",
