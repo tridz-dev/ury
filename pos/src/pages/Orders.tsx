@@ -1,33 +1,35 @@
 import React, { useEffect, useMemo, useRef } from 'react';
-import { Clock, User, UserCheck, Receipt, Printer, Pencil, X, GitBranch, GitMerge, Minus } from 'lucide-react';
-import { Badge, Button, Card, CardContent } from '@ury/ui';
+import { Clock, User, UserCheck, Receipt, Printer, GitBranch, GitMerge, Minus } from 'lucide-react';
+import { Badge, Button, Card, CardContent, cn } from '@ury/ui';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@ury/ui';
 import { showToast } from '@ury/ui';
 import OrderStatusSidebar from '../components/OrderStatusSidebar';
 import { useRootStore } from '../store/root-store';
-import { formatCurrency, normalizeFrappeTime } from '@ury/core';
+import { derivePOSCapabilities, formatCurrency, normalizeFrappeTime } from '@ury/core';
 import { Spinner } from '@ury/ui';
 import { Textarea } from '@ury/ui';
 import { usePOSStore } from '../store/pos-store';
-import { useNavigate } from 'react-router-dom';
-import PaymentDialog from '../components/PaymentDialog';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import BillSplitDialog from '../components/BillSplitDialog';
 import BillMergeDialog from '../components/BillMergeDialog';
 import OrderActionsMenu from '../components/OrderActionsMenu';
 import SplitGroupPanel from '../components/SplitGroupPanel';
 import MergedBillPanel from '../components/MergedBillPanel';
 import OrderServiceActions from '../components/OrderServiceActions';
+import ErrorState from '../components/common/ErrorState';
 import { printOrder } from '../lib/print';
 import { call } from '@ury/core';
 import { splitBill, cancelOrder, reprintKot } from '../lib/order-api';
 import {
   getOrdersTabForInvoice,
+  getPaidOnline,
   getSplitGroup,
   getCombinedOrderTotals,
   payableTotal,
   isMergedBill,
   resolvePrintFormat,
   mapSplitGroupInvoiceToPOSInvoice,
+  searchPosInvoice,
   type POSInvoice,
   type SplitGroupInvoice,
 } from '../lib/invoice-api';
@@ -38,13 +40,16 @@ import {
 } from '../lib/order-api';
 import { parseFrappeError } from '@ury/core';
 import { formatMergedTableLabel } from '../lib/table-utils';
-import { t } from '../i18n';
+import { prepaidOf } from '../lib/prepaid';
+import { getActiveLanguage, t } from '../i18n';
 import {
   getPrintWarningState,
   formatFrappeDatetime,
   type PrintWarningInput,
 } from '../lib/invoice-print-warning';
-import { orderTypeLabel } from '../data/order-types';
+import { orderTypeLabel, type OrderStatusType } from '../data/order-types';
+
+const ORDER_STATUSES: string[] = ['Draft', 'Unbilled', 'Recently Paid', 'Paid', 'Consolidated', 'Return'];
 
 function getOrderTableLabel(order: Pick<POSInvoice, 'restaurant_table' | 'custom_merged_tables'>) {
   if (!order.restaurant_table) return null;
@@ -53,6 +58,69 @@ function getOrderTableLabel(order: Pick<POSInvoice, 'restaurant_table' | 'custom
 
 function isOrderEditable(status: string) {
   return status === 'Draft' || status === 'Unbilled' || status === 'Recently Paid';
+}
+
+/** Still waiting for money, or for someone to close it. */
+function isOpenBill(status: string) {
+  return status === 'Draft' || status === 'Unbilled';
+}
+
+/** What the bill asks for, with the bill merged into it. */
+function billTotal(order: POSInvoice) {
+  return isMergedBill(order)
+    ? payableTotal(order) + Math.round(order.custom_merged_total ?? 0)
+    : payableTotal(order);
+}
+
+/** What the bill is known by at the counter: its table, or the customer. */
+function orderTitle(order: POSInvoice) {
+  const table = getOrderTableLabel(order);
+  return table ? `${t('pos_ui.table')} ${table}` : order.customer_name || order.customer;
+}
+
+const prepaidFor = (order: POSInvoice) =>
+  prepaidOf({ payable: billTotal(order), paid_online: Number(order.paid_online) || 0 });
+
+/** What the pay button says; null when there is nothing a cashier can do until someone refunds. */
+function payLabel(order: POSInvoice) {
+  const { state, toCollect } = prepaidFor(order);
+  if (state === 'over') return null;
+  if (state === 'covered') return t('paid_online.close_bill');
+  if (state === 'part') return t('payment.pay_button', { amount: formatCurrency(toCollect) });
+  return t('orders.pay');
+}
+
+function PaidOnlineBadge() {
+  return <Badge variant="success">{t('paid_online.badge')}</Badge>;
+}
+
+function PaidOnlineNotice({ order }: { order: POSInvoice }) {
+  const { state, paidOnline, toCollect, toRefund } = prepaidFor(order);
+  if (state === 'none') return null;
+  return (
+    <div
+      data-testid="paid-online-notice"
+      className="mb-3 rounded-lg border border-success-tint-border bg-success-tint p-3 text-sm text-foreground"
+    >
+      {state === 'covered' && <p>{t('paid_online.nothing_to_collect', { amount: formatCurrency(paidOnline) })}</p>}
+      {state === 'part' && (
+        <p>{t('paid_online.partial', { paid: formatCurrency(paidOnline), left: formatCurrency(toCollect) })}</p>
+      )}
+      {state === 'over' && (
+        <>
+          <p>
+            {t('paid_online.over', {
+              paid: formatCurrency(paidOnline),
+              total: formatCurrency(billTotal(order)),
+              refund: formatCurrency(toRefund),
+            })}
+          </p>
+          <p className="font-medium">{t('paid_online.refund_first')}</p>
+        </>
+      )}
+      <p className="mt-1 text-muted-foreground">{t('paid_online.edit_warning')}</p>
+    </div>
+  );
 }
 
 function isSplitBill(order: Pick<POSInvoice, 'split_total' | 'custom_split_group' | 'custom_split_from'>) {
@@ -84,6 +152,7 @@ export default function Orders() {
     selectedOrderTaxes,
     selectedOrderLoading,
     selectedOrderError,
+    user,
     fetchOrders,
     setSelectedStatus,
     goToNextPage,
@@ -94,6 +163,8 @@ export default function Orders() {
   } = useRootStore();
 
   const posStore = usePOSStore();
+  const canSettle = derivePOSCapabilities(user, posStore.posProfile ?? null).canSettlePayment;
+  const [params, setParams] = useSearchParams();
   const printWarningMinutes = posStore.posProfile?.custom_invoice_warning_time ?? 0;
   const [clockNow, setClockNow] = React.useState(() => Date.now());
   useEffect(() => {
@@ -106,7 +177,7 @@ export default function Orders() {
     const warning = getPrintWarningState(order, printWarningMinutes, clockNow);
     if (!warning.exceeded) return null;
     return (
-      <Badge variant="outline" className="border-red-500 text-red-600 bg-red-50">
+      <Badge variant="danger">
         {warning.elapsedLabel}
       </Badge>
     );
@@ -117,7 +188,6 @@ export default function Orders() {
   const [cancelReason, setCancelReason] = React.useState('');
   const [cancelLoading, setCancelLoading] = React.useState(false);
   const [editLoading, setEditLoading] = React.useState(false);
-  const [showPaymentDialog, setShowPaymentDialog] = React.useState(false);
   const [showSplitDialog, setShowSplitDialog] = React.useState(false);
   const [showMergeDialog, setShowMergeDialog] = React.useState(false);
   const [orderActionsMenuOpen, setOrderActionsMenuOpen] = React.useState(false);
@@ -177,9 +247,52 @@ export default function Orders() {
     setOrderActionsMenuOpen(false);
   }, [selectedOrder?.name]);
 
+  // The selected bill and its tab stay in the address, so they survive a reload and a visit to the payment page.
+  const showInAddress = (order?: string) => {
+    const status = useRootStore.getState().selectedStatus;
+    setParams(order ? { status, order } : { status }, { replace: true });
+  };
+
+  const openOrder = (order: POSInvoice) => {
+    showInAddress(order.name);
+    return selectOrder(order);
+  };
+
+  const closeOrder = () => {
+    clearSelectedOrder();
+    showInAddress();
+  };
+
+  const changeStatus = async (status: OrderStatusType) => {
+    await setSelectedStatus(status);
+    showInAddress();
+  };
+
   useEffect(() => {
-    fetchOrders();
-  }, [fetchOrders]);
+    const restore = async () => {
+      const wanted = params.get('order') ?? useRootStore.getState().selectedOrder?.name;
+      const status = params.get('status');
+      if (status && ORDER_STATUSES.includes(status) && status !== useRootStore.getState().selectedStatus) {
+        await setSelectedStatus(status as OrderStatusType);
+      } else {
+        await fetchOrders();
+      }
+      const state = useRootStore.getState();
+      if (!wanted || state.error) return;
+      // Read the bill afresh: it may have been paid or printed since it was selected.
+      const match = (rows?: POSInvoice[]) => rows?.find((o) => o.name === wanted);
+      const found =
+        match(state.orders) ??
+        (await searchPosInvoice(wanted, state.selectedStatus).then((res) => match(res?.data), () => undefined));
+      const current = useRootStore.getState().selectedOrder?.name;
+      if (current && current !== wanted) return;
+      if (found) await openOrder(found);
+      else closeOrder();
+    };
+    void restore();
+    // Once, on arrival.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     if (!mounted.current) {
@@ -191,38 +304,31 @@ export default function Orders() {
   }, [orderSearchQuery]);
 
 
-  // Function to format the date and time
-  const formatDateTime = (date: string, time: string) => {
-    const formattedDate = new Date(date + ' ' + normalizeFrappeTime(time)).toLocaleString('en-US', {
+  const formatDateTime = (date: string, time: string) =>
+    new Date(date + ' ' + normalizeFrappeTime(time)).toLocaleString(getActiveLanguage(), {
       month: 'short',
       day: 'numeric',
       hour: 'numeric',
       minute: 'numeric',
-      hour12: true
     });
-    return formattedDate;
+
+  const openPayment = (order: POSInvoice) => {
+    if (selectedOrder?.name !== order.name) void openOrder(order);
+    navigate(`/orders/${encodeURIComponent(order.name)}/pay`, { state: { from: '/orders' } });
   };
 
-  const handleOrderClick = (order: any) => {
-    selectOrder(order);
-  };
+  const statusLabel = (status: string) =>
+    status === 'Draft' ? t('orders.tabs.draft') : t(`order_status_types.${status.toLowerCase().replace(/ /g, '_')}`);
 
-  // Helper function to get badge variant based on order status
-  const getBadgeVariant = (status: string) => {
-    switch (status) {
-      case 'Draft':
-      case 'Unbilled':
-        return 'secondary';
-      case 'Recently Paid':
-      case 'Paid':
-      case 'Consolidated':
-        return 'default';
-      case 'Return':
-        return 'destructive';
-      default:
-        return 'default';
-    }
-  };
+  // Who refunds is undecided, so a bill paid online is not cancelled, split or merged. The row on screen may be old:
+  // ask again before acting.
+  async function refusePaidOnline(order: POSInvoice) {
+    const paidOnline = await getPaidOnline(order.name, order.restaurant_table);
+    if (paidOnline <= 0) return;
+    void selectOrder({ ...order, paid_online: paidOnline });
+    void fetchOrders();
+    throw new Error(t('paid_online.action_blocked'));
+  }
 
   async function handleCancelOrder() {
     if (!selectedOrder) return;
@@ -232,11 +338,12 @@ export default function Orders() {
     }
     setCancelLoading(true);
     try {
+      await refusePaidOnline(selectedOrder);
       await cancelOrder(selectedOrder.name, cancelReason);
       showToast.success(t('success.order_cancelled'));
       setCancelDialogOpen(false);
       setCancelReason('');
-      clearSelectedOrder();
+      closeOrder();
       fetchOrders();
     } catch (err) {
       showToast.error(parseFrappeError(err, t('errors.failed_cancel_order')));
@@ -261,11 +368,17 @@ export default function Orders() {
         posStore.setSelectedTable(order.restaurant_table, order.custom_restaurant_room || null,true);
       }
       posStore.setSelectedCustomer({ id: order.customer, name: order.customer_name, phone: order.mobile_number });
+      if (order.order_type === 'Aggregators') {
+        const aggregator = order.custom_aggregator_id || order.customer;
+        posStore.setSelectedAggregator({ customer: aggregator });
+        void posStore.fetchAggregatorMenu(aggregator);
+      }
       // Saving sends both, so the edit must start from the saved values.
       posStore.setNoOfPax(Number(order.no_of_pax) || 1);
       posStore.setOrderComment(order.custom_comments || '');
       // Fill cart
       posStore.loadOrderItems(order.items || []);
+      if (Number(selectedOrder.paid_online) > 0) showToast.warning(t('paid_online.edit_warning'));
       // Redirect to POS page
       navigate('/register');
     } catch (err) {
@@ -293,8 +406,12 @@ export default function Orders() {
       const kotNames = result.cancel_kot_names?.length ? result.cancel_kot_names.join(', ') : null;
       showToast.success(
         newQty === 0
-          ? `${item.item_name} removed from the order. Cancel-KOT ${kotNames || 'generated'} sent to kitchen.`
-          : `${item.item_name} reduced to qty ${newQty}. Cancel-KOT ${kotNames || 'generated'} sent to kitchen.`
+          ? t('orders.item_removed', { item: item.item_name, kot: kotNames || t('orders.cancel_kot_generated') })
+          : t('orders.item_reduced', {
+              item: item.item_name,
+              qty: newQty,
+              kot: kotNames || t('orders.cancel_kot_generated'),
+            })
       );
       await selectOrder(selectedOrder);
     } catch (err) {
@@ -304,7 +421,7 @@ export default function Orders() {
       } else if (isLastItemCannotBeRemovedError(parsedMessage)) {
         showToast.error(t('orders.last_item_cannot_remove'));
       } else {
-        showToast.error(parsedMessage || 'Failed to reduce item quantity.');
+        showToast.error(parsedMessage || t('orders.reduce_failed'));
       }
     } finally {
       setReducingItemKey(null);
@@ -321,22 +438,20 @@ export default function Orders() {
         printFormat: resolvePrintFormat(selectedOrder, posStore.posProfile.print_format),
       });
       showToast.success(t('success.printed'));
-      // Locally update selectedOrder.invoice_printed to 1
-      if (selectedOrder && typeof selectedOrder === 'object') {
-        const wasPrinted = Number(selectedOrder.invoice_printed) === 1;
-        selectOrder({
-          ...selectedOrder,
-          invoice_printed: 1,
-          custom_printing_time: wasPrinted
-            ? selectedOrder.custom_printing_time ?? null
-            : formatFrappeDatetime(new Date()),
-        });
-      }
-      // If order was Unbilled, set to Draft and reload draft orders
+      const wasPrinted = Number(selectedOrder.invoice_printed) === 1;
+      const printed = {
+        ...selectedOrder,
+        invoice_printed: 1,
+        custom_printing_time: wasPrinted
+          ? selectedOrder.custom_printing_time ?? null
+          : formatFrappeDatetime(new Date()),
+      };
+      // A printed table bill moves to "To pay": follow it there, still open.
       if (selectedStatus === 'Unbilled') {
-        showToast.info(t('success.order_moved_to_draft'));
-        setSelectedStatus('Draft');
-        fetchOrders();
+        await setSelectedStatus('Draft');
+        await openOrder(useRootStore.getState().orders.find((o) => o.name === printed.name) ?? printed);
+      } else {
+        await selectOrder(printed);
       }
     } catch (err: any) {
       showToast.error(t('errors.print_failed', { reason: err?.message || String(err) }));
@@ -354,7 +469,7 @@ export default function Orders() {
       showToast.success(t('success.kot_reprinted'));
     } catch (error) {
       console.error('Failed to reprint KOT:', error);
-      showToast.error(error instanceof Error ? error.message : 'Failed to reprint KOT.');
+      showToast.error(error instanceof Error ? error.message : t('orders.reprint_kot_failed'));
     }
   }
 
@@ -363,6 +478,7 @@ export default function Orders() {
     customer?: string;
   }) {
     if (!selectedOrder) return;
+    await refusePaidOnline(selectedOrder);
     const result = await splitBill(selectedOrder.name, payload.itemsToMove, payload.customer);
     showToast.success(t('bill_split.split_success', { invoice: result.new_invoice }));
 
@@ -371,7 +487,7 @@ export default function Orders() {
       String(selectedOrder.invoice_printed) === '1';
 
     if (childOnUnbilledTab) {
-      await setSelectedStatus('Unbilled');
+      await changeStatus('Unbilled');
     } else {
       await fetchOrders();
     }
@@ -382,19 +498,19 @@ export default function Orders() {
         splitGroup.invoices.map((inv) => [inv.name, mapSplitGroupInvoiceToPOSInvoice(inv)])
       );
       useRootStore.setState((state) => ({
-        orders: state.orders.map((o) => enriched.get(o.name) ?? o),
+        orders: state.orders.map((o) => ({ ...o, ...enriched.get(o.name) })),
       }));
     }
 
     const newInvoice = splitGroup?.invoices.find((inv) => inv.name === result.new_invoice);
     if (newInvoice) {
-      await selectOrder(mapSplitGroupInvoiceToPOSInvoice(newInvoice));
+      await openOrder(mapSplitGroupInvoiceToPOSInvoice(newInvoice));
       return;
     }
 
     const newOrder = useRootStore.getState().orders.find((o) => o.name === result.new_invoice);
     if (newOrder) {
-      await selectOrder(newOrder);
+      await openOrder(newOrder);
     }
   }
 
@@ -403,20 +519,20 @@ export default function Orders() {
     await fetchOrders();
     const updated = useRootStore.getState().orders.find((o) => o.name === selectedOrder.name);
     if (updated) {
-      await selectOrder(updated);
+      await openOrder(updated);
     }
   }
 
   async function openSecondaryInvoice(invoiceName: string) {
     const inList = orders.find((o) => o.name === invoiceName);
     if (inList) {
-      await selectOrder(inList);
+      await openOrder(inList);
       return;
     }
     await fetchOrders();
     const refreshed = useRootStore.getState().orders.find((o) => o.name === invoiceName);
     if (refreshed) {
-      await selectOrder(refreshed);
+      await openOrder(refreshed);
     }
   }
 
@@ -427,463 +543,383 @@ export default function Orders() {
     });
 
     if (tab !== selectedStatus) {
-      await setSelectedStatus(tab);
+      await changeStatus(tab);
     }
 
     const inList = useRootStore.getState().orders.find((o) => o.name === sibling.name);
-    await selectOrder(inList ?? mapSplitGroupInvoiceToPOSInvoice(sibling));
+    await openOrder(inList ?? mapSplitGroupInvoiceToPOSInvoice(sibling));
   }
 
-  if (error) {
-    return (
-      <div className="flex items-center justify-center h-screen">
-        <div className="text-center">
-          <p className="text-xl font-semibold text-red-600 mb-2">{t('orders.failed_to_load')}</p>
-          <p className="text-gray-600">{error}</p>
-        </div>
-      </div>
-    );
-  }
+  const paidOnline = Number(selectedOrder?.paid_online) || 0;
+  const editable = Boolean(selectedOrder) && isOrderEditable(selectedOrder!.status);
+  // Money already received matters to the footer only while the bill is still open.
+  const owing = editable && paidOnline > 0;
 
   return (
-    <div className="flex h-screen overflow-hidden">
-      {/* Left Sidebar - Order Types */}
-      <OrderStatusSidebar
-        selectedStatus={selectedStatus}
-        setSelectedStatus={setSelectedStatus}
-      />
+    <div className="flex flex-1 min-h-0 flex-col overflow-hidden bg-background lg:flex-row">
+      <OrderStatusSidebar selectedStatus={selectedStatus} setSelectedStatus={changeStatus} />
 
-      {/* Middle Section - Order Cards */}
-      <div className="flex-1 flex flex-col h-screen overflow-hidden pe-96">
-        <div className="flex-1 overflow-y-auto bg-gray-50 p-4 pb-40">
-          {orderLoading ? (
-            <div className="flex items-center justify-center h-full">
-              <Spinner  message={t('common.loading')} />
-            </div>
-          ) : orders.length === 0 ? (
-            <div className="text-center mt-10">
-              <p className="text-gray-500">{t('orders.no_orders_found')}</p>
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 max-w-screen-xl mx-auto">
-              {orders.map((order) => {
-                const splitBill = isSplitBill(order);
-                const mergedBill = isMergedBill(order);
-                const cardTotal = mergedBill
-                  ? payableTotal(order) + Math.round(order.custom_merged_total ?? 0)
-                  : payableTotal(order);
-
-                return (
-                <Card 
-                  key={order.name} 
-                  className={`p-0 bg-white hover:shadow-md transition-shadow flex flex-col overflow-hidden cursor-pointer ${
-                    selectedOrder?.name === order.name ? 'ring-2 ring-blue-500 shadow-lg' : ''
-                  } ${splitBill || mergedBill ? 'border-s-4 border-s-primary-500' : ''}`}
-                  onClick={() => handleOrderClick(order)}
-                >
-                  <CardContent className="p-0 flex flex-col h-full">
-                    <div className="p-3 bg-gray-50 border-b">
-                    <div className="mb-1 flex items-center justify-between gap-2">
-                      <h3 className="font-medium text-gray-900 text-sm truncate" title={order.name}>
-                        {order.name}
-                      </h3>
-                      <div className="flex shrink-0 items-center gap-1">
-                        {mergedBill && <LinkTag icon={GitMerge}>{t('bill_merge.merged_bill')}</LinkTag>}
-                        {splitBill && (
-                          <LinkTag icon={GitBranch}>
-                            {(order.split_total ?? 0) >= 2
-                              ? t('bill_split.split_indicator', {
-                                  index: order.split_index ?? 0,
-                                  total: order.split_total ?? 0,
-                                })
-                              : t('bill_split.split_bill')}
-                          </LinkTag>
-                        )}
-                      </div>
-                    </div>
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="min-w-0">
-                        <p className="text-xs text-gray-500">
-                          {getOrderTableLabel(order)
-                            ? `${t('pos_ui.table')} ${getOrderTableLabel(order)} • `
-                            : ''}{orderTypeLabel(order.order_type)}
-                        </p>
-                      </div>
-                      <div className="flex shrink-0 items-center gap-1">
-                        <Badge variant={getBadgeVariant(order.status)}>
-                          {t(`order_status_types.${order.status.toLowerCase().replace(/ /g, '_')}`)}
-                        </Badge>
-                        {renderPrintWarning(order)}
-                      </div>
-                    </div>
-                    {mergedBill && order.custom_merged_pos_invoice && (
-                      <p className="mt-2 text-xs text-primary-700">
-                        {t('bill_merge.includes_bill', { invoice: order.custom_merged_pos_invoice })}
-                      </p>
-                    )}
-                    {splitBill && order.custom_split_from && (
-                      <p className="mt-2 text-xs text-primary-700">
-                        {t('bill_split.split_from', { invoice: order.custom_split_from })}
-                      </p>
-                    )}
-                    </div>
-
-                    {/* Content section - matches MenuCard padding and structure */}
-                    <div className="flex-1 p-3 flex flex-col">
-                      <div className="">
-                        <p className="text-sm text-gray-900">{order.customer}</p>
-                      </div>
-
-                      <div className="flex items-center gap-2 text-xs text-gray-500">
-                        <Clock className="w-3.5 h-3.5" />
-                        <span>{formatDateTime(order.posting_date, order.posting_time)}</span>
-                      </div>
-
-                      {/* Total - pushed to bottom like MenuCard */}
-                      <div className="mt-auto pt-2">
-                        <span className="text-sm font-semibold text-gray-900 tabular-nums">
-                          {formatCurrency(cardTotal)}
-                        </span>
-                      </div>
-                    </div>
-                  </CardContent>
-                </Card>
-                );
-              })}
-            </div>
-          )}
-          {/* Pagination Controls */}
-          {!orderLoading && (
-            <div className="py-4">
-              <div className="flex justify-center items-center gap-x-4 max-w-screen-xl mx-auto">
-                <Button
-                  onClick={goToPreviousPage}
-                  disabled={pagination.currentPage === 1}
-                  variant="outline"
-                  className='w-20'
-                  size="xs"
-                >
-                  {t('orders.pagination.previous')}
-                </Button>
-                <div className="flex items-center gap-2">
-                  <span className="text-sm text-muted-foreground">
-                    {t('orders.pagination.page', { number: pagination.currentPage.toString() })}
-                  </span>
-                </div>
-                <Button
-                  onClick={goToNextPage}
-                  disabled={!pagination.hasNextPage}
-                  variant="outline"
-                  className='w-20'
-                  size="xs"
-                >
-                  {t('orders.pagination.next')}
-                </Button>
+      <div className="flex flex-1 min-h-0 min-w-0">
+        {/* Order cards, with the pager always in view under them */}
+        <div className="flex flex-1 min-w-0 flex-col">
+          <div className="flex-1 min-h-0 overflow-y-auto bg-muted p-grid-gap">
+            {error ? (
+              <ErrorState title={t('orders.failed_to_load')} description={error} onRetry={() => fetchOrders()} />
+            ) : orderLoading ? (
+              <div className="flex items-center justify-center h-full">
+                <Spinner message={t('common.loading')} />
               </div>
+            ) : orders.length === 0 ? (
+              <p className="mt-10 text-center text-muted-foreground">{t('orders.no_orders_found')}</p>
+            ) : (
+              <div className="mx-auto grid max-w-screen-xl grid-cols-1 gap-grid-gap lg:grid-cols-2 2xl:grid-cols-3">
+                {orders.map((order) => {
+                  const splitBill = isSplitBill(order);
+                  const mergedBill = isMergedBill(order);
+                  const paid = Number(order.paid_online) || 0;
+                  const action = canSettle && isOpenBill(order.status) ? payLabel(order) : undefined;
+
+                  return (
+                    <Card
+                      key={order.name}
+                      className={cn(
+                        'flex flex-col overflow-hidden bg-card p-0',
+                        selectedOrder?.name === order.name && 'ring-2 ring-ring',
+                        (splitBill || mergedBill) && 'border-s-4 border-s-primary',
+                      )}
+                    >
+                      <CardContent className="flex h-full flex-col p-0">
+                        <button
+                          type="button"
+                          aria-current={selectedOrder?.name === order.name ? 'true' : undefined}
+                          className="flex w-full flex-1 flex-col gap-1 p-3 text-start hover:bg-accent"
+                          onClick={() => openOrder(order)}
+                        >
+                          <span className="flex items-start justify-between gap-2">
+                            <span className="min-w-0 truncate text-base font-semibold text-foreground">
+                              {orderTitle(order)}
+                            </span>
+                            <span className="shrink-0 text-base font-semibold text-foreground tabular-nums">
+                              {formatCurrency(billTotal(order))}
+                            </span>
+                          </span>
+                          <span className="flex items-center gap-1 text-xs text-muted-foreground">
+                            <Clock className="h-3.5 w-3.5 shrink-0" />
+                            <span className="truncate">
+                              {orderTypeLabel(order.order_type)} • {formatDateTime(order.posting_date, order.posting_time)}
+                            </span>
+                          </span>
+                          <span className="text-xs text-muted-foreground" dir="ltr">
+                            {order.name}
+                          </span>
+                          {mergedBill && order.custom_merged_pos_invoice && (
+                            <span className="text-xs text-primary">
+                              {t('bill_merge.includes_bill', { invoice: order.custom_merged_pos_invoice })}
+                            </span>
+                          )}
+                          {splitBill && order.custom_split_from && (
+                            <span className="text-xs text-primary">
+                              {t('bill_split.split_from', { invoice: order.custom_split_from })}
+                            </span>
+                          )}
+                          <span className="flex flex-wrap items-center gap-1">
+                            {paid > 0 && <PaidOnlineBadge />}
+                            {mergedBill && <LinkTag icon={GitMerge}>{t('bill_merge.merged_bill')}</LinkTag>}
+                            {splitBill && (
+                              <LinkTag icon={GitBranch}>
+                                {(order.split_total ?? 0) >= 2
+                                  ? t('bill_split.split_indicator', {
+                                      index: order.split_index ?? 0,
+                                      total: order.split_total ?? 0,
+                                    })
+                                  : t('bill_split.split_bill')}
+                              </LinkTag>
+                            )}
+                            {renderPrintWarning(order)}
+                          </span>
+                        </button>
+                        {action && (
+                          <div className="px-3 pb-3">
+                            <Button variant="outline" className="h-11 w-full" onClick={() => openPayment(order)}>
+                              {action}
+                            </Button>
+                          </div>
+                        )}
+                        {action === null && (
+                          <p className="px-3 pb-3 text-xs text-muted-foreground">{t('paid_online.refund_first')}</p>
+                        )}
+                      </CardContent>
+                    </Card>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+          {!orderLoading && !error && (
+            <div className="flex shrink-0 items-center justify-center gap-x-4 border-t border-border bg-card p-2">
+              <Button
+                onClick={goToPreviousPage}
+                disabled={pagination.currentPage === 1}
+                variant="outline"
+                className="h-11"
+              >
+                {t('orders.pagination.previous')}
+              </Button>
+              <span className="text-sm text-muted-foreground">
+                {t('orders.pagination.page', { number: pagination.currentPage.toString() })}
+              </span>
+              <Button onClick={goToNextPage} disabled={!pagination.hasNextPage} variant="outline" className="h-11">
+                {t('orders.pagination.next')}
+              </Button>
             </div>
           )}
         </div>
-      </div>
 
-      {/* Right Section - Order Details */}
-      <div className="w-96 bg-white border-s border-border flex flex-col h-[calc(100vh-4rem)] fixed end-0 z-10">
-        {!selectedOrder ? (
-          <div className="text-center h-full flex flex-col items-center justify-center text-gray-500 p-6">
-            <p className="text-lg font-medium mb-2">{t('order.select_to_view')}</p>
-            <p className="text-sm">{t('orders.click_to_view')}</p>
-          </div>
-        ) : selectedOrderLoading ? (
-          <div className="flex items-center justify-center h-full">
-            <Spinner  message={t('common.loading')} />
-          </div>
-        ) : selectedOrderError ? (
-          <div className="text-center h-full flex flex-col items-center justify-center text-red-500 p-6">
-            <p className="text-lg font-medium mb-2">{t('orders.failed_to_load_details')}</p>
-            <p className="text-sm">{selectedOrderError}</p>
-          </div>
-        ) : (
-          <>
-            {/* Fixed Header */}
-            <div className="sticky top-0 start-0 end-0 z-20 border-b border-border bg-white px-6 py-4">
-              <div className="flex items-center justify-between gap-2">
-                <h2 className="min-w-0 flex-1 truncate text-xl font-semibold text-gray-900">
-                  {selectedOrder.name}
-                </h2>
-                <div className="flex shrink-0 items-center gap-2">
-                  {isOrderEditable(selectedOrder.status) && (
-                    <>
-                      <OrderActionsMenu
-                        isOpen={orderActionsMenuOpen}
-                        onOpenChange={setOrderActionsMenuOpen}
-                        showMergeBill={canMergeBill}
-                        onMergeBill={() => setShowMergeDialog(true)}
-                        showSplitBill={canSplitBill}
-                        onSplitBill={() => setShowSplitDialog(true)}
-                        showReprintKOT={canReprintKOT}
-                        onReprintKOT={handleKOTReprint}
-                      />
-                      <button
-                        type="button"
-                        className="inline-flex items-center justify-center rounded-md p-2 bg-gray-100 hover:bg-gray-200 text-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                        aria-label={t('orders.edit_order')}
-                        onClick={handleEditOrder}
-                        disabled={editLoading}
-                      >
-                        <Pencil className="w-4 h-4" />
-                        {editLoading && <span className="ms-2 text-xs">{t('common.loading')}</span>}
-                      </button>
-                      {canCancelInvoice && (
-                        <button
-                          type="button"
-                          className="inline-flex items-center justify-center rounded-md p-2 bg-gray-100 hover:bg-gray-200 text-red-600 focus:outline-none focus:ring-2 focus:ring-red-500"
-                          aria-label={t('orders.cancel_order')}
-                          onClick={() => setCancelDialogOpen(true)}
-                        >
-                          <X className="w-4 h-4" />
-                        </button>
-                      )}
-                    </>
-                  )}
-                  <Badge variant={getBadgeVariant(selectedOrder.status)}>
-                    {t(`order_status_types.${selectedOrder.status.toLowerCase().replace(/ /g, '_')}`)}
-                  </Badge>
-                </div>
-              </div>
-              <OrderServiceActions invoice={selectedOrder.name} editable={isOrderEditable(selectedOrder.status)} />
-              {((selectedOrder.split_total ?? 0) >= 2 ||
-                isSplitBill(selectedOrder) ||
-                isMergedBill(selectedOrder)) && (
-                <div className="mt-2 flex flex-wrap items-center gap-2">
-                  {(selectedOrder.split_total ?? 0) >= 2 || isSplitBill(selectedOrder) ? (
-                    <LinkTag icon={GitBranch}>
-                      {(selectedOrder.split_total ?? 0) >= 2
-                        ? t('bill_split.split_indicator', {
-                            index: selectedOrder.split_index ?? 0,
-                            total: selectedOrder.split_total ?? 0,
-                          })
-                        : t('bill_split.split_bill')}
-                    </LinkTag>
-                  ) : null}
-                  {isMergedBill(selectedOrder) ? (
-                    <LinkTag icon={GitMerge}>
-                      {t('bill_merge.merged_bill')}
-                    </LinkTag>
-                  ) : null}
-                </div>
-              )}
+        {/* Order details: part of the layout, so it never covers the bottom bar */}
+        <div className="flex w-80 shrink-0 flex-col border-s border-border bg-card xl:w-96">
+          {!selectedOrder ? (
+            <div className="flex h-full flex-col items-center justify-center p-6 text-center text-muted-foreground">
+              <p className="mb-2 text-lg font-medium">{t('order.select_to_view')}</p>
+              <p className="text-sm">{t('orders.click_to_view')}</p>
             </div>
-            {/* Cancel Order Dialog */}
-            <Dialog open={cancelDialogOpen} onOpenChange={setCancelDialogOpen}>
-              <DialogContent>
-                <DialogHeader>
-                  <DialogTitle>{t('order.cancel_order')}</DialogTitle>
-                  <DialogDescription>
-                    {t('errors.enter_cancel_reason')}
-                  </DialogDescription>
-                </DialogHeader>
-                <div className="px-6 mb-3">
-                <Textarea
-                  placeholder={t('order.enter_cancel_reason')}
-                  value={cancelReason}
-                  onChange={e => setCancelReason(e.target.value)}
-                  disabled={cancelLoading}
-                  autoFocus
-                />
-                </div>
-                <DialogFooter>
-                  <Button variant="outline" onClick={() => setCancelDialogOpen(false)} disabled={cancelLoading}>
-                    {t('common.cancel')}
-                  </Button>
-                  <Button variant="danger" onClick={handleCancelOrder} disabled={cancelLoading}>
-                    {cancelLoading ? t('common.cancelling') : t('common.confirm_cancel')}
-                  </Button>
-                </DialogFooter>
-              </DialogContent>
-            </Dialog>
-            {/* Scrollable Content Area */}
-            <div className="flex-1 overflow-y-auto p-6 pb-40">
-              <SplitGroupPanel
-                invoiceName={selectedOrder.name}
-                onOpenInvoice={openRelatedInvoice}
-              />
-
-              <MergedBillPanel
-                order={selectedOrder}
-                onOpenSecondary={openSecondaryInvoice}
-              />
-
-              <div className="mb-6">
-                <div className="grid grid-cols-2 gap-4">
-                  {/* First column: customer and time */}
-                  <div className="space-y-3">
-                    <div className="flex items-center gap-3 text-sm">
-                      <User className="w-4 h-4 text-gray-500" />
-                      <span className="text-gray-900 font-medium">{selectedOrder.customer}</span>
-                    </div>
-                    <div className="flex items-center gap-3 text-sm">
-                      <Clock className="w-4 h-4 text-gray-500" />
-                      <span className="text-gray-600">{formatDateTime(selectedOrder.posting_date, selectedOrder.posting_time)}</span>
-                    </div>
+          ) : selectedOrderLoading ? (
+            <div className="flex items-center justify-center h-full">
+              <Spinner message={t('common.loading')} />
+            </div>
+          ) : selectedOrderError ? (
+            <ErrorState
+              title={t('orders.failed_to_load_details')}
+              description={selectedOrderError}
+              onRetry={() => selectOrder(selectedOrder)}
+              className="p-page-x"
+            />
+          ) : (
+            <>
+              {/* Fixed Header */}
+              <div className="border-b border-border px-4 py-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0 flex-1">
+                    <h2 className="truncate text-lg font-semibold text-foreground">{orderTitle(selectedOrder)}</h2>
+                    <p className="truncate text-xs text-muted-foreground">
+                      <span dir="ltr">{selectedOrder.name}</span>
+                    </p>
                   </div>
-                  {/* Second column: waiter and table */}
-                  <div className="space-y-3">
-                    <div className="flex items-center gap-3 text-sm">
-                      <UserCheck className="w-4 h-4 text-gray-500" />
-                      <span className="text-gray-600">{selectedOrder.waiter}</span>
-                    </div>
-                    {selectedOrder.restaurant_table && (
-                      <div className="flex items-center gap-3 text-sm">
-                        <Receipt className="w-4 h-4 text-gray-500" />
-                        <span className="text-gray-600">{getOrderTableLabel(selectedOrder)}</span>
-                      </div>
-                    )}
-                  </div>
+                  {paidOnline > 0 ? (
+                    <PaidOnlineBadge />
+                  ) : (
+                    <Badge variant="secondary">{statusLabel(selectedOrder.status)}</Badge>
+                  )}
+                  {editable && (
+                    <OrderActionsMenu
+                      isOpen={orderActionsMenuOpen}
+                      onOpenChange={setOrderActionsMenuOpen}
+                      showEdit
+                      editDisabled={editLoading}
+                      onEdit={handleEditOrder}
+                      showMergeBill={canMergeBill}
+                      onMergeBill={() => setShowMergeDialog(true)}
+                      showSplitBill={canSplitBill}
+                      onSplitBill={() => setShowSplitDialog(true)}
+                      showReprintKOT={canReprintKOT}
+                      onReprintKOT={handleKOTReprint}
+                      showCancel={canCancelInvoice}
+                      onCancel={() => setCancelDialogOpen(true)}
+                      blockedReason={paidOnline > 0 ? t('paid_online.action_blocked') : undefined}
+                    />
+                  )}
                 </div>
+                <OrderServiceActions invoice={selectedOrder.name} editable={editable} />
+                {(isSplitBill(selectedOrder) || isMergedBill(selectedOrder)) && (
+                  <div className="mt-2 flex flex-wrap items-center gap-2">
+                    {isSplitBill(selectedOrder) ? (
+                      <LinkTag icon={GitBranch}>
+                        {(selectedOrder.split_total ?? 0) >= 2
+                          ? t('bill_split.split_indicator', {
+                              index: selectedOrder.split_index ?? 0,
+                              total: selectedOrder.split_total ?? 0,
+                            })
+                          : t('bill_split.split_bill')}
+                      </LinkTag>
+                    ) : null}
+                    {isMergedBill(selectedOrder) ? (
+                      <LinkTag icon={GitMerge}>{t('bill_merge.merged_bill')}</LinkTag>
+                    ) : null}
+                  </div>
+                )}
               </div>
+              {/* Cancel Order Dialog */}
+              <Dialog open={cancelDialogOpen} onOpenChange={setCancelDialogOpen}>
+                <DialogContent>
+                  <DialogHeader>
+                    <DialogTitle>{t('order.cancel_order')}</DialogTitle>
+                    <DialogDescription>{t('errors.enter_cancel_reason')}</DialogDescription>
+                  </DialogHeader>
+                  <div className="px-6 mb-3">
+                    <Textarea
+                      placeholder={t('order.enter_cancel_reason')}
+                      value={cancelReason}
+                      onChange={e => setCancelReason(e.target.value)}
+                      disabled={cancelLoading}
+                      autoFocus
+                    />
+                  </div>
+                  <DialogFooter>
+                    <Button variant="outline" className="h-11" onClick={() => setCancelDialogOpen(false)} disabled={cancelLoading}>
+                      {t('orders.keep_order')}
+                    </Button>
+                    <Button variant="danger" className="h-11" onClick={handleCancelOrder} disabled={cancelLoading}>
+                      {cancelLoading ? t('common.cancelling') : t('orders.cancel_order')}
+                    </Button>
+                  </DialogFooter>
+                </DialogContent>
+              </Dialog>
+              {/* Scrollable Content Area */}
+              <div className="flex-1 min-h-0 overflow-y-auto p-4">
+                {editable && <PaidOnlineNotice order={selectedOrder} />}
 
-              {/* Order Items */}
-              <div className="mb-6">
-                <h3 className="text-lg font-semibold text-gray-900 mb-4">{t('order.items_title')}</h3>
-                <div className="space-y-3">
-                  {/* qty === 0 rows are a fully-reduced item kept server-side
-                      (zeroed, not deleted -- see ury_pos_invoice_qty_reduction's
-                      full-removal note) and must stay hidden here. */}
-                  {selectedOrderItems.filter((item) => !item.is_disposable && item.qty > 0).map((item, index) => {
-                    const discountPercentage = item.rate < item.price_list_rate
-                      ? Math.round(((item.price_list_rate - item.rate) / item.price_list_rate) * 100)
-                      : null;
-                    const canReduceQty =
-                      String(selectedOrder.invoice_printed) === '1' &&
-                      isOrderEditable(selectedOrder.status) &&
-                      !isMergedBill(selectedOrder) &&
-                      item.qty > 0;
-                    const isReducingThisItem = reducingItemKey === item.name;
+                <SplitGroupPanel invoiceName={selectedOrder.name} onOpenInvoice={openRelatedInvoice} />
 
-                    return (
-                      <div key={index} className="flex justify-between items-start py-2 border-b border-gray-100">
-                        <div className="flex-1">
-                          <div className="flex items-center gap-2">
-                            <p className="text-sm font-medium text-gray-900">{item.item_name}</p>
-                            {discountPercentage !== null && (
-                              <Badge className="shrink-0 bg-red-50 text-red-700 border-red-200 hover:bg-red-50 text-xs">
-                                -{discountPercentage}%
-                              </Badge>
-                            )}
+                <MergedBillPanel order={selectedOrder} onOpenSecondary={openSecondaryInvoice} />
+
+                <div className="mb-4 grid grid-cols-2 gap-2 text-sm">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <User className="h-4 w-4 shrink-0 text-muted-foreground" />
+                    <span className="truncate font-medium text-foreground">{selectedOrder.customer}</span>
+                  </div>
+                  <div className="flex min-w-0 items-center gap-2">
+                    <UserCheck className="h-4 w-4 shrink-0 text-muted-foreground" />
+                    <span className="truncate text-muted-foreground">{selectedOrder.waiter}</span>
+                  </div>
+                  <div className="flex min-w-0 items-center gap-2">
+                    <Clock className="h-4 w-4 shrink-0 text-muted-foreground" />
+                    <span className="truncate text-muted-foreground">
+                      {formatDateTime(selectedOrder.posting_date, selectedOrder.posting_time)}
+                    </span>
+                  </div>
+                  {selectedOrder.restaurant_table && (
+                    <div className="flex min-w-0 items-center gap-2">
+                      <Receipt className="h-4 w-4 shrink-0 text-muted-foreground" />
+                      <span className="truncate text-muted-foreground">{getOrderTableLabel(selectedOrder)}</span>
+                    </div>
+                  )}
+                </div>
+
+                {/* Order Items */}
+                <div className="mb-4">
+                  <h3 className="mb-2 text-base font-semibold text-foreground">{t('order.items_title')}</h3>
+                  <div>
+                    {/* qty === 0 rows are a fully-reduced item kept server-side
+                        (zeroed, not deleted -- see ury_pos_invoice_qty_reduction's
+                        full-removal note) and must stay hidden here. */}
+                    {selectedOrderItems.filter((item) => !item.is_disposable && item.qty > 0).map((item, index) => {
+                      const discountPercentage = item.rate < item.price_list_rate
+                        ? Math.round(((item.price_list_rate - item.rate) / item.price_list_rate) * 100)
+                        : null;
+                      const canReduceQty =
+                        String(selectedOrder.invoice_printed) === '1' &&
+                        editable &&
+                        !isMergedBill(selectedOrder) &&
+                        item.qty > 0;
+                      const isReducingThisItem = reducingItemKey === item.name;
+
+                      return (
+                        <div key={index} className="flex items-center justify-between gap-2 border-b border-border py-2">
+                          {canReduceQty && (
+                            <Button
+                              variant="outline"
+                              size="icon"
+                              onClick={() => handleReduceItemQty(item)}
+                              disabled={isReducingThisItem}
+                              aria-label={t('orders.reduce_qty_of', { item: item.item_name })}
+                              className="shrink-0"
+                            >
+                              {isReducingThisItem ? (
+                                <Spinner className="h-4 w-4" hideMessage message="" />
+                              ) : (
+                                <Minus className="h-4 w-4" />
+                              )}
+                            </Button>
+                          )}
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-2">
+                              <p className="text-sm font-medium text-foreground">{item.item_name}</p>
+                              {discountPercentage !== null && (
+                                <Badge variant="danger" className="shrink-0">
+                                  -{discountPercentage}%
+                                </Badge>
+                              )}
+                            </div>
+                            <p className="text-xs text-muted-foreground">{t('orders.qty_label', { qty: item.qty })}</p>
                           </div>
-                          <div className="flex items-center gap-2 mt-0.5">
-                            {canReduceQty && (
-                              <button
-                                type="button"
-                                onClick={() => handleReduceItemQty(item)}
-                                disabled={isReducingThisItem}
-                                aria-label={`Reduce quantity of ${item.item_name}`}
-                                className="flex items-center justify-center w-5 h-5 rounded-full border border-gray-300 text-gray-600 hover:bg-gray-100 disabled:opacity-50 disabled:cursor-not-allowed"
-                              >
-                                {isReducingThisItem ? (
-                                  <Spinner className="w-3 h-3" hideMessage message="" />
-                                ) : (
-                                  <Minus className="w-3 h-3" />
-                                )}
-                              </button>
-                            )}
-                            <p className="text-xs text-gray-500">{t('orders.qty_label', { qty: item.qty })}</p>
-                          </div>
-                        </div>
-                        <div className="text-end">
-                          <p className="text-sm font-semibold text-gray-900">
+                          <p className="shrink-0 text-sm font-semibold text-foreground tabular-nums">
                             {formatCurrency(item.amount)}
                           </p>
                         </div>
-                      </div>
-                    );
-                  })}
+                      );
+                    })}
+                  </div>
                 </div>
-              </div>
 
-              {/* Taxes */}
-              {selectedOrderTaxes.length > 0 && (
-                <div className="mb-6">
-                  <h3 className="text-lg font-semibold text-gray-900 mb-4">{t('order.taxes_charges')}</h3>
-                  <div className="space-y-2">
+                {/* Taxes */}
+                {selectedOrderTaxes.length > 0 && (
+                  <div>
+                    <h3 className="mb-2 text-base font-semibold text-foreground">{t('order.taxes_charges')}</h3>
                     {selectedOrderTaxes.map((tax, index) => (
-                      <div key={index} className="flex justify-between items-center py-1">
-                        <span className="text-sm text-gray-600">{tax.description}</span>
-                        <span className="text-sm font-medium text-gray-900">
-                          {formatCurrency(tax.rate)}
-                        </span>
+                      <div key={index} className="flex items-center justify-between py-1 text-sm">
+                        <span className="text-muted-foreground">{tax.description}</span>
+                        <span className="font-medium text-foreground tabular-nums">{formatCurrency(tax.rate)}</span>
                       </div>
                     ))}
                   </div>
-                </div>
-              )}
-            </div>
-
-            {/* Sticky Bottom Section - Single Row: Print | Payment | Total */}
-            <div className="border-t border-border p-6 bg-gray-50 sticky bottom-0 start-0 end-0 z-10">
-              <div className="flex items-center gap-3 w-full">
-                {/* Print Icon Button */}
-                <Button
-                  variant="outline"
-                  size="icon"
-                  className="flex-shrink-0"
-                  onClick={handlePrintOrder}
-                  aria-label={t('order.print')}
-                  disabled={isPrinting}
-                >
-                  {isPrinting ? <Spinner className="w-5 h-5" hideMessage  message={t('common.loading')} /> : <Printer className="w-5 h-5" />}
-                </Button>
-                {/* Payment Button - Only show for Draft, Unbilled, and Recently Paid orders */}
-                {isOrderEditable(selectedOrder.status) && (
-                  <Button
-                    className="flex-1"
-                    onClick={() => {
-                      const enablePaymentWithoutPrinting = Boolean(
-                        Number(posStore.posProfile?.enable_payment_without_printing) === 1 ||
-                        Number((posStore.posProfile as any)?.custom_enable_payment_without_printing) === 1
-                      );
-                      if (String(selectedOrder.invoice_printed) === '0' && !enablePaymentWithoutPrinting) {
-                        showToast.error(t('errors.please_print_first'));
-                        return;
-                      }
-                      setShowPaymentDialog(true);
-                    }}
-                  >
-                    {t('order.payment')}
-                  </Button>
                 )}
-                {/* Total */}
-                <span className="ms-auto text-xl font-bold text-gray-900 whitespace-nowrap">
-                  {isMergedBill(selectedOrder) ? (
-                    <span className="flex flex-col items-end leading-tight">
-                      <span className="text-xs font-medium text-gray-500">{t('bill_merge.combined_total')}</span>
-                      <span>{formatCurrency(selectedOrderTotals.roundedTotal)}</span>
-                    </span>
-                  ) : (
-                    formatCurrency(payableTotal(selectedOrder))
-                  )}
-                </span>
               </div>
-            </div>
-          </>
-        )}
+
+              {/* Total, then Print and Pay */}
+              <div className="shrink-0 border-t border-border bg-muted p-4">
+                <div className="mb-3 flex items-baseline justify-between gap-2">
+                  <span className="text-sm text-muted-foreground">
+                    {owing
+                      ? t('payment.total_to_pay')
+                      : isMergedBill(selectedOrder)
+                        ? t('bill_merge.combined_total')
+                        : t('payment.total')}
+                  </span>
+                  <span className="whitespace-nowrap text-xl font-bold text-foreground tabular-nums">
+                    {formatCurrency(
+                      owing
+                        ? prepaidFor(selectedOrder).toCollect
+                        : isMergedBill(selectedOrder)
+                          ? selectedOrderTotals.roundedTotal
+                          : payableTotal(selectedOrder),
+                    )}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <Button
+                    variant="outline"
+                    size="lg"
+                    className={cn('gap-2', !(editable && canSettle) && 'flex-1')}
+                    onClick={handlePrintOrder}
+                    disabled={isPrinting}
+                  >
+                    {isPrinting ? (
+                      <Spinner className="h-5 w-5" hideMessage message={t('common.loading')} />
+                    ) : (
+                      <Printer className="h-5 w-5" />
+                    )}
+                    {t('order.print')}
+                  </Button>
+                  {editable && canSettle && payLabel(selectedOrder) && (
+                    <Button size="lg" className="flex-1" onClick={() => openPayment(selectedOrder)}>
+                      {payLabel(selectedOrder)}
+                    </Button>
+                  )}
+                </div>
+              </div>
+            </>
+          )}
+        </div>
       </div>
-      {showPaymentDialog && selectedOrder && (
-        <PaymentDialog
-          order={selectedOrder}
-          onClose={() => setShowPaymentDialog(false)}
-          invoice={selectedOrder.name}
-          customer={selectedOrder.customer}
-          posProfile={posStore.posProfile?.name || ''}
-          table={selectedOrder.restaurant_table || null}
-          tableLabel={getOrderTableLabel(selectedOrder)}
-          cashier={posStore.posProfile?.cashier || ''}
-          owner={posStore.posProfile?.cashier || ''}
-          fetchOrders={fetchOrders}
-          clearSelectedOrder={clearSelectedOrder}
-          discountPercentage={selectedOrder.additional_discount_percentage}
-          discountAmount={selectedOrder.discount_amount}
-        />
-      )}
       {selectedOrder && (
         <BillMergeDialog
           open={showMergeDialog}
