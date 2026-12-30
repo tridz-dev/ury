@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import { bootstrapDevice, getMenu, getStoredContext, type OrderingContext } from '../lib/api'
 import { loadPendingOrder } from '../lib/idempotency'
+import { statusOf } from '../lib/orderErrors'
+import { sessionWithReceivedOrder } from '../lib/receivedOrder'
 
 // Storage keys for a provisioned kiosk/tablet device's credentials. These
 // are set once at provisioning time (out of band — see
@@ -11,17 +13,20 @@ const DEVICE_ID_KEY = 'ury_device_id'
 const DEVICE_CREDENTIAL_KEY = 'ury_device_credential'
 
 /**
- * The session of a table tablet that was reloaded while an order had no answer,
- * if it still works: only that session can tell whether the order arrived. A
- * kiosk starts afresh, its next guest is someone else.
+ * The session of a device that was reloaded while an order had no answer: only
+ * that session can tell whether the order arrived. A table tablet keeps it in
+ * any case, its guests are still there and get their cart back. A kiosk keeps
+ * it only to show an order that did arrive, else it starts afresh.
  */
-async function unansweredTabletSession(): Promise<OrderingContext | null> {
+async function unansweredSession(): Promise<OrderingContext | null> {
   const stored = getStoredContext()
-  if (stored?.source !== 'Table Tablet' || !loadPendingOrder(stored.session)) return null
+  if (stored?.source !== 'Table Tablet') return sessionWithReceivedOrder(['Kiosk'])
+  if (!loadPendingOrder(stored.session)) return null
   try {
     await getMenu(stored.session)
     return stored
-  } catch {
+  } catch (err) {
+    if (statusOf(err) !== 403) throw err
     return null
   }
 }
@@ -38,6 +43,8 @@ async function unansweredTabletSession(): Promise<OrderingContext | null> {
 export function useDeviceBootstrap() {
   const [isDevice, setIsDevice] = useState(false)
   const [deviceContext, setDeviceContext] = useState<OrderingContext | null>(null)
+  /** The context is that of a reloaded page, with an order to show first. */
+  const [resumed, setResumed] = useState(false)
   const [deviceLoading, setDeviceLoading] = useState(true)
   const [deviceError, setDeviceError] = useState<string | null>(null)
 
@@ -54,8 +61,9 @@ export function useDeviceBootstrap() {
 
       setIsDevice(true)
       try {
-        const context = (await unansweredTabletSession()) ?? await bootstrapDevice(deviceId, deviceCredential)
-        setDeviceContext(context)
+        const unanswered = await unansweredSession()
+        setResumed(!!unanswered)
+        setDeviceContext(unanswered ?? (await bootstrapDevice(deviceId, deviceCredential)))
       } catch (err) {
         setDeviceError(err instanceof Error ? err.message : 'Unable to bootstrap this device.')
       } finally {
@@ -65,5 +73,5 @@ export function useDeviceBootstrap() {
     init()
   }, [])
 
-  return { isDevice, deviceContext, deviceLoading, deviceError }
+  return { isDevice, deviceContext, resumed, deviceLoading, deviceError }
 }

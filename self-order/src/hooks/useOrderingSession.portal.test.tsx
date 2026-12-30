@@ -6,6 +6,7 @@ const api = vi.hoisted(() => ({
   bootstrap: vi.fn(),
   openWebSession: vi.fn(),
   getStoredWebContext: vi.fn(),
+  getStoredWebTarget: vi.fn(),
   getStoredContext: vi.fn(),
   getMenu: vi.fn(),
   getCurrentOrder: vi.fn(),
@@ -63,7 +64,7 @@ describe('useOrderingSession portal mode', () => {
     api.getStatus.mockResolvedValue({ session_status: 'Active', invoice: null })
     localStorage.clear()
     sessionStorage.clear()
-    ;['WEB-1', 'QR-1', 'QR-2'].forEach(clearPendingOrder)
+    ;['WEB-1', 'WEB-2', 'QR-1', 'QR-2'].forEach(clearPendingOrder)
   })
 
   it('opens a Take Away web session from ?mode=takeaway&branch=', async () => {
@@ -435,6 +436,59 @@ describe('useOrderingSession portal mode', () => {
       expect(result.current.cart.TEA).toMatchObject({ qty: 1, comment: 'hot' })
       expect(await submit(result)).toBe(true)
       expect(placed).toHaveLength(1)
+    })
+
+    describe('and pickup was then changed to delivery', () => {
+      async function switchMode(opts: { arrive: boolean }) {
+        const { placed } = server(opts)
+        offline()
+        const first = await open(webContext())
+        act(() => first.result.current.addToCart(item('TEA')))
+        await submit(first.result)
+        first.unmount()
+        api.getStoredContext.mockReturnValue(webContext())
+        api.getStoredWebTarget.mockReturnValue('Main')
+        api.openWebSession.mockClear().mockResolvedValue(webContext('WEB-2', 'Delivery'))
+        setSearch('?mode=delivery&branch=Main')
+        const view = renderHook(() => useOrderingSession())
+        await waitFor(() => expect(view.result.current.loading).toBe(false))
+        return { placed, result: view.result }
+      }
+
+      it('shows the pickup order that arrived, and opens no delivery session', async () => {
+        const { placed, result } = await switchMode({ arrive: true })
+        expect(result.current.context?.session).toBe('WEB-1')
+        expect(result.current.screen).toBe('status')
+        expect(result.current.receivedNotice).toBe('received')
+        expect(result.current.cartCount).toBe(0)
+        expect(api.openWebSession).not.toHaveBeenCalled()
+        // The address says pickup again, so a reload stays with this order.
+        expect(navMock.replaceSearch).toHaveBeenCalledWith('?mode=takeaway&branch=Main')
+        expect(placed).toHaveLength(1)
+      })
+
+      it('goes on to delivery when it did not arrive', async () => {
+        const { result } = await switchMode({ arrive: false })
+        expect(result.current.context?.session).toBe('WEB-2')
+        expect(result.current.screen).toBe('menu')
+      })
+
+      it('does not start another order while the server cannot be asked', async () => {
+        server()
+        offline()
+        const first = await open(webContext())
+        act(() => first.result.current.addToCart(item('TEA')))
+        await submit(first.result)
+        first.unmount()
+        api.getStoredContext.mockReturnValue(webContext())
+        api.openWebSession.mockClear()
+        offline()
+        setSearch('?mode=delivery&branch=Main')
+        const { result } = renderHook(() => useOrderingSession())
+        await waitFor(() => expect(result.current.loading).toBe(false))
+        expect(result.current.error).toBeTruthy()
+        expect(api.openWebSession).not.toHaveBeenCalled()
+      })
     })
 
     it('does not hold on to a session that has ended, nor to one of another link', async () => {

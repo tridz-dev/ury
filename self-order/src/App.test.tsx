@@ -273,4 +273,17 @@ describe("App", () => {
       expect(screen.getByText("Landscape Kiosk Layout")).toBeInTheDocument()
     })
   })
+
+  it.each([true, false])("a kiosk skips its welcome steps only to show a sent order (resumed: %s)", async (resumed) => {
+    useDeviceBootstrapMock.mockReturnValue({
+      isDevice: true,
+      deviceContext: { session: "S", source: "Kiosk", layout: "Portrait Kiosk" },
+      resumed,
+      deviceLoading: false,
+      deviceError: null,
+    })
+    render(<App />)
+    expect(await screen.findByText("Portrait Kiosk Layout")).toBeInTheDocument()
+    expect(screen.queryByTestId("kiosk-gate") === null).toBe(resumed)
+  })
 })
