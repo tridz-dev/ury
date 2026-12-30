@@ -26,7 +26,7 @@ const PrepaidNotice = ({
     },
     part: {
       icon: Info,
-      tone: 'border-primary-tint-border bg-primary-tint text-primary-700',
+      tone: 'border-warning-tint-border bg-warning-tint text-warning-700',
       title: t('paid_online.partial', { paid, left: formatCurrency(prepaid.toCollect) }),
       help: null,
     },

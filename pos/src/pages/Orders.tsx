@@ -127,7 +127,8 @@ function PaidOnlineNotice({ order }: { order: POSInvoice }) {
           <p className="font-medium">{t('paid_online.refund_first')}</p>
         </>
       )}
-      <p className="mt-1 text-muted-foreground">{t('paid_online.edit_warning')}</p>
+      {/* The rest of the time it is said when the edit starts. */}
+      {state === 'over' && <p className="mt-1 text-muted-foreground">{t('paid_online.edit_warning')}</p>}
     </div>
   );
 }
@@ -158,11 +159,11 @@ function cardTime(order: POSInvoice, now: number) {
   );
 }
 
-function SummaryRow({ label, amount }: { label: string; amount: number }) {
+function SummaryRow({ label, amount, deducted }: { label: string; amount: number; deducted?: boolean }) {
   return (
     <div className="flex items-center justify-between gap-2">
       <span className="text-muted-foreground">{label}</span>
-      <span className="font-medium text-foreground tabular-nums">{formatCurrency(amount)}</span>
+      <span className="font-medium text-foreground tabular-nums">{deducted && '-'}{formatCurrency(amount)}</span>
     </div>
   );
 }
@@ -895,7 +896,7 @@ export default function Orders() {
                   {selectedOrderTaxes.map((tax, index) => (
                     <SummaryRow key={index} label={tax.description} amount={tax.rate} />
                   ))}
-                  {paidOnline > 0 && <SummaryRow label={t('paid_online.badge')} amount={paidOnline} />}
+                  {paidOnline > 0 && <SummaryRow label={t('paid_online.badge')} amount={paidOnline} deducted />}
                 </div>
                 <div className="mb-3 flex items-baseline justify-between gap-2">
                   <span className="text-sm text-muted-foreground">
