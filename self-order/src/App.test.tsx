@@ -6,7 +6,8 @@ import type { OrderingContext } from "./lib/api"
 
 const useDeviceBootstrapMock = vi.fn()
 
-vi.mock("./hooks/useDeviceBootstrap", () => ({
+vi.mock("./hooks/useDeviceBootstrap", async () => ({
+  DeviceRestartContext: (await import("react")).createContext(() => {}),
   useDeviceBootstrap: () => useDeviceBootstrapMock(),
 }))
 
@@ -272,5 +273,18 @@ describe("App", () => {
     await waitFor(() => {
       expect(screen.getByText("Landscape Kiosk Layout")).toBeInTheDocument()
     })
+  })
+
+  it.each([true, false])("a kiosk skips its welcome steps only to show a sent order (resumed: %s)", async (resumed) => {
+    useDeviceBootstrapMock.mockReturnValue({
+      isDevice: true,
+      deviceContext: { session: "S", source: "Kiosk", layout: "Portrait Kiosk" },
+      resumed,
+      deviceLoading: false,
+      deviceError: null,
+    })
+    render(<App />)
+    expect(await screen.findByText("Portrait Kiosk Layout")).toBeInTheDocument()
+    expect(screen.queryByTestId("kiosk-gate") === null).toBe(resumed)
   })
 })

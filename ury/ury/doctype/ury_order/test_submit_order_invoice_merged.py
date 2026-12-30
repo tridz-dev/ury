@@ -32,6 +32,12 @@ def _draft_invoice(merged_to=""):
 
 
 class TestSubmitOrderInvoiceMerged(unittest.TestCase):
+	def setUp(self):
+		for name in ("_check_billing_access", "_get_closing_user", "_set_closing_owner", "frappe.get_cached_doc"):
+			patcher = patch(f"{ORDER}.{name}")
+			patcher.start()
+			self.addCleanup(patcher.stop)
+
 	@patch(f"{ORDER}._submit_and_release_tables")
 	@patch(f"{ORDER}.frappe.get_doc")
 	def test_merged_draft_sets_ignore_payment_sync(self, mock_get_doc, mock_submit):

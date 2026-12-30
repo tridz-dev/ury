@@ -23,8 +23,8 @@ describe('deriveStage', () => {
   it('is received when the kitchen has nothing yet', () => {
     expect(deriveStage(null, status())).toBe('received')
   })
-  it('billed beats kitchen progress, paid beats billed', () => {
-    expect(deriveStage(kitchen('IN_PREPARATION'), status({ billed: true }))).toBe('billed')
+  it('a printed bill leaves the kitchen progress, a closed one ends it', () => {
+    expect(deriveStage(kitchen('IN_PREPARATION'), status({ billed: true }))).toBe('preparing')
     expect(deriveStage(kitchen('READY'), status({ billed: true, submitted: true }))).toBe('paid')
   })
 })

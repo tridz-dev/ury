@@ -73,7 +73,6 @@ def _get_unprinted_invoice_names(invoice_names):
     return valid_invoices
 
 
-@frappe.whitelist()
 def reconcile_active_print_jobs():
     """Re-register active CUPS jobs that are missing from Redis.
 

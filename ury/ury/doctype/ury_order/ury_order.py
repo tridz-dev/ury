@@ -11,8 +11,9 @@ from contextlib import contextmanager
 import frappe
 from frappe import _
 from frappe.model.document import Document
-from frappe.utils import cint, flt, get_datetime
+from frappe.utils import add_days, cint, flt, get_datetime, today
 from erpnext.controllers.queries import item_query
+from ury.ury.utils.online_payments import keep_online_rows, online_rows, paid_online, take_off_refunds
 from ury.ury.utils.totals import amount_due, loyalty_amount, payable_total
 from ury.ury_pos.api import getBranch, getBranchRoom, getRoom, posOpening
 from ury.ury.utils.branch_settings import (
@@ -46,7 +47,7 @@ from ury.ury.api.ury_kot_notification import create_system_notification, get_use
 
 from frappe import cache
 from ury.ury.api.realtime import publish_to_branch
-from ury.ury.utils.branch_access import check_permitted_branches
+from ury.ury.utils.branch_access import check_permitted_branches, is_administrator
 
 
 class URYOrder(Document):
@@ -744,10 +745,17 @@ def split_bill(source_invoice, items_to_move, customer=None):
         new_invoice.run_method("set_missing_values")
         new_invoice.calculate_taxes_and_totals()
 
+        paid = paid_online(source)
+        if flt(paid - amount_due(source), source.precision("grand_total")) > 0:
+            frappe.throw(
+                _("{0} was paid online for this bill. Leave items for at least that amount on it.").format(paid)
+            )
+
         if payment_mode and new_invoice.invoice_created == 0:
             new_invoice.append(
                 "payments",
-                dict(mode_of_payment=payment_mode, amount=amount_due(new_invoice)),
+                # Not money: with an amount it would pay for the bill it is later merged with.
+                dict(mode_of_payment=payment_mode, amount=0),
             )
             new_invoice.invoice_created = 1
 
@@ -3123,39 +3131,39 @@ def captain_transfer(currentCaptain, newCaptain, invoice):
     pos_invoice.save()
 
 
+FAVOURITE_ITEM_DAYS = 90
+
+
 @frappe.whitelist()
 def customer_favourite_item(customer_name):
     if not frappe.has_permission("Customer", "read", customer_name):
         frappe.throw(_("Not permitted to access this Customer"), frappe.PermissionError)
 
-    filters = {"customer": customer_name}
+    frappe.has_permission("POS Invoice", "read", throw=True)
+
+    values = {"customer": customer_name, "since": add_days(today(), -FAVOURITE_ITEM_DAYS)}
+    branch_condition = ""
     try:
-        branch = getBranch()
-        if branch:
-            filters["branch"] = branch
+        values["branch"] = getBranch()
+        branch_condition = "AND inv.branch = %(branch)s"
     except frappe.exceptions.ValidationError:
         pass
 
-    pos = frappe.db.get_list(
-        "POS Invoice", filters=filters, fields=["name"]
+    return frappe.db.sql(
+        f"""
+        SELECT item.item_name, SUM(item.qty) AS qty
+        FROM `tabPOS Invoice` inv
+        INNER JOIN `tabPOS Invoice Item` item
+            ON item.parent = inv.name AND item.parenttype = 'POS Invoice'
+        WHERE inv.customer = %(customer)s AND inv.posting_date >= %(since)s {branch_condition}
+        GROUP BY item.item_name
+        HAVING SUM(item.qty) > 1
+        ORDER BY SUM(item.qty) DESC, item.item_name
+        LIMIT 3
+        """,
+        values,
+        as_dict=True,
     )
-
-    item_qty = {}
-
-    for invoice in pos:
-        pos_invoice = frappe.get_doc("POS Invoice", invoice)
-        for item in pos_invoice.items:
-            item_name = item.item_name
-            item_qty[item_name] = item_qty.get(item_name, 0) + item.qty
-
-    result = [
-        {"item_name": item_name, "qty": qty}
-        for item_name, qty in item_qty.items()
-        if qty > 1
-    ]
-    result = sorted(result, key=lambda x: x["qty"], reverse=True)[:3]
-
-    return result
 
 
 @frappe.whitelist()
@@ -3472,9 +3480,9 @@ def _split_merged_payments(invoice, target, payments):
     rows = [(d["mode_of_payment"], flt(d["amount"])) for d in payments]
     rows.sort(key=lambda row: frappe.get_cached_value("Mode of Payment", row[0], "type") == "Cash")
 
-    # The other bill's own redeemed points already pay part of it.
-    target_due = amount_due(target)
-    target.set("payments", [])
+    # The other bill's own redeemed points and online payment already pay part of it.
+    keep_online_rows(target)
+    target_due = max(amount_due(target) - paid_online(target), 0)
     remaining = {}
     for mode, amount in rows:
         given = flt(min(amount, target_due), target.precision("grand_total"))
@@ -3487,9 +3495,70 @@ def _split_merged_payments(invoice, target, payments):
         if remaining[mode] > 0:
             invoice.append("payments", dict(mode_of_payment=mode, amount=remaining[mode]))
 
-    if not invoice.payments and payments:
-        # ERPNext needs a payment row even when nothing is left for this bill.
-        invoice.append("payments", dict(mode_of_payment=payments[0]["mode_of_payment"], amount=0))
+    # ERPNext needs a payment row on each bill, even when nothing is left to pay on it. With nothing entered at the
+    # till, the mode of the other bill's online payment will do.
+    modes = [d["mode_of_payment"] for d in payments] or [p.mode_of_payment for p in invoice.payments + target.payments]
+    for bill in (invoice, target):
+        if modes and not bill.payments:
+            bill.append("payments", dict(mode_of_payment=modes[0], amount=0))
+
+
+def _check_left_to_collect(bills, payments):
+    """Refuse to collect again what the guest already paid online. Cash may be more than the rest: that is change.
+
+    Bills without an online payment are left to the checks they always had.
+    """
+    if not any(online_rows(bill) for bill in bills):
+        return
+
+    precision = bills[0].precision("grand_total")
+    left = 0
+    for bill in bills:
+        due, paid = amount_due(bill), paid_online(bill)
+        if flt(paid - due, precision) > 0:
+            frappe.throw(
+                _("{0} was paid online for bill {1}, but only {2} is due. Refund {3} or correct the bill first.").format(
+                    flt(paid, precision), bill.name, flt(due, precision), flt(paid - due, precision)
+                ),
+                title=_("Paid Too Much Online"),
+            )
+        left += due - paid
+
+    left = flt(left, precision)
+    cash = other = 0
+    for row in payments:
+        if frappe.get_cached_value("Mode of Payment", row.get("mode_of_payment"), "type") == "Cash":
+            cash += flt(row.get("amount"))
+        else:
+            other += flt(row.get("amount"))
+    other = flt(other, precision)
+    if other > left or (cash > 0 and other >= left):
+        frappe.throw(
+            _("{0} was already paid online. Only {1} is left to collect, but {2} was entered.").format(
+                flt(sum(paid_online(bill) for bill in bills), precision), left, flt(cash + other, precision)
+            ),
+            title=_("Already Paid Online"),
+        )
+
+
+def _check_billing_access(invoice, pos_profile=None):
+    """Only a role in the POS Profile's "Role Allowed for Billing", in one of the user's branches, may take payment.
+
+    Checked on the profile the bill was ordered on as well as the one the till names. Administrator and System Manager
+    pass, so a server job that closes a bill as Administrator is not stopped.
+
+    A profile that names no role limits nobody: the field is optional and was not checked here before, so a restaurant
+    that never filled it in goes on taking payment.
+    """
+    if is_administrator():
+        return
+    check_permitted_branches([invoice.branch or frappe.get_cached_value("POS Profile", pos_profile, "branch")])
+    roles = frappe.get_roles()
+    saved_profile = frappe.db.get_value("POS Invoice", invoice.name, "pos_profile") if invoice.name else None
+    for name in {saved_profile, pos_profile} - {None, ""}:
+        allowed = frappe.get_cached_doc("POS Profile", name).get("role_allowed_for_billing")
+        if allowed and not _has_role(roles, allowed):
+            frappe.throw(_("You are not allowed to take payment on this POS Profile."), frappe.PermissionError)
 
 
 def _refuse_settled(invoice, docstatus):
@@ -3602,6 +3671,8 @@ def get_payment_totals(pos_profile, invoice, additionalDiscount=None, table=None
         "loyalty_points": sum(int(row.get("loyalty_points") or 0) for row in bills if loyalty_amount(row)),
         # What the payment rows must reach
         "payable": flt(sum(amount_due(row) for row in bills), precision),
+        # Already paid online and not refunded; the till collects `payable` less this
+        "paid_online": flt(sum(paid_online(row) for row in bills), precision),
     }
 
 
@@ -3610,12 +3681,19 @@ def get_payment_totals(pos_profile, invoice, additionalDiscount=None, table=None
 def make_invoice(customer, payments, cashier, pos_profile, owner, additionalDiscount=None, table=None, invoice=None, submit_invoice=1, discountType=None, extension_payload=None):
     submit_invoice = frappe.utils.cint(submit_invoice) if submit_invoice is not None else 1
     invoice, target = _prepare_invoice_for_payment(pos_profile, additionalDiscount, table, invoice, discountType)
+    _check_billing_access(invoice, pos_profile)
     invoice.customer = customer
     closing_user = _get_closing_user(frappe.get_cached_doc("POS Profile", pos_profile))
 
-    invoice.set("payments", [])
+    payments = payments or []
+    # A payment made online is money received: it stays. Only what the till entered, or URY's placeholder, is replaced.
+    keep_online_rows(invoice)
+    paid_before = bool(invoice.payments)
+    # ERPNext works out the change only when none is saved, so what an earlier draft left would stay.
+    invoice.change_amount = invoice.base_change_amount = 0
 
     if target:
+        target.change_amount = target.base_change_amount = 0
         _split_merged_payments(invoice, target, payments)
         # The other bill shows this bill's total, which a discount may have changed.
         target.custom_merged_total = _payable_total(invoice)
@@ -3631,14 +3709,17 @@ def make_invoice(customer, payments, cashier, pos_profile, owner, additionalDisc
         invoice.flags.ignore_payment_sync = True
     else:
         for d in payments:
+            if paid_before and not flt(d["amount"]):
+                continue
             invoice.append(
                 "payments", dict(mode_of_payment=d["mode_of_payment"], amount=d["amount"])
             )
 
     _set_closing_owner(invoice, closing_user)
     _run_make_invoice_extensions(invoice, extension_payload)
-    # After the extensions: one may have put loyalty points on the bill (or taken them off), which ERPNext counts in
-    # the paid amount next to the payment rows.
+    # After the extensions: one may have put loyalty points on the bill (or taken them off), which changes what is left
+    # to collect, and which ERPNext counts in the paid amount next to the payment rows.
+    _check_left_to_collect([invoice, target] if target else [invoice], payments)
     invoice.set_paid_amount()
     invoice.save()
 
@@ -3682,10 +3763,26 @@ def submit_order_invoice(invoice):
     if doc.docstatus == 1:
         return {"name": doc.name, "status": "Submitted"}
     _refuse_settled(doc.name, doc.docstatus)
+    _check_billing_access(doc, doc.pos_profile)
 
     if doc.custom_merged_pos_invoice:
         # make_invoice already split payments across both merged bills when the draft was saved; skip re-sync on submit.
         doc.flags.ignore_payment_sync = True
+
+    # The guest may have paid online after the till saved its own payment on this bill.
+    bills = [doc]
+    if doc.custom_merged_pos_invoice:
+        bills.append(frappe.get_doc("POS Invoice", doc.custom_merged_pos_invoice))
+    for bill in bills:
+        take_off_refunds(bill)
+    _check_left_to_collect(
+        bills, [row for bill in bills for row in bill.get("payments") or [] if not row.get("reference_no")]
+    )
+
+    # A bill closed without make_invoice (paid online) must reach the cashier's shift closing too.
+    closing_user = _get_closing_user(frappe.get_cached_doc("POS Profile", doc.pos_profile))
+    for bill in bills:
+        _set_closing_owner(bill, closing_user)
 
     _submit_and_release_tables(doc)
     return {"name": doc.name, "status": "Submitted"}

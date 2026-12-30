@@ -33,6 +33,7 @@ function TabletLayout({ initialContext }: LayoutProps) {
     menu,
     order,
     orderStatus,
+    receivedNotice,
     cart,
     loading,
     submitting,
@@ -203,6 +204,7 @@ function TabletLayout({ initialContext }: LayoutProps) {
     return (
       <OrderStatusScreen
         status={orderStatus}
+        receivedNotice={receivedNotice}
         isPickup={isPickup}
         pickupCode={isPickup ? order?.pickup_code : undefined}
         canAddMore={canAddMore && !isPickup}

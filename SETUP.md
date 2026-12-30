@@ -20,6 +20,8 @@ This guide takes you step-by-step through setting up URY on top of ERPNext
 	- URY Captain - Responsible for managing customer orders and table service.
 	- URY Cashier - Responsible for managing customer orders, table service, and handling payments and POS operations.
 
+- Give kitchen staff the **Chef** role and add them to the Branch's users. It lets them work the Kitchen Display System; URY has no other kitchen role.
+
 - Below are the recommended DocType permissions for URY roles. These permissions cover only the basic restaurant operations needed for URY (such as table service, billing, and order handling). You can extend or modify them later based on your restaurant’s workflow and access needs.
 	<details>
 	  <summary>View Role Permissions</summary>

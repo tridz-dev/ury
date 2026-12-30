@@ -13,12 +13,20 @@
 import frappe
 from frappe.utils import now_datetime
 
+from ury.ury.utils.branch_access import check_staff_branch
+
+
+def _check_request_branch(req):
+	check_staff_branch(frappe.db.get_value("URY Table", req.table, "branch"))
+
 
 @frappe.whitelist()
 def list_open_service_requests(branch):
 	"""Open/Acknowledged service requests for tables in `branch`, oldest first."""
 	if not branch:
 		return []
+	frappe.has_permission("URY Service Request", "read", throw=True)
+	check_staff_branch(branch)
 
 	tables = frappe.get_all("URY Table", filters={"branch": branch}, pluck="name")
 	if not tables:
@@ -37,6 +45,7 @@ def acknowledge_service_request(name):
 	req = frappe.get_doc("URY Service Request", name)
 	if not frappe.has_permission("URY Service Request", "write", doc=req):
 		frappe.throw(frappe._("Not permitted"), frappe.PermissionError)
+	_check_request_branch(req)
 	req.status = "Acknowledged"
 	req.save()
 	return {"name": req.name, "status": req.status}
@@ -47,6 +56,7 @@ def resolve_service_request(name):
 	req = frappe.get_doc("URY Service Request", name)
 	if not frappe.has_permission("URY Service Request", "write", doc=req):
 		frappe.throw(frappe._("Not permitted"), frappe.PermissionError)
+	_check_request_branch(req)
 	req.status = "Resolved"
 	req.resolved_at = now_datetime()
 	req.resolved_by = frappe.session.user

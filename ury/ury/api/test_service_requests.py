@@ -8,6 +8,8 @@ acknowledge_service_request, resolve_service_request) that are used by
 floor staff to manage customer service requests.
 """
 
+import unittest
+
 import frappe
 from frappe.tests.utils import FrappeTestCase
 from frappe.utils import now_datetime
@@ -18,6 +20,17 @@ from ury.ury.api.service_requests import (
     acknowledge_service_request,
     resolve_service_request,
 )
+
+
+def setUpModule():
+    # These mocked tests are not about branches; see test_staff_branch_checks.py.
+    for name in ("check_staff_branch", "_check_request_branch"):
+        patcher = patch(f"ury.ury.api.service_requests.{name}")
+        patcher.start()
+        unittest.addModuleCleanup(patcher.stop)
+    patcher = patch("ury.ury.api.service_requests.frappe.has_permission", return_value=True)
+    patcher.start()
+    unittest.addModuleCleanup(patcher.stop)
 
 
 class TestListOpenServiceRequests(FrappeTestCase):

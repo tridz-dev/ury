@@ -101,7 +101,8 @@
    "hidden": 1,
    "label": "Token Hash",
    "read_only": 1,
-   "reqd": 1
+   "reqd": 1,
+   "search_index": 1
   },
   {
    "fieldname": "status_section",
@@ -137,7 +138,8 @@
    "fieldtype": "Link",
    "label": "Invoice",
    "options": "POS Invoice",
-   "read_only": 1
+   "read_only": 1,
+   "search_index": 1
   },
   {
    "description": "Hashed key and items of the last order placed through add_customer_items; repeating them returns that order instead of adding items.",
@@ -167,7 +169,7 @@
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-12-22 20:00:00.000000",
+ "modified": "2026-12-31 14:00:00.000000",
  "modified_by": "Administrator",
  "module": "URY",
  "name": "URY Ordering Session",

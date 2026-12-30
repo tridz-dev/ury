@@ -18,7 +18,7 @@ export interface OrderError {
 
 const GENERIC = 'We could not place your order. Please try again, or contact the restaurant.'
 
-function statusOf(err: unknown): number | undefined {
+export function statusOf(err: unknown): number | undefined {
   if (!err || typeof err !== 'object') return undefined
   const e = err as Record<string, unknown>
   const status = e.httpStatus ?? e.status ?? (e.response as Record<string, unknown> | undefined)?.status

@@ -1,14 +1,18 @@
 import { useEffect, useState } from 'react'
 import type { VerificationController } from '../../hooks/useOtpVerification'
 import type { MemberSummary } from '../../lib/otpSession'
+import { useI18n } from '../../i18n'
 
-export function memberLine(member?: MemberSummary | null): string | null {
+export function memberLine(
+  member: MemberSummary | null | undefined,
+  points: (balance: number) => string = (n) => `${n.toLocaleString()} points`,
+): string | null {
   if (!member) return null
   const parts: string[] = []
   if (member.display_name) parts.push(member.display_name)
   const tier = member.tier_label || member.tier
   if (tier) parts.push(tier)
-  if (member.balance != null) parts.push(`${Number(member.balance).toLocaleString()} points`)
+  if (member.balance != null) parts.push(points(Number(member.balance)))
   return parts.length > 0 ? parts.join(' · ') : null
 }
 
@@ -25,6 +29,7 @@ interface Props {
  * (start/end) spacing and wrapping rows keep it intact in RTL and at 375px.
  */
 function PhoneVerification({ controller: c, phone, purpose = 'order' }: Props) {
+  const { t, message, locale } = useI18n()
   const account = purpose === 'account'
   const [code, setCode] = useState('')
   const matches = !!phone && c.verified?.phone === phone
@@ -37,13 +42,13 @@ function PhoneVerification({ controller: c, phone, purpose = 'order' }: Props) {
   }, [phone])
 
   if (!c.enabled) return null
-  if (c.restoring) return <p className="text-sm text-muted-foreground" role="status" data-testid="otp-restoring">Signing you in…</p>
+  if (c.restoring) return <p className="text-sm text-muted-foreground" role="status" data-testid="otp-restoring">{t('account.restoring')}</p>
 
   if (matches && c.status === 'verified') {
-    const line = memberLine(c.verified?.member)
+    const line = memberLine(c.verified?.member, locale === 'en' ? undefined : (n) => t('orders.points', { n }))
     return (
       <div className="rounded-md border border-green-600/40 bg-green-600/10 p-3 text-sm" data-testid="otp-verified">
-        <p className="font-medium">Phone verified. Your points will be added to this order.</p>
+        <p className="font-medium">{t('otp.verified')}</p>
         {line && (
           <p className="mt-1 text-muted-foreground" data-testid="otp-member">
             {line}
@@ -63,10 +68,10 @@ function PhoneVerification({ controller: c, phone, purpose = 'order' }: Props) {
         <>
           <p className="text-muted-foreground">
             {account
-              ? 'Verify your phone to continue.'
+              ? t('otp.introAccount')
               : c.required
-                ? 'Verify your phone to place this order.'
-                : 'Optional: verify your phone to earn points on this order.'}
+                ? t('checkout.details.verify_error')
+                : t('otp.introOrder')}
           </p>
           <button
             type="button"
@@ -75,22 +80,22 @@ function PhoneVerification({ controller: c, phone, purpose = 'order' }: Props) {
             onClick={() => phone && c.sendCode(phone)}
           >
             {c.status === 'sending'
-              ? 'Sending code…'
+              ? t('otp.sending')
               : c.secondsLeft > 0
-                ? `Try again in ${c.secondsLeft}s`
+                ? t('otp.retryIn', { n: c.secondsLeft })
                 : c.status === 'locked'
-                  ? 'Request a new code'
+                  ? t('otp.newCode')
                   : account
-                    ? 'Send me a code'
-                    : 'Verify phone to earn points'}
+                    ? t('otp.sendMe')
+                    : t('otp.verifyEarn')}
           </button>
-          {!phone && <p className="text-xs text-muted-foreground">Enter a valid phone number first.</p>}
+          {!phone && <p className="text-xs text-muted-foreground">{t('otp.phoneFirst')}</p>}
         </>
       )}
       {inCode && phone && (
         <>
           <label htmlFor="otp-code" className="block font-medium">
-            Enter the {c.codeLength}-digit code we sent
+            {t('otp.enterCode', { n: c.codeLength })}
           </label>
           <div className="flex flex-wrap items-center gap-2">
             <input
@@ -110,7 +115,7 @@ function PhoneVerification({ controller: c, phone, purpose = 'order' }: Props) {
               disabled={busy || code.length !== c.codeLength}
               onClick={() => c.submitCode(phone, code)}
             >
-              {c.status === 'checking' ? 'Checking…' : 'Verify'}
+              {c.status === 'checking' ? t('otp.checking') : t('kiosk.member.verify')}
             </button>
           </div>
           <button
@@ -122,13 +127,13 @@ function PhoneVerification({ controller: c, phone, purpose = 'order' }: Props) {
               c.sendCode(phone)
             }}
           >
-            {c.secondsLeft > 0 ? `Resend code in ${c.secondsLeft}s` : 'Resend code'}
+            {c.secondsLeft > 0 ? t('otp.resendIn', { n: c.secondsLeft }) : t('otp.resend')}
           </button>
         </>
       )}
       {c.error && (
         <p role="alert" className="text-xs text-destructive" data-testid="otp-error">
-          {c.error}
+          {message(c.error) ?? t('error.generic')}
         </p>
       )}
     </div>

@@ -38,6 +38,7 @@ def ensure_role_permissions():
 	from ury.patches.v3_55 import grant_production_roles_material_request_and_plan_read
 	from ury.patches.v3_63 import grant_department_stock_entry_permissions
 	from ury.patches.v3_55 import grant_report_permissions
+	from ury.patches.v16_0 import grant_kitchen_screen_permissions
 
 	default_permissions.execute()
 	grant_item_yield_standard_permlevel.execute()
@@ -47,6 +48,7 @@ def ensure_role_permissions():
 	grant_production_roles_material_request_and_plan_read.execute()
 	grant_department_stock_entry_permissions.execute()
 	grant_report_permissions.execute()
+	grant_kitchen_screen_permissions.execute()
 	frappe.db.commit()
 
 

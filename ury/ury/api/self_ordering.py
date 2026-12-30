@@ -30,6 +30,7 @@ import json
 from contextlib import contextmanager
 
 import frappe
+from erpnext.accounts.utils import get_currency_precision
 from frappe import _
 from frappe.rate_limiter import rate_limit
 from frappe.utils import add_to_date, cint, flt, now_datetime, time_diff_in_seconds
@@ -53,6 +54,8 @@ from ury.ury.api.table_occupancy import publish_table_occupancy_update
 from ury.ury.utils.branch_settings import get_branch_menu, order_type_menus_on, separate_menus_on
 from ury.ury.utils.isolated import self_ordering_in_use
 from ury.ury.utils.menu_price import get_selling_rates
+from ury.ury.utils.online_payments import paid_online, paid_online_by_invoice
+from ury.ury.utils.totals import amount_due
 
 SESSION_TOKEN_BYTES_HASH_LEN = 64  # frappe.generate_hash(length=..)
 MAX_ITEMS_PER_REQUEST = 50
@@ -86,6 +89,7 @@ DEFAULT_LIMITS = {
     "payment_per_minute": 10,
 }
 PICKUP_QR_EPOCH = 1
+PHONE_PROMPT_REPEAT_SECONDS = 30
 WRONG_PIN_LIMIT = 10
 WRONG_PIN_WINDOW = 5 * 60
 
@@ -666,17 +670,16 @@ def _load_tax_template(invoice, charges):
 
 def _apply_charges(invoice, charges):
     """Add each charge to the invoice's taxes as an Actual row, replacing the
-    Actual row of the same account head from an earlier order."""
+    Actual rows of these account heads from an earlier order. Charges of one
+    order may share an account, so all old rows go before the first is added."""
     for charge in charges:
         if not frappe.db.exists("Account", charge["account_head"]):
             raise ValueError(f"unknown account {charge['account_head']}")
     _load_tax_template(invoice, charges)
+    heads = {charge["account_head"] for charge in charges}
+    for row in [r for r in invoice.get("taxes") if r.charge_type == "Actual" and r.account_head in heads]:
+        invoice.remove(row)
     for charge in charges:
-        for row in [
-            r for r in invoice.get("taxes")
-            if r.charge_type == "Actual" and r.account_head == charge["account_head"]
-        ]:
-            invoice.remove(row)
         invoice.append("taxes", {
             "charge_type": "Actual",
             "account_head": charge["account_head"],
@@ -1010,8 +1013,7 @@ def _lock_session(session_token):
     written yet, and the next statement, the locking read, starts a fresh
     one.
 
-    The row is locked by name: `token_hash` has no index, so a locking search
-    on it would lock every session and make all guests wait for each other."""
+    The row is locked by name, so only this session's row is held."""
     if not session_token:
         _throw("SESSION_EXPIRED", _("Missing ordering session"), frappe.PermissionError)
     token_hash = hashlib.sha256(session_token.encode()).hexdigest()
@@ -1148,15 +1150,29 @@ def get_ordering_context(token=None, device_id=None, device_credential=None):
     frappe.throw(_("Missing ordering token or device credentials"), frappe.PermissionError)
 
 
+def _key_on_link_or_device(fn):
+    """Put a hash of the first argument (link token or device id) in form_dict
+    for rate_limit() to key on. The argument and not the request field: other
+    apps call this with their own field names, and guests behind one Wi-Fi
+    address would then all share one counter."""
+    @functools.wraps(fn)
+    def wrapper(opened_with, *args, **kwargs):
+        frappe.form_dict["_opened_with"] = hashlib.sha256(str(opened_with).encode()).hexdigest()[:32]
+        return fn(opened_with, *args, **kwargs)
+    return wrapper
+
+
 # Counted apart: a device sends no token, so one shared counter would put every
 # kiosk and tablet in the restaurant on the same limit.
-@rate_limit(key="token", limit=lambda: _limit("context_open_per_minute"), seconds=RATE_LIMIT_WINDOW_SECONDS)
+@_key_on_link_or_device
+@rate_limit(key="_opened_with", limit=lambda: _limit("context_open_per_minute"), seconds=RATE_LIMIT_WINDOW_SECONDS)
 def _context_from_link(token):
     profile, table, source = _verify_qr_token(token)
     return _open_context(profile, source, table, "Mobile")
 
 
-@rate_limit(key="device_id", limit=lambda: _limit("context_open_per_minute"), seconds=RATE_LIMIT_WINDOW_SECONDS)
+@_key_on_link_or_device
+@rate_limit(key="_opened_with", limit=lambda: _limit("context_open_per_minute"), seconds=RATE_LIMIT_WINDOW_SECONDS)
 def _context_from_device(device_id, device_credential):
     profile, table, source, device_name, layout = _resolve_device(device_id, device_credential)
     return _open_context(profile, source, table, layout, device_name)
@@ -1525,16 +1541,61 @@ def _sanitize_invoice_for_customer(invoice, min_total=None, with_charges=False):
     return response
 
 
+def _wait_for_order_in_progress(session_token):
+    """Wait for an order call that holds the session's row lock, and start a
+    fresh snapshot so the caller sees what it wrote. Unlike `_lock_session`
+    this also serves a session that is closed by now."""
+    name = isinstance(session_token, str) and frappe.db.get_value(
+        "URY Ordering Session", {"token_hash": hashlib.sha256(session_token.encode()).hexdigest()}, "name",
+    )
+    if name:
+        frappe.db.commit()  # nothing written yet
+        frappe.db.sql("select name from `tabURY Ordering Session` where name = %s for update", name)
+
+
+def _received_with(session, idempotency_key, items):
+    if isinstance(items, str):
+        items = frappe.parse_json(items)
+    last = session.last_idempotency_key or ""
+    fingerprint = _idempotency_fingerprint(str(idempotency_key), items)
+    if last == fingerprint:
+        return "same"
+    return "different" if last.split(":")[0] == fingerprint.split(":")[0] else None
+
+
+def _close_abandoned_session(session, close):
+    if cint(close) and _close_sessions({"name": session.name}):
+        frappe.db.commit()  # before the row lock is released
+
+
 @frappe.whitelist(allow_guest=True)
-def get_customer_order(session):
+def get_customer_order(session, idempotency_key=None, items=None, close_if_missing=0):
+    """The guest's running order. A client whose order call got no reply sends
+    that call's `idempotency_key` and `items` as well: `received` then says
+    whether the key placed an order, with these items ("same") or with others
+    ("different"), or None when it did not.
+
+    With `close_if_missing` the client is about to go on in a new session: when
+    the key placed no order, this one is closed under the same row lock, so
+    that call cannot still place its order here when it arrives late."""
+    if idempotency_key:
+        _wait_for_order_in_progress(session)
     session = _resolve_session(session, read_only=True)
     if not session.invoice:
-        return {"invoice": None, "pickup_code": None, "items": [], "grand_total": 0, "billed": False}
+        order = {"invoice": None, "pickup_code": None, "items": [], "grand_total": 0, "billed": False}
+        if idempotency_key:
+            order["received"] = None
+            _close_abandoned_session(session, close_if_missing)
+        return order
 
     with _elevated():
         invoice = frappe.get_doc("POS Invoice", session.invoice)
 
-    order = _sanitize_invoice_for_customer(invoice)
+    order = _sanitize_invoice_for_customer(invoice, with_charges=bool(idempotency_key))
+    if idempotency_key:
+        order["received"] = _received_with(session, idempotency_key, items)
+        if not order["received"]:
+            _close_abandoned_session(session, close_if_missing)
     if session.status == "Active" and session.table and invoice.docstatus == 0 and not invoice.invoice_printed:
         # Guests already on the order share the code that lets the next
         # guest at the table join it.
@@ -1654,7 +1715,10 @@ def _key_on_session_hash(fn):
 
 def _idempotency_fingerprint(key, items):
     """`<sha256 of key>:<sha256 of key and the canonical items>`: the first
-    half says which key was used, the second which order it was used for."""
+    half says which key was used, the second which order it was used for. The
+    order of the lines does not matter: the same cart may list them differently."""
+    if isinstance(items, list):
+        items = sorted(items, key=lambda row: json.dumps(row, sort_keys=True, default=str))
     canonical = json.dumps(items, sort_keys=True, separators=(",", ":"), default=str)
     return (
         f"{hashlib.sha256(key.encode()).hexdigest()}:"
@@ -2008,7 +2072,9 @@ def _add_customer_items(session, items, idempotency_key=None, table_pin=None):
             default_mode = posprofile.payments[0].mode_of_payment if posprofile.payments else None
             if not default_mode:
                 frappe.throw(_("POS Profile has no mode of payment configured"), frappe.ValidationError)
-            invoice.append("payments", dict(mode_of_payment=default_mode, amount=invoice.grand_total))
+            # Only a placeholder: nothing is paid yet, so an amount here would
+            # make the bill look paid and block closing one paid online.
+            invoice.append("payments", dict(mode_of_payment=default_mode, amount=0))
             invoice.invoice_created = 1
 
         try:
@@ -2275,6 +2341,9 @@ def get_order_status(session):
             invoice_fields = frappe.db.get_value(
                 "POS Invoice", session.invoice, ["docstatus", "invoice_printed"], as_dict=True,
             )
+            paid_online = bool(
+                invoice_fields and invoice_fields.docstatus == 0 and _is_paid_online(session.invoice)
+            )
             open_requests = frappe.get_all(
                 "URY Service Request",
                 filters={"invoice": session.invoice, "status": ["!=", "Resolved"]},
@@ -2284,6 +2353,8 @@ def get_order_status(session):
         result["submitted"] = bool(invoice_fields and invoice_fields.docstatus == 1)
         # A cancelled order (by the guest, a verified member or staff) is final.
         result["cancelled"] = bool(invoice_fields and invoice_fields.docstatus == 2)
+        # Online money covers the whole open bill. A further round makes it False again.
+        result["fully_paid_online"] = paid_online
         result["open_requests"] = open_requests
 
     for extras in run_call_site("order_status", session, result):
@@ -2314,18 +2385,92 @@ def get_order_status(session):
 # without live gateway credentials.
 # ---------------------------------------------------------------------------
 
-def _get_reusable_payment_request(invoice):
+def _online_payment_row(invoice, account):
+    """The draft's payment row to price an online request to `account` with, or None.
+
+    ERPNext takes the price from the first Phone row on that account. An
+    order's only row has the first mode of the POS Profile, so when the online
+    mode is another one of the profile, that row stands in for it."""
+    rows = invoice.get("payments")
+    row = next((r for r in rows if r.type == "Phone" and r.account == account), None)
+    if row:
+        return row
+    modes = frappe.get_all(
+        "POS Payment Method",
+        filters={"parent": invoice.pos_profile, "parenttype": "POS Profile"},
+        pluck="mode_of_payment",
+    )
+    phone_modes = frappe.get_all("Mode of Payment", filters={"name": ["in", modes], "type": "Phone"}, pluck="name")
+    if not frappe.db.exists(
+        "Mode of Payment Account",
+        {"parent": ["in", phone_modes], "company": invoice.company, "default_account": account},
+    ):
+        return None
+    return rows[0] if rows else None
+
+
+def _is_paid_online(invoice_name):
+    # Polled by every open order page: read the whole bill only when money came in.
+    if not (
+        frappe.db.exists("Sales Invoice Payment", {
+            "parenttype": "POS Invoice", "parent": invoice_name, "reference_no": ["is", "set"],
+        })
+        or frappe.db.exists("Payment Request", {
+            "reference_doctype": "POS Invoice", "reference_name": invoice_name, "docstatus": 1,
+            "status": ["in", ["Paid", "Partially Paid"]],
+        })
+    ):
+        return False
+    held = paid_online_by_invoice([invoice_name]).get(invoice_name, 0)
+    if held is None:
+        return False  # an app could not say what is still held: never claim it is paid
+    return _online_amount_due(frappe.get_doc("POS Invoice", invoice_name), held) <= 0
+
+
+def _online_amount_due(invoice, held=None):
+    """What is left to pay: the bill less the money received online and not
+    refunded. `held` is that amount for the rows on the bill, when known; else
+    it is asked for as the till does, which refuses when it cannot be told."""
+    received = paid_online(invoice) if held is None else held
+    for request in frappe.get_all(
+        "Payment Request",
+        filters={
+            "reference_doctype": "POS Invoice", "reference_name": invoice.name, "docstatus": 1,
+            "status": ["in", ["Paid", "Partially Paid"]],
+        },
+        fields=["grand_total", "outstanding_amount"],
+    ):
+        received += flt(request.grand_total) - flt(request.outstanding_amount)
+    return flt(amount_due(invoice) - received, get_currency_precision())
+
+
+@contextmanager
+def _priced_at(row, account, amount):
+    """Let ERPNext read `amount` from the payment row while the request is made.
+
+    It takes the price of a POS Invoice request from the stored row and offers
+    no other way in. The row is put back: a request is not a payment."""
+    fields = ("type", "account", "amount", "base_amount")
+    before = {field: row.get(field) for field in fields}
+    rate = flt(frappe.db.get_value("POS Invoice", row.parent, "conversion_rate")) or 1
+    row.db_set(
+        {"type": "Phone", "account": account, "amount": amount, "base_amount": amount * rate}, update_modified=False,
+    )
+    try:
+        yield
+    finally:
+        row.db_set(before, update_modified=False)
+
+
+def _get_reusable_payment_request(invoice, gateway_account, amount):
     """Return the bill's open Payment Request if a new one would only repeat it.
 
-    Not reused for a "Phone" gateway, where a new request is what sends the
-    guest another prompt, once the default gateway account has changed, or once
-    the gateway has recorded a payment, so that ERPNext still refuses a second one.
+    Not reused once the default gateway account has changed, or once the
+    gateway has recorded a payment, so that ERPNext still refuses a second one.
+    For a "Phone" gateway a new request is what sends the guest another prompt,
+    so there only the request of a moment ago is reused (a double tap).
     """
-    from erpnext.accounts.doctype.payment_request.payment_request import (
-        get_amount,
-        get_gateway_details,
-        get_irequest_status,
-    )
+    from erpnext.accounts.doctype.payment_request.payment_request import get_irequest_status
 
     open_request = frappe.db.get_value(
         "Payment Request",
@@ -2335,15 +2480,17 @@ def _get_reusable_payment_request(invoice):
             "docstatus": 1,
             "status": "Requested",
         },
-        ["name", "grand_total", "payment_gateway_account", "payment_account", "payment_channel"],
+        ["name", "grand_total", "payment_gateway_account", "payment_channel", "creation"],
         as_dict=True,
     )
-    if not open_request or open_request.payment_channel == "Phone":
+    if not open_request or open_request.payment_gateway_account != gateway_account.name:
         return None
-    gateway_account = get_gateway_details(frappe._dict(company=invoice.company))
-    if not gateway_account or gateway_account.name != open_request.payment_gateway_account:
+    if (
+        open_request.payment_channel == "Phone"
+        and time_diff_in_seconds(now_datetime(), open_request.creation) > PHONE_PROMPT_REPEAT_SECONDS
+    ):
         return None
-    if open_request.grand_total != get_amount(invoice, open_request.payment_account):
+    if flt(open_request.grand_total, get_currency_precision()) != amount:
         return None
     if get_irequest_status([open_request.name]):
         return None
@@ -2351,10 +2498,44 @@ def _get_reusable_payment_request(invoice):
     return frappe.get_doc("Payment Request", open_request.name)
 
 
+def _make_payment_request(invoice):
+    """The Payment Request for all that is left to pay on `invoice`, an open one
+    if it still fits. The invoice row must be locked, so that taps at the same
+    moment share one request."""
+    from erpnext.accounts.doctype.payment_request.payment_request import (
+        cancel_old_payment_requests,
+        get_gateway_details,
+        make_payment_request,
+    )
+
+    gateway_account = get_gateway_details(frappe._dict(company=invoice.company))
+    row = gateway_account and _online_payment_row(invoice, gateway_account.payment_account)
+    if not row:
+        raise frappe.ValidationError("POS Profile has no Phone mode of payment on the default payment gateway account")
+    amount = _online_amount_due(invoice)
+    if amount <= 0:
+        _throw("ALREADY_PAID", _("This order is already paid"))
+    reusable = _get_reusable_payment_request(invoice, gateway_account, amount)
+    if reusable:
+        return reusable
+    # Not `order_type="Shopping Cart"`, which would also drop the old requests:
+    # it answers with a redirect instead of JSON, and commits, giving up the lock.
+    cancel_old_payment_requests("POS Invoice", invoice.name)
+    with _priced_at(row, gateway_account.payment_account, amount):
+        return make_payment_request(
+            dt="POS Invoice",
+            dn=invoice.name,
+            submit_doc=1,
+            mute_email=1,
+            return_doc=1,
+        )
+
+
 @frappe.whitelist(allow_guest=True)
 @_key_on_session_hash
 @rate_limit(key="_session_hash", limit=lambda: _limit("payment_per_minute"), seconds=RATE_LIMIT_WINDOW_SECONDS)
 def create_payment_request(session):
+    _lock_session_and_invoice(session)
     session = _resolve_session(session)
     profile = frappe.get_doc("URY Self Ordering Profile", session.ordering_profile)
 
@@ -2364,39 +2545,19 @@ def create_payment_request(session):
         _throw("NO_ACTIVE_ORDER", _("No active order for this session"))
 
     with _elevated():
-        from erpnext.accounts.doctype.payment_request.payment_request import make_payment_request
-
         invoice = frappe.get_doc("POS Invoice", session.invoice)
         if invoice.docstatus == 1:
             frappe.throw(_("This order is already settled"), frappe.ValidationError)
 
-        # make_payment_request() derives its own amount from the reference
-        # doc server-side (get_amount()) — the client never supplies one.
-        #
-        # ERPNext quirk (found via live testing, not documented anywhere
-        # obvious): for dt="POS Invoice" specifically, get_amount() does
-        # NOT fall back to outstanding_amount the way it does for Sales/
-        # Purchase Invoice — it only sums payments rows with
-        # type="Phone" matching the configured gateway account, and
-        # throws "Payment Entry is already created" if none exist (reads
-        # as if the invoice were already paid, even on a fresh unpaid
-        # draft — a confusing message for what's really "no online
-        # payment method configured"). This requires the branch's POS
-        # Profile to have a Mode of Payment with Payment Type "Phone"
-        # linked to a real Payment Gateway Account — neither exists on
-        # this dev/test bench, so this is the actual, expected failure
-        # mode here, not a bug in this function. Surface it as a clear,
-        # honest "not configured yet" rather than ERPNext's confusing
-        # raw message.
+        # The amount is worked out on the server; the client never supplies one.
+        # It needs a default Payment Gateway Account and a "Phone" Mode of
+        # Payment on its account in the POS Profile. Without them ERPNext says
+        # "Payment Entry is already created", as if the bill were paid, so any
+        # failure is answered with a plain "not set up yet".
         try:
-            pr = _get_reusable_payment_request(invoice) or make_payment_request(
-                dt="POS Invoice",
-                dn=invoice.name,
-                submit_doc=1,
-                mute_email=1,
-                order_type="Shopping Cart",
-                return_doc=1,
-            )
+            pr = _make_payment_request(invoice)
+        except UryError:
+            raise
         except Exception as e:
             frappe.log_error(f"create_payment_request failed: {e}", "Self-Order Payment")
             # ERPNext's make_payment_request() queues its own raw msgprint

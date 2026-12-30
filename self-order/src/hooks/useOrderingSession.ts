@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useContext, useEffect, useRef, useState } from 'react'
 import {
   addItems,
   bootstrap,
@@ -9,6 +9,7 @@ import {
   getStatus,
   getStoredContext,
   getStoredWebContext,
+  getStoredWebTarget,
   openWebSession,
   requestBill,
   type CheckoutFields,
@@ -20,12 +21,21 @@ import {
 } from '../lib/api'
 import { getAvailabilityMessage, getItemAvailability } from '../lib/availability'
 import { applyOrderServiceWorker } from '../sw/register'
-import { clearCartLines, loadCartLines, loadOrderExtras, restoreCart, saveCartLines, saveOrderExtras } from '../lib/cartStorage'
+import { clearCartLines, loadCartLines, loadOrderExtras, restoreCart, saveCartLines, saveOrderExtras, withoutLines, type StoredCartLine } from '../lib/cartStorage'
 import { buildEntrySearch, MODE_TO_ORDER_TYPE, parseEntry, type PortalMode } from '../lib/entry'
-import { clearIdempotencyKey, getIdempotencyKey } from '../lib/idempotency'
+import {
+  cartSignature,
+  clearPendingOrder,
+  isPendingFromLink,
+  loadPendingOrder,
+  savePendingOrder,
+  type KeyedLine,
+} from '../lib/idempotency'
 import { nav } from '../lib/nav'
+import { findReceived, sessionWithReceivedOrder } from '../lib/receivedOrder'
+import { DeviceRestartContext } from './useDeviceBootstrap'
 import { dishesOnly, lineKey, priceLine } from '../lib/cartLine'
-import { mapOrderError, type OrderError } from '../lib/orderErrors'
+import { mapOrderError, statusOf, type OrderError } from '../lib/orderErrors'
 
 // `comment`/`variant`/`addons` extend the original `{item, qty}` shape so a
 // cart line can carry the per-item note the backend already accepts
@@ -57,6 +67,8 @@ type Cart = Record<string, CartEntry>
 // across layout shells that each render a completely different chrome.
 export type Screen = 'menu' | 'detail' | 'cart' | 'checkout' | 'status'
 
+/** The status screen shows an order whose reply was lost; `cart-kept`: what was added since is still in the cart. */
+export type ReceivedNotice = 'received' | 'cart-kept'
 
 /**
  * Owns all the stateful ordering logic shared across layouts: token
@@ -81,6 +93,8 @@ export function useOrderingSession(initialContext?: OrderingContext) {
   const [needsBranch, setNeedsBranch] = useState(false)
   const cartReady = useRef(false)
   const submitLock = useRef(false)
+  const restartDevice = useContext(DeviceRestartContext)
+  const handedOver = useRef(false)
   const [orderError, setOrderError] = useState<OrderError | null>(null)
   const [context, setContext] = useState<OrderingContext | null>(null)
   const [menu, setMenu] = useState<MenuItem[]>([])
@@ -94,6 +108,7 @@ export function useOrderingSession(initialContext?: OrderingContext) {
   const [paymentRequest, setPaymentRequest] = useState<PaymentRequestResult | null>(null)
   const [payingOnline, setPayingOnline] = useState(false)
   const [screen, setScreen] = useState<Screen>('menu')
+  const [receivedNotice, setReceivedNotice] = useState<ReceivedNotice | null>(null)
   // The item a `detail` screen should render for — set by goToDetail,
   // cleared whenever navigation leaves `detail` so a stale item never
   // lingers into the next detail visit.
@@ -105,6 +120,33 @@ export function useOrderingSession(initialContext?: OrderingContext) {
     setOrder(extras ? { ...current, charges: extras.charges, charges_total: extras.charges_total, min_total: extras.min_total } : current)
   }, [])
 
+  /** The server has the order: nothing is unanswered any more. */
+  const acceptOrder = useCallback((ctx: OrderingContext, placed: CustomerOrder) => {
+    clearPendingOrder(ctx.session)
+    setOrder(placed)
+    if (ctx.source === 'Web' && placed.invoice) {
+      saveOrderExtras(ctx.session, {
+        invoice: placed.invoice,
+        charges: placed.charges,
+        charges_total: placed.charges_total,
+        min_total: placed.min_total,
+      })
+    }
+  }, [])
+
+  /** Show an order that arrived although its reply was lost. Only what is not in it stays in the cart. */
+  const showReceived = useCallback(
+    (ctx: OrderingContext, received: { order: CustomerOrder; lines: KeyedLine[] }, currentCart: Cart) => {
+      const left = withoutLines(currentCart, received.lines)
+      acceptOrder(ctx, received.order)
+      setCart(left)
+      setReceivedNotice(Object.keys(left).length > 0 ? 'cart-kept' : 'received')
+      setScreen('status')
+      getStatus(ctx.session).then(setOrderStatus).catch(() => undefined)
+    },
+    [acceptOrder],
+  )
+
   const init = useCallback(async (modeOverride?: PortalMode | null) => {
     setLoading(true)
     setNeedsMode(false)
@@ -114,7 +156,22 @@ export function useOrderingSession(initialContext?: OrderingContext) {
       if (initialContext) {
         ctx = initialContext
       } else if (token) {
-        ctx = await bootstrap(token)
+        // A reload with an unanswered order keeps its session: a new one could
+        // not tell whether that order arrived.
+        const stored = getStoredContext()
+        if (stored && isPendingFromLink(stored.session, token)) {
+          try {
+            await getMenu(stored.session)
+            ctx = stored
+          } catch (err) {
+            if (statusOf(err) !== 403) throw err
+            // That session has ended.
+            clearPendingOrder(stored.session)
+            ctx = await bootstrap(token)
+          }
+        } else {
+          ctx = await bootstrap(token)
+        }
       } else if (entry.target && !portalMode) {
         // A branch link without a mode: let the customer choose.
         setNeedsMode(true)
@@ -122,8 +179,16 @@ export function useOrderingSession(initialContext?: OrderingContext) {
         return
       } else if (entry.target && portalMode) {
         const orderType = MODE_TO_ORDER_TYPE[portalMode]
-        ctx =
-          getStoredWebContext(entry.target, orderType) ?? (await openWebSession(entry.target, orderType))
+        const same = getStoredWebContext(entry.target, orderType)
+        // Pickup or delivery (or the branch) was changed after an order had no
+        // answer: if that order arrived, show it instead of starting another.
+        const other = same ? null : await sessionWithReceivedOrder(['Web'])
+        if (other) {
+          const placedMode = other.order_type === MODE_TO_ORDER_TYPE.delivery ? 'delivery' : 'takeaway'
+          setMode(placedMode)
+          nav.replaceSearch(buildEntrySearch({ mode: placedMode, target: getStoredWebTarget() ?? entry.target }))
+        }
+        ctx = same ?? other ?? (await openWebSession(entry.target, orderType))
       } else {
         const storedContext = getStoredContext()
         if (storedContext) {
@@ -143,9 +208,21 @@ export function useOrderingSession(initialContext?: OrderingContext) {
       const menuResponse = await getMenu(ctx.session)
       const available = menuResponse.items.filter((item) => !item.disabled)
       setMenu(available)
+      let restored: Cart = {}
       if (ctx.source === 'Web') {
-        setCart(restoreCart(loadCartLines(ctx.session), available))
+        restored = restoreCart(loadCartLines(ctx.session), available)
+        setCart(restored)
         cartReady.current = true
+      }
+      const pending = loadPendingOrder(ctx.session)
+      if (pending) {
+        const received = await findReceived(ctx.session)
+        if (received) {
+          showReceived(ctx, received, restored)
+          return
+        }
+        // It did not arrive: only the portal keeps its cart, so give the rest theirs back.
+        if (ctx.source !== 'Web') setCart(restoreCart(pending.sends[pending.sends.length - 1] as StoredCartLine[], available))
       }
       await loadOrder(ctx.session)
       if (ctx.source === 'Web' && entry.view === 'status') setScreen('status')
@@ -193,25 +270,30 @@ export function useOrderingSession(initialContext?: OrderingContext) {
   }
 
   /**
-   * Manual "start a fresh order" action — the MVP alternative to an
-   * auto-idle-reset timer (not wired up yet). Always clears the cart and
-   * any in-memory order/payment/bill state, and always clears both
-   * sessionStorage keys so a stale session/context can never leak into the
-   * next customer.
+   * This guest is done (New Order, Done or the idle timeout): forget the
+   * session, its cart and its unanswered order, so nothing reaches the next one.
    *
-   * For device-bootstrapped sessions (kiosk/tablet — `initialContext` was
-   * passed to the hook) there's a durable device credential behind the
-   * context, so we can immediately re-bootstrap a fresh session via `init`
-   * without sending the customer back through a QR scan.
+   * On a device (`initialContext`) the next guest then gets a session of their
+   * own: never the context this page was opened with, whose order would be shown
+   * to them and take their items. A reload in the middle of an order does not
+   * come through here, so its session and unanswered order stay in
+   * sessionStorage and are found again (see `unansweredSession`).
    *
-   * For QR/link-based sessions there is no device credential to re-derive
-   * a session from — clearing storage here means the next `init` run finds
-   * neither a token override nor a stored context, so the hook falls back
-   * to its normal "missing ordering code" error state and the customer (or
-   * staff) must rescan/re-open the link. That is the correct outcome, not
-   * a bug: a QR session's only source of truth is the token in the URL.
+   * For QR/link-based sessions there is no device credential: `init` opens a
+   * session from the token in the URL, or asks for a branch.
    */
   const resetSession = useCallback(() => {
+    // An idle timer of the guest before must not end the next guest's session.
+    if (handedOver.current) return
+    if (context) clearPendingOrder(context.session)
+    if (initialContext) {
+      handedOver.current = true
+      clearPendingOrder(initialContext.session)
+      clearStoredContext()
+      restartDevice()
+      return
+    }
+    setReceivedNotice(null)
     if (context?.source === 'Web') clearCartLines(context.session)
     cartReady.current = false
     clearStoredContext()
@@ -228,7 +310,7 @@ export function useOrderingSession(initialContext?: OrderingContext) {
     setScreen('menu')
     setDetailItemCode(null)
     init()
-  }, [init, context])
+  }, [init, context, initialContext, restartDevice])
 
   /**
    * Add one of `item` with these options. Lines are keyed by item, variant and
@@ -263,6 +345,7 @@ export function useOrderingSession(initialContext?: OrderingContext) {
 
   // --- screen navigation -----------------------------------------------
   function goToMenu() {
+    setReceivedNotice(null)
     setDetailItemCode(null)
     setScreen('menu')
   }
@@ -346,7 +429,31 @@ export function useOrderingSession(initialContext?: OrderingContext) {
     setSubmitting(true)
     setError(null)
     setOrderError(null)
+    setReceivedNotice(null)
+    const payload = cartItems.map((entry) => ({
+      item: entry.item.item,
+      qty: entry.qty,
+      comment: entry.comment,
+      // Ids only; the server prices and validates them.
+      ...(entry.variant ? { variant: entry.variant } : {}),
+      ...(entry.addons && entry.addons.length > 0 ? { addons: entry.addons } : {}),
+    }))
+    /** True when the sent order is exactly this cart, so the tap has succeeded. */
+    const settle = (received: { order: CustomerOrder; lines: KeyedLine[] }): boolean => {
+      if (cartSignature(received.lines) !== cartSignature(payload)) {
+        showReceived(context, received, cart)
+        return false
+      }
+      acceptOrder(context, received.order)
+      setCart({})
+      if (portal) clearCartLines(context.session)
+      return true
+    }
     try {
+      // An earlier send had no answer. Look for that order before sending again.
+      const earlier = await findReceived(context.session)
+      if (earlier) return settle(earlier)
+
       // Live (skipCache) re-check right before order-confirmation — the
       // display-only availability cache used while browsing the menu
       // (MenuGrid, ~30s TTL) is too stale to trust at submit time. Mirrors
@@ -371,37 +478,17 @@ export function useOrderingSession(initialContext?: OrderingContext) {
         }
       }
 
-      const payload = cartItems.map((entry) => ({
-        item: entry.item.item,
-        qty: entry.qty,
-        comment: entry.comment,
-        // Ids only; the server prices and validates them.
-        ...(entry.variant ? { variant: entry.variant } : {}),
-        ...(entry.addons && entry.addons.length > 0 ? { addons: entry.addons } : {}),
-      }))
-      // Portal checkouts carry an idempotency key: the same cart retried (slow
-      // network, double tap, reload) reuses it, a changed cart gets a new one.
-      const updated = portal
-        ? await addItems(context.session, payload, {
-            idempotencyKey: getIdempotencyKey(context.session, payload),
-            fields,
-          })
-        : await addItems(context.session, payload)
-      setOrder(updated)
-      setCart({})
-      if (portal) {
-        if (updated.invoice) {
-          saveOrderExtras(context.session, {
-            invoice: updated.invoice,
-            charges: updated.charges,
-            charges_total: updated.charges_total,
-            min_total: updated.min_total,
-          })
-        }
-        clearIdempotencyKey(context.session)
-        clearCartLines(context.session)
+      // Every order carries an idempotency key, kept until the server has the
+      // order. The next round after that gets a new one.
+      const idempotencyKey = savePendingOrder(context.session, payload, token)
+      try {
+        const updated = await addItems(context.session, payload, { idempotencyKey, ...(portal ? { fields } : {}) })
+        return settle({ order: updated, lines: payload })
+      } catch (err) {
+        const received = await findReceived(context.session).catch(() => null)
+        if (received) return settle(received)
+        throw err
       }
-      return true
     } catch (err) {
       if (portal) {
         const mapped = mapOrderError(err)
@@ -422,6 +509,7 @@ export function useOrderingSession(initialContext?: OrderingContext) {
    * opens a new one, with a full page load like the status page itself.
    */
   function startNewOrder() {
+    if (context) clearPendingOrder(context.session)
     if (context?.source === 'Web') clearCartLines(context.session)
     clearStoredContext()
     nav.load(`${window.location.pathname}${buildEntrySearch({ mode, target: entry.target })}`)
@@ -487,6 +575,7 @@ export function useOrderingSession(initialContext?: OrderingContext) {
     resetSession,
     isPortal,
     orderError,
+    receivedNotice,
     goToStatusPage,
     startNewOrder,
     needsMode,

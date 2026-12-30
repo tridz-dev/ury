@@ -1,6 +1,10 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PortalPayment } from '../../lib/api'
+
+const getStatus = vi.hoisted(() => vi.fn())
+vi.mock('../../lib/api', () => ({ getStatus }))
+
 import OnlinePaymentStep from './OnlinePaymentStep'
 
 const config: PortalPayment = {
@@ -141,5 +145,51 @@ describe('OnlinePaymentStep (mock provider)', () => {
     renderStep()
     await click('payment-start')
     expect(await screen.findByTestId('payment-unavailable')).toHaveTextContent('counter')
+  })
+
+  describe('when the payment service says the order was paid before', () => {
+    const refuse = () => vi.stubGlobal('fetch', vi.fn(async () =>
+      new Response(JSON.stringify({ error: { code: 'ALREADY_PAID', message: 'This order is already paid.' } }), { status: 409 })))
+    const onPaid = vi.fn()
+    async function tapPay() {
+      onPaid.mockReset()
+      refuse()
+      render(<OnlinePaymentStep config={config} session="SESS-1" invoice="ACC-PSINV-1" paid={undefined} onPaid={onPaid} />)
+      await click('payment-start')
+    }
+
+    it('shows paid when the server says the whole bill is', async () => {
+      getStatus.mockResolvedValue({ session_status: 'Active', invoice: 'ACC-PSINV-1', fully_paid_online: true })
+      await tapPay()
+      expect(await screen.findByTestId('payment-paid')).toBeInTheDocument()
+      expect(getStatus).toHaveBeenCalledWith('SESS-1')
+      expect(onPaid).toHaveBeenCalledTimes(1)
+    })
+
+    it('does not when items were added since, or it was refunded', async () => {
+      getStatus.mockResolvedValue({ session_status: 'Active', invoice: 'ACC-PSINV-1', fully_paid_online: false })
+      await tapPay()
+      expect(await screen.findByTestId('payment-unavailable')).toHaveTextContent('If something is still due')
+      expect(screen.queryByTestId('payment-paid')).toBeNull()
+      expect(onPaid).not.toHaveBeenCalled()
+    })
+
+    it('does not when the server cannot be asked', async () => {
+      getStatus.mockRejectedValue(new TypeError('Failed to fetch'))
+      await tapPay()
+      expect(await screen.findByTestId('payment-failed')).toBeInTheDocument()
+      expect(onPaid).not.toHaveBeenCalled()
+    })
+  })
+
+  it('offers to pay again when more is due after a payment on this page', async () => {
+    const step = (paid: boolean) => <OnlinePaymentStep config={config} session="SESS-1" invoice="ACC-PSINV-1" paid={paid} pollMs={0} maxPolls={0} />
+    const { rerender } = render(step(false))
+    await click('payment-start')
+    rerender(step(true))
+    await click('mockpay-pay')
+    expect(await screen.findByTestId('payment-paid')).toBeInTheDocument()
+    rerender(step(false))
+    expect(await screen.findByTestId('payment-start')).toBeInTheDocument()
   })
 })
