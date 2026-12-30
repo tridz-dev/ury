@@ -7,12 +7,14 @@ from frappe.model.document import Document
 import json
 import requests
 from datetime import datetime
+from ury.ury.utils.branch_access import check_closing_branch, check_permitted_branches
 from ury.ury_pos.api import getBranch
 from frappe.utils import  get_datetime,now
 
 
 class SubPOSClosing(Document):
     def validate(self):
+        check_closing_branch(self)
         owner = None
         branch = frappe.db.get_value("POS Profile", self.pos_profile, "branch")
 
@@ -112,16 +114,7 @@ def get_pos_invoices(start, end, pos_profile, user):
     if not is_supervisor:
         user = session_user
 
-    # Branch scoping: the POS Profile must belong to the session user's branch
-    try:
-        session_branch = getBranch()
-    except Exception:
-        if is_supervisor:
-            # Supervisors may not be mapped to a branch
-            session_branch = None
-        else:
-            raise
-
+    # Branch scoping: the POS Profile must belong to one of the session user's branches
     profile_branch = frappe.db.get_value(
         "POS Profile", pos_profile, "branch"
     )
@@ -132,13 +125,7 @@ def get_pos_invoices(start, end, pos_profile, user):
             frappe.DoesNotExistError,
         )
 
-    if session_branch and profile_branch != session_branch:
-        frappe.throw(
-            _("You do not have permission to access invoices for POS Profile {0}.").format(
-                pos_profile
-            ),
-            frappe.PermissionError,
-        )
+    check_permitted_branches([profile_branch])
 
     data = frappe.db.sql(
         """

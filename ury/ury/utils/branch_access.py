@@ -40,3 +40,11 @@ def get_branch_scope(branch=None):
 def check_branch_access(branch):
 	if get_branch_scope(branch) is not None and not branch:
 		frappe.throw(_("Select a branch"))
+
+
+def check_closing_branch(doc):
+	"""A shift can be closed only in one of the user's branches: its own POS Profile's and that of the opening entry."""
+	profiles = {doc.pos_profile, frappe.db.get_value("POS Opening Entry", doc.pos_opening_entry, "pos_profile")}
+	branches = {frappe.db.get_value("POS Profile", name, "branch") for name in profiles if name}
+	# A POS Profile without a branch is not a URY till.
+	check_permitted_branches(branches - {None, ""})
