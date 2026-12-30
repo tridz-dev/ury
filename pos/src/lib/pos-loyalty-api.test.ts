@@ -25,6 +25,7 @@ describe('pos-loyalty-api', () => {
 
   it('caps redeemable points by balance, max and bill', () => {
     expect(maxRedeemable({ balance: 800, max_points: 600, point_value: 0.5 }, 200)).toBe(400);
-    expect(maxRedeemable({ balance: 100, max_points: 0, point_value: 1 }, 500)).toBe(100);
+    expect(maxRedeemable({ balance: 100, max_points: 0, point_value: 1 }, 500)).toBe(0);
+    expect(maxRedeemable({ balance: 100, max_points: 300, point_value: 1 }, 500)).toBe(100);
   });
 });

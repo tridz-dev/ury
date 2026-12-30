@@ -91,7 +91,8 @@
     "processing": "Procesando...",
     "short_by": "Faltan {{amount}}",
     "change_due": "Cambio: {{amount}}",
-    "success": "Pago exitoso: se recibieron {{amount}}"
+    "success": "Pago exitoso: se recibieron {{amount}}",
+    "loyalty_points": "Puntos de fidelidad"
   },
   "pos": {
     "not_opened_title": "POS no abierto",
@@ -678,6 +679,15 @@
     "error_rate_limited": "Too many requests. Wait a minute and try again.",
     "error_insufficient": "Not enough points for that amount.",
     "error_token_expired": "Verification expired. Send a new code.",
-    "error_unknown": "Loyalty is unavailable right now. Try again."
+    "error_unknown": "Loyalty is unavailable right now. Try again.",
+    "error_invalid_phone": "Ese número de teléfono no es válido. Revísalo e inténtalo de nuevo.",
+    "error_invalid_points": "Introduce un número entero de puntos dentro de los límites.",
+    "error_order_closed": "Esta cuenta ya está cerrada. No se pueden cambiar los puntos.",
+    "error_order_not_found": "No se encontró esta cuenta. Vuelve a abrir el pedido e inténtalo de nuevo.",
+    "error_send_failed": "No se pudo enviar el código. Inténtalo de nuevo en breve.",
+    "error_unavailable": "La fidelidad no está disponible en esta caja ahora.",
+    "error_below_minimum": "El canje mínimo es de {{n}} puntos.",
+    "not_enough": "No hay puntos suficientes para canjear en esta cuenta.",
+    "new_code_needed": "Se quitaron los puntos. Envía un código nuevo para volver a usarlos."
   }
 }

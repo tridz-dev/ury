@@ -31,8 +31,8 @@ interface LoyaltyRedeemPanelProps {
   api?: PosLoyaltyApi;
   /** The member's customer is put on the bill so the sale earns points. */
   onCustomer: (customer: string) => void;
-  /** Discount the server put on the draft invoice (0 = removed). */
-  onDiscount: (amount: number) => void;
+  /** Discount the server put on the draft invoice (0 = removed). May reload the invoice; the panel waits for it. */
+  onDiscount: (amount: number) => void | Promise<void>;
   /** Data for make_invoice's extension_payload (undefined clears it). */
   onPayload: (payload: unknown) => void;
 }
@@ -45,10 +45,22 @@ const errorKey: Record<LoyaltyErrorCode, string> = {
   RATE_LIMITED: 'loyalty.error_rate_limited',
   INSUFFICIENT_POINTS: 'loyalty.error_insufficient',
   TOKEN_EXPIRED: 'loyalty.error_token_expired',
+  INVALID_PHONE: 'loyalty.error_invalid_phone',
+  INVALID_POINTS: 'loyalty.error_invalid_points',
+  ORDER_CLOSED: 'loyalty.error_order_closed',
+  ORDER_NOT_FOUND: 'loyalty.error_order_not_found',
+  SEND_FAILED: 'loyalty.error_send_failed',
+  LOYALTY_UNAVAILABLE: 'loyalty.error_unavailable',
   UNKNOWN: 'loyalty.error_unknown',
 };
 
-const codeOf = (err: unknown): LoyaltyErrorCode => (err instanceof LoyaltyError ? err.code : 'UNKNOWN');
+interface PanelError {
+  code: LoyaltyErrorCode;
+  reason?: string | null;
+}
+
+const errorOf = (err: unknown): PanelError =>
+  err instanceof LoyaltyError ? { code: err.code, reason: err.reason } : { code: 'UNKNOWN' };
 const digits = (value: string) => value.replace(/\D/g, '');
 
 const LoyaltyRedeemPanel: React.FC<LoyaltyRedeemPanelProps> = ({
@@ -69,7 +81,10 @@ const LoyaltyRedeemPanel: React.FC<LoyaltyRedeemPanelProps> = ({
   const [points, setPoints] = useState('');
   const [applied, setApplied] = useState<LoyaltyApplication | null>(null);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<LoyaltyErrorCode | null>(null);
+  const [error, setErrorState] = useState<PanelError | null>(null);
+  // The redeem token is single use: after points are removed, using points again needs a new code.
+  const [needsNewCode, setNeedsNewCode] = useState(false);
+  const setError = (code: LoyaltyErrorCode | null) => setErrorState(code ? { code } : null);
   const codeRefs = useRef<Array<HTMLInputElement | null>>([]);
   const phoneRef = useRef<HTMLInputElement>(null);
 
@@ -90,7 +105,7 @@ const LoyaltyRedeemPanel: React.FC<LoyaltyRedeemPanelProps> = ({
     try {
       return await fn();
     } catch (err) {
-      setError(codeOf(err));
+      setErrorState(errorOf(err));
       return undefined;
     } finally {
       setBusy(false);
@@ -119,6 +134,7 @@ const LoyaltyRedeemPanel: React.FC<LoyaltyRedeemPanelProps> = ({
     }
     setMember(found);
     if (found.customer) onCustomer(found.customer);
+    setNeedsNewCode(false);
     setStep('member');
   };
 
@@ -126,6 +142,7 @@ const LoyaltyRedeemPanel: React.FC<LoyaltyRedeemPanelProps> = ({
     const sent = await run(() => api.sendCode(phone.replace(/[^\d+]/g, '')));
     if (!sent) return;
     setSentVia(sent);
+    setNeedsNewCode(false);
     setCode(Array(CODE_LENGTH).fill(''));
     setStep('code');
   };
@@ -184,18 +201,23 @@ const LoyaltyRedeemPanel: React.FC<LoyaltyRedeemPanelProps> = ({
     if (!result) return;
     const app = { points: pointsNum, discount: Number(result.discount_amount) || 0, hold_id: result.hold_id };
     setApplied(app);
-    onDiscount(app.discount);
     onPayload({ hold_id: app.hold_id, points: app.points, member_id: member?.member_id ?? null });
+    setWallet(null); // the token was spent on this apply
     setStep('applied');
+    await run(async () => onDiscount(app.discount));
   };
 
   const remove = async () => {
     const ok = await run(() => api.removePoints(invoice));
     if (!ok) return;
     setApplied(null);
-    onDiscount(0);
     onPayload(undefined);
-    reset();
+    setWallet(null);
+    setPoints('');
+    setCode(Array(CODE_LENGTH).fill(''));
+    setNeedsNewCode(true);
+    setStep(member ? 'member' : 'closed');
+    await run(async () => onDiscount(0));
   };
 
   const memberCard = member && (
@@ -221,8 +243,13 @@ const LoyaltyRedeemPanel: React.FC<LoyaltyRedeemPanelProps> = ({
     </div>
   );
 
+  const minPoints = wallet?.min_points || 0;
+  const errorText = (e: PanelError) =>
+    e.code === 'INSUFFICIENT_POINTS' && e.reason === 'BELOW_MINIMUM' && minPoints > 0
+      ? t('loyalty.error_below_minimum', { n: minPoints })
+      : t(errorKey[e.code]);
   const errorLine = error && (
-    <p role="alert" className="text-sm text-red-600" data-testid="loyalty-error">{t(errorKey[error])}</p>
+    <p role="alert" className="text-sm text-red-600" data-testid="loyalty-error">{errorText(error)}</p>
   );
 
   if (step === 'closed') {
@@ -293,6 +320,7 @@ const LoyaltyRedeemPanel: React.FC<LoyaltyRedeemPanelProps> = ({
         <div className="space-y-3">
           {memberCard}
           <p className="text-xs text-gray-500">{t('loyalty.customer_set')}</p>
+          {needsNewCode && <p className="text-sm text-gray-700" data-testid="loyalty-new-code">{t('loyalty.new_code_needed')}</p>}
           {errorLine}
           <div className="flex gap-2">
             <Button className="flex-1" onClick={() => void sendCode()} disabled={busy || !member?.has_points} data-testid="loyalty-send-code">
@@ -346,7 +374,7 @@ const LoyaltyRedeemPanel: React.FC<LoyaltyRedeemPanelProps> = ({
           {errorLine}
           <div className="flex justify-between">
             <Button variant="ghost" size="sm" onClick={() => setStep('member')} disabled={busy}>{t('loyalty.back')}</Button>
-            <Button variant="ghost" size="sm" onClick={() => void sendCode()} disabled={busy || error === 'ATTEMPTS_EXCEEDED'}>
+            <Button variant="ghost" size="sm" onClick={() => void sendCode()} disabled={busy || error?.code === 'ATTEMPTS_EXCEEDED'}>
               {t('loyalty.resend')}
             </Button>
           </div>
@@ -374,6 +402,12 @@ const LoyaltyRedeemPanel: React.FC<LoyaltyRedeemPanelProps> = ({
               <p className="text-lg font-semibold tabular-nums" dir="ltr">{formatCurrency(wallet.balance * wallet.point_value)}</p>
             </div>
           </div>
+          {max <= 0 || max < minPoints ? (
+            <p className="rounded-md bg-amber-50 px-3 py-2 text-sm font-medium text-amber-800" data-testid="loyalty-not-enough">
+              {t('loyalty.not_enough')}
+            </p>
+          ) : (
+          <>
           <label className="block text-sm font-medium text-gray-700" htmlFor="loyalty-points">{t('loyalty.points_to_use')}</label>
           <div className="flex gap-2">
             <Input
@@ -409,6 +443,8 @@ const LoyaltyRedeemPanel: React.FC<LoyaltyRedeemPanelProps> = ({
           <p className="text-xs text-gray-500">
             {t('loyalty.limits', { min: wallet.min_points || 1, max })}
           </p>
+          </>
+          )}
           {errorLine}
           <Button type="submit" className="w-full" disabled={busy || !pointsValid} data-testid="loyalty-apply">
             {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : t('loyalty.apply', { amount: formatCurrency(preview) })}

@@ -13,6 +13,10 @@ vi.mock('@ury/core', () => ({
   formatCurrency: (amount: number) => `Rs. ${Number(amount).toFixed(2)}`,
   parseFrappeError: (err: any, fallback: string) => err?.message || fallback,
   call: {
+    get: vi.fn(async (method: string, args: any) => {
+      posts.push({ method, args });
+      return { message: { discount_amount: 50, rounded_total: 150, grand_total: 150 } };
+    }),
     post: vi.fn(async (method: string, args: any) => {
       posts.push({ method, args });
       const loyalty: Record<string, unknown> = {
@@ -81,7 +85,10 @@ describe('PaymentDialog loyalty', () => {
     fireEvent.paste(await screen.findByTestId('loyalty-code-0'), { clipboardData: { getData: () => '123456' } });
     fireEvent.change(await screen.findByTestId('loyalty-points'), { target: { value: '200' } });
     fireEvent.click(screen.getByTestId('loyalty-apply'));
-    await screen.findByTestId('payment-panel-discount');
+    const line = await screen.findByTestId('payment-panel-discount');
+    // the draft is re-read after the apply, and the line says where the discount came from
+    await waitFor(() => expect(line.textContent).toContain('payment.loyalty_points'));
+    expect(posts.some((p) => p.method === 'frappe.client.get_value' && p.args.filters.name === 'INV001')).toBe(true);
     const args = await pay();
     expect(args.customer).toBe('CUST-1');
     expect(args.additionalDiscount).toBeNull();

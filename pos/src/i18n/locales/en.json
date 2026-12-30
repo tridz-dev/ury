@@ -112,7 +112,8 @@
     "change_due": "Change due: {{amount}}",
     "success": "Payment successful: {{amount}} received",
     "print_invoice": "Print Invoice",
-    "payment_not_processed": "Payment was not processed."
+    "payment_not_processed": "Payment was not processed.",
+    "loyalty_points": "Loyalty points"
   },
   "pos": {
     "not_opened_title": "POS Not Opened",
@@ -863,6 +864,15 @@
     "error_rate_limited": "Too many requests. Wait a minute and try again.",
     "error_insufficient": "Not enough points for that amount.",
     "error_token_expired": "Verification expired. Send a new code.",
-    "error_unknown": "Loyalty is unavailable right now. Try again."
+    "error_unknown": "Loyalty is unavailable right now. Try again.",
+    "error_invalid_phone": "That phone number is not valid. Check it and try again.",
+    "error_invalid_points": "Enter a whole number of points within the limits shown.",
+    "error_order_closed": "This bill is already closed. Points cannot be changed.",
+    "error_order_not_found": "This bill was not found. Reopen the order and try again.",
+    "error_send_failed": "The code could not be sent. Try again shortly.",
+    "error_unavailable": "Loyalty is not available on this till right now.",
+    "error_below_minimum": "Minimum redemption is {{n}} points.",
+    "not_enough": "Not enough points to redeem on this bill.",
+    "new_code_needed": "Points were removed. Send a new code to use points again."
   }
 }

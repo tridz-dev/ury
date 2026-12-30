@@ -75,6 +75,36 @@ describe('LoyaltyRedeemPanel', () => {
     await waitFor(() => expect(onDiscount).toHaveBeenLastCalledWith(0));
     expect(api.removePoints).toHaveBeenCalledWith('INV-1');
     expect(onPayload).toHaveBeenLastCalledWith(undefined);
+    // single-use token: back on the member step, a new code is needed to use points again
+    expect(await screen.findByTestId('loyalty-new-code')).toBeTruthy();
+    expect(screen.queryByTestId('loyalty-points')).toBeNull();
+    fireEvent.click(screen.getByTestId('loyalty-send-code'));
+    await screen.findByTestId('loyalty-code-0');
+    expect(api.sendCode).toHaveBeenCalledTimes(2);
+  });
+
+  it('max_points 0 means nothing is redeemable', async () => {
+    setup(makeApi({ verifyCode: vi.fn(async () => ({ ok: true, redeem_token: 'tok', balance: 800, point_value: 0.5, min_points: 100, max_points: 0 })) }));
+    await toCode();
+    fireEvent.paste(screen.getByTestId('loyalty-code-0'), { clipboardData: { getData: () => '123456' } });
+    expect((await screen.findByTestId('loyalty-not-enough')).textContent).toBe('loyalty.not_enough');
+    expect((screen.getByTestId('loyalty-apply') as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('BELOW_MINIMUM shows the minimum; extra codes have their own messages', async () => {
+    setup(makeApi({ applyPoints: vi.fn(async () => { throw new LoyaltyError('INSUFFICIENT_POINTS', 'min', 'BELOW_MINIMUM'); }) }));
+    await toCode();
+    fireEvent.paste(screen.getByTestId('loyalty-code-0'), { clipboardData: { getData: () => '123456' } });
+    await screen.findByTestId('loyalty-balance');
+    fireEvent.click(screen.getByTestId('loyalty-apply'));
+    expect((await screen.findByTestId('loyalty-error')).textContent).toBe('loyalty.error_below_minimum:{"n":100}');
+  });
+
+  it('maps SEND_FAILED to its message', async () => {
+    setup(makeApi({ sendCode: vi.fn(async () => { throw new LoyaltyError('SEND_FAILED', 'x'); }) }));
+    await toMember();
+    fireEvent.click(screen.getByTestId('loyalty-send-code'));
+    expect((await screen.findByTestId('loyalty-error')).textContent).toBe('loyalty.error_send_failed');
   });
 
   it('typing digits auto-advances and a wrong code clears the boxes', async () => {

@@ -53,10 +53,17 @@ export type LoyaltyErrorCode =
   | 'RATE_LIMITED'
   | 'INSUFFICIENT_POINTS'
   | 'TOKEN_EXPIRED'
+  | 'INVALID_PHONE'
+  | 'INVALID_POINTS'
+  | 'ORDER_CLOSED'
+  | 'ORDER_NOT_FOUND'
+  | 'SEND_FAILED'
+  | 'LOYALTY_UNAVAILABLE'
   | 'UNKNOWN';
 
 export class LoyaltyError extends Error {
-  constructor(public code: LoyaltyErrorCode, message: string) {
+  /** The engine's reason behind INSUFFICIENT_POINTS (BELOW_MINIMUM, REDEEM_CAP_EXCEEDED, ...), when given. */
+  constructor(public code: LoyaltyErrorCode, message: string, public reason: string | null = null) {
     super(message);
   }
 }
@@ -71,6 +78,7 @@ export function loyaltyConfig(): { root: string } | null {
 
 const KNOWN: LoyaltyErrorCode[] = [
   'NOT_A_MEMBER', 'WRONG_CODE', 'ATTEMPTS_EXCEEDED', 'CODE_EXPIRED', 'RATE_LIMITED', 'INSUFFICIENT_POINTS', 'TOKEN_EXPIRED',
+  'INVALID_PHONE', 'INVALID_POINTS', 'ORDER_CLOSED', 'ORDER_NOT_FOUND', 'SEND_FAILED', 'LOYALTY_UNAVAILABLE',
 ];
 
 /** Map a refusal (server body or thrown error) to a code; matches explicit codes first, then common wording. */
@@ -91,6 +99,12 @@ export function loyaltyErrorCode(err: unknown): LoyaltyErrorCode {
   return 'UNKNOWN';
 }
 
+function reasonOf(err: unknown): string | null {
+  const e = err as { error?: { reason?: unknown } | string };
+  const reason = typeof e?.error === 'object' ? e.error?.reason : undefined;
+  return typeof reason === 'string' && reason ? reason.toUpperCase() : null;
+}
+
 function messageOf(err: unknown): string {
   const e = err as { error?: { message?: string } | string; message?: string };
   if (typeof e?.error === 'string') return e.error;
@@ -108,7 +122,7 @@ async function post<T>(method: string, args: Record<string, unknown>): Promise<T
     throw new LoyaltyError(loyaltyErrorCode(err), messageOf(err));
   }
   if (!body || body.error || body.ok === false) {
-    throw new LoyaltyError(loyaltyErrorCode(body ?? {}), messageOf(body ?? {}));
+    throw new LoyaltyError(loyaltyErrorCode(body ?? {}), messageOf(body ?? {}), reasonOf(body ?? {}));
   }
   return body as T;
 }
@@ -124,9 +138,9 @@ export const posLoyaltyApi = {
 
 export type PosLoyaltyApi = typeof posLoyaltyApi;
 
-/** Largest redeemable whole points: wallet max, balance, and the bill (never discount more than the bill). */
+/** Largest redeemable whole points: balance, the engine's limit for this bill and the bill itself.
+ * max_points is the engine's real limit: 0 means nothing is redeemable, not "no cap". */
 export function maxRedeemable(wallet: Pick<LoyaltyWallet, 'balance' | 'max_points' | 'point_value'>, billTotal: number): number {
   const byBill = wallet.point_value > 0 ? Math.floor(billTotal / wallet.point_value + 1e-9) : 0;
-  const cap = wallet.max_points > 0 ? wallet.max_points : wallet.balance;
-  return Math.max(0, Math.min(wallet.balance, cap, byBill));
+  return Math.max(0, Math.floor(Math.min(wallet.balance, wallet.max_points || 0, byBill)));
 }

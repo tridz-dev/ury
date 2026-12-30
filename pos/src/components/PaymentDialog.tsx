@@ -83,6 +83,10 @@ const PaymentDialog: React.FC<PaymentDialogProps> = ({
   const panelOwnsDiscount = panelDiscount > 0;
   // Cashier loyalty redemption, shown only when an installed app enables it (see lib/pos-loyalty-api.ts).
   const [loyaltyEnabled] = useState(() => loyaltyConfig() !== null);
+  // The bill discount currently comes from loyalty points (summary label), and the draft is being re-read after a change.
+  const [loyaltyDiscount, setLoyaltyDiscount] = useState(false);
+  const [reloadingInvoice, setReloadingInvoice] = useState(false);
+  const [loyaltyTouched, setLoyaltyTouched] = useState(false);
 
   useEffect(() => {
     fetchPaymentModes();
@@ -123,6 +127,42 @@ const PaymentDialog: React.FC<PaymentDialogProps> = ({
       setAppliedDiscountValue(null);
       setDiscountValue('');
     }
+  };
+
+  // Points were applied or removed on the server: re-read the draft's discount and totals before payment can go ahead,
+  // so make_invoice never resends a discount the bill no longer has.
+  const handleLoyaltyDiscount = async (amount: number) => {
+    setLoyaltyTouched(true);
+    setReloadingInvoice(true);
+    try {
+      let discount = amount;
+      let rounded: number | null = null;
+      try {
+        const res = (await call.get('frappe.client.get_value', {
+          doctype: 'POS Invoice',
+          filters: { name: invoice },
+          fieldname: ['discount_amount', 'rounded_total', 'grand_total'],
+        })) as { message?: { discount_amount?: number; rounded_total?: number; grand_total?: number } };
+        const doc = res?.message;
+        if (doc) {
+          discount = Number(doc.discount_amount) || 0;
+          const total = Number(doc.rounded_total) || Number(doc.grand_total);
+          rounded = discount > 0 && Number.isFinite(total) ? total : null;
+        }
+      } catch (err) {
+        console.error('Reloading the invoice failed:', err);
+      }
+      handlePanelDiscount({ amount: discount, roundedTotal: rounded });
+      setLoyaltyDiscount(amount > 0 && discount > 0);
+    } finally {
+      setReloadingInvoice(false);
+    }
+  };
+
+  // The list behind the dialog still shows the old totals after a points change; refresh it when closing without paying.
+  const handleClose = () => {
+    onClose();
+    if (loyaltyTouched) void fetchOrders();
   };
 
   const handlePanelPayload = (panel: string, payload: unknown) =>
@@ -296,14 +336,14 @@ const PaymentDialog: React.FC<PaymentDialogProps> = ({
   };
 
   return (
-    <Dialog open={true} onOpenChange={onClose}>
+    <Dialog open={true} onOpenChange={handleClose}>
       <DialogContent variant="xlarge" className="bg-white w-full max-w-4xl max-h-dialog-max-h flex flex-col md:flex-row p-0" showCloseButton={false}>
         {/* Left Column - Discount and Payment Mode */}
         <div className="md:w-1/2 p-6 border-b md:border-b-0 md:border-e border-border overflow-y-auto">
           <div className="flex justify-between items-center mb-6">
             <h2 className="text-2xl font-bold text-gray-900">{t('payment.title')}</h2>
             <Button
-              onClick={onClose}
+              onClick={handleClose}
               variant="ghost"
               size="icon"
               className="p-2"
@@ -332,7 +372,7 @@ const PaymentDialog: React.FC<PaymentDialogProps> = ({
               billTotal={subtotal}
               disabled={isProcessing}
               onCustomer={setBillCustomer}
-              onDiscount={(amount) => handlePanelDiscount({ amount })}
+              onDiscount={handleLoyaltyDiscount}
               onPayload={(payload) => handlePanelPayload('pos_loyalty', payload)}
             />
           )}
@@ -475,7 +515,7 @@ const PaymentDialog: React.FC<PaymentDialogProps> = ({
               {/* Discount put on the bill by a registered payment panel */}
               {panelOwnsDiscount && (
                 <div className="flex justify-between text-green-600" data-testid="payment-panel-discount">
-                  <span>{t('payment.discount')}</span>
+                  <span>{loyaltyDiscount ? t('payment.loyalty_points') : t('payment.discount')}</span>
                   <span dir="ltr">-{formatCurrency(panelDiscount)}</span>
                 </div>
               )}
@@ -519,7 +559,7 @@ const PaymentDialog: React.FC<PaymentDialogProps> = ({
           {/* Payment Button */}
           <Button
             onClick={handlePayment}
-            disabled={isProcessing || payments.length === 0}
+            disabled={isProcessing || reloadingInvoice || payments.length === 0}
             variant={isProcessing || payments.length === 0 ? "secondary" : "default"}
             className="w-full"
           >

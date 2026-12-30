@@ -93,7 +93,8 @@
     "change_due": "Monnaie à rendre : {{amount}}",
     "success": "Paiement réussi : {{amount}} reçu",
     "print_invoice": "Imprimer la facture",
-    "payment_not_processed": "Le paiement n'a pas été traité."
+    "payment_not_processed": "Le paiement n'a pas été traité.",
+    "loyalty_points": "Points fidélité"
   },
   "pos": {
     "not_opened_title": "PDV non ouvert",
@@ -671,6 +672,15 @@
     "error_rate_limited": "Too many requests. Wait a minute and try again.",
     "error_insufficient": "Not enough points for that amount.",
     "error_token_expired": "Verification expired. Send a new code.",
-    "error_unknown": "Loyalty is unavailable right now. Try again."
+    "error_unknown": "Loyalty is unavailable right now. Try again.",
+    "error_invalid_phone": "Ce numéro de téléphone n'est pas valide. Vérifiez-le et réessayez.",
+    "error_invalid_points": "Saisissez un nombre entier de points dans les limites indiquées.",
+    "error_order_closed": "Cette addition est déjà clôturée. Les points ne peuvent plus être modifiés.",
+    "error_order_not_found": "Addition introuvable. Rouvrez la commande et réessayez.",
+    "error_send_failed": "Le code n'a pas pu être envoyé. Réessayez dans un instant.",
+    "error_unavailable": "La fidélité n'est pas disponible sur cette caisse pour le moment.",
+    "error_below_minimum": "Le minimum utilisable est de {{n}} points.",
+    "not_enough": "Pas assez de points à utiliser sur cette addition.",
+    "new_code_needed": "Points retirés. Envoyez un nouveau code pour les utiliser à nouveau."
   }
 }
