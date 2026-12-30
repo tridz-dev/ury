@@ -1,0 +1,96 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import PaymentDialog from './PaymentDialog';
+
+const posts: Array<{ method: string; args: any }> = [];
+
+vi.mock('../store/pos-store', () => {
+  const store = { paymentModes: ['Cash'], fetchPaymentModes: () => {}, posProfile: { enable_discount: 1, enable_payment_without_printing: 0 } };
+  return { usePOSStore: () => store };
+});
+vi.mock('../lib/print', () => ({ printOrder: vi.fn() }));
+vi.mock('@ury/core', () => ({
+  formatCurrency: (amount: number) => `Rs. ${Number(amount).toFixed(2)}`,
+  parseFrappeError: (err: any, fallback: string) => err?.message || fallback,
+  call: {
+    post: vi.fn(async (method: string, args: any) => {
+      posts.push({ method, args });
+      const loyalty: Record<string, unknown> = {
+        lookup: { found: true, customer: 'CUST-1', member_id: 'M-1', name: 'Asha', tier: 'Gold', has_points: true },
+        send_code: { sent: true, channel: 'SMS', expires_in: 300 },
+        verify_code: { ok: true, redeem_token: 'tok', balance: 400, point_value: 0.25, min_points: 0, max_points: 400 },
+        apply_points: { ok: true, discount_amount: 50, hold_id: 'H-9' },
+      };
+      const key = method.split('.').pop()!;
+      if (method.startsWith('urysquare.')) return { message: loyalty[key] };
+      return { message: { name: 'INV001', status: 'Submitted' } };
+    }),
+  },
+}));
+vi.mock('@ury/ui', () => ({
+  Button: ({ children, ...props }: any) => <button {...props}>{children}</button>,
+  Input: ({ ...props }: any) => <input {...props} />,
+  Dialog: ({ children, open }: any) => (open ? <div>{children}</div> : null),
+  DialogContent: ({ children }: any) => <div>{children}</div>,
+  showToast: { success: vi.fn(), error: vi.fn() },
+}));
+vi.mock('../i18n', () => ({
+  t: (key: string) => key,
+  getActiveLanguage: () => 'en',
+  getActiveDirection: () => 'ltr',
+}));
+
+const dialog = () => (
+  <PaymentDialog
+    order={{ invoice_printed: '1' }}
+    onClose={vi.fn()}
+    grandTotal={200}
+    roundedTotal={200}
+    invoice="INV001"
+    customer="WALK-IN"
+    posProfile="POS001"
+    table={null}
+    cashier="user1"
+    owner="user1"
+    fetchOrders={vi.fn().mockResolvedValue(undefined)}
+    clearSelectedOrder={vi.fn()}
+  />
+);
+
+const pay = async () => {
+  fireEvent.click(screen.getByRole('button', { name: /^payment.pay_button/ }));
+  await waitFor(() => expect(posts.some((p) => p.method.endsWith('make_invoice'))).toBe(true));
+  return posts.find((p) => p.method.endsWith('make_invoice'))!.args;
+};
+
+describe('PaymentDialog loyalty', () => {
+  beforeEach(() => {
+    posts.length = 0;
+    (window as any).frappe = { boot: { ury_pos_loyalty: true } };
+  });
+  afterEach(() => {
+    (window as any).frappe = undefined;
+  });
+
+  it('sends the member customer, loyalty hold and no cashier discount to make_invoice', async () => {
+    render(dialog());
+    fireEvent.click(screen.getByTestId('loyalty-open'));
+    fireEvent.change(screen.getByLabelText('loyalty.phone_label'), { target: { value: '9876543210' } });
+    fireEvent.click(screen.getByText('loyalty.find'));
+    fireEvent.click(await screen.findByTestId('loyalty-send-code'));
+    fireEvent.paste(await screen.findByTestId('loyalty-code-0'), { clipboardData: { getData: () => '123456' } });
+    fireEvent.change(await screen.findByTestId('loyalty-points'), { target: { value: '200' } });
+    fireEvent.click(screen.getByTestId('loyalty-apply'));
+    await screen.findByTestId('payment-panel-discount');
+    const args = await pay();
+    expect(args.customer).toBe('CUST-1');
+    expect(args.additionalDiscount).toBeNull();
+    expect(args.extension_payload).toEqual({ pos_loyalty: { hold_id: 'H-9', points: 200, member_id: 'M-1' } });
+  });
+
+  it('shows no loyalty action without the boot flag', () => {
+    (window as any).frappe = undefined;
+    render(dialog());
+    expect(screen.queryByTestId('loyalty-open')).toBeNull();
+  });
+});

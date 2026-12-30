@@ -1,0 +1,439 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { Gift, X, Check, Loader2 } from 'lucide-react';
+import { formatCurrency } from '@ury/core';
+import { Button, Input } from '@ury/ui';
+import { t } from '../i18n';
+import {
+  LoyaltyError,
+  maxRedeemable,
+  posLoyaltyApi,
+  type LoyaltyErrorCode,
+  type LoyaltyMember,
+  type LoyaltyWallet,
+  type PosLoyaltyApi,
+} from '../lib/pos-loyalty-api';
+
+const CODE_LENGTH = 6;
+
+type Step = 'closed' | 'phone' | 'member' | 'code' | 'redeem' | 'applied';
+
+export interface LoyaltyApplication {
+  points: number;
+  discount: number;
+  hold_id: string;
+}
+
+interface LoyaltyRedeemPanelProps {
+  invoice: string;
+  /** Bill total before any discount; caps the points that can be used. */
+  billTotal: number;
+  disabled?: boolean;
+  api?: PosLoyaltyApi;
+  /** The member's customer is put on the bill so the sale earns points. */
+  onCustomer: (customer: string) => void;
+  /** Discount the server put on the draft invoice (0 = removed). */
+  onDiscount: (amount: number) => void;
+  /** Data for make_invoice's extension_payload (undefined clears it). */
+  onPayload: (payload: unknown) => void;
+}
+
+const errorKey: Record<LoyaltyErrorCode, string> = {
+  NOT_A_MEMBER: 'loyalty.error_not_member',
+  WRONG_CODE: 'loyalty.error_wrong_code',
+  ATTEMPTS_EXCEEDED: 'loyalty.error_attempts',
+  CODE_EXPIRED: 'loyalty.error_code_expired',
+  RATE_LIMITED: 'loyalty.error_rate_limited',
+  INSUFFICIENT_POINTS: 'loyalty.error_insufficient',
+  TOKEN_EXPIRED: 'loyalty.error_token_expired',
+  UNKNOWN: 'loyalty.error_unknown',
+};
+
+const codeOf = (err: unknown): LoyaltyErrorCode => (err instanceof LoyaltyError ? err.code : 'UNKNOWN');
+const digits = (value: string) => value.replace(/\D/g, '');
+
+const LoyaltyRedeemPanel: React.FC<LoyaltyRedeemPanelProps> = ({
+  invoice,
+  billTotal,
+  disabled = false,
+  api = posLoyaltyApi,
+  onCustomer,
+  onDiscount,
+  onPayload,
+}) => {
+  const [step, setStep] = useState<Step>('closed');
+  const [phone, setPhone] = useState('');
+  const [member, setMember] = useState<LoyaltyMember | null>(null);
+  const [sentVia, setSentVia] = useState<{ channel?: string | null; expires_in?: number | null } | null>(null);
+  const [code, setCode] = useState<string[]>(Array(CODE_LENGTH).fill(''));
+  const [wallet, setWallet] = useState<LoyaltyWallet | null>(null);
+  const [points, setPoints] = useState('');
+  const [applied, setApplied] = useState<LoyaltyApplication | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<LoyaltyErrorCode | null>(null);
+  const codeRefs = useRef<Array<HTMLInputElement | null>>([]);
+  const phoneRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (step === 'phone') phoneRef.current?.focus();
+  }, [step]);
+
+  // The boxes are disabled while checking; put the cursor back on the first empty box once they are editable again.
+  useEffect(() => {
+    if (step !== 'code' || busy) return;
+    const empty = codeRefs.current.findIndex((el) => el && !el.value);
+    codeRefs.current[empty < 0 ? 0 : empty]?.focus();
+  }, [step, busy]);
+
+  const run = async <T,>(fn: () => Promise<T>): Promise<T | undefined> => {
+    setBusy(true);
+    setError(null);
+    try {
+      return await fn();
+    } catch (err) {
+      setError(codeOf(err));
+      return undefined;
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const reset = () => {
+    setStep('closed');
+    setPhone('');
+    setMember(null);
+    setSentVia(null);
+    setCode(Array(CODE_LENGTH).fill(''));
+    setWallet(null);
+    setPoints('');
+    setError(null);
+  };
+
+  const lookup = async () => {
+    const clean = phone.replace(/[^\d+]/g, '');
+    if (clean.length < 6 || busy) return;
+    const found = await run(() => api.lookup(clean));
+    if (!found) return;
+    if (!found.found) {
+      setError('NOT_A_MEMBER');
+      return;
+    }
+    setMember(found);
+    if (found.customer) onCustomer(found.customer);
+    setStep('member');
+  };
+
+  const sendCode = async () => {
+    const sent = await run(() => api.sendCode(phone.replace(/[^\d+]/g, '')));
+    if (!sent) return;
+    setSentVia(sent);
+    setCode(Array(CODE_LENGTH).fill(''));
+    setStep('code');
+  };
+
+  const verify = async (value: string) => {
+    const result = await run(() => api.verifyCode(phone.replace(/[^\d+]/g, ''), value));
+    if (!result) {
+      setCode(Array(CODE_LENGTH).fill(''));
+      return;
+    }
+    setWallet(result);
+    const max = maxRedeemable(result, billTotal);
+    setPoints(max > 0 ? String(max) : '');
+    setStep('redeem');
+  };
+
+  const setCodeFrom = (index: number, raw: string) => {
+    const chars = digits(raw).split('');
+    if (!chars.length) {
+      const next = [...code];
+      next[index] = '';
+      setCode(next);
+      return;
+    }
+    const next = [...code];
+    let i = index;
+    for (const c of chars) {
+      if (i >= CODE_LENGTH) break;
+      next[i++] = c;
+    }
+    setCode(next);
+    if (i < CODE_LENGTH) codeRefs.current[i]?.focus();
+    const joined = next.join('');
+    if (joined.length === CODE_LENGTH && !busy) void verify(joined);
+  };
+
+  const onCodeKey = (index: number, e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Backspace' && !code[index] && index > 0) {
+      const next = [...code];
+      next[index - 1] = '';
+      setCode(next);
+      codeRefs.current[index - 1]?.focus();
+      e.preventDefault();
+    } else if (e.key === 'ArrowLeft' && index > 0) codeRefs.current[index - 1]?.focus();
+    else if (e.key === 'ArrowRight' && index < CODE_LENGTH - 1) codeRefs.current[index + 1]?.focus();
+  };
+
+  const max = wallet ? maxRedeemable(wallet, billTotal) : 0;
+  const pointsNum = Math.floor(Number(points) || 0);
+  const pointsValid = !!wallet && pointsNum > 0 && pointsNum >= (wallet.min_points || 0) && pointsNum <= max;
+  const preview = wallet ? pointsNum * wallet.point_value : 0;
+
+  const apply = async () => {
+    if (!wallet || !pointsValid || busy) return;
+    const result = await run(() => api.applyPoints(wallet.redeem_token, pointsNum, invoice));
+    if (!result) return;
+    const app = { points: pointsNum, discount: Number(result.discount_amount) || 0, hold_id: result.hold_id };
+    setApplied(app);
+    onDiscount(app.discount);
+    onPayload({ hold_id: app.hold_id, points: app.points, member_id: member?.member_id ?? null });
+    setStep('applied');
+  };
+
+  const remove = async () => {
+    const ok = await run(() => api.removePoints(invoice));
+    if (!ok) return;
+    setApplied(null);
+    onDiscount(0);
+    onPayload(undefined);
+    reset();
+  };
+
+  const memberCard = member && (
+    <div className="flex items-center justify-between gap-3 rounded-md bg-gray-50 px-3 py-2" data-testid="loyalty-member">
+      <div className="min-w-0">
+        <p className="truncate font-medium text-gray-900">{member.name || member.member_id}</p>
+        <p className="text-xs text-gray-500" dir="ltr">{phone}</p>
+      </div>
+      <div className="flex shrink-0 items-center gap-2">
+        {member.tier && (
+          <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800" data-testid="loyalty-tier">
+            {member.tier}
+          </span>
+        )}
+        <span
+          className={`flex items-center gap-1 text-xs font-medium ${member.has_points ? 'text-green-700' : 'text-gray-500'}`}
+          data-testid="loyalty-has-points"
+        >
+          <span className={`h-2 w-2 rounded-full ${member.has_points ? 'bg-green-500' : 'bg-gray-300'}`} />
+          {member.has_points ? t('loyalty.has_points') : t('loyalty.no_points')}
+        </span>
+      </div>
+    </div>
+  );
+
+  const errorLine = error && (
+    <p role="alert" className="text-sm text-red-600" data-testid="loyalty-error">{t(errorKey[error])}</p>
+  );
+
+  if (step === 'closed') {
+    return (
+      <div className="mb-6">
+        <Button
+          variant="outline"
+          className="w-full justify-center gap-2"
+          onClick={() => setStep('phone')}
+          disabled={disabled}
+          data-testid="loyalty-open"
+        >
+          <Gift className="h-4 w-4" />
+          {t('loyalty.button')}
+        </Button>
+      </div>
+    );
+  }
+
+  return (
+    <section className="mb-6 space-y-3 rounded-lg border border-border p-4" aria-labelledby="loyalty-title" data-testid="loyalty-panel">
+      <div className="flex items-center justify-between">
+        <h3 id="loyalty-title" className="flex items-center gap-2 text-lg font-semibold">
+          <Gift className="h-5 w-5 text-amber-600" />
+          {t('loyalty.title')}
+        </h3>
+        {step !== 'applied' && (
+          <Button variant="ghost" size="icon" className="p-1" onClick={reset} aria-label={t('loyalty.close')} disabled={busy}>
+            <X className="h-4 w-4" />
+          </Button>
+        )}
+      </div>
+
+      {step === 'phone' && (
+        <form
+          className="space-y-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void lookup();
+          }}
+        >
+          <label className="block text-sm font-medium text-gray-700" htmlFor="loyalty-phone">{t('loyalty.phone_label')}</label>
+          <div className="flex gap-2">
+            <Input
+              id="loyalty-phone"
+              ref={phoneRef}
+              type="tel"
+              inputMode="tel"
+              autoComplete="off"
+              dir="ltr"
+              placeholder={t('loyalty.phone_placeholder')}
+              value={phone}
+              onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+                setPhone(e.target.value);
+                setError(null);
+              }}
+              className="flex-1"
+            />
+            <Button type="submit" disabled={busy || phone.replace(/[^\d+]/g, '').length < 6}>
+              {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : t('loyalty.find')}
+            </Button>
+          </div>
+          {errorLine}
+        </form>
+      )}
+
+      {step === 'member' && (
+        <div className="space-y-3">
+          {memberCard}
+          <p className="text-xs text-gray-500">{t('loyalty.customer_set')}</p>
+          {errorLine}
+          <div className="flex gap-2">
+            <Button className="flex-1" onClick={() => void sendCode()} disabled={busy || !member?.has_points} data-testid="loyalty-send-code">
+              {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : t('loyalty.send_code')}
+            </Button>
+            <Button variant="outline" onClick={reset} disabled={busy}>{t('loyalty.done')}</Button>
+          </div>
+        </div>
+      )}
+
+      {step === 'code' && (
+        <div className="space-y-3">
+          {memberCard}
+          <p className="text-sm text-gray-700">
+            {t('loyalty.code_sent', {
+              channel: sentVia?.channel || 'SMS',
+              minutes: Math.max(1, Math.round((sentVia?.expires_in || 300) / 60)),
+            })}
+          </p>
+          <div className="flex justify-center gap-2" dir="ltr" role="group" aria-label={t('loyalty.code_label')}>
+            {code.map((c, i) => (
+              <input
+                key={i}
+                ref={(el) => {
+                  codeRefs.current[i] = el;
+                }}
+                value={c}
+                inputMode="numeric"
+                autoComplete={i === 0 ? 'one-time-code' : 'off'}
+                aria-label={t('loyalty.code_digit', { n: i + 1 })}
+                maxLength={CODE_LENGTH}
+                disabled={busy}
+                onChange={(e) => setCodeFrom(i, e.target.value)}
+                onKeyDown={(e) => onCodeKey(i, e)}
+                onPaste={(e) => {
+                  e.preventDefault();
+                  setCodeFrom(i, e.clipboardData.getData('text'));
+                }}
+                onFocus={(e) => e.target.select()}
+                className={`h-12 w-10 rounded-md border text-center text-xl font-semibold tabular-nums focus:outline-none focus:ring-2 focus:ring-gray-900 ${error ? 'border-red-400' : 'border-gray-300'}`}
+                data-testid={`loyalty-code-${i}`}
+              />
+            ))}
+          </div>
+          {busy && (
+            <p className="flex items-center justify-center gap-2 text-sm text-gray-500">
+              <Loader2 className="h-4 w-4 animate-spin" />
+              {t('loyalty.verifying')}
+            </p>
+          )}
+          {errorLine}
+          <div className="flex justify-between">
+            <Button variant="ghost" size="sm" onClick={() => setStep('member')} disabled={busy}>{t('loyalty.back')}</Button>
+            <Button variant="ghost" size="sm" onClick={() => void sendCode()} disabled={busy || error === 'ATTEMPTS_EXCEEDED'}>
+              {t('loyalty.resend')}
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {step === 'redeem' && wallet && (
+        <form
+          className="space-y-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void apply();
+          }}
+        >
+          {memberCard}
+          <div className="grid grid-cols-2 gap-2">
+            <div className="rounded-md bg-gray-50 px-3 py-2">
+              <p className="text-xs text-gray-500">{t('loyalty.balance')}</p>
+              <p className="text-lg font-semibold tabular-nums" data-testid="loyalty-balance">
+                {t('loyalty.points', { n: wallet.balance })}
+              </p>
+            </div>
+            <div className="rounded-md bg-gray-50 px-3 py-2">
+              <p className="text-xs text-gray-500">{t('loyalty.worth')}</p>
+              <p className="text-lg font-semibold tabular-nums" dir="ltr">{formatCurrency(wallet.balance * wallet.point_value)}</p>
+            </div>
+          </div>
+          <label className="block text-sm font-medium text-gray-700" htmlFor="loyalty-points">{t('loyalty.points_to_use')}</label>
+          <div className="flex gap-2">
+            <Input
+              id="loyalty-points"
+              type="number"
+              inputMode="numeric"
+              min={wallet.min_points || 1}
+              max={max}
+              step={1}
+              value={points}
+              onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+                setPoints(digits(e.target.value));
+                setError(null);
+              }}
+              className="flex-1 tabular-nums"
+              autoFocus
+              data-testid="loyalty-points"
+            />
+            <Button type="button" variant="outline" onClick={() => setPoints(String(max))} disabled={max <= 0}>
+              {t('loyalty.max')}
+            </Button>
+          </div>
+          <div className="flex gap-2">
+            {[0.25, 0.5].map((f) => {
+              const v = Math.floor(max * f);
+              return (
+                <Button key={f} type="button" variant="outline" size="sm" className="flex-1" onClick={() => setPoints(String(v))} disabled={v <= 0}>
+                  {Math.round(f * 100)}%
+                </Button>
+              );
+            })}
+          </div>
+          <p className="text-xs text-gray-500">
+            {t('loyalty.limits', { min: wallet.min_points || 1, max })}
+          </p>
+          {errorLine}
+          <Button type="submit" className="w-full" disabled={busy || !pointsValid} data-testid="loyalty-apply">
+            {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : t('loyalty.apply', { amount: formatCurrency(preview) })}
+          </Button>
+        </form>
+      )}
+
+      {step === 'applied' && applied && (
+        <div className="space-y-3">
+          <div className="flex items-center justify-between rounded-md bg-green-50 px-3 py-2 text-green-800" data-testid="loyalty-applied">
+            <span className="flex items-center gap-2 font-medium">
+              <Check className="h-4 w-4" />
+              {t('loyalty.applied', { n: applied.points })}
+            </span>
+            <span className="font-semibold tabular-nums" dir="ltr">-{formatCurrency(applied.discount)}</span>
+          </div>
+          {member && <p className="text-xs text-gray-500">{member.name}{member.tier ? ` · ${member.tier}` : ''}</p>}
+          {errorLine}
+          <Button variant="outline" className="w-full" onClick={() => void remove()} disabled={busy || disabled} data-testid="loyalty-remove">
+            {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : t('loyalty.remove')}
+          </Button>
+        </div>
+      )}
+    </section>
+  );
+};
+
+export default LoyaltyRedeemPanel;

@@ -9,6 +9,8 @@ import { t } from '../i18n';
 import { printOrder } from '../lib/print';
 import { resolvePrintFormat, type POSInvoice } from '../lib/invoice-api';
 import { getRegisteredPaymentPanels } from '../lib/payment-panels';
+import { loyaltyConfig } from '../lib/pos-loyalty-api';
+import LoyaltyRedeemPanel from './LoyaltyRedeemPanel';
 
 // Loaded only when an installed app has registered a payment panel, so other sites do not download it.
 const PaymentPanelSlot = React.lazy(() => import('./PaymentPanelSlot'));
@@ -79,6 +81,8 @@ const PaymentDialog: React.FC<PaymentDialogProps> = ({
   const [billCustomer, setBillCustomer] = useState(customer);
   const [panelPayload, setPanelPayload] = useState<Record<string, unknown>>({});
   const panelOwnsDiscount = panelDiscount > 0;
+  // Cashier loyalty redemption, shown only when an installed app enables it (see lib/pos-loyalty-api.ts).
+  const [loyaltyEnabled] = useState(() => loyaltyConfig() !== null);
 
   useEffect(() => {
     fetchPaymentModes();
@@ -320,6 +324,17 @@ const PaymentDialog: React.FC<PaymentDialogProps> = ({
                 onPayload={handlePanelPayload}
               />
             </Suspense>
+          )}
+
+          {loyaltyEnabled && (
+            <LoyaltyRedeemPanel
+              invoice={invoice}
+              billTotal={subtotal}
+              disabled={isProcessing}
+              onCustomer={setBillCustomer}
+              onDiscount={(amount) => handlePanelDiscount({ amount })}
+              onPayload={(payload) => handlePanelPayload('pos_loyalty', payload)}
+            />
           )}
 
           {/* Discount Section (conditional) */}
