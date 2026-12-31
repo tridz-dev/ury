@@ -1,10 +1,11 @@
 """Only cash may be more than what is due: change is given from cash alone."""
 
 import csv
+from unittest.mock import patch
 
 import frappe
 
-from ury.ury.doctype.ury_order import test_open_bill
+from ury.ury.doctype.ury_order import test_open_bill, ury_order
 from ury.ury.doctype.ury_order.ury_order import _check_left_to_collect, make_invoice
 
 # names that say the opposite of the type: the type must decide
@@ -85,6 +86,31 @@ class TestSplitCashOnly(test_open_bill.TestOpenBill):
 		self.assertEqual(self.state(invoice)[3], [(CARD, due)])
 		self.pay(invoice, card=due)
 		self.assertEqual(self.state(invoice)[:3], (1, due, 0))
+
+	def test_an_app_that_reprices_its_discount_does_not_block_the_card(self):
+		"""An app's offers can grow as it saves the bill (they were capped by a smaller bill): the next try shows it."""
+		def reprice(bill, payload):
+			bill.update({"apply_discount_on": "Grand Total", "additional_discount_percentage": 0, "discount_amount": 30})
+			bill.calculate_taxes_and_totals()
+
+		for disabled in (0, 1):
+			self.clear_tables()
+			frappe.db.set_single_value("Global Defaults", "disable_rounded_total", disabled)
+			self.addCleanup(frappe.db.set_single_value, "Global Defaults", "disable_rounded_total", 0)
+			invoice = self.bill(printed=True)
+			doc = frappe.get_doc("POS Invoice", invoice)
+			doc.update({"apply_discount_on": "Grand Total", "discount_amount": 25})
+			doc.save(ignore_permissions=True)
+			frappe.db.commit()
+			shown = self.due(invoice)
+			with patch.object(ury_order, "_run_make_invoice_extensions", side_effect=reprice):
+				with self.assertRaisesRegex(frappe.ValidationError, REFUSED):
+					self.pay(invoice, card=shown)
+				frappe.db.rollback()
+				self.assertEqual(self.due(invoice), shown - 5)
+				self.assertEqual(self.state(invoice)[:2], (0, 0))
+				self.pay(invoice, card=shown - 5)
+			self.assertEqual(self.state(invoice)[:3], (1, shown - 5, 0))
 
 	def test_a_bill_submitted_outside_the_till_is_checked(self):
 		invoice = self.bill(printed=True)

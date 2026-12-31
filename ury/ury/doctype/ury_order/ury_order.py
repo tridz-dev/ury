@@ -14,6 +14,7 @@ from frappe.model.document import Document
 from frappe.utils import add_days, cint, flt, fmt_money, get_datetime, today
 from erpnext.controllers.queries import item_query
 from ury.ury.utils.online_payments import (
+    _set_draft_discount,
 	can_make_refund_task,
 	keep_online_rows,
 	online_rows,
@@ -3776,10 +3777,21 @@ def make_invoice(customer, payments, cashier, pos_profile, owner, additionalDisc
             )
 
     _set_closing_owner(invoice, closing_user)
+    asked = flt(invoice.discount_amount)
     _run_make_invoice_extensions(invoice, extension_payload)
     # After the extensions: one may have put loyalty points on the bill (or taken them off), which changes what is left
     # to collect, and which ERPNext counts in the paid amount next to the payment rows.
-    _check_left_to_collect([invoice, target] if target else [invoice], payments)
+    try:
+        _check_left_to_collect([invoice, target] if target else [invoice], payments)
+    except frappe.ValidationError:
+        if flt(invoice.discount_amount) != asked:
+            # The till reads its total from the draft: without this every new try is refused for the same amount.
+            name, discount = invoice.name, {
+                field: invoice.get(field)
+                for field in ("apply_discount_on", "additional_discount_percentage", "discount_amount")
+            }
+            frappe.db.after_rollback.add(lambda: _set_draft_discount(name, discount))
+        raise
     invoice.set_paid_amount()
     invoice.save()
 
