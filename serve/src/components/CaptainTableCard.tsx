@@ -1,9 +1,12 @@
-import { AlertCircle, Lock, User, Users } from 'lucide-react'
-import { cn, Badge, TableActionsMenu, type TableActionsMenuLabels } from '@ury/ui'
+import { ArrowRightLeft, Link2, Unlink, UserRound } from 'lucide-react'
+import { Badge, cn } from '@ury/ui'
 import { formatCurrency } from '@ury/core'
 import type { Table } from '../lib/table-api'
-import type { ActiveTableOrder } from '../lib/captain-table-api'
+import type { ActiveTableOrder, TableBill } from '../lib/captain-table-api'
+import { billDue, tableDue } from '../lib/prepaid'
+import { t } from '../i18n'
 import { formatElapsedMinutes, minutesSinceTableTime, resolveAttentionThresholdMinutes } from '../lib/table-attention'
+import { ActionMenu, type ActionMenuItem } from './ActionMenu'
 
 export type CaptainTableOwnership = 'free' | 'mine' | 'other' | 'occupied-unknown'
 
@@ -27,34 +30,20 @@ export interface CaptainTableCardProps {
   onTransferCaptain?: () => void
   showCaptainTransfer?: boolean
   canUnmerge?: boolean
-  menuLabels?: TableActionsMenuLabels
-  /** Set when the last bill print for this table failed; shows an error icon. */
+  /** Why the last bill print for this table failed. */
   printError?: string | null
-  onShowPrintError?: () => void
-}
-
-const DEFAULT_MENU_LABELS: TableActionsMenuLabels = {
-  tableActions: 'Table actions',
-  mergeTables: 'Merge tables',
-  unmergeTables: 'Unmerge tables',
-  transferTable: 'Transfer table',
-  transferCaptain: 'Transfer captain',
 }
 
 /**
- * Large, touch-friendly table card for the Captain's mobile "Tables" home
- * screen. Sized for ~44px+ tap targets and readable labels, aligned with POS
- * `TableCard` status coloring (free / mine / other / billed) without cashier
- * chrome. Optional rows stay reserved so free and occupied cards share height.
- * The attention badge only marks occupied tables past the configured
- * threshold — it never recolors the card itself.
+ * One table. The fill says free or taken and the words say the rest: what is still to be paid, how long the
+ * table has been open, and only what needs a look. A free table is short and quiet.
  */
-const CaptainTableCard = ({
+export default function CaptainTableCard({
   table,
   order,
   ownership,
   ownerName,
-  mergePartners,
+  mergePartners = [],
   onTap,
   attentionThresholdMinutes,
   serverNowMs,
@@ -66,54 +55,50 @@ const CaptainTableCard = ({
   onTransferCaptain,
   showCaptainTransfer = false,
   canUnmerge = false,
-  menuLabels = DEFAULT_MENU_LABELS,
   printError,
-  onShowPrintError,
-}: CaptainTableCardProps) => {
+}: CaptainTableCardProps) {
   const isOccupied = table.occupied === 1
-  const isAvailable = table.occupied === 0
   const isBilled = Boolean(order?.invoicePrinted)
-  const hasMergePartners = Boolean(mergePartners && mergePartners.length > 0)
   const minutesOpen = isOccupied
     ? minutesSinceTableTime(table.latest_invoice_time, serverNowMs ?? Date.now())
     : null
-  const elapsed = formatElapsedMinutes(minutesOpen)
-  const attentionMinutes = resolveAttentionThresholdMinutes(attentionThresholdMinutes)
-  const needsAttention =
-    isOccupied && attentionMinutes !== null && minutesOpen !== null && minutesOpen >= attentionMinutes
-  const attentionLabel = `Needs attention — open ${elapsed}`
-  const showOwner = isOccupied && ownership !== 'mine' && Boolean(ownerName)
-  const showMenu = Boolean(onMenuOpenChange)
+  const threshold = resolveAttentionThresholdMinutes(attentionThresholdMinutes)
+  const needsAttention = isOccupied && threshold !== null && minutesOpen !== null && minutesOpen >= threshold
+  // A printed bill can still be open on a table that is free again: its amount shows as well.
+  const bills: TableBill[] = order ? [order, ...(order.otherBills ?? [])] : []
+  const due = bills.length > 0 ? tableDue(bills) : null
+  const owner = ownership === 'mine' ? t('serve.you') : ownerName
+  const facts = isOccupied ? [formatElapsedMinutes(minutesOpen), owner].filter(Boolean).join(' · ') || t('serve.occupied') : ''
+  const seats = typeof table.no_of_seats === 'number' ? t('serve.seats', { n: table.no_of_seats }) : t('serve.free')
 
-  const colorClasses = isBilled
-    ? 'border-slate-400 bg-slate-100 text-slate-900'
-    : ownership === 'mine'
-      ? 'border-sky-400 bg-sky-50 text-sky-900'
-      : ownership === 'free'
-        ? 'border-emerald-300 bg-emerald-50 text-emerald-900'
-        : 'border-amber-400 bg-amber-50 text-amber-900'
-
-  const statusLabel = isBilled
-    ? 'Billed'
-    : ownership === 'mine'
-      ? 'Mine'
-      : ownership === 'free'
-        ? 'Free'
-        : 'Occupied'
-
-  const statusBadgeVariant = isBilled
-    ? 'secondary'
-    : ownership === 'mine'
-      ? 'info'
-      : ownership === 'free'
-        ? 'success'
-        : 'warning'
+  const actions: Array<ActionMenuItem | false | undefined> = [
+    onMerge && { key: 'merge', label: t('serve.merge_tables'), icon: Link2, onSelect: onMerge },
+    isOccupied &&
+      onTransferTable && {
+        key: 'table',
+        label: t('serve.transfer_table'),
+        icon: ArrowRightLeft,
+        onSelect: onTransferTable,
+      },
+    isOccupied &&
+      showCaptainTransfer &&
+      onTransferCaptain && {
+        key: 'captain',
+        label: t('serve.transfer_captain'),
+        icon: UserRound,
+        onSelect: onTransferCaptain,
+      },
+    !isOccupied &&
+      canUnmerge &&
+      onUnmerge && { key: 'unmerge', label: t('serve.unmerge_tables'), icon: Unlink, onSelect: onUnmerge },
+  ]
+  const status = isBilled ? t('serve.bill_printed') : isOccupied || order ? t('serve.occupied') : t('serve.free')
 
   return (
     <div
       role="button"
       tabIndex={0}
-      aria-label={table.name}
+      aria-label={`${table.name}, ${status}`}
       onClick={onTap}
       onKeyDown={(event) => {
         if (event.key === 'Enter' || event.key === ' ') {
@@ -122,114 +107,108 @@ const CaptainTableCard = ({
         }
       }}
       className={cn(
-        'relative flex w-full min-h-[11.5rem] flex-col items-stretch rounded-xl border-2 p-4 text-left transition-all active:scale-[0.98]',
-        colorClasses,
+        'relative flex min-h-[4.5rem] w-full cursor-pointer flex-col gap-1 rounded-lg border border-border p-3 text-start text-foreground',
+        'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:brightness-95',
+        isBilled ? 'bg-primary-tint' : isOccupied || order ? 'bg-warning-tint' : 'bg-card',
         menuOpen ? 'z-20' : 'z-0'
       )}
     >
       <div className="flex items-start justify-between gap-1">
-        <span
-          className="min-w-0 flex-1 break-words text-lg font-bold leading-tight tracking-tight"
-          title={table.name}
-        >
-          {table.name}
-        </span>
-        {showMenu && onMenuOpenChange && (
-          <div className="-me-2 -mt-1 shrink-0">
-            <TableActionsMenu
-              isOpen={menuOpen}
+        <div className="min-w-0 flex-1">
+          <p className="break-words text-xl font-semibold leading-tight" title={table.name}>
+            {table.name}
+          </p>
+          {mergePartners.length > 0 ? (
+            <p className="break-words text-13">{t('serve.with_tables', { tables: mergePartners.join(', ') })}</p>
+          ) : (
+            !isOccupied && !order && <p className="text-13 text-muted-foreground">{seats}</p>
+          )}
+        </div>
+        {onMenuOpenChange && (
+          <div className="-me-2 -mt-2">
+            <ActionMenu
+              label={t('serve.table_actions')}
+              items={actions.filter((item): item is ActionMenuItem => Boolean(item))}
+              open={menuOpen}
               onOpenChange={onMenuOpenChange}
-              isAvailable={isAvailable}
-              isOccupied={isOccupied}
-              canUnmerge={canUnmerge}
-              onMerge={onMerge}
-              onUnmerge={onUnmerge}
-              onTransferTable={onTransferTable}
-              onTransferCaptain={onTransferCaptain}
-              showCaptainTransfer={showCaptainTransfer}
-              labels={menuLabels}
             />
           </div>
         )}
       </div>
 
-      <p
-        className={cn(
-          'mt-1 min-h-[1.25rem] break-words text-sm font-medium opacity-80',
-          hasMergePartners ? undefined : 'invisible'
-        )}
-        title={hasMergePartners ? `Merged with ${mergePartners!.join(', ')}` : undefined}
-      >
-        {hasMergePartners ? `+ ${mergePartners!.join(', ')}` : '\u00a0'}
-      </p>
-
-      <div className="mt-3 flex flex-1 flex-col justify-end gap-2">
-        <div className="flex min-h-6 items-center justify-end gap-2">
-          <div className="flex shrink-0 items-center gap-1">
-            {needsAttention && (
-              <span
-                role="img"
-                aria-label={attentionLabel}
-                title={attentionLabel}
-                className="flex h-5 w-5 shrink-0 select-none items-center justify-center rounded-full bg-red-600 text-[11px] font-bold leading-none text-white"
-              >
-                !
-              </span>
-            )}
-            {printError && (
-              <button
-                type="button"
-                aria-label="Bill print failed. Show error"
-                title="Bill print failed"
-                onClick={(event) => {
-                  event.stopPropagation()
-                  onShowPrintError?.()
-                }}
-                onKeyDown={(event) => event.stopPropagation()}
-                className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-red-600"
-              >
-                <AlertCircle className="h-5 w-5" />
-              </button>
-            )}
-            {isBilled && <Lock className="h-5 w-5 shrink-0" aria-label="Billed / locked" />}
-          </div>
-          <Badge
-            variant={statusBadgeVariant}
-            size="sm"
-            className="min-w-0 w-fit max-w-full truncate text-xs"
-          >
-            {statusLabel}
-          </Badge>
-        </div>
-
-        <span
-          className={cn(
-            'flex min-h-[1.25rem] items-center gap-1.5 truncate text-sm font-medium opacity-80',
-            showOwner ? undefined : 'invisible'
+      {due && (
+        <p className="text-lg font-semibold tabular-nums">
+          {formatCurrency(due.state === 'over' ? due.toRefund : due.toCollect)}
+          {(due.state === 'part' || due.state === 'over') && (
+            <span className="ms-1.5 text-13 font-normal">
+              {due.state === 'over' ? t('serve.to_refund_short') : t('serve.left_to_pay_short')}
+            </span>
           )}
-        >
-          <User className="h-3.5 w-3.5 shrink-0" />
-          {showOwner ? ownerName : '\u00a0'}
-        </span>
+        </p>
+      )}
+      {bills.length > 1 && (
+        <ul className="text-13" aria-label={t('serve.open_bills', { n: bills.length })}>
+          {bills.map((bill) => (
+            <li key={bill.invoiceName} className="flex flex-wrap items-baseline justify-between gap-x-2">
+              <BillLine bill={bill} />
+            </li>
+          ))}
+        </ul>
+      )}
+      {facts && <p className="break-words text-13">{facts}</p>}
 
-        <div className="flex min-h-[1.25rem] items-center justify-between text-sm font-semibold opacity-90">
-          <span>{isOccupied && elapsed ? elapsed : '—'}</span>
-          <span>
-            {isOccupied && typeof order?.grandTotal === 'number'
-              ? formatCurrency(order.grandTotal)
-              : '\u00a0'}
-          </span>
+      {(needsAttention || isBilled || (due && due.state !== 'none')) && (
+        <div className="mt-1 flex flex-wrap gap-1">
+          {needsAttention && <CardBadge variant="tagDestructive">{t('serve.needs_attention')}</CardBadge>}
+          {isBilled && <CardBadge variant="tagAccent">{t('serve.bill_printed')}</CardBadge>}
+          {due?.state === 'part' && <CardBadge variant="tagSuccess">{t('paid_online.part_badge')}</CardBadge>}
+          {(due?.state === 'covered' || due?.state === 'over') && (
+            <CardBadge variant="tagSuccess">{t('paid_online.badge')}</CardBadge>
+          )}
+          {due?.state === 'checking' && <CardBadge variant="tagWarning">{t('paid_online.checking')}</CardBadge>}
+          {due?.state === 'unknown' && (
+            <CardBadge variant="tagWarning">{t('paid_online.not_checked')}</CardBadge>
+          )}
         </div>
-
-        {typeof table.no_of_seats === 'number' && (
-          <span className="flex items-center gap-1.5 text-sm opacity-70">
-            <Users className="h-3.5 w-3.5" />
-            {table.no_of_seats}
-          </span>
-        )}
-      </div>
+      )}
+      {printError && (
+        <p className="text-sm font-medium text-destructive">{t('serve.bill_not_printed', { reason: printError })}</p>
+      )}
     </div>
   )
 }
 
-export default CaptainTableCard
+/** One of several open bills: what is left on it, and why. */
+function BillLine({ bill }: { bill: TableBill }) {
+  const due = billDue(bill.payable, bill.paidOnline)
+  const words = {
+    over: t('serve.to_refund_short'),
+    covered: t('paid_online.badge'),
+    part: t('serve.left_to_pay_short'),
+    none: t('serve.not_paid'),
+    unknown: bill.paidOnline === undefined ? t('paid_online.checking') : t('paid_online.not_checked'),
+  }
+  return (
+    <>
+      <span className="font-semibold tabular-nums">
+        {formatCurrency(due.state === 'over' ? due.toRefund : (due.toCollect ?? bill.payable))}
+      </span>
+      <span>{words[due.state]}</span>
+    </>
+  )
+}
+
+/** On a filled card the badge needs its own light ground; long words wrap instead of being cut. */
+function CardBadge({
+  variant,
+  children,
+}: {
+  variant: 'tagSuccess' | 'tagWarning' | 'tagDestructive' | 'tagAccent'
+  children: string
+}) {
+  return (
+    <Badge variant={variant} className="h-auto min-h-6 whitespace-normal bg-card px-2 py-0.5 text-start text-13 font-semibold">
+      {children}
+    </Badge>
+  )
+}

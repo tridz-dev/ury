@@ -42,12 +42,12 @@ describe('OpeningChecklist failed-objective submission', () => {
       await screen.findByRole('button', { name: /Start Checklist/i })
     )
     await user.click((await screen.findAllByRole('radio'))[1])
-    await user.type(await screen.findByPlaceholderText(/Explain the failure/), 'test')
-    await user.click(screen.getByRole('button', { name: /Submit checklist/i }))
+    await user.type(await screen.findByPlaceholderText(/What is wrong/), 'test')
+    await user.click(screen.getByRole('button', { name: /Save checklist/i }))
 
     await waitFor(() => expect(onReady).toHaveBeenCalledTimes(1))
     // no error, no failed-items message anywhere
-    expect(screen.queryByText(/Complete all mandatory/i)).toBeNull()
+    expect(screen.queryByText(/not finished/i)).toBeNull()
     expect(screen.queryByText(/submitted with failed items/i)).toBeNull()
   })
 
@@ -85,7 +85,7 @@ describe('OpeningChecklist failed-objective submission', () => {
     const radios = await screen.findAllByRole('radio')
     expect((radios[1] as HTMLInputElement).checked).toBe(true)
     await user.click(radios[0])
-    await user.click(screen.getByRole('button', { name: /Submit checklist/i }))
+    await user.click(screen.getByRole('button', { name: /Save checklist/i }))
 
     await waitFor(() => expect(onReady).toHaveBeenCalledTimes(1))
   })

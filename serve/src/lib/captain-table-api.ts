@@ -2,6 +2,7 @@ import { db } from '@ury/core';
 import { getCaptainTransferCandidates } from './order-api';
 import { DOCTYPES } from '../data/doctypes';
 import { parseMergedWith } from './table-utils';
+import { billPayable, type OpenBill } from './prepaid';
 
 /**
  * Bulk data needed to render the Captain table grid: which table is
@@ -27,32 +28,52 @@ import { parseMergedWith } from './table-utils';
  * One call per branch (not per room, not per table) is enough to annotate
  * every table card with waiter/ownership/total/billed-state.
  */
-export interface ActiveTableOrder {
+export interface TableBill extends OpenBill {
   invoiceName: string;
   waiter: string;
-  grandTotal: number;
   invoicePrinted: boolean;
+}
+
+/** The order the table opens with, and the other bills still open on it (after a split, or printed earlier). */
+export interface ActiveTableOrder extends TableBill {
+  otherBills?: TableBill[];
 }
 
 interface ActiveInvoiceRow {
   name: string;
+  creation?: string;
   restaurant_table: string | null;
   custom_merged_tables: string | null;
   waiter: string;
   grand_total: number;
+  rounded_total?: number | null;
+  custom_merged_pos_invoice?: string | null;
+  custom_merged_total?: number | null;
+  redeem_loyalty_points?: number | null;
+  loyalty_amount?: number | null;
   invoice_printed: number;
 }
 
+/**
+ * Open bills by table. What was paid online is not known here (`paidOnline` is undefined): that check is
+ * slower and may fail, and nobody waits for it to open a table. See `withPaidOnline`.
+ */
 export async function getActiveTableOrders(
   branch: string
 ): Promise<Map<string, ActiveTableOrder>> {
   const rows = (await db.getDocList(DOCTYPES.POS_INVOICE, {
     fields: [
       'name',
+      'creation',
       'restaurant_table',
       'custom_merged_tables',
       'waiter',
       'grand_total',
+      'rounded_total',
+      'custom_merged_pos_invoice',
+      'custom_merged_total',
+      'redeem_loyalty_points',
+      'loyalty_amount',
       'invoice_printed',
     ],
     filters: [
@@ -61,27 +82,51 @@ export async function getActiveTableOrders(
     ],
     limit: '*' as unknown as number,
     asDict: true,
-  } as unknown as Parameters<typeof db.getDocList>[1])) as ActiveInvoiceRow[];
+  } as unknown as Parameters<typeof db.getDocList>[1])) as unknown as ActiveInvoiceRow[];
 
-  const map = new Map<string, ActiveTableOrder>();
+  const byName = new Map(rows.map((row) => [row.name, row]));
+  // The server opens a table with its newest bill that is not printed yet, so that one leads.
+  const sorted = [...rows].sort(
+    (a, b) =>
+      Number(a.invoice_printed === 1) - Number(b.invoice_printed === 1) ||
+      (b.creation ?? '').localeCompare(a.creation ?? '')
+  );
 
-  for (const row of rows) {
-    const info: ActiveTableOrder = {
-      invoiceName: row.name,
-      waiter: row.waiter,
-      grandTotal: row.grand_total,
-      invoicePrinted: row.invoice_printed === 1,
-    };
-
-    if (row.restaurant_table) {
-      map.set(row.restaurant_table, info);
-    }
-    for (const partnerTable of parseMergedWith(row.custom_merged_tables)) {
-      map.set(partnerTable, info);
+  const rowsByTable = new Map<string, ActiveInvoiceRow[]>();
+  for (const row of sorted) {
+    for (const table of new Set([row.restaurant_table, ...parseMergedWith(row.custom_merged_tables)])) {
+      if (!table) continue;
+      const held = rowsByTable.get(table) ?? [];
+      // Each bill of a merged pair already counts the other one.
+      if (held.some((other) => other.custom_merged_pos_invoice === row.name)) continue;
+      rowsByTable.set(table, [...held, row]);
     }
   }
 
-  return map;
+  const toBill = (row: ActiveInvoiceRow): TableBill => ({
+    invoiceName: row.name,
+    waiter: row.waiter,
+    payable: billPayable(row, byName.get(row.custom_merged_pos_invoice ?? '')),
+    paidOnline: undefined,
+    invoicePrinted: row.invoice_printed === 1,
+  });
+  return new Map(
+    [...rowsByTable].map(([table, [first, ...others]]) => [
+      table,
+      { ...toBill(first), otherBills: others.map(toBill) },
+    ])
+  );
+}
+
+/** The same orders with what was paid online on each of their bills. */
+export function withPaidOnline(
+  orders: Map<string, ActiveTableOrder>,
+  paidOnline: (invoice: string) => number | null | undefined
+): Map<string, ActiveTableOrder> {
+  const fill = <T extends TableBill>(bill: T): T => ({ ...bill, paidOnline: paidOnline(bill.invoiceName) });
+  return new Map(
+    [...orders].map(([table, order]) => [table, { ...fill(order), otherBills: order.otherBills?.map(fill) }])
+  );
 }
 
 /**

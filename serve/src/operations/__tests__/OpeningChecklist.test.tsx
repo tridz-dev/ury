@@ -74,11 +74,11 @@ describe('OpeningChecklist', () => {
     )
 
     expect(
-      await screen.findByText(/Checklist unavailable/i)
+      await screen.findByText(/checklist did not load/i)
     ).toBeInTheDocument()
     expect(onReady).not.toHaveBeenCalled()
 
-    await user.click(screen.getByRole('button', { name: /Retry/i }))
+    await user.click(screen.getByRole('button', { name: /Try again/i }))
     await waitFor(() => expect(onReady).toHaveBeenCalledTimes(1))
   })
 
@@ -136,14 +136,14 @@ describe('OpeningChecklist', () => {
 
     // STATE 1: blocked -- no Start action, but a Recheck path.
     expect(
-      await screen.findByText(/Cashier has not completed the Opening Checklist yet/)
+      await screen.findByText(/Cashier has not finished this checklist yet/)
     ).toBeInTheDocument()
     expect(
-      screen.getByRole('button', { name: /Recheck/i })
+      screen.getByRole('button', { name: /Check again/i })
     ).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Start Checklist/i })).toBeNull()
 
-    await user.click(screen.getByRole('button', { name: /Recheck/i }))
+    await user.click(screen.getByRole('button', { name: /Check again/i }))
     expect(
       await screen.findByRole('button', { name: /Start Checklist/i })
     ).toBeInTheDocument()
@@ -174,7 +174,7 @@ describe('OpeningChecklist', () => {
 
     await startChecklist(user)
     const submit = await screen.findByRole('button', {
-      name: /Submit checklist/i,
+      name: /Save checklist/i,
     })
     expect(submit).toBeDisabled()
 
@@ -224,12 +224,12 @@ describe('OpeningChecklist', () => {
 
     await startChecklist(user)
     const submit = await screen.findByRole('button', {
-      name: /Submit checklist/i,
+      name: /Save checklist/i,
     })
     await user.click(screen.getAllByRole('radio')[1]) // FAIL
     expect(submit).toBeDisabled()
     expect(
-      await screen.findByText(/Remarks are required for failed items/i)
+      await screen.findByText(/Say what is wrong/i)
     ).toBeInTheDocument()
     expect(submitMock).not.toHaveBeenCalled()
   })
@@ -256,9 +256,9 @@ describe('OpeningChecklist', () => {
 
     await waitFor(() => expect(submitMock).toHaveBeenCalledTimes(1))
     expect(onReady).not.toHaveBeenCalled()
-    expect(await screen.findByText(/still incomplete/i)).toBeInTheDocument()
+    expect(await screen.findByText(/not finished/i)).toBeInTheDocument()
 
-    const retry = screen.getByRole('button', { name: /^Retry$/i })
+    const retry = screen.getByRole('button', { name: /^Try again$/i })
     expect(retry).not.toBeDisabled()
     await user.click(retry)
 

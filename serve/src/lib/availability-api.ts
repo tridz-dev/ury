@@ -1,3 +1,4 @@
+import { t } from '../i18n'
 import { call } from '@ury/core'
 
 /**
@@ -49,27 +50,22 @@ export interface GetItemAvailabilityParams {
   department?: string
 }
 
-export const AVAILABILITY_REASON_MESSAGES: Record<string, string> = {
-  AVAILABLE: 'Available',
-  NOT_PRODUCED: 'Not available today',
-  PLAN_EXHAUSTED: 'Sold out',
-  FG_OUT_OF_STOCK: 'Sold out',
-  NO_ACTIVE_PLAN: 'Not available today',
-  BLOCKING_COMPONENT: 'Temporarily unavailable',
-  MISSING_BOM: 'Temporarily unavailable',
-  MISSING_PRODUCTION_UNIT: 'Temporarily unavailable',
-  PRODUCTION_UNIT_DISABLED: 'Temporarily unavailable',
-  MISSING_DEPARTMENT: 'Temporarily unavailable',
-  DEPARTMENT_DISABLED: 'Temporarily unavailable',
-  CONFIGURATION_ERROR: 'Temporarily unavailable',
+export const AVAILABILITY_REASON_KEYS: Record<string, string> = {
+  NOT_PRODUCED: 'serve.not_today',
+  PLAN_EXHAUSTED: 'serve.sold_out',
+  FG_OUT_OF_STOCK: 'serve.sold_out',
+  NO_ACTIVE_PLAN: 'serve.not_today',
+  BLOCKING_COMPONENT: 'serve.temporarily_unavailable',
+  MISSING_BOM: 'serve.temporarily_unavailable',
+  MISSING_PRODUCTION_UNIT: 'serve.temporarily_unavailable',
+  PRODUCTION_UNIT_DISABLED: 'serve.temporarily_unavailable',
+  MISSING_DEPARTMENT: 'serve.temporarily_unavailable',
+  DEPARTMENT_DISABLED: 'serve.temporarily_unavailable',
+  CONFIGURATION_ERROR: 'serve.temporarily_unavailable',
 }
 
-const DEFAULT_UNAVAILABLE_MESSAGE = 'Currently unavailable'
-
-export const getAvailabilityMessage = (reasonCode: string | null | undefined): string => {
-  if (!reasonCode) return DEFAULT_UNAVAILABLE_MESSAGE
-  return AVAILABILITY_REASON_MESSAGES[reasonCode] ?? DEFAULT_UNAVAILABLE_MESSAGE
-}
+export const getAvailabilityMessage = (reasonCode: string | null | undefined): string =>
+  t((reasonCode && AVAILABILITY_REASON_KEYS[reasonCode]) || 'serve.unavailable')
 
 const CACHE_TTL_MS = 30_000
 

@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -36,18 +36,18 @@ describe('SplitOrderDialog', () => {
     expect(screen.getByText('Biryani')).toBeInTheDocument()
     expect(screen.getByText('Lassi')).toBeInTheDocument()
     expect(screen.queryByText('Biryani dup')).not.toBeInTheDocument()
-    expect(screen.getAllByLabelText('Move qty')).toHaveLength(2)
+    expect(screen.getAllByLabelText(/^Move /)).toHaveLength(2)
 
     const splitBtn = screen.getByRole('button', { name: 'Split bill' })
     expect(splitBtn).toBeDisabled()
 
-    const inputs = screen.getAllByLabelText('Move qty')
+    const inputs = screen.getAllByLabelText(/^Move /)
     await user.clear(inputs[0])
     await user.type(inputs[0], '2')
     await user.clear(inputs[1])
     await user.type(inputs[1], '1')
 
-    expect(await screen.findByText(/Leave at least some quantity/i)).toBeInTheDocument()
+    expect(await screen.findByText(/Leave at least one item on this bill/i)).toBeInTheDocument()
     expect(splitBtn).toBeDisabled()
   })
 
@@ -71,16 +71,16 @@ describe('SplitOrderDialog', () => {
       />
     )
 
-    const inputs = screen.getAllByLabelText('Move qty')
+    const inputs = screen.getAllByLabelText(/^Move /)
     await user.clear(inputs[0])
     await user.type(inputs[0], '0.5')
     await user.clear(inputs[1])
     await user.type(inputs[1], '0.25')
 
-    const review = screen.getByText(/Moving to new invoice/i).closest('div')
-    expect(review).toBeTruthy()
-    expect(within(review as HTMLElement).getByText(/Biryani: 0.5/)).toBeInTheDocument()
-    expect(within(review as HTMLElement).getByText(/Lassi: 0.25/)).toBeInTheDocument()
+    expect(screen.getAllByTestId('split-moved').map((node) => node.textContent)).toEqual([
+      expect.stringMatching(/^0\.5 of /),
+      expect.stringMatching(/^0\.25 of /),
+    ])
 
     await user.click(screen.getByRole('button', { name: 'Split bill' }))
 
@@ -100,6 +100,20 @@ describe('SplitOrderDialog', () => {
     expect(onOpenChange).toHaveBeenCalledWith(false)
   })
 
+  it('steps the amount with 44px buttons, never below zero or above what is there', async () => {
+    const user = userEvent.setup()
+    render(
+      <SplitOrderDialog open onOpenChange={vi.fn()} invoiceId="POS-INV-1" items={[{ name: 'row-a', item_name: 'Biryani', qty: 2 }]} />
+    )
+    const less = screen.getByRole('button', { name: 'One less, Biryani' })
+    const more = screen.getByRole('button', { name: 'One more, Biryani' })
+    expect(less).toBeDisabled()
+    await user.click(more)
+    await user.click(more)
+    expect(screen.getByTestId('split-moved')).toHaveTextContent('2 of 2')
+    expect(more).toBeDisabled()
+  })
+
   it('keeps the dialog open and shows the error when splitBill rejects', async () => {
     const user = userEvent.setup()
     const onOpenChange = vi.fn()
@@ -114,7 +128,7 @@ describe('SplitOrderDialog', () => {
       />
     )
 
-    const input = screen.getByLabelText('Move qty')
+    const input = screen.getByLabelText(/^Move /)
     await user.clear(input)
     await user.type(input, '1')
     await user.click(screen.getByRole('button', { name: 'Split bill' }))

@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { render, screen, waitFor, act } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -32,8 +33,13 @@ vi.mock('../operations', () => ({
   ),
 }))
 
-vi.mock('./ServiceRequestPanel', () => ({
-  default: () => <div>Service requests</div>,
+vi.mock('./ServiceRequests', () => ({
+  ServiceRequestsProvider: ({ children }: { children: ReactNode }) => (
+    <>
+      <div>Service requests</div>
+      {children}
+    </>
+  ),
 }))
 
 import ServeRouteGuard, { isSuccessfulPOSCloseMessage } from './ServeRouteGuard'
@@ -105,7 +111,7 @@ describe('ServeRouteGuard', () => {
       </ServeRouteGuard>
     )
 
-    expect(screen.getByText(/Checking Serve access/i)).toBeInTheDocument()
+    expect(screen.getByText(/Getting ready/i)).toBeInTheDocument()
     expect(screen.queryByText('Protected')).not.toBeInTheDocument()
 
     await act(async () => {
@@ -131,9 +137,9 @@ describe('ServeRouteGuard', () => {
       await screen.findByRole('button', { name: /Complete checklist/i })
     )
 
-    expect(await screen.findByText(/POS close required/i)).toBeInTheDocument()
+    expect(await screen.findByText(/We could not check the last shift/i)).toBeInTheDocument()
     expect(
-      screen.getByText(/Could not confirm prior-day POS close/i)
+      screen.getByText(/Check the connection/i)
     ).toBeInTheDocument()
     expect(screen.queryByText('Protected')).not.toBeInTheDocument()
   })
@@ -152,9 +158,9 @@ describe('ServeRouteGuard', () => {
       await screen.findByRole('button', { name: /Complete checklist/i })
     )
 
-    expect(await screen.findByText(/POS close required/i)).toBeInTheDocument()
+    expect(await screen.findByText(/The last shift is still open/i)).toBeInTheDocument()
     expect(
-      screen.getByText(/Previous POS day is not closed/i)
+      screen.getByText(/Ask a manager to close it first/i)
     ).toBeInTheDocument()
   })
 
@@ -204,7 +210,7 @@ describe('ServeRouteGuard', () => {
       </ServeRouteGuard>
     )
 
-    expect(await screen.findByText(/Opening state unknown/i)).toBeInTheDocument()
+    expect(await screen.findByText(/could not check if the POS is open/i)).toBeInTheDocument()
   })
 
   it('resets checklist when user or profile identity changes', async () => {

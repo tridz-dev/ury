@@ -23,6 +23,7 @@ import {
   type SubmitChecklistItem,
 } from '../api/checklist'
 import type { OperationsIdentityProps } from '../types'
+import { t } from '../../i18n'
 import { extractServerErrorMessage } from '../types'
 
 export interface ChecklistGateProps extends OperationsIdentityProps {
@@ -76,18 +77,10 @@ function toRows(items: ChecklistItem[]): RowState[] {
   }))
 }
 
-const PHASE_COPY = {
-  Opening: {
-    title: 'Opening checklist',
-    subtitle: 'Complete mandatory items before taking orders',
-    blockedHeading: 'Opening checklist required',
-  },
-  Closing: {
-    title: 'Closing checklist',
-    subtitle: 'Complete mandatory items before closing',
-    blockedHeading: 'Closing checklist required',
-  },
-} as const
+const phaseCopy = (type: ChecklistType) =>
+  type === 'Opening'
+    ? { title: t('ops.opening_title'), subtitle: t('ops.opening_help') }
+    : { title: t('ops.closing_title'), subtitle: t('ops.closing_help') }
 
 /**
  * Checklist gate dialog shared by the Opening gate and the Closing entry
@@ -106,7 +99,7 @@ export function ChecklistGate({
   dismissible = false,
   onClose,
 }: ChecklistGateProps) {
-  const copy = PHASE_COPY[checklistType]
+  const copy = phaseCopy(checklistType)
   const [rows, setRows] = useState<RowState[]>([])
   const [blockedBy, setBlockedBy] = useState<ChecklistBlocker | null>(null)
   const [alreadyComplete, setAlreadyComplete] = useState(false)
@@ -159,7 +152,7 @@ export function ChecklistGate({
 
   const load = useCallback(async () => {
     if (!posProfile || !user) {
-      setLoadError('Missing user or POS profile for checklist.')
+      setLoadError(t('serve.no_profile'))
       setLoading(false)
       return
     }
@@ -211,7 +204,7 @@ export function ChecklistGate({
       setLoadError(
         extractServerErrorMessage(
           error,
-          `Failed to load ${checklistType.toLowerCase()} checklist`
+          t('common.load_failed_help')
         )
       )
       setRows([])
@@ -238,7 +231,7 @@ export function ChecklistGate({
         fireReady(generation)
       } else {
         setSubmitError(
-          'Checklist is still incomplete. Retry or contact a manager.'
+          t('ops.checklist_incomplete')
         )
       }
     } catch (error) {
@@ -246,7 +239,7 @@ export function ChecklistGate({
       setSubmitError(
         extractServerErrorMessage(
           error,
-          `Failed to submit ${checklistType.toLowerCase()} checklist`
+          t('ops.checklist_submit_failed')
         )
       )
     } finally {
@@ -318,14 +311,14 @@ export function ChecklistGate({
       if (response.status === 'Complete') {
         fireReady(generation)
       } else {
-        setSubmitError('Complete all mandatory items before continuing.')
+        setSubmitError(t('ops.checklist_incomplete'))
       }
     } catch (error) {
       if (!isLive(generation)) return
       setSubmitError(
         extractServerErrorMessage(
           error,
-          `Failed to submit ${checklistType.toLowerCase()} checklist`
+          t('ops.checklist_submit_failed')
         )
       )
     } finally {
@@ -366,11 +359,11 @@ export function ChecklistGate({
         showCloseButton={dismissible}
         onClose={dismissible ? close : undefined}
         className={cn(
-          'flex max-h-[90vh] w-full max-w-lg flex-col gap-0 p-0',
+          'flex max-h-dialog-max-h w-full max-w-lg flex-col gap-0 p-0',
           className
         )}
       >
-        <DialogHeader className="border-b border-border px-4 py-3 text-left sm:text-left">
+        <DialogHeader className="border-b border-border px-4 py-3 text-start sm:text-start">
           <DialogTitle>{copy.title}</DialogTitle>
           <p className="text-sm text-muted-foreground">
             {copy.subtitle}
@@ -379,38 +372,35 @@ export function ChecklistGate({
         </DialogHeader>
 
         <div className="flex-1 space-y-3 overflow-y-auto px-4 py-4">
-          {loading && <Spinner message="Loading checklist…" />}
+          {loading && <Spinner message={t('ops.checklist_loading')} />}
 
           {loadError && (
             <Alert variant="danger">
-              <p className="font-medium">Checklist unavailable</p>
+              <p className="font-medium">{t('ops.checklist_failed')}</p>
               <p className="text-sm">{loadError}</p>
               <Button
                 type="button"
                 variant="outline"
-                className="mt-3"
+                size="touch"
+                className="mt-3 text-foreground"
                 onClick={() => void load()}
               >
-                Retry
+                {t('common.retry')}
               </Button>
             </Alert>
           )}
 
           {!loading && !loadError && alreadyComplete && (
             <Alert variant="success">
-              <p className="font-medium">{copy.title} completed</p>
-              <p className="text-sm">
-                Your {checklistType.toLowerCase()} checklist has already been
-                submitted for this business day.
-              </p>
+              <p className="font-medium">{t('ops.checklist_done')}</p>
             </Alert>
           )}
 
           {!loading && !loadError && blockedBy && (
             <Alert variant="warning">
-              <p className="font-medium">{copy.blockedHeading}</p>
+              <p className="font-medium">{t('ops.checklist_waiting', { role: blockedBy.role_label })}</p>
               <p className="text-sm">
-                {`${blockedBy.role_label} has not completed the ${checklistType} Checklist yet. Please ask the ${blockedBy.role_label} to complete it before continuing.`}
+                {t('ops.checklist_blocked', { role: blockedBy.role_label })}
               </p>
               {/*
                 STATE 1: the user is not eligible yet, so there is deliberately
@@ -421,10 +411,11 @@ export function ChecklistGate({
               <Button
                 type="button"
                 variant="outline"
-                className="mt-3"
+                size="touch"
+                className="mt-3 text-foreground"
                 onClick={() => void load()}
               >
-                Recheck
+                {t('common.recheck')}
               </Button>
             </Alert>
           )}
@@ -436,20 +427,16 @@ export function ChecklistGate({
             !started &&
             rows.length > 0 && (
               <div className="py-6 text-center">
-                <p className="font-medium">{copy.blockedHeading}</p>
-                <p className="mt-1 text-sm text-muted-foreground">
-                  {copy.subtitle}
-                </p>
                 {/*
                   STATE 2: the user is the eligible role -- the checklist has
                   not been started yet, so the only action here is Start.
                 */}
                 <Button
                   type="button"
-                  className="mt-4"
+                  size="xl"
                   onClick={() => setStarted(true)}
                 >
-                  Start Checklist
+                  {t('ops.checklist_start')}
                 </Button>
               </div>
             )}
@@ -464,18 +451,19 @@ export function ChecklistGate({
                 key={`${row.item_label}-${index}`}
                 className="flex flex-col gap-2 rounded-lg border border-border p-3"
               >
-                <span className="min-w-0 flex-1 text-sm">
+                <span className="min-w-0 flex-1 text-base">
                   {index + 1}. {row.item_label}
                   {row.is_mandatory ? (
-                    <span className="ml-1 text-destructive" aria-hidden>
+                    <span className="ms-1 text-destructive" aria-hidden>
                       *
                     </span>
                   ) : null}
                 </span>
                 <span className="flex items-center gap-4">
-                  <label className="flex items-center gap-1.5 text-sm cursor-pointer">
+                  <label className="flex min-h-11 cursor-pointer items-center gap-2 pe-4 text-base">
                     <input
                       type="radio"
+                      className="h-5 w-5 accent-current"
                       name={`checklist-result-${index}`}
                       checked={row.status === 'Passed'}
                       disabled={submitting}
@@ -487,11 +475,12 @@ export function ChecklistGate({
                         )
                       }
                     />
-                    PASS
+                    {t('ops.passed')}
                   </label>
-                  <label className="flex items-center gap-1.5 text-sm cursor-pointer">
+                  <label className="flex min-h-11 cursor-pointer items-center gap-2 pe-4 text-base">
                     <input
                       type="radio"
+                      className="h-5 w-5 accent-current"
                       name={`checklist-result-${index}`}
                       checked={row.status === 'Failed'}
                       disabled={submitting}
@@ -503,16 +492,17 @@ export function ChecklistGate({
                         )
                       }
                     />
-                    FAIL
+                    {t('ops.failed')}
                   </label>
                 </span>
                 {row.status && (
                   <Input
-                    aria-label={`Remarks for ${row.item_label}`}
+                    size="lg"
+                    aria-label={t('ops.remarks_for', { item: row.item_label })}
                     placeholder={
                       row.status === 'Failed'
-                        ? 'Explain the failure (required)'
-                        : 'Remarks (optional)'
+                        ? t('ops.remarks_required')
+                        : t('ops.remarks_optional')
                     }
                     value={row.remarks}
                     disabled={submitting}
@@ -527,8 +517,8 @@ export function ChecklistGate({
                   />
                 )}
                 {row.status === 'Failed' && !row.remarks.trim() && (
-                  <p className="text-xs text-destructive">
-                    Remarks are required for failed items.
+                  <p className="text-sm text-destructive">
+                    {t('ops.remarks_missing')}
                   </p>
                 )}
               </div>
@@ -540,29 +530,33 @@ export function ChecklistGate({
               <Button
                 type="button"
                 variant="outline"
-                className="mt-3"
+                size="touch"
+                className="mt-3 text-foreground"
                 disabled={submitting}
                 onClick={() => retrySubmit()}
               >
-                Retry
+                {t('common.retry')}
               </Button>
             </Alert>
           )}
         </div>
 
-        <DialogFooter className="border-t border-border px-4 py-3 sm:justify-end">
+        <DialogFooter className="border-t border-border px-4 py-3 empty:hidden sm:justify-end">
           {dismissible && (blockedBy || alreadyComplete || loadError) && (
             <Button
               type="button"
               variant="outline"
+              size="lg"
               disabled={submitting}
               onClick={close}
             >
-              Close
+              {t('common.close')}
             </Button>
           )}
+          {rows.length > 0 && started && (
           <Button
             type="button"
+            size="lg"
             disabled={
               loading ||
               Boolean(loadError) ||
@@ -572,8 +566,9 @@ export function ChecklistGate({
             }
             onClick={() => void handleSubmit()}
           >
-            {submitting ? 'Submitting…' : 'Submit checklist'}
+            {submitting ? t('ops.checklist_sending') : t('ops.checklist_send')}
           </Button>
+          )}
         </DialogFooter>
       </DialogContent>
     </Dialog>

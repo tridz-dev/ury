@@ -103,14 +103,30 @@ vi.mock('../lib/order-api', () => ({
   captainTransfer: (...args: unknown[]) => captainTransfer(...args),
 }))
 
-vi.mock('../lib/captain-table-api', () => ({
+vi.mock('../lib/captain-table-api', async () => ({
+  ...(await vi.importActual<typeof import('../lib/captain-table-api')>('../lib/captain-table-api')),
   getActiveTableOrders: (...args: unknown[]) => getActiveTableOrders(...args),
   getUserFullNames: (...args: unknown[]) => getUserFullNames(...args),
   getBranchCaptains: (...args: unknown[]) => getBranchCaptains(...args),
 }))
 
+// Answers with the `paidOnline` of the orders each test sets up.
+vi.mock('../lib/prepaid-api', () => ({
+  CHECK_LIMIT_MS: 10_000,
+  getOpenBillsPaidOnline: async () => {
+    const orders: Map<string, { invoiceName: string; paidOnline: number }> =
+      (await getActiveTableOrders.getMockImplementation()?.()) ?? new Map()
+    return new Map([...orders.values()].map((order) => [order.invoiceName, order.paidOnline]))
+  },
+}))
+
 vi.mock('../operations', () => ({
-  OperationalTools: () => null,
+  OperationalTools: ({ extraItems = [] }: { extraItems?: Array<{ key: string; label: string; onSelect: () => void }> }) =>
+    extraItems.map((item) => (
+      <button key={item.key} type="button" onClick={item.onSelect}>
+        {item.label}
+      </button>
+    )),
 }))
 
 import TablesPage from './Tables'
@@ -307,10 +323,10 @@ describe('TablesPage room selection + ownership', () => {
     render(<TablesPage />)
 
     await waitFor(() => {
-      expect(screen.getByText('rooms down')).toBeInTheDocument()
+      expect(screen.getByText('Tables did not load')).toBeInTheDocument()
     })
 
-    await user.click(screen.getByRole('button', { name: 'Retry' }))
+    await user.click(screen.getByRole('button', { name: 'Try again' }))
 
     await waitFor(() => {
       expect(getRooms).toHaveBeenCalledTimes(2)
@@ -402,7 +418,8 @@ describe('TablesPage room selection + ownership', () => {
           {
             invoiceName: 'INV-1',
             waiter: 'other-captain',
-            grandTotal: 100,
+            payable: 100,
+          paidOnline: 0,
             invoicePrinted: false,
           },
         ],
@@ -419,14 +436,15 @@ describe('TablesPage room selection + ownership', () => {
     await user.click(screen.getByRole('button', { name: /T9/i }))
 
     expect(navigate).not.toHaveBeenCalled()
-    expect(showToastError).toHaveBeenCalled()
+    expect(screen.getByRole('alert')).toHaveTextContent('This table is with Other Captain.')
+    expect(showToastError).not.toHaveBeenCalled()
   })
 
   it('shows takeaway when canTakeawayOrder is true', async () => {
     stubContext({ canTakeawayOrder: true })
     render(<TablesPage />)
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: 'Takeaway order' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Takeaway' })).toBeInTheDocument()
     })
   })
 
@@ -436,7 +454,7 @@ describe('TablesPage room selection + ownership', () => {
     await waitFor(() => {
       expect(screen.getByRole('button', { name: 'Hall A' })).toBeInTheDocument()
     })
-    expect(screen.queryByRole('button', { name: 'Takeaway order' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Takeaway' })).not.toBeInTheDocument()
   })
 
   it('updates occupancy from realtime and reconciles after socket recovery', async () => {
@@ -461,8 +479,8 @@ describe('TablesPage room selection + ownership', () => {
       })
     })
 
-    expect(within(screen.getByRole('button', { name: /T1/i })).getByText('Occupied')).toBeInTheDocument()
-    expect(within(screen.getByRole('button', { name: /T2/i })).getByText('Free')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'T1, Occupied' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'T2, Free' })).toBeInTheDocument()
     expect(getActiveTableOrders.mock.calls.length).toBeGreaterThan(initialOrderLoads)
 
     const initialTableLoads = getTables.mock.calls.length
@@ -487,9 +505,8 @@ describe('TablesPage room selection + ownership', () => {
     const first = render(<TablesPage />)
 
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: 'Hall C' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Hall A' })).toHaveAttribute('data-selected', 'true')
     })
-    expect(screen.getByRole('button', { name: 'Hall A' })).toHaveAttribute('data-selected', 'true')
 
     await user.click(screen.getByRole('button', { name: 'Hall C' }))
     expect(screen.getByRole('button', { name: 'Hall C' })).toHaveAttribute('data-selected', 'true')
@@ -571,15 +588,15 @@ describe('TablesPage draft confirmation', () => {
     render(<TablesPage />)
 
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: 'Takeaway order' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Takeaway' })).toBeInTheDocument()
     })
 
-    await user.click(screen.getByRole('button', { name: 'Takeaway order' }))
+    await user.click(screen.getByRole('button', { name: 'Takeaway' }))
     expect(navigate).not.toHaveBeenCalled()
 
     const dialog = await screen.findByRole('dialog')
-    expect(within(dialog).getByText(/unsent changes on T1/i)).toBeInTheDocument()
-    await user.click(within(dialog).getByRole('button', { name: 'Discard & open' }))
+    expect(within(dialog).getByText(/Table T1 has items you did not send/)).toBeInTheDocument()
+    await user.click(within(dialog).getByRole('button', { name: 'Discard and open' }))
 
     expect(navigate).toHaveBeenCalledWith('/takeaway')
     const state = useServeStore.getState()
@@ -604,8 +621,8 @@ describe('TablesPage draft confirmation', () => {
     expect(navigate).not.toHaveBeenCalled()
 
     const dialog = await screen.findByRole('dialog')
-    expect(within(dialog).getByText(/unsent changes on Takeaway/i)).toBeInTheDocument()
-    await user.click(within(dialog).getByRole('button', { name: 'Discard & open' }))
+    expect(within(dialog).getByText(/Takeaway has items you did not send/)).toBeInTheDocument()
+    await user.click(within(dialog).getByRole('button', { name: 'Discard and open' }))
 
     expect(navigate).toHaveBeenCalledWith('/table/T2')
     expect(useServeStore.getState().activeOrders).toHaveLength(0)
@@ -619,10 +636,10 @@ describe('TablesPage draft confirmation', () => {
     render(<TablesPage />)
 
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: 'Takeaway order' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Takeaway' })).toBeInTheDocument()
     })
 
-    await user.click(screen.getByRole('button', { name: 'Takeaway order' }))
+    await user.click(screen.getByRole('button', { name: 'Takeaway' }))
 
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(navigate).toHaveBeenCalledWith('/takeaway')
@@ -647,7 +664,7 @@ describe('TablesPage draft confirmation', () => {
 
     expect(navigate).not.toHaveBeenCalled()
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-    expect(showToastError).toHaveBeenCalled()
+    expect(screen.getByRole('alert')).toHaveTextContent('Open Takeaway first.')
     expect(useServeStore.getState().needsReconcile).toBe(true)
     expect(useServeStore.getState().activeOrders).toHaveLength(1)
     expect(useServeStore.getState().draftTable).toBe(TAKEAWAY_DRAFT_KEY)
@@ -705,7 +722,8 @@ describe('TablesPage actions menu', () => {
           {
             invoiceName: 'INV-9',
             waiter: 'captain1',
-            grandTotal: 40,
+            payable: 40,
+          paidOnline: 0,
             invoicePrinted: false,
           },
         ],
@@ -722,8 +740,8 @@ describe('TablesPage actions menu', () => {
     const actions = screen.getAllByRole('button', { name: 'Table actions' })
     await user.click(actions[0])
 
-    expect(screen.getByRole('button', { name: 'Transfer table' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Transfer captain' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Move to another table' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Give to another captain' })).toBeInTheDocument()
   })
 
   it('hides captain transfer without the capability', async () => {
@@ -746,7 +764,8 @@ describe('TablesPage actions menu', () => {
           {
             invoiceName: 'INV-9',
             waiter: 'captain1',
-            grandTotal: 40,
+            payable: 40,
+          paidOnline: 0,
             invoicePrinted: false,
           },
         ],
@@ -762,8 +781,8 @@ describe('TablesPage actions menu', () => {
 
     await user.click(screen.getAllByRole('button', { name: 'Table actions' })[0])
 
-    expect(screen.getByRole('button', { name: 'Transfer table' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Transfer captain' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Move to another table' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Give to another captain' })).not.toBeInTheDocument()
   })
 
   it('hides transfer table without the table-transfer capability', async () => {
@@ -786,7 +805,8 @@ describe('TablesPage actions menu', () => {
           {
             invoiceName: 'INV-9',
             waiter: 'captain1',
-            grandTotal: 40,
+            payable: 40,
+          paidOnline: 0,
             invoicePrinted: false,
           },
         ],
@@ -802,8 +822,8 @@ describe('TablesPage actions menu', () => {
 
     await user.click(screen.getAllByRole('button', { name: 'Table actions' })[0])
 
-    expect(screen.queryByRole('button', { name: 'Transfer table' })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Transfer captain' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Move to another table' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Give to another captain' })).toBeInTheDocument()
   })
 
   it('runs merge from the table actions menu', async () => {
@@ -846,7 +866,6 @@ describe('TablesPage actions menu', () => {
     await waitFor(() => {
       expect(mergeTablesBatch).toHaveBeenCalledWith('T1', ['T2'])
     })
-    expect(showToastSuccess).toHaveBeenCalled()
   })
 
   it('runs unmerge from the table actions menu', async () => {
@@ -884,93 +903,60 @@ describe('TablesPage actions menu', () => {
     const t1Card = screen.getByTitle('T1').closest('[role="button"]')
     expect(t1Card).not.toBeNull()
     await user.click(within(t1Card as HTMLElement).getByRole('button', { name: 'Table actions' }))
-    await user.click(screen.getByRole('button', { name: 'Unmerge tables' }))
+    await user.click(screen.getByRole('button', { name: 'Separate tables' }))
 
     const dialog = await screen.findByRole('dialog')
-    await user.click(within(dialog).getByRole('button', { name: 'Unmerge' }))
+    await user.click(within(dialog).getByRole('button', { name: 'Separate' }))
 
     await waitFor(() => {
       expect(unmergeTables).toHaveBeenCalledWith('T1')
     })
-    expect(showToastSuccess).toHaveBeenCalled()
   })
 
-  it('keeps free and occupied cards on the same height class', async () => {
-    stubContext({ canAccessOther: true })
-    getTables.mockResolvedValue([
-      {
-        name: 'T1',
-        occupied: 0,
-        latest_invoice_time: null,
-        is_take_away: 0,
-        restaurant_room: 'Hall A',
-        table_shape: 'Square',
-        no_of_seats: 4,
-      },
-      {
-        name: 'T9',
-        occupied: 1,
-        latest_invoice_time: '2026-09-08 10:00:00',
-        is_take_away: 0,
-        restaurant_room: 'Hall A',
-        table_shape: 'Square',
-        no_of_seats: 4,
-      },
+  it('keeps the tables on screen and says so when a refresh fails', async () => {
+    const user = userEvent.setup()
+    stubContext()
+    getTables.mockResolvedValueOnce([
+      { name: 'T1', occupied: 0, latest_invoice_time: null, is_take_away: 0, restaurant_room: 'Hall A', table_shape: 'Square' },
     ])
-    getActiveTableOrders.mockResolvedValue(
-      new Map([
-        [
-          'T9',
-          {
-            invoiceName: 'INV-9',
-            waiter: 'captain1',
-            grandTotal: 40,
-            invoicePrinted: false,
-          },
-        ],
-      ])
-    )
+    getTables.mockRejectedValue(new Error('offline'))
+    getActiveTableOrders.mockResolvedValue(new Map())
     getUserFullNames.mockResolvedValue(new Map())
-
     render(<TablesPage />)
+    await screen.findByRole('button', { name: /T1/i })
 
-    await waitFor(() => {
-      expect(screen.getByRole('button', { name: /T1/i })).toBeInTheDocument()
-      expect(screen.getByRole('button', { name: /T9/i })).toBeInTheDocument()
-    })
-
-    const freeCard = screen.getByRole('button', { name: /T1/i })
-    const occupiedCard = screen.getByRole('button', { name: /T9/i })
-    expect(freeCard.className).toMatch(/min-h-\[11\.5rem\]/)
-    expect(occupiedCard.className).toMatch(/min-h-\[11\.5rem\]/)
+    await user.click(screen.getByRole('button', { name: 'Refresh' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Tables did not refresh')
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /T1/i })).toBeInTheDocument()
   })
 
-  it('renders a logout button in the header and asks for confirmation before logout', async () => {
+  it('asks for confirmation before logout', async () => {
     stubContext()
     getRooms.mockResolvedValue([])
     const user = userEvent.setup()
 
     render(<TablesPage />)
 
-    const logoutBtn = screen.getByRole('button', { name: 'Logout' })
+    const logoutBtn = screen.getByRole('button', { name: 'Log out' })
     expect(logoutBtn).toBeInTheDocument()
 
     await user.click(logoutBtn)
 
-    expect(screen.getByText('Are you sure you want to logout?')).toBeInTheDocument()
-    const confirmBtn = screen.getByRole('button', { name: 'Confirm' })
+    expect(screen.getByText('You need your password to sign in again.')).toBeInTheDocument()
+    const confirmBtn = within(screen.getByRole('dialog')).getByRole('button', { name: 'Log out' })
     const cancelBtn = screen.getByRole('button', { name: 'Cancel' })
     expect(confirmBtn).toBeInTheDocument()
     expect(cancelBtn).toBeInTheDocument()
 
     await user.click(cancelBtn)
     await waitFor(() => {
-      expect(screen.queryByText('Are you sure you want to logout?')).not.toBeInTheDocument()
+      expect(screen.queryByText('You need your password to sign in again.')).not.toBeInTheDocument()
     })
 
     await user.click(logoutBtn)
-    expect(screen.getByText('Are you sure you want to logout?')).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'Confirm' }))
+    expect(screen.getByText('You need your password to sign in again.')).toBeInTheDocument()
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Log out' }))
   })
 })
 
@@ -1033,9 +1019,9 @@ describe('TablesPage attention badge', () => {
     render(<TablesPage />)
 
     const t9Card = await screen.findByRole('button', { name: /T9/i })
-    expect(within(t9Card).getByRole('img', { name: ATTENTION_BADGE })).toBeInTheDocument()
+    expect(within(t9Card).getByText(ATTENTION_BADGE)).toBeInTheDocument()
     const t1Card = screen.getByRole('button', { name: /T1/i })
-    expect(within(t1Card).queryByRole('img', { name: ATTENTION_BADGE })).toBeNull()
+    expect(within(t1Card).queryByText(ATTENTION_BADGE)).toBeNull()
   })
 
   it('stays off without a positive profile threshold, then reacts when the store gains one', async () => {
@@ -1044,20 +1030,20 @@ describe('TablesPage attention badge', () => {
     render(<TablesPage />)
 
     const t9Card = await screen.findByRole('button', { name: /T9/i })
-    expect(within(t9Card).queryByRole('img', { name: ATTENTION_BADGE })).toBeNull()
+    expect(within(t9Card).queryByText(ATTENTION_BADGE)).toBeNull()
 
     act(() => {
       useServeStore.setState({ posProfile: { tableAttention: 15 } as never })
     })
     await waitFor(() => {
-      expect(within(t9Card).getByRole('img', { name: ATTENTION_BADGE })).toBeInTheDocument()
+      expect(within(t9Card).getByText(ATTENTION_BADGE)).toBeInTheDocument()
     })
 
     act(() => {
       useServeStore.setState({ posProfile: { tableAttention: 0 } as never })
     })
     await waitFor(() => {
-      expect(within(t9Card).queryByRole('img', { name: ATTENTION_BADGE })).toBeNull()
+      expect(within(t9Card).queryByText(ATTENTION_BADGE)).toBeNull()
     })
   })
 
@@ -1077,21 +1063,21 @@ describe('TablesPage attention badge', () => {
       })
 
       const t9Card = screen.getByRole('button', { name: /T9/i })
-      expect(within(t9Card).queryByRole('img', { name: ATTENTION_BADGE })).toBeNull()
+      expect(within(t9Card).queryByText(ATTENTION_BADGE)).toBeNull()
 
       // No occupancy event arrives — badge must stay off.
       await act(async () => {
         await vi.advanceTimersByTimeAsync(15_000)
       })
       const afterPoll = screen.getByRole('button', { name: /T9/i })
-      expect(within(afterPoll).queryByRole('img', { name: ATTENTION_BADGE })).toBeNull()
+      expect(within(afterPoll).queryByText(ATTENTION_BADGE)).toBeNull()
 
       // 30s attention clock tick crosses the threshold with no new data.
       await act(async () => {
         await vi.advanceTimersByTimeAsync(15_000)
       })
       const afterTick = screen.getByRole('button', { name: /T9/i })
-      expect(within(afterTick).getByRole('img', { name: 'Needs attention — open 15m' })).toBeInTheDocument()
+      expect(within(afterTick).getByText(ATTENTION_BADGE)).toBeInTheDocument()
       expect(getServerTime).toHaveBeenCalledTimes(1)
     } finally {
       vi.useRealTimers()
@@ -1111,7 +1097,7 @@ describe('TablesPage attention badge', () => {
         await vi.advanceTimersByTimeAsync(0)
       })
       const t9Card = screen.getByRole('button', { name: /T9/i })
-      expect(within(t9Card).queryByRole('img', { name: ATTENTION_BADGE })).toBeNull()
+      expect(within(t9Card).queryByText(ATTENTION_BADGE)).toBeNull()
 
       // Time jumps while hidden; neither interval nor poll has fired, and a
       // hidden-tab visibilitychange must not tick.
@@ -1121,7 +1107,7 @@ describe('TablesPage attention badge', () => {
         document.dispatchEvent(new Event('visibilitychange'))
         await vi.advanceTimersByTimeAsync(0)
       })
-      expect(within(screen.getByRole('button', { name: /T9/i })).queryByRole('img', { name: ATTENTION_BADGE })).toBeNull()
+      expect(within(screen.getByRole('button', { name: /T9/i })).queryByText(ATTENTION_BADGE)).toBeNull()
 
       // Becoming visible ticks immediately — 16m elapsed, no timer advance.
       setVisibilityState('visible')
@@ -1130,9 +1116,7 @@ describe('TablesPage attention badge', () => {
         await vi.advanceTimersByTimeAsync(0)
       })
       expect(
-        within(screen.getByRole('button', { name: /T9/i })).getByRole('img', {
-          name: 'Needs attention — open 16m',
-        })
+        within(screen.getByRole('button', { name: /T9/i })).getByText(ATTENTION_BADGE)
       ).toBeInTheDocument()
 
       const removeListenerSpy = vi.spyOn(document, 'removeEventListener')
@@ -1164,7 +1148,7 @@ describe('TablesPage attention badge', () => {
     render(<TablesPage />)
 
     await waitFor(() => {
-      expect(screen.getByRole('img', { name: 'Needs attention — open 16m' })).toBeInTheDocument()
+      expect(screen.getByText(ATTENTION_BADGE)).toBeInTheDocument()
     })
     expect(getServerTime).toHaveBeenCalledTimes(1)
     expect(getServerTime).toHaveBeenCalledWith('ury.ury.api.ury_server_time.get_server_time')
@@ -1218,7 +1202,8 @@ describe('TablesPage disabled tables', () => {
           {
             invoiceName: 'INV-9',
             waiter: 'captain1',
-            grandTotal: 40,
+            payable: 40,
+          paidOnline: 0,
             invoicePrinted: false,
           },
         ],

@@ -203,7 +203,9 @@ interface ServeState {
   setSubmitting: (value: boolean) => void
   fetchCustomerGroups: () => Promise<void>
   fetchTerritories: () => Promise<void>
-  loadTableOrder: (table: string, opts?: { force?: boolean }) => Promise<void>
+  /** The lines of the open order as the server last gave them; empty for a new order. */
+  sentItems: OrderItem[]
+  loadTableOrder: (table: string, opts?: { force?: boolean; keepUnsent?: 'failure' | 'uncertain' }) => Promise<void>
   clearTableOrder: (opts?: { preserveDraft?: boolean }) => void
   discardDraft: () => void
   hasUnsentDraft: () => boolean
@@ -254,6 +256,40 @@ function baselinesDiffer(baseline: DraftBaseline, state: {
   return false
 }
 
+/** What this screen added to the order: new dishes, and the extra pieces of dishes already sent. */
+function unsentItems(state: { activeOrders: OrderItem[]; draftBaseline: DraftBaseline | null }): OrderItem[] {
+  const sent = new Map(state.draftBaseline?.lines.map((line) => [line.uniqueId, line.quantity]))
+  return state.activeOrders
+    .map((item) => ({ ...item, quantity: item.quantity - (sent.get(item.uniqueId ?? '') ?? 0) }))
+    .filter((item) => item.quantity > 0)
+}
+
+/**
+ * True when the order on the server holds the whole cart. A send is saved as a whole or not at all, so one
+ * missing dish means that it was not saved.
+ */
+function holdsCart(serverItems: OrderItem[], cart: OrderItem[]): boolean {
+  const saved = new Map(serverItems.map((item) => [item.uniqueId, item.quantity]))
+  return cart.every((item) => (saved.get(item.uniqueId) ?? 0) >= item.quantity)
+}
+
+/** The order of the server with the unsent dishes added: on top of the same line, or as a line of their own. */
+function withUnsent(serverItems: OrderItem[], unsent: OrderItem[]): OrderItem[] {
+  const lines = [...serverItems]
+  for (const item of unsent) {
+    const at = lines.findIndex((line) => line.uniqueId === item.uniqueId)
+    if (at >= 0 && (lines[at].comment || '') === (item.comment || '')) {
+      lines[at] = { ...lines[at], quantity: lines[at].quantity + item.quantity }
+      continue
+    }
+    const line = { ...item, invoiceItemName: undefined }
+    let uniqueId = item.uniqueId || generateUniqueId(line)
+    for (let n = 1; lines.some((other) => other.uniqueId === uniqueId); n += 1) uniqueId = generateUniqueId(line, n)
+    lines.push({ ...line, uniqueId, reservationLineKey: uniqueId })
+  }
+  return lines
+}
+
 /** Number of the newest menu request: an answer to an older one is dropped. */
 let latestMenuRequest = 0
 
@@ -293,6 +329,7 @@ export const useServeStore = create<ServeState>((set, get) => ({
   setNeedsReconcile: (value) => set({ needsReconcile: value }),
   loadGeneration: 0,
   draftBaseline: null,
+  sentItems: [],
 
   initializeApp: async () => {
     set({ isInitializing: true, error: null })
@@ -487,7 +524,7 @@ export const useServeStore = create<ServeState>((set, get) => ({
 
   loadTableOrder: async (table, opts) => {
     const generation = get().loadGeneration + 1
-    set({ orderLoading: true, error: null, loadGeneration: generation })
+    set({ orderLoading: true, error: null, loadGeneration: generation, ...(opts?.force ? {} : { sentItems: [] }) })
     try {
       const response = await getTableOrder(table)
       if (get().loadGeneration !== generation) {
@@ -521,6 +558,8 @@ export const useServeStore = create<ServeState>((set, get) => ({
             reservationLineKey: item.reservation_line_key || uniqueId,
           }
         })
+        const unsent = opts?.keepUnsent ? unsentItems(get()) : []
+        const wasSaved = opts?.keepUnsent === 'uncertain' && holdsCart(orderItems, get().activeOrders)
         const selectedCustomer = order.customer
           ? { id: order.customer, name: order.customer_name, phone: order.mobile_number }
           : null
@@ -528,7 +567,8 @@ export const useServeStore = create<ServeState>((set, get) => ({
         const orderComment = order.custom_comments || ''
         set({
           tableOrder: response,
-          activeOrders: orderItems,
+          activeOrders: wasSaved ? orderItems : withUnsent(orderItems, unsent),
+          sentItems: orderItems,
           selectedCustomer,
           customerSource: 'order',
           isUpdatingOrder: true,
@@ -546,11 +586,26 @@ export const useServeStore = create<ServeState>((set, get) => ({
           !opts?.force &&
           get().draftTable === table &&
           (get().hasUnsentDraft() || get().activeOrders.some((i) => !i.invoiceItemName))
-        if (!keepDraft) {
+        const unsent = opts?.keepUnsent ? unsentItems(get()) : []
+        if (unsent.length > 0) {
+          // Nothing is open on the table: the dishes, the customer, the guests and the note stay as a new order.
+          set({
+            tableOrder: null,
+            activeOrders: withUnsent([], unsent),
+            sentItems: [],
+            isUpdatingOrder: false,
+            orderId: null,
+            lastModifiedTime: null,
+            draftTable: table,
+            draftBaseline: null,
+            error: null,
+          })
+        } else if (!keepDraft) {
           const state = get()
           set({
             tableOrder: null,
             activeOrders: [],
+            sentItems: [],
             selectedCustomer: resolveDefaultCustomer(state.selectedOrderType, state.posProfile),
             customerSource: 'auto',
             isUpdatingOrder: false,
@@ -597,6 +652,7 @@ export const useServeStore = create<ServeState>((set, get) => ({
       searchQuery: '',
       draftTable: null,
       draftBaseline: null,
+      sentItems: [],
     })
   },
 
@@ -615,6 +671,7 @@ export const useServeStore = create<ServeState>((set, get) => ({
       draftTable: null,
       tableOrder: null,
       draftBaseline: null,
+      sentItems: [],
     })
   },
 
@@ -655,6 +712,7 @@ export const useServeStore = create<ServeState>((set, get) => ({
       searchQuery: '',
       draftTable: null,
       draftBaseline: null,
+      sentItems: [],
     })
     void get().fetchMenuItems()
   },

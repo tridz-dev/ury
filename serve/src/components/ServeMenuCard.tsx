@@ -1,89 +1,57 @@
-import { useEffect, useState } from 'react'
-import { MenuItemCard } from '@ury/ui'
+import { useEffect, useRef, useState } from 'react'
+import { Minus } from 'lucide-react'
+import { Button, cn, selectedClass } from '@ury/ui'
 import { formatCurrency } from '@ury/core'
-import {
-  getAvailabilityMessage,
-  getItemAvailability,
-  type ItemAvailability,
-} from '../lib/availability-api'
+import { getAvailabilityMessage, getItemAvailability, type ItemAvailability } from '../lib/availability-api'
+import { t } from '../i18n'
 
 interface Props {
   name: string
   price: number
   imageUrl: string | null
-  course?: string
   item: string
   disabled?: boolean
   branch?: string | null
   company?: string | null
-  onClick?: () => void
-  onConfigure?: () => void
+  /** Add one. */
+  onAdd: () => void
+  /** Open the options of this dish. */
+  onConfigure: () => void
   quantity?: number
-  onIncrement?: () => void
-  onDecrement?: () => void
-  incrementDisabled?: boolean
+  onDecrement: () => void
   decrementDisabled?: boolean
 }
 
-function getAvailabilityTag(
-  availability: ItemAvailability | null,
-  unavailableMessage: string | null
-): {
-  variant: 'tagDestructive' | 'tagWarning' | 'tagSuccess'
-  text: string
-  showDot: boolean
-} | null {
-  if (!availability) return null
+const HOLD_MS = 500
+const MOVE_SLOP_PX = 10
+const DOUBLE_TAP_MS = 400
 
-  if (
-    !availability.sellable ||
-    (availability.available_qty != null && availability.available_qty <= 0)
-  ) {
-    return {
-      variant: 'tagDestructive',
-      text: unavailableMessage || 'Unavailable',
-      showDot: false,
-    }
-  }
+/** Fewer than this many left is worth telling the captain. */
+const LOW_STOCK = 5
 
-  if (availability.available_qty != null && availability.available_qty < 5) {
-    return {
-      variant: 'tagWarning',
-      text: `${availability.available_qty} left`,
-      showDot: false,
-    }
-  }
-
-  if (availability.available_qty == null) {
-    return { variant: 'tagSuccess', text: 'Available', showDot: true }
-  }
-
-  return {
-    variant: 'tagSuccess',
-    text: `${availability.available_qty} left`,
-    showDot: true,
-  }
-}
-
-/** Menu card with optional availability badge (display-only; sync_order is authority). */
+/**
+ * One dish. Tap adds one; hold, double tap or Shift+Enter opens its options. The name, the price and the
+ * controls each have their own place, so nothing covers anything at any width.
+ */
 export default function ServeMenuCard({
   name,
   price,
   imageUrl,
-  course,
   item,
   disabled,
   branch,
   company,
-  onClick,
+  onAdd,
   onConfigure,
-  quantity,
-  onIncrement,
+  quantity = 0,
   onDecrement,
-  incrementDisabled,
   decrementDisabled,
 }: Props) {
   const [availability, setAvailability] = useState<ItemAvailability | null>(null)
+  const [imageFailed, setImageFailed] = useState(false)
+  const hold = useRef<{ timer: number; x: number; y: number } | null>(null)
+  const opened = useRef(false)
+  const lastTap = useRef(0)
 
   useEffect(() => {
     let cancelled = false
@@ -103,32 +71,117 @@ export default function ServeMenuCard({
     }
   }, [item, branch, company])
 
-  // `available_qty == null` means unconstrained — never treat as out of stock.
-  const isUnavailable =
-    !!availability &&
-    (!availability.sellable ||
-      (availability.available_qty != null && availability.available_qty <= 0))
-  const unavailableMessage = isUnavailable
-    ? getAvailabilityMessage(availability?.reason_code)
-    : null
-  const availabilityTag = getAvailabilityTag(availability, unavailableMessage)
+  const stopHold = () => {
+    if (hold.current) window.clearTimeout(hold.current.timer)
+    hold.current = null
+  }
+  useEffect(() => stopHold, [])
+
+  // `available_qty == null` means there is no limit.
+  const left = availability?.available_qty ?? null
+  const unavailable = availability && (!availability.sellable || (left !== null && left <= 0))
+  const stockText = unavailable
+    ? getAvailabilityMessage(availability.reason_code)
+    : left !== null && left < LOW_STOCK
+      ? t('serve.n_left', { n: left })
+      : null
+  const off = disabled || Boolean(unavailable)
+
+  const configure = () => {
+    stopHold()
+    opened.current = true
+    onConfigure()
+  }
 
   return (
-    <MenuItemCard
-      name={name}
-      priceLabel={formatCurrency(price)}
-      imageUrl={imageUrl}
-      course={course}
-      onClick={onClick}
-      onConfigure={onConfigure}
-      disabled={disabled}
-      unavailableMessage={unavailableMessage}
-      availabilityTag={availabilityTag}
-      quantity={quantity}
-      onIncrement={onIncrement}
-      onDecrement={onDecrement}
-      incrementDisabled={incrementDisabled}
-      decrementDisabled={decrementDisabled}
-    />
+    <div
+      className={cn(
+        'flex min-h-28 flex-col overflow-hidden rounded-lg border border-border bg-card',
+        quantity > 0 && selectedClass,
+        unavailable && 'bg-muted'
+      )}
+    >
+      <Button
+        type="button"
+        variant="ghost"
+        className={cn(
+          'flex h-auto w-full flex-1 flex-col items-stretch justify-start gap-2 whitespace-normal rounded-none p-3 pb-1 text-start',
+          'text-base font-medium leading-snug tracking-normal text-foreground hover:bg-transparent hover:text-foreground active:scale-100'
+        )}
+        disabled={off}
+        aria-keyshortcuts="Shift+Enter"
+        onPointerDown={(event) => {
+          opened.current = false
+          stopHold()
+          hold.current = { x: event.clientX, y: event.clientY, timer: window.setTimeout(configure, HOLD_MS) }
+        }}
+        onPointerMove={(event) => {
+          const start = hold.current
+          if (start && Math.hypot(event.clientX - start.x, event.clientY - start.y) > MOVE_SLOP_PX) stopHold()
+        }}
+        onPointerUp={stopHold}
+        onPointerCancel={stopHold}
+        onPointerLeave={stopHold}
+        onContextMenu={(event) => {
+          event.preventDefault()
+          if (!opened.current) configure()
+        }}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter' && event.shiftKey) {
+            event.preventDefault()
+            configure()
+          }
+        }}
+        onDoubleClick={configure}
+        onClick={(event) => {
+          if (opened.current) {
+            opened.current = false
+            return
+          }
+          // The second tap of a double tap opens the options; it does not add another.
+          const now = event.timeStamp
+          const isDouble = event.detail > 1 && now - lastTap.current < DOUBLE_TAP_MS
+          lastTap.current = now
+          if (!isDouble) onAdd()
+        }}
+      >
+        {imageUrl && !imageFailed && (
+          <img
+            src={imageUrl}
+            alt=""
+            className="-mx-3 -mt-3 h-24 w-[calc(100%+1.5rem)] max-w-none object-cover"
+            onError={() => setImageFailed(true)}
+          />
+        )}
+        <span className="line-clamp-2 break-words">{name}</span>
+      </Button>
+      <div className="flex min-h-11 items-center gap-1 pb-1 pe-1 ps-3 text-foreground">
+        <div className="min-w-0 flex-1 text-sm leading-tight">
+          <p className="tabular-nums">{formatCurrency(price)}</p>
+          {stockText && (
+            <p className={cn('text-13', unavailable ? 'text-destructive' : 'text-warning')}>{stockText}</p>
+          )}
+        </div>
+        {quantity > 0 && (
+          <div
+            role="group"
+            aria-label={t('serve.item_quantity', { item: name, n: quantity })}
+            className="flex shrink-0 items-center"
+          >
+            <span className="min-w-6 text-center text-lg font-semibold tabular-nums">{quantity}</span>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label={t('serve.decrease_item', { item: name })}
+              onClick={onDecrement}
+              disabled={decrementDisabled}
+            >
+              <Minus className="h-5 w-5" aria-hidden />
+            </Button>
+          </div>
+        )}
+      </div>
+    </div>
   )
 }

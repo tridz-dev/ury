@@ -1,4 +1,4 @@
-import { act, render, screen, within } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -218,18 +218,13 @@ describe('Order page (phone) cart -> menu qty sync', () => {
     await useServeStore.getState().addToOrder({ ...menuItem, quantity: 2 })
     const draftId = useServeStore.getState().activeOrders[0].uniqueId
 
-    const { container } = render(<OrderPage />)
-    // Phone-only regions: the Menu/Order toggle pill and the menu-or-cart body.
-    const toggle = container.querySelector('.lg\\:hidden') as HTMLElement
-    const mobile = container.querySelector('.min-h-0.flex-1.flex-col.lg\\:hidden') as HTMLElement
-    expect(toggle).not.toBeNull()
-    expect(mobile).not.toBeNull()
+    render(<OrderPage />)
 
     const user = userEvent.setup()
-    // A new-order table opens on the menu; switch the phone toggle to the cart.
-    await user.click(within(toggle).getByRole('button', { name: /^Order$/ }))
-    const increase = () => within(mobile).getByRole('button', { name: 'Increase' })
-    const decrease = () => within(mobile).getByRole('button', { name: 'Decrease' })
+    await user.click(screen.getByRole('button', { name: 'Order' }))
+    await user.click(screen.getByRole('button', { name: /Chicken Biryani/ }))
+    const increase = () => screen.getByRole('button', { name: 'One more' })
+    const decrease = () => screen.getByRole('button', { name: 'One less' })
 
     await user.click(increase())
     expect(useServeStore.getState().activeOrders.find((r) => r.uniqueId === draftId)?.quantity).toBe(3)
@@ -238,8 +233,8 @@ describe('Order page (phone) cart -> menu qty sync', () => {
     await user.click(decrease())
     expect(useServeStore.getState().activeOrders.find((r) => r.uniqueId === draftId)?.quantity).toBe(1)
 
-    await user.click(within(toggle).getByRole('button', { name: /^Menu$/ }))
-    const card = within(mobile).getByRole('group', { name: /Chicken Biryani quantity \d+/ })
+    await user.click(screen.getByRole('button', { name: 'Menu' }))
+    const card = screen.getByRole('group', { name: /Chicken Biryani quantity \d+/ })
     expect(card).toHaveAccessibleName('Chicken Biryani quantity 1')
   })
 })

@@ -16,13 +16,13 @@ describe('validateCartAgainstMenu', () => {
   it('rejects a newly added disabled item by name', () => {
     expect(
       validateCartAgainstMenu([{ id: 'OFF', item: 'OFF', name: 'Off Menu Dish' }], menu)
-    ).toEqual({ ok: false, message: 'Off Menu Dish is unavailable' })
+    ).toEqual({ ok: false, message: 'Off Menu Dish is not available.' })
   })
 
   it('rejects a newly added off-menu item', () => {
     expect(
       validateCartAgainstMenu([{ id: 'MISSING', item: 'MISSING', name: 'Ghost' }], menu)
-    ).toEqual({ ok: false, message: 'Ghost is not on this menu' })
+    ).toEqual({ ok: false, message: 'Ghost is not on this menu.' })
   })
 
   it('skips historic invoice lines even if disabled or missing', () => {
@@ -49,9 +49,9 @@ describe('validateCartAgainstMenu', () => {
   it('treats disabled true / "1" as unavailable', () => {
     expect(
       validateCartAgainstMenu([{ id: 'X', name: 'X' }], [{ id: 'X', item: 'X', name: 'X', disabled: true }])
-    ).toEqual({ ok: false, message: 'X is unavailable' })
+    ).toEqual({ ok: false, message: 'X is not available.' })
     expect(
       validateCartAgainstMenu([{ id: 'Y', name: 'Y' }], [{ id: 'Y', item: 'Y', name: 'Y', disabled: '1' as unknown as 1 }])
-    ).toEqual({ ok: false, message: 'Y is unavailable' })
+    ).toEqual({ ok: false, message: 'Y is not available.' })
   })
 })

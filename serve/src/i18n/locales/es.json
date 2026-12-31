@@ -21,7 +21,8 @@
     "cancelling": "Cancelando...",
     "confirm_cancel": "Confirmar cancelación",
     "loading_ury_pos": "Cargando URY POS...",
-    "please_wait_setup": "Espera mientras configuramos todo"
+    "please_wait_setup": "Espera mientras configuramos todo",
+    "retry": "Reintentar"
   },
   "header": {
     "search_placeholder_default": "Buscar pedidos, menú o clientes...",
@@ -458,5 +459,32 @@
     "sign_in": "Iniciar sesión",
     "signing_in": "Iniciando sesión...",
     "error_empty": "Ingresa el usuario y la contraseña."
+  },
+  "paid_online": {
+    "badge": "Pagado en línea",
+    "part_badge": "Pagada en parte en línea",
+    "nothing_to_collect": "Pagado en línea: {{amount}}. No hay nada que cobrar.",
+    "partial": "{{paid}} pagados en línea. Quedan {{left}} por pagar.",
+    "over": "Pagado en línea: {{paid}}; la cuenta es de {{total}}. A devolver: {{refund}}.",
+    "refund_first": "Pide primero a un encargado que devuelva la diferencia.",
+    "edit_warning": "Ya está pagado en línea. Si cambia el total, cobra o devuelve la diferencia.",
+    "action_blocked": "No disponible: esta cuenta se pagó en línea.",
+    "checking": "Comprobando los pagos en línea…",
+    "not_checked": "Pago en línea sin comprobar",
+    "not_checked_help": "No se pudo comprobar lo pagado en línea. No cobres todavía.",
+    "left_to_pay": "Queda por pagar",
+    "total_with_changes": "Total con los cambios",
+    "to_refund": "A devolver",
+    "other_bill": "Hay otra cuenta abierta en esta mesa. Quedan por pagar en ella: {{left}}.",
+    "other_bill_unknown": "No se pudo comprobar si hay otra cuenta abierta en esta mesa. Mira en Mesas antes de cobrar.",
+    "starts_new_bill": "Si envías un pedido nuevo, se abre una cuenta nueva.",
+    "printed_bill": "Cuenta impresa, sin cerrar",
+    "open_bill": "Otra cuenta abierta",
+    "lines_failed": "No se cargaron los platos de esta cuenta.",
+    "table_left": "Queda por pagar, todas las cuentas de la mesa",
+    "checking_other_bills": "Comprobando si hay otras cuentas en esta mesa…",
+    "order_opened": "Otra persona ha abierto un pedido en esta mesa.",
+    "order_opened_help": "Ábrelo para añadir tus platos.",
+    "open_order": "Abrir pedido"
   }
 }

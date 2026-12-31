@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Search } from 'lucide-react'
-import { ProductConfigurator, cn, Spinner } from '@ury/ui'
+import { Button, EmptyState, Input, ProductConfigurator, Spinner } from '@ury/ui'
 import { formatCurrency, db } from '@ury/core'
 import { useServeStore, type MenuItem, type OrderItem } from '../store/serve-store'
+import { t } from '../i18n'
+import { Notice } from './Notice'
 import ServeMenuCard from './ServeMenuCard'
 import { sortMenuItemsByAvailability, useMenuAvailability } from '../lib/use-menu-availability'
 
@@ -77,9 +79,15 @@ export default function ServeMenu({
   const [selectedAddons, setSelectedAddons] = useState<Array<{ id: string; name: string; price: number }>>([])
   const fetchTokenRef = useRef(0)
 
-  useEffect(() => {
-    void fetchMenuItems()
+  const [menuFailed, setMenuFailed] = useState(false)
+  const loadMenu = useCallback(() => {
+    setMenuFailed(false)
+    Promise.resolve(fetchMenuItems()).catch(() => setMenuFailed(true))
   }, [fetchMenuItems])
+
+  useEffect(() => {
+    loadMenu()
+  }, [loadMenu])
 
   useEffect(() => {
     if (!selectedItem || !editing) return
@@ -200,7 +208,22 @@ export default function ServeMenu({
   }, [selectedItem, quantity, comments, selectedAddons, addToOrder, menuItems, setSelectedItem, itemFetchLoading])
 
   if (menuLoading && menuItems.length === 0) {
-    return <Spinner message="Loading menu…" />
+    return (
+      <div className="flex h-full min-h-48 items-center justify-center">
+        <Spinner message={t('serve.loading_menu')} />
+      </div>
+    )
+  }
+
+  if (menuFailed && menuItems.length === 0) {
+    return (
+      <div className="p-4">
+        <Notice action={{ label: t('common.retry'), onClick: loadMenu }}>
+          <strong className="block font-semibold">{t('serve.menu_failed')}</strong>
+          {t('common.load_failed_help')}
+        </Notice>
+      </div>
+    )
   }
 
   const basePrice = Number(selectedItem?.price) || 0
@@ -210,86 +233,77 @@ export default function ServeMenu({
 
   return (
     <div className="flex h-full flex-col">
-      <div className="sticky top-0 z-10 space-y-2 border-b border-border bg-white p-3">
+      <div className="shrink-0 space-y-3 border-b border-border bg-card px-4 py-3">
         <div className="relative">
-          <Search className="absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
-          <input
+          <Search
+            className="pointer-events-none absolute start-3 top-1/2 h-5 w-5 -translate-y-1/2 text-muted-foreground"
+            aria-hidden
+          />
+          <Input
+            type="search"
+            size="lg"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search menu"
-            className="w-full rounded-lg border border-border bg-gray-50 py-3 pe-3 ps-9 text-base focus:outline-none focus:ring-2 focus:ring-blue-500"
+            placeholder={t('serve.search_menu')}
+            aria-label={t('serve.search_menu')}
+            className="ps-10 text-base"
           />
         </div>
-        <div className="flex gap-2 overflow-x-auto pb-1">
-          <button
-            type="button"
-            onClick={() => setQuickFilter(quickFilter === 'special' ? 'all' : 'special')}
-            className={cn(
-              'min-h-11 shrink-0 rounded-full border px-3 py-2 text-sm font-medium',
-              quickFilter === 'special'
-                ? 'border-amber-600 bg-amber-50 text-amber-800'
-                : 'border-border bg-white text-gray-700'
-            )}
+        <div className="-mx-4 flex gap-2 overflow-x-auto px-4">
+          <Chip
+            selected={selectedCategory === '' && quickFilter !== 'special'}
+            onClick={() => {
+              setSelectedCategory('')
+              setQuickFilter('all')
+            }}
           >
-            Specials
-          </button>
-          <button
-            type="button"
-            onClick={() => setSelectedCategory('')}
-            className={cn(
-              'min-h-11 shrink-0 rounded-full border px-4 py-2 text-sm font-medium',
-              selectedCategory === ''
-                ? 'border-blue-600 bg-blue-600 text-white'
-                : 'border-border bg-white text-gray-700'
-            )}
-          >
-            All
-          </button>
+            {t('common.all')}
+          </Chip>
+          {menuItems.some((item) => item.special_dish === 1 && !item.disabled) && (
+            <Chip
+              selected={quickFilter === 'special'}
+              onClick={() => setQuickFilter(quickFilter === 'special' ? 'all' : 'special')}
+            >
+              {t('serve.specials')}
+            </Chip>
+          )}
           {categories.map((cat) => (
-            <button
+            <Chip
               key={cat.name}
-              type="button"
+              selected={selectedCategory === cat.name}
               onClick={() => setSelectedCategory(cat.name)}
-              className={cn(
-                'min-h-11 shrink-0 rounded-full border px-4 py-2 text-sm font-medium',
-                selectedCategory === cat.name
-                  ? 'border-blue-600 bg-blue-600 text-white'
-                  : 'border-border bg-white text-gray-700'
-              )}
             >
               {cat.label}
-            </button>
+            </Chip>
           ))}
         </div>
       </div>
 
-      <div className="grid flex-1 grid-cols-2 gap-3 overflow-y-auto p-3 sm:grid-cols-3">
-        {filteredItems.map((item) => {
-          const qty = sumItemQty(activeOrders, item.item)
-          return (
+      {filteredItems.length === 0 ? (
+        <div className="p-4">
+          <EmptyState icon={Search} title={t('serve.no_dishes')} description={t('serve.no_dishes_help')} />
+        </div>
+      ) : (
+        <div className="grid flex-1 auto-rows-max grid-cols-2 gap-3 overflow-y-auto overscroll-contain p-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-3 xl:grid-cols-4">
+          {filteredItems.map((item) => (
             <ServeMenuCard
               key={item.id}
               name={item.name}
               price={item.price}
               imageUrl={showImage ? item.image : null}
-              course={item.course_label || item.course}
               item={item.item}
               disabled={disabled}
               branch={posProfile?.branch}
               company={posProfile?.company}
-              quantity={qty}
-              onClick={() => handleQuickAdd(item)}
+              quantity={sumItemQty(activeOrders, item.item)}
+              onAdd={() => handleQuickAdd(item)}
               onConfigure={() => openConfigurator(item)}
-              onIncrement={() => handleQuickAdd(item)}
               onDecrement={() => handleDecrement(item)}
-              incrementDisabled={disabled}
-              decrementDisabled={
-                disabled || !canDecrementItem(activeOrders, item.item, canReduce, canRemove)
-              }
+              decrementDisabled={disabled || !canDecrementItem(activeOrders, item.item, canReduce, canRemove)}
             />
-          )
-        })}
-      </div>
+          ))}
+        </div>
+      )}
 
       {editing && selectedItem && (
         <ProductConfigurator
@@ -348,18 +362,34 @@ export default function ServeMenu({
           submitDisabled={submitDisabled}
           onSubmit={handleSubmit}
           labels={{
-            specialInstructions: 'Special instructions',
-            specialInstructionsPlaceholder: 'Notes for kitchen…',
-            quantity: 'Quantity',
-            variants: 'Variants',
-            addons: 'Add-ons',
-            loadingAddons: 'Loading add-ons…',
-            noAddons: 'No add-ons',
-            total: 'Total',
-            submit: 'Add to order',
+            specialInstructions: t('serve.special_instructions'),
+            specialInstructionsPlaceholder: t('serve.item_note_placeholder'),
+            quantity: t('serve.quantity'),
+            variants: t('serve.variants'),
+            addons: t('serve.addons'),
+            loadingAddons: t('serve.loading_addons'),
+            noAddons: t('serve.no_addons'),
+            total: t('payment.total'),
+            submit: t('serve.add_to_order'),
           }}
         />
       )}
     </div>
+  )
+}
+
+function Chip({ selected, onClick, children }: { selected: boolean; onClick: () => void; children: ReactNode }) {
+  return (
+    <Button
+      type="button"
+      variant="tab"
+      size="touch"
+      data-selected={selected}
+      aria-pressed={selected}
+      className="shrink-0"
+      onClick={onClick}
+    >
+      {children}
+    </Button>
   )
 }

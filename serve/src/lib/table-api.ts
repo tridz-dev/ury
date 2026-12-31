@@ -145,6 +145,24 @@ const TABLE_LIST_FIELDS = [
   'disabled',
 ] as const;
 
+async function getTablesWithOpenBill(branch: string): Promise<Set<string>> {
+  const bills = (await db.getDocList(DOCTYPES.POS_INVOICE, {
+    fields: ['restaurant_table', 'custom_merged_tables'],
+    filters: [
+      ['branch', '=', branch],
+      ['docstatus', '=', 0],
+    ],
+    limit: 0,
+    asDict: true,
+  } as unknown as Parameters<typeof db.getDocList>[1])) as unknown as Array<{
+    restaurant_table: string | null;
+    custom_merged_tables: string | null;
+  }>;
+  return new Set(
+    bills.flatMap((bill) => [bill.restaurant_table ?? '', ...parseMergedWith(bill.custom_merged_tables)])
+  );
+}
+
 export async function getVacantTablesForBranch(
   branch: string,
   excludeTable?: string
@@ -154,15 +172,19 @@ export async function getVacantTablesForBranch(
     ['occupied', '=', 0],
   ];
 
-  const tables = await db.getDocList(DOCTYPES.URY_TABLE, {
-    fields: [...TABLE_LIST_FIELDS],
-    filters,
-    orderBy: { field: 'restaurant_room', order: 'asc' },
-    limit: 0,
-    asDict: true,
-  } as unknown as Parameters<typeof db.getDocList>[1]);
+  const [tables, withOpenBill] = await Promise.all([
+    db.getDocList(DOCTYPES.URY_TABLE, {
+      fields: [...TABLE_LIST_FIELDS],
+      filters,
+      orderBy: { field: 'restaurant_room', order: 'asc' },
+      limit: 0,
+      asDict: true,
+    } as unknown as Parameters<typeof db.getDocList>[1]),
+    getTablesWithOpenBill(branch),
+  ]);
 
-  const rows = tables as Table[];
+  // Printing a bill marks its table as not occupied, but the bill is still open on it.
+  const rows = (tables as Table[]).filter((table) => !withOpenBill.has(table.name));
   const vacant = excludeTable ? rows.filter((table) => table.name !== excludeTable) : rows
 
   // Transfer destinations must be free, enabled, and not part of a merge cluster.

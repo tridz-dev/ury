@@ -51,10 +51,10 @@ describe('ClosingChecklist', () => {
     await user.click(radios[0])
     await user.click(radios[3])
     await user.type(
-      await screen.findByPlaceholderText(/Explain the failure/),
+      await screen.findByPlaceholderText(/What is wrong/),
       'Printer issue'
     )
-    await user.click(screen.getByRole('button', { name: /Submit checklist/i }))
+    await user.click(screen.getByRole('button', { name: /Save checklist/i }))
 
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1))
     expect(submitMock).toHaveBeenCalledWith('URY', [
@@ -72,7 +72,7 @@ describe('ClosingChecklist', () => {
       },
     ])
     // FAIL never surfaces a blocker or incomplete notice.
-    expect(screen.queryByText(/Complete all mandatory/i)).toBeNull()
+    expect(screen.queryByText(/not finished/i)).toBeNull()
     expect(screen.queryByText(/submitted with failed items/i)).toBeNull()
   })
 
@@ -90,16 +90,14 @@ describe('ClosingChecklist', () => {
 
     expect(
       await screen.findByText(
-        /Order Taker has not completed the Closing Checklist yet/
+        /Order Taker has not finished this checklist yet/
       )
     ).toBeInTheDocument()
     // Blocked gate: no items, no Start action, but a Recheck path; no way to submit.
     expect(screen.queryByRole('radio')).toBeNull()
     expect(screen.queryByRole('button', { name: /Start Checklist/i })).toBeNull()
-    expect(screen.getByRole('button', { name: /Recheck/i })).toBeInTheDocument()
-    expect(
-      screen.getByRole('button', { name: /Submit checklist/i })
-    ).toBeDisabled()
+    expect(screen.getByRole('button', { name: /Check again/i })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Save checklist/i })).toBeNull()
     // Dismissible: the user can close the dialog.
     await user.click(screen.getAllByRole('button', { name: /^Close$/i })[0])
     expect(onClose).toHaveBeenCalledTimes(1)
@@ -117,7 +115,7 @@ describe('ClosingChecklist', () => {
     render(<ClosingChecklist {...identity} onClose={onClose} />)
 
     expect(
-      await screen.findByText(/already been submitted for this business day/i)
+      await screen.findByText(/Already done for today/i)
     ).toBeInTheDocument()
     expect(submitMock).not.toHaveBeenCalled()
     expect(onClose).not.toHaveBeenCalled()

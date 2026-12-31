@@ -93,11 +93,11 @@ describe('LoginScreen', () => {
     const passwordInput = screen.getByLabelText('login.password');
     expect(passwordInput).toHaveAttribute('type', 'password');
 
-    const toggleBtn = screen.getByRole('button', { name: /show password/i });
+    const toggleBtn = screen.getByRole('button', { name: 'login.show_password' });
     await user.click(toggleBtn);
     expect(passwordInput).toHaveAttribute('type', 'text');
 
-    const hideBtn = screen.getByRole('button', { name: /hide password/i });
+    const hideBtn = screen.getByRole('button', { name: 'login.hide_password' });
     await user.click(hideBtn);
     expect(passwordInput).toHaveAttribute('type', 'password');
   });

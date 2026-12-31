@@ -1,7 +1,7 @@
 import { apiErrorMessage } from '../lib/api-error'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
-import { ChevronLeft, ClipboardList, Loader2, MessageSquare, UtensilsCrossed } from 'lucide-react'
+import { ChevronLeft, ClipboardList, Loader2, MessageSquare, Minus, Plus } from 'lucide-react'
 import {
   Button,
   CommentDialog,
@@ -10,10 +10,10 @@ import {
   TablePickerDialog,
   UserPickerDialog,
   ConfirmDialog,
-  cn,
+  EmptyState,
   showToast,
 } from '@ury/ui'
-import { createSendGuard, formatCurrency, itemsNotSentToKitchen } from '@ury/core'
+import { createSendGuard, itemsNotSentToKitchen } from '@ury/core'
 import { useServeStore } from '../store/serve-store'
 import { useRootStore, type RootState } from '../store/root-store'
 import {
@@ -41,6 +41,15 @@ import ServeMenu from '../components/ServeMenu'
 import AttachLoyaltyMember from '../components/AttachLoyaltyMember'
 import type { LoyaltyMemberInfo } from '../lib/loyalty-member-api'
 import CaptainOrderLine from '../components/CaptainOrderLine'
+import { OrderTotals } from '../components/OrderTotals'
+import { OtherBills, OtherBillsNotice } from '../components/OtherBills'
+import { usePaidOnline } from '../hooks/usePaidOnline'
+import { billPayable } from '../lib/prepaid'
+import { t } from '../i18n'
+import { Notice } from '../components/Notice'
+import { PageMessage } from '../components/PageMessage'
+import { ServiceRequestsButton } from '../components/ServiceRequests'
+import { useIsWide, useToastsAbove } from '../hooks/useScreen'
 import CaptainActionsMenu from '../components/CaptainActionsMenu'
 import { canCancelOrder, cancelOrder } from '../lib/cancel-api'
 import { getCustomerFavouriteItems } from '../lib/serve-extras-api'
@@ -63,7 +72,13 @@ function parseCustomer(row: { name: string; content?: string }) {
   }
 }
 
+/** Trying again starts the page afresh, so the table and its order are both read again. */
 export default function OrderPage() {
+  const [attempt, setAttempt] = useState(0)
+  return <OrderScreen key={attempt} onRetry={() => setAttempt((n) => n + 1)} />
+}
+
+function OrderScreen({ onRetry }: { onRetry: () => void }) {
   const { table } = useParams<{ table: string }>()
   const navigate = useNavigate()
   const user = useRootStore((s: RootState) => s.user)
@@ -120,6 +135,13 @@ export default function OrderPage() {
   const [orderNoteOpen, setOrderNoteOpen] = useState(false)
   const [loyaltyMember, setLoyaltyMember] = useState<LoyaltyMemberInfo | null>(null)
   const [mode, setMode] = useState<Mode>('order')
+  const isWide = useIsWide()
+  /** The one line that shows its controls. */
+  const [openLine, setOpenLine] = useState<string | null>(null)
+  /** What the last tap could not do; it stays above the main button until the next try. */
+  const [notice, setNotice] = useState<string | null>(null)
+  const loadError = useServeStore((state) => state.error)
+  const footerRef = useRef<HTMLDivElement>(null)
   const initializedTable = useRef<string | null>(null)
   // Taken before the first await in handleSend; `submitting` state lags behind a fast second tap.
   const [sendGuard] = useState(createSendGuard)
@@ -140,6 +162,7 @@ export default function OrderPage() {
   const [customerSearching, setCustomerSearching] = useState(false)
   const [favourites, setFavourites] = useState<Array<{ name: string; onSelect: () => void }>>([])
   const [splitOpen, setSplitOpen] = useState(false)
+  const [splitStale, setSplitStale] = useState(false)
   const needsReconcile = useServeStore((state) => state.needsReconcile)
   const setNeedsReconcile = useServeStore((state) => state.setNeedsReconcile)
   const [reconcileDetail, setReconcileDetail] = useState('')
@@ -174,17 +197,21 @@ export default function OrderPage() {
         setFavourites(
           (items as Array<{ item_name?: string; item?: string; item_code?: string }>).slice(0, 8).map((fav) => {
             const code = fav.item_code || fav.item || ''
-            const label = fav.item_name || code || 'Favourite'
+            const label = fav.item_name || code || t('serve.item')
             return {
               name: label,
               onSelect: () => {
                 const menuItem = menuItems.find((m) => m.item === code || m.id === code)
                 if (!menuItem || menuItem.disabled) {
-                  showToast.error(menuItem?.disabled ? `${label} is unavailable` : `${label} is not on this menu`)
+                  setNotice(
+                    menuItem?.disabled
+                      ? t('serve.item_unavailable', { item: label })
+                      : t('serve.item_off_menu', { item: label })
+                  )
                   return
                 }
+                setNotice(null)
                 void addToOrder({ ...menuItem, quantity: 1 })
-                showToast.success(`Added ${menuItem.name}`)
               },
             }
           })
@@ -230,6 +257,35 @@ export default function OrderPage() {
   const canReduce = isTakeaway ? profileAllowsRemove : (permissions?.reduce_items ?? false)
   const canRemove = isTakeaway ? profileAllowsRemove : (permissions?.remove_items ?? false)
   const invoiceId = orderId ?? context?.order?.name ?? null
+  const openBill = context?.order && context.order.name === invoiceId ? context.order : null
+  const {
+    totals: billTotals,
+    otherBills,
+    check: checkBill,
+    retry: retryPaidOnline,
+  } = usePaidOnline(
+    invoiceId,
+    posProfile?.name,
+    isTakeaway || !table ? [] : [
+          ...new Set([
+            table,
+            ...parseMergedWith(context?.order?.custom_merged_tables),
+            ...parseMergedWith(context?.table?.merged_with as string | undefined),
+          ]),
+        ]
+  )
+
+  /**
+   * Cancelling or splitting a bill the guest already paid online leaves money without a bill, so the
+   * server is asked first, as the POS does. When it cannot say, the action waits too.
+   */
+  const isPaidOnlineClear = async (): Promise<boolean> => {
+    setNotice(null)
+    const paid = (await checkBill())?.paidOnline
+    if (paid === 0) return true
+    setNotice(paid === undefined ? t('paid_online.not_checked_help') : t('paid_online.action_blocked'))
+    return false
+  }
 
   // A network bill print ends after the request returns (PrintResultListener).
   // Refresh this order quietly so its billed state and actions are current.
@@ -249,50 +305,56 @@ export default function OrderPage() {
   const splitEligible =
     Boolean(invoiceId) && canSplitBill(context?.order, splitServerItems, invoiceId)
 
-  const handleOpenSplit = () => {
+  const handleOpenSplit = async () => {
     if (submitting || needsReconcile || !invoiceId) return
     if (hasUnsentDraft()) {
-      showToast.error('Update the order before splitting.')
+      setNotice(t('serve.split_update_first'))
       return
     }
     if (!splitEligible) {
-      showToast.error('This bill cannot be split')
+      setNotice(t('serve.split_not_possible'))
       return
     }
+    if (!(await isPaidOnlineClear())) return
+    setSplitStale(false)
     setSplitOpen(true)
     // Silent refresh so the open Split dialog is not unmounted by isContextLoading.
     void refreshContext().then((fresh) => {
       if (!fresh) {
-        showToast.error('Could not refresh order items. Review quantities before splitting.')
+        setSplitStale(true)
       }
     })
   }
 
-  const enterReconcileGate = (reason: ReconcileReason, toastMessage: string) => {
+  /** Sending stops until the captain has seen what the server kept. `detail` is the server's own reason, if any. */
+  const enterReconcileGate = (reason: ReconcileReason, detail = '') => {
+    setNotice(null)
     setReconcileReason(reason)
-    setReconcileDetail(toastMessage)
+    setReconcileDetail(detail)
     setNeedsReconcile(true)
-    showToast.error(toastMessage)
   }
 
-  /** Table only: replace local draft with server order after an explicit user action. */
-  const reconcileFromServer = async () => {
-    if (isTakeaway || !table) {
-      showToast.error('Cannot reload takeaway from a table. Verify in POS, then leave without resending.')
-      return
-    }
+  /**
+   * Table only: show the server's order after an explicit user action. The dishes that were not sent stay;
+   * after an unclear send only when the server does not have them.
+   */
+  const reconcileFromServer = async (reason: ReconcileReason) => {
+    if (isTakeaway || !table) return
+    setNotice(null)
     try {
       setSubmitting(true)
       await refetchContext()
-      await loadTableOrder(table, { force: true })
+      await loadTableOrder(table, { force: true, keepUnsent: reason })
       if (!mayClearReconcileGate({ isTakeaway: false, reloadSucceeded: true })) {
         return
       }
       setNeedsReconcile(false)
-      showToast.success('Order reloaded from server. Review before sending again.')
+      setMode('order')
+      showToast.success(t('serve.order_reloaded'))
     } catch (error) {
       // Fail closed: keep gate + draft
-      showToast.error(error instanceof Error ? error.message : 'Failed to reload order. Draft kept.')
+      console.error(error)
+      setNotice(t('serve.reload_failed'))
     } finally {
       setSubmitting(false)
     }
@@ -307,35 +369,36 @@ export default function OrderPage() {
   const handleSend = async () => {
     if (submitting || needsReconcile || !sendGuard.tryAcquire()) return
     setSubmitting(true)
+    setNotice(null)
     try {
       if (!posProfile || !user?.name) {
-        showToast.error('Session or POS profile missing.')
+        setNotice(t('serve.session_missing'))
         return
       }
       if (isTakeaway && !canTakeawayOrder) {
-        showToast.error('Takeaway and delivery are not enabled for your role.')
+        setNotice(t('serve.takeaway_not_permitted'))
         return
       }
       if (!canModify) {
-        showToast.error('You cannot modify this order.')
+        setNotice(t('serve.lost_edit'))
         return
       }
       if (activeOrders.length === 0) {
-        showToast.error('Add at least one item.')
+        setNotice(t('serve.add_item_first'))
         return
       }
       if (!selectedCustomer?.id) {
-        showToast.error('Select a customer first.')
+        setNotice(t('serve.customer_first'))
         return
       }
       if (!isTakeaway && (!Number.isInteger(Number(noOfPax)) || Number(noOfPax) < 1)) {
-        showToast.error('Enter number of guests.')
+        setNotice(t('serve.guests_first'))
         return
       }
 
       const menuCheck = validateCartAgainstMenu(activeOrders, menuItems)
       if (!menuCheck.ok) {
-        showToast.error(menuCheck.message)
+        setNotice(menuCheck.message)
         return
       }
 
@@ -348,7 +411,7 @@ export default function OrderPage() {
       if (isTakeaway) {
         const opening = await openingPreflight
         if (opening.ok && opening.ctx.opening_state?.pos_open === false) {
-          showToast.error('POS is closed. Ask a cashier or manager to open it.')
+          setNotice(t('serve.pos_closed'))
           return
         }
         // Reject / null opening_state: proceed — server is authoritative; blocking on a
@@ -356,13 +419,13 @@ export default function OrderPage() {
       } else {
         const [opening, freshContext] = await Promise.all([openingPreflight, refreshContext()])
         if (opening.ok && opening.ctx.opening_state?.pos_open === false) {
-          showToast.error('POS is closed. Ask a cashier or manager to open it.')
+          setNotice(t('serve.pos_closed'))
           return
         }
         // Reject / null opening_state: proceed — server is authoritative; blocking on a
         // transient network blip would be worse than the existing reconcile gate.
         if (freshContext && !freshContext.permissions.modify) {
-          showToast.error('This order is no longer yours to edit.')
+          setNotice(t('serve.lost_edit'))
           return
         }
       }
@@ -412,21 +475,11 @@ export default function OrderPage() {
       const outcome = classifySyncOutcome(result)
       if (outcome.kind === 'failure') {
         sendGuard.settle()
-        enterReconcileGate(
-          'failure',
-          isTakeaway
-            ? 'Send failed. Do not resend — verify in POS, then leave.'
-            : 'Send failed. Draft kept — reload from server when ready.'
-        )
+        enterReconcileGate('failure')
         return
       }
       if (outcome.kind === 'uncertain') {
-        enterReconcileGate(
-          'uncertain',
-          isTakeaway
-            ? 'Send result unclear. Do not resend — verify in POS, then leave.'
-            : 'Send result unclear. Draft kept — reload before sending again.'
-        )
+        enterReconcileGate('uncertain')
         return
       }
 
@@ -435,29 +488,18 @@ export default function OrderPage() {
       clearTableOrder()
       const notSent = itemsNotSentToKitchen(result.message)
       if (notSent.length) {
-        showToast.warning(
-          `Order saved. Not sent to the kitchen: ${notSent.join(', ')}. Tell the kitchen now.`,
-          { autoClose: false }
-        )
+        showToast.warning(t('serve.not_sent_to_kitchen', { items: notSent.join(', ') }), { autoClose: false })
       } else {
-        showToast.success(isUpdatingOrder ? 'Order updated.' : 'Order sent to kitchen.')
+        showToast.success(isUpdatingOrder ? t('serve.order_updated') : t('serve.order_sent'))
       }
       navigate('/')
     } catch (error) {
       console.error(error)
-      enterReconcileGate(
-        'uncertain',
-        error instanceof Error ? error.message : 'Failed to send order.'
-      )
+      enterReconcileGate('uncertain')
     } finally {
       sendGuard.release()
       setSubmitting(false)
     }
-  }
-
-  const lineImageUrl = (itemCode: string) => {
-    const match = menuItems.find((m) => m.item === itemCode || m.id === itemCode)
-    return match?.image ?? null
   }
 
   // Plain helpers, not nested components: a nested component type remounts on every
@@ -479,14 +521,17 @@ export default function OrderPage() {
             setCustomerSearching(true)
             searchCustomers(query)
               .then((rows) => setCustomerResults(rows.map(parseCustomer)))
-              .catch(() => setCustomerResults([]))
+              .catch(() => {
+                setCustomerResults([])
+                setNotice(t('serve.customer_search_failed'))
+              })
               .finally(() => setCustomerSearching(false))
           }}
           onCreate={async ({ name, phone }) => {
             const response = await addCustomer({ customer_name: name, mobile_number: phone })
             const created = response.data
             if (!created.name) {
-              throw new Error('Customer created without document id')
+              throw new Error(t('serve.customer_add_failed'))
             }
             return {
               id: created.name,
@@ -496,17 +541,18 @@ export default function OrderPage() {
           }}
           disabled={isInteractionDisabled}
           labels={{
-            placeholder: 'Search customer',
-            addNew: 'Add customer',
-            nameLabel: 'Name',
-            phoneLabel: 'Phone',
-            addButton: 'Add',
-            adding: 'Adding…',
-            cancel: 'Cancel',
-            changeLabel: 'Change',
-            noResults: 'No customers found',
-            searching: 'Searching…',
-            createTitle: 'New customer',
+            placeholder: t('serve.search_customer'),
+            addNew: t('serve.add_customer'),
+            nameLabel: t('serve.name'),
+            phoneLabel: t('serve.phone'),
+            addButton: t('common.add'),
+            adding: t('serve.adding'),
+            cancel: t('common.cancel'),
+            changeLabel: t('common.change'),
+            noResults: t('serve.no_customers'),
+            searching: t('serve.searching'),
+            createTitle: t('serve.new_customer'),
+            invalidPhone: t('serve.invalid_phone'),
           }}
         />
       )}
@@ -522,29 +568,27 @@ export default function OrderPage() {
       )}
 
       {canModify && !isTakeaway && (
-        <div className="flex items-center justify-between rounded-md border border-border bg-white px-2.5 py-1.5">
-          <span className="text-xs font-medium text-gray-600">Pax</span>
-          <div className="flex items-center gap-2">
+        <div className="flex items-center justify-between gap-3">
+          <span className="text-base text-foreground">{t('serve.guests')}</span>
+          <div className="flex items-center gap-1" role="group" aria-label={t('serve.guests')}>
             <Button
-              onClick={() => setNoOfPax(Number(noOfPax) - 1)}
+              onClick={() => setNoOfPax(Math.max(1, Number(noOfPax) - 1))}
               variant="outline"
               size="icon"
-              className="h-9 w-9 rounded-full"
-              disabled={isInteractionDisabled}
-              aria-label="Decrease pax"
+              disabled={isInteractionDisabled || Number(noOfPax) <= 1}
+              aria-label={t('serve.fewer_guests')}
             >
-              -
+              <Minus className="h-5 w-5" aria-hidden />
             </Button>
-            <span className="min-w-6 text-center text-sm font-medium tabular-nums">{noOfPax}</span>
+            <span className="min-w-10 text-center text-lg font-semibold tabular-nums">{noOfPax}</span>
             <Button
               onClick={() => setNoOfPax(Number(noOfPax) + 1)}
               variant="outline"
               size="icon"
-              className="h-9 w-9 rounded-full"
               disabled={isInteractionDisabled}
-              aria-label="Increase pax"
+              aria-label={t('serve.more_guests')}
             >
-              +
+              <Plus className="h-5 w-5" aria-hidden />
             </Button>
           </div>
         </div>
@@ -552,112 +596,138 @@ export default function OrderPage() {
     </>
   )
 
-  const renderOrderItems = () => (
-    <>
-      {activeOrders.length === 0 && alreadyOrderedLines.length === 0 ? (
-        <div className="flex flex-col items-center py-16 text-center">
-          <ClipboardList className="mb-3 h-10 w-10 text-gray-300" />
-          <p className="text-sm text-gray-500">No items yet.</p>
-        </div>
-      ) : (
-        <>
-          {alreadyOrderedLines.map((line) => (
-            <CaptainOrderLine
-              key={`c-${line.uniqueId}`}
-              line={line}
-              variant="confirmed"
-              disabled={isInteractionDisabled}
-              imageUrl={lineImageUrl(line.id)}
-              onIncrement={canModify ? () => updateQuantity(line.uniqueId, line.curQty + 1) : undefined}
-              onDecrement={canModify && canReduce ? () => updateQuantity(line.uniqueId, Math.max(canRemove ? 0 : 1, line.curQty - 1)) : undefined}
-              onRemove={canModify && canRemove ? () => removeFromOrder(line.uniqueId) : undefined}
-              removeBlocked={canModify && !canRemove}
-              onEditNote={canModify ? () => setNoteLine(line) : undefined}
-            />
-          ))}
-          {newOrChangedLines.map((line) => (
-            <CaptainOrderLine
-              key={`n-${line.uniqueId}`}
-              line={line}
-              variant="delta"
-              disabled={isInteractionDisabled}
-              imageUrl={lineImageUrl(line.id)}
-              onIncrement={() => updateQuantity(line.uniqueId, line.curQty + 1)}
-              onDecrement={() => {
-                if (line.curQty <= 1) removeFromOrder(line.uniqueId)
-                else updateQuantity(line.uniqueId, line.curQty - 1)
-              }}
-              onRemove={() => {
-                // Unsent line: drop it. Sent line increased: revert only the unsent increase.
-                if (line.baseQty === 0) removeFromOrder(line.uniqueId)
-                else updateQuantity(line.uniqueId, line.baseQty)
-              }}
-              onEditNote={() => setNoteLine(line)}
-            />
-          ))}
-          {reductionPendingLines.map((line) => (
-            <CaptainOrderLine
-              key={`r-${line.uniqueId}`}
-              line={line}
-              variant="reduction"
-              disabled={isInteractionDisabled}
-              imageUrl={lineImageUrl(line.id)}
-              onRestore={() => updateQuantity(line.uniqueId, Math.min(line.curQty + 1, line.baseQty))}
-            />
-          ))}
-        </>
-      )}
-    </>
-  )
+  const lineState = (key: string, itemCode: string) => ({
+    imageUrl: menuItems.find((item) => item.item === itemCode || item.id === itemCode)?.image,
+    open: openLine === key,
+    onToggle: () => setOpenLine((current) => (current === key ? null : key)),
+    disabled: isInteractionDisabled,
+  })
 
-  if (!isTakeaway && (isContextLoading || !isOrderReady)) {
+  const renderOrderItems = () => {
+    if (activeOrders.length === 0 && alreadyOrderedLines.length === 0 && reductionPendingLines.length === 0) {
+      return (
+        <div className="px-4 pt-4">
+          <EmptyState
+            icon={ClipboardList}
+            title={t('serve.no_items')}
+            description={canModify ? t('serve.no_items_help') : undefined}
+          />
+        </div>
+      )
+    }
     return (
-      <div className="flex min-h-screen items-center justify-center bg-gray-50">
-        <Spinner message="Loading table…" />
-      </div>
+      <>
+        {alreadyOrderedLines.length > 0 && (
+          <OrderSection title={t('serve.sent')}>
+            {alreadyOrderedLines.map((line) => (
+              <CaptainOrderLine
+                key={`c-${line.uniqueId}`}
+                line={line}
+                variant="confirmed"
+                {...lineState(`c-${line.uniqueId}`, line.id)}
+                onIncrement={canModify ? () => updateQuantity(line.uniqueId, line.curQty + 1) : undefined}
+                onDecrement={
+                  canModify && canReduce && (canRemove || line.curQty > 1)
+                    ? () => updateQuantity(line.uniqueId, Math.max(canRemove ? 0 : 1, line.curQty - 1))
+                    : undefined
+                }
+                onRemove={canModify && canRemove ? () => removeFromOrder(line.uniqueId) : undefined}
+                removeBlocked={canModify && !canRemove}
+                onEditNote={canModify ? () => setNoteLine(line) : undefined}
+              />
+            ))}
+          </OrderSection>
+        )}
+        {newOrChangedLines.length > 0 && (
+          <OrderSection title={t('serve.new_items')}>
+            {newOrChangedLines.map((line) => (
+              <CaptainOrderLine
+                key={`n-${line.uniqueId}`}
+                line={line}
+                variant="delta"
+                {...lineState(`n-${line.uniqueId}`, line.id)}
+                onIncrement={() => updateQuantity(line.uniqueId, line.curQty + 1)}
+                onDecrement={() => {
+                  if (line.curQty <= 1) removeFromOrder(line.uniqueId)
+                  else updateQuantity(line.uniqueId, line.curQty - 1)
+                }}
+                onRemove={() => {
+                  // Unsent line: drop it. Sent line increased: revert only the unsent increase.
+                  if (line.baseQty === 0) removeFromOrder(line.uniqueId)
+                  else updateQuantity(line.uniqueId, line.baseQty)
+                }}
+                onEditNote={() => setNoteLine(line)}
+              />
+            ))}
+          </OrderSection>
+        )}
+        {reductionPendingLines.length > 0 && (
+          <OrderSection title={t('serve.to_remove')}>
+            {reductionPendingLines.map((line) => (
+              <CaptainOrderLine
+                key={`r-${line.uniqueId}`}
+                line={line}
+                variant="reduction"
+                {...lineState(`r-${line.uniqueId}`, line.id)}
+                onRestore={() => updateQuantity(line.uniqueId, Math.min(line.curQty + 1, line.baseQty))}
+              />
+            ))}
+          </OrderSection>
+        )}
+      </>
     )
   }
 
+  useToastsAbove(footerRef, `${mode}-${isOrderReady}-${isWide}`)
+
+  const back = { label: t('common.back'), onClick: () => navigate('/') }
+  const retry = { label: t('common.retry'), onClick: onRetry }
+
+  // The error comes first: without a context the order never becomes ready, and the page would wait for ever.
   if (!isTakeaway && contextError) {
     return (
-      <div className="flex min-h-screen items-center justify-center p-6">
-        <div className="text-center">
-          <p className="mb-2 text-lg font-semibold text-red-600">Unable to load this table</p>
-          <p className="text-sm text-gray-600">{contextError}</p>
-          <Button onClick={() => navigate('/')} variant="outline" className="mt-4">
-            Back
-          </Button>
-        </div>
-      </div>
+      <PageMessage
+        title={t('serve.table_failed')}
+        text={t('common.load_failed_help')}
+        action={retry}
+        secondary={back}
+      />
     )
   }
 
   if (isTakeaway && !canTakeawayOrder) {
     return (
-      <div className="flex min-h-screen items-center justify-center p-6">
-        <div className="max-w-sm text-center">
-          <p className="mb-2 text-lg font-semibold">Takeaway and delivery not permitted</p>
-          <p className="text-sm text-gray-600">
-            Takeaway and delivery orders are enabled per role on this POS profile.
-          </p>
-          <Button onClick={() => navigate('/')} variant="outline" className="mt-4">
-            Back
-          </Button>
-        </div>
+      <PageMessage
+        title={t('serve.takeaway_not_permitted')}
+        text={t('serve.ask_manager_access')}
+        action={back}
+      />
+    )
+  }
+
+  if (!isTakeaway && !isContextLoading && context && !canView) {
+    return (
+      <PageMessage title={t('serve.table_not_permitted')} text={t('serve.ask_manager_access')} action={back} />
+    )
+  }
+
+  if (!isTakeaway && (isContextLoading || !isOrderReady)) {
+    return (
+      <div className="min-h-dvh">
+        <Spinner message={t('serve.loading_table')} />
       </div>
     )
   }
 
-  if (!canView) {
+  // The table has an order, but it did not load: an empty cart here would look like a free table.
+  if (!isTakeaway && context?.order && !orderId && loadError) {
     return (
-      <div className="flex min-h-screen items-center justify-center p-6">
-        <div className="max-w-sm text-center">
-          <p className="mb-2 text-lg font-semibold">Not permitted</p>
-          <Button onClick={() => navigate('/')} variant="outline" className="mt-4">
-            Back
-          </Button>
-        </div>
-      </div>
+      <PageMessage
+        title={t('serve.table_failed')}
+        text={t('common.load_failed_help')}
+        action={retry}
+        secondary={back}
+      />
     )
   }
 
@@ -668,239 +738,257 @@ export default function OrderPage() {
     cancelAllowed && invoiceId && (isTakeaway || permissions?.cancel)
   )
 
-  return (
-    // Mobile (below lg): 100vh is taller than the visible area while the browser toolbar
-    // shows, which made the document scroll and pushed the header and footer out of view.
-    // dvh tracks the visible height; desktop keeps h-screen.
-    <div className="flex h-screen flex-col overflow-hidden bg-gray-50 max-lg:h-dvh">
-      {/* z-40 keeps the header above the customer band (z-30) and footer (z-20): the
-          actions dropdown lives in this stacking context and must overlay both. */}
+  const title = isDelivery
+    ? t('serve.delivery')
+    : isTakeaway
+      ? t('serve.takeaway')
+      : t('serve.table', { table: table ?? '' })
+  const isBrowsing = canModify && !isWide && mode === 'menu'
+  const hasLines = activeOrders.length > 0 || Boolean(invoiceId)
+  const reconcile = needsReconcile ? reconcileBannerCopy({ isTakeaway, reason: reconcileReason }) : null
+
+  const footer = (
+    <div
+      ref={footerRef}
+      className="relative z-20 shrink-0 space-y-3 border-t border-border bg-card px-4 py-3 max-lg:pb-[calc(0.75rem+env(safe-area-inset-bottom))]"
+      data-testid="order-footer"
+    >
+      {reconcile && (
+        <Notice
+          tone="warning"
+          action={
+            reconcile.action === 'reload'
+              ? { label: t('serve.reload_order'), onClick: () => void reconcileFromServer(reconcileReason), disabled: submitting }
+              : { label: t('serve.leave_order'), onClick: leaveWithoutResending, disabled: submitting }
+          }
+        >
+          {reconcileDetail && <strong className="block font-semibold">{reconcileDetail}</strong>}
+          {reconcile.title}
+        </Notice>
+      )}
+      {notice && (
+        <Notice action={{ label: t('common.close'), onClick: () => setNotice(null) }}>{notice}</Notice>
+      )}
+      {/* Here and not above the menu: the footer grows upwards, so no dish or button moves when this changes. */}
+      {!isTakeaway && (
+        <OtherBillsNotice
+          bills={otherBills}
+          isNewOrder={!invoiceId}
+          onRetry={retryPaidOnline}
+          onOpenOrder={reconcile || submitting ? undefined : () => void reconcileFromServer('failure')}
+        />
+      )}
+      {hasLines && (
+        <OrderTotals
+          cartTotal={total}
+          bill={invoiceId ? { payable: openBill ? billPayable(openBill) : total } : null}
+          totals={billTotals}
+          otherBills={otherBills}
+          isCheckingOthers={!isTakeaway && otherBills === undefined}
+          hasChanges={hasUnsentDraft()}
+          onRetry={retryPaidOnline}
+        />
+      )}
+      {canModify && (
+        <Button
+          className="w-full"
+          size="xl"
+          onClick={isBrowsing ? () => setMode('order') : handleSend}
+          disabled={isInteractionDisabled || activeOrders.length === 0}
+        >
+          {submitting ? (
+            <>
+              <Loader2 className="h-5 w-5 animate-spin" aria-hidden />
+              {t('serve.sending')}
+            </>
+          ) : isBrowsing ? (
+            t('serve.view_order')
+          ) : isUpdatingOrder ? (
+            t('serve.update')
+          ) : (
+            t('serve.send')
+          )}
+        </Button>
+      )}
+    </div>
+  )
+
+  const order = (
+    <>
+      {canModify && (
+        // z-30 sits above the footer (z-20) so the customer search list can overlay it
+        // instead of being clipped by the scrolling order.
+        <div
+          className="relative z-30 shrink-0 space-y-3 border-b border-border bg-card px-4 py-3"
+          data-testid="order-customer-section"
+        >
+          {renderCustomerSection()}
+        </div>
+      )}
       <div
-        className="relative z-40 flex shrink-0 items-center justify-between border-b border-border bg-white px-3 py-3 max-lg:pt-[calc(0.75rem+env(safe-area-inset-top))]"
+        className="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-card pb-4"
+        data-testid="order-items-scroll"
+      >
+        {renderOrderItems()}
+        {canModify && (
+          <div className="p-4">
+            <Button
+              variant="outline"
+              className="h-auto min-h-12 w-full justify-start gap-3 whitespace-normal px-4 py-3 text-start text-base font-normal"
+              disabled={isInteractionDisabled}
+              onClick={() => setOrderNoteOpen(true)}
+              aria-label={orderComment ? t('serve.edit_order_note') : t('serve.order_note')}
+            >
+              <MessageSquare className="h-5 w-5 shrink-0" aria-hidden />
+              <span className="min-w-0 break-words">{orderComment || t('serve.order_note')}</span>
+            </Button>
+          </div>
+        )}
+        {/* Last, so nothing moves under a finger when they arrive late. */}
+        {otherBills && <OtherBills bills={otherBills} />}
+      </div>
+    </>
+  )
+
+  const menu = (
+    <ServeMenu canAddItems={canModify && !isInteractionDisabled} canReduce={canReduce} canRemove={canRemove} />
+  )
+
+  return (
+    // 100vh is taller than the visible area while a phone browser shows its toolbar, which
+    // pushed the header and footer out of view. dvh tracks the visible height.
+    <div className="flex h-dvh flex-col overflow-hidden bg-background">
+      {/* z-40 keeps the "more" menu above the customer band (z-30) and the footer (z-20). */}
+      <div
+        className="relative z-40 shrink-0 border-b border-border bg-card px-2 pb-2 pt-[calc(0.5rem+env(safe-area-inset-top))]"
         data-testid="order-header"
       >
-        <div className="flex min-w-0 items-center gap-2">
-          <Button onClick={() => navigate('/')} variant="ghost" size="icon" aria-label="Back">
-            <ChevronLeft className="h-5 w-5" />
-          </Button>
-          <div className="min-w-0">
-            <h1 className="truncate font-semibold leading-tight text-gray-900">
-              {isDelivery ? 'Delivery' : isTakeaway ? 'Takeaway' : `Table ${table}`}
-            </h1>
-            <p className="text-xs text-gray-500">{isUpdatingOrder ? 'Updating order' : 'New order'}</p>
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-1">
+            <Button onClick={() => navigate('/')} variant="ghost" size="icon" aria-label={t('common.back')}>
+              <ChevronLeft className="h-5 w-5 rtl:rotate-180" aria-hidden />
+            </Button>
+            <div className="min-w-0">
+              <h1 className="truncate text-lg font-semibold leading-tight text-foreground">{title}</h1>
+              <p className="text-13 text-muted-foreground">
+                {isUpdatingOrder ? t('serve.open_order') : t('serve.new_order')}
+              </p>
+            </div>
+          </div>
+          <div className="flex shrink-0 items-center gap-1">
+            <ServiceRequestsButton />
+            <CaptainActionsMenu
+              isOpen={isActionsOpen}
+              onOpenChange={setIsActionsOpen}
+              showReprintKot={!isTakeaway && Boolean(permissions?.reprint_kot)}
+              onReprintKot={async () => {
+                if (!invoiceId || submitting) return
+                setNotice(null)
+                setIsReprintingKot(true)
+                try {
+                  await reprintKot(invoiceId)
+                  showToast.success(t('serve.kot_reprinted'))
+                } catch (e) {
+                  setNotice(apiErrorMessage(e, t('serve.kot_reprint_failed')))
+                } finally {
+                  setIsReprintingKot(false)
+                }
+              }}
+              isReprintingKot={isReprintingKot}
+              showTransferTable={
+                !isTakeaway &&
+                Boolean(permissions?.transfer_table) &&
+                parseMergedWith(context?.order?.custom_merged_tables).length === 0
+              }
+              onTransferTable={async () => {
+                if (submitting || !invoiceId || !table || !posProfile?.branch) return
+                if (parseMergedWith(context?.order?.custom_merged_tables).length > 0) {
+                  setNotice(t('serve.unmerge_first'))
+                  return
+                }
+                setTransferLoading(true)
+                setTransferOpen(true)
+                try {
+                  setTransferDestinations(await getVacantTablesForBranch(posProfile.branch, table))
+                } catch (e) {
+                  setTransferOpen(false)
+                  setNotice(apiErrorMessage(e, t('serve.table_move_failed')))
+                } finally {
+                  setTransferLoading(false)
+                }
+              }}
+              showTransferCaptain={!isTakeaway && Boolean(permissions?.transfer_captain)}
+              onTransferCaptain={() => setCaptainOpen(true)}
+              showPrintBill={!isTakeaway && Boolean(permissions?.print_bill)}
+              onPrintBill={async () => {
+                if (!invoiceId || !posProfile || submitting) return
+              setNotice(null)
+                setIsPrintingBill(true)
+                clearBillPrintFailure(table, invoiceId)
+                try {
+                  const transport = await printOrder({
+                    orderId: invoiceId,
+                    posProfile,
+                    printFormat: resolvePrintFormat(context?.order ?? {}, posProfile.print_format),
+                  })
+                  // Network: CUPS only accepted the job; the table frees when it prints.
+                  showToast.success(transport === 'network' ? t('serve.bill_sent') : t('serve.bill_printed'))
+                  // Back to the floor so the captain sees the table state; a failed print
+                  // is reported by the realtime toast and the table stays occupied.
+                  navigate('/')
+                } catch (e) {
+                  const reason = apiErrorMessage(e, '')
+                setNotice(reason ? t('serve.bill_not_printed', { reason }) : t('serve.print_failed'))
+                } finally {
+                  setIsPrintingBill(false)
+                }
+              }}
+              isPrintingBill={isPrintingBill}
+              showCancel={showCancelAction}
+              onCancel={async () => {
+                if (await isPaidOnlineClear()) setCancelOpen(true)
+              }}
+              cancelDisabled={submitting}
+              showSplit={showSplitAction}
+              onSplit={() => void handleOpenSplit()}
+              splitDisabled={submitting || needsReconcile || !splitEligible}
+            />
           </div>
         </div>
-        <div className="flex shrink-0 items-center gap-1 sm:gap-2">
-          {canModify && (
-            <div className="flex shrink-0 items-center gap-0.5 rounded-full bg-gray-100 p-0.5 sm:gap-1 sm:p-1 lg:hidden">
-              <button
-                type="button"
-                onClick={() => setMode('menu')}
-                className={cn(
-                  'flex min-h-11 items-center gap-1 rounded-full px-2 py-1.5 text-sm font-medium sm:gap-1.5 sm:px-3',
-                  mode === 'menu' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-600'
-                )}
+        {canModify && !isWide && (
+          <div className="mt-2 grid grid-cols-2 gap-2 px-2">
+            {(['menu', 'order'] as const).map((key) => (
+              <Button
+                key={key}
+                variant="tab"
+                size="touch"
+                className="text-base"
+                data-selected={mode === key}
+                aria-pressed={mode === key}
+                onClick={() => setMode(key)}
               >
-                <UtensilsCrossed className="h-4 w-4" />
-                Menu
-              </button>
-              <button
-                type="button"
-                onClick={() => setMode('order')}
-                className={cn(
-                  'flex min-h-11 items-center gap-1 rounded-full px-2 py-1.5 text-sm font-medium sm:gap-1.5 sm:px-3',
-                  mode === 'order' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-600'
-                )}
-              >
-                <ClipboardList className="h-4 w-4" />
-                Order
-              </button>
-            </div>
-          )}
-          <CaptainActionsMenu
-            isOpen={isActionsOpen}
-            onOpenChange={setIsActionsOpen}
-            showReprintKot={!isTakeaway && Boolean(permissions?.reprint_kot)}
-            onReprintKot={async () => {
-              if (!invoiceId || submitting) return
-              setIsReprintingKot(true)
-              try {
-                await reprintKot(invoiceId)
-                showToast.success('KOT reprinted')
-              } catch (e) {
-                showToast.error(e instanceof Error ? e.message : 'KOT reprint failed')
-              } finally {
-                setIsReprintingKot(false)
-              }
-            }}
-            isReprintingKot={isReprintingKot}
-            showTransferTable={
-              !isTakeaway &&
-              Boolean(permissions?.transfer_table) &&
-              parseMergedWith(context?.order?.custom_merged_tables).length === 0
-            }
-            onTransferTable={async () => {
-              if (submitting || !invoiceId || !table || !posProfile?.branch) return
-              if (parseMergedWith(context?.order?.custom_merged_tables).length > 0) {
-                showToast.error('Unmerge tables before transferring')
-                return
-              }
-              setTransferLoading(true)
-              setTransferOpen(true)
-              try {
-                setTransferDestinations(await getVacantTablesForBranch(posProfile.branch, table))
-              } catch (e) {
-                setTransferOpen(false)
-                showToast.error(e instanceof Error ? e.message : 'Failed to load tables')
-              } finally {
-                setTransferLoading(false)
-              }
-            }}
-            showTransferCaptain={!isTakeaway && Boolean(permissions?.transfer_captain)}
-            onTransferCaptain={() => setCaptainOpen(true)}
-            showPrintBill={!isTakeaway && Boolean(permissions?.print_bill)}
-            onPrintBill={async () => {
-              if (!invoiceId || !posProfile || submitting) return
-              setIsPrintingBill(true)
-              clearBillPrintFailure(table, invoiceId)
-              try {
-                const transport = await printOrder({
-                  orderId: invoiceId,
-                  posProfile,
-                  printFormat: resolvePrintFormat(context?.order ?? {}, posProfile.print_format),
-                })
-                // Network: CUPS only accepted the job; the table frees when it prints.
-                showToast.success(transport === 'network' ? 'Bill sent to printer' : 'Printed')
-                // Back to the floor so the captain sees the table state; a failed print
-                // is reported by the realtime toast and the table stays occupied.
-                navigate('/')
-              } catch (e) {
-                showToast.error(e instanceof Error ? e.message : 'Print failed')
-              } finally {
-                setIsPrintingBill(false)
-              }
-            }}
-            isPrintingBill={isPrintingBill}
-            showCancel={showCancelAction}
-            onCancel={() => setCancelOpen(true)}
-            cancelDisabled={submitting}
-            showSplit={showSplitAction}
-            onSplit={handleOpenSplit}
-            splitDisabled={submitting || needsReconcile || !splitEligible}
-          />
-        </div>
-      </div>
-
-      {/* Mobile: this region does not scroll itself. The menu grid (inside ServeMenu) or
-          the cart list is the only scroll container, so the header, the customer band
-          and the footer stay pinned. No overflow-hidden here: it would clip the customer
-          search dropdown at the footer edge. */}
-      <div className="flex min-h-0 flex-1 flex-col lg:hidden">
-        {canModify && mode === 'menu' ? (
-          <ServeMenu canAddItems={canModify && !isInteractionDisabled} canReduce={canReduce} canRemove={canRemove} />
-        ) : (
-          <>
-            {canModify && (
-              // z-30 sits above the footer (z-20) so the customer search dropdown can
-              // overlay it instead of being clipped by the cart scroll area.
-              <div
-                className="relative z-30 shrink-0 space-y-3 border-b border-border bg-gray-50 p-3"
-                data-testid="order-customer-section"
-              >
-                {renderCustomerSection()}
-              </div>
-            )}
-            <div
-              className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain p-3"
-              data-testid="order-items-scroll"
-            >
-              {renderOrderItems()}
-            </div>
-          </>
+                {key === 'menu' ? t('serve.menu') : t('serve.order')}
+              </Button>
+            ))}
+          </div>
         )}
       </div>
 
-      <div className="hidden min-h-0 flex-1 overflow-hidden lg:flex">
-        <div className="flex min-h-0 flex-1 gap-4 overflow-hidden p-3">
-          {canModify && (
-            <div className="min-h-0 flex-1 overflow-y-auto rounded-lg border border-border bg-white">
-              <ServeMenu canAddItems={canModify && !isInteractionDisabled} canReduce={canReduce} canRemove={canRemove} />
-            </div>
-          )}
-          <div className="min-h-0 flex-1 overflow-y-auto rounded-lg border border-border bg-white">
-            <div className="space-y-4 p-3">
-              {renderCustomerSection()}
-              {renderOrderItems()}
-            </div>
+      {isWide && canModify ? (
+        <div className="flex min-h-0 flex-1">
+          <div className="min-h-0 min-w-0 flex-1">{menu}</div>
+          <div className="flex min-h-0 w-96 shrink-0 flex-col border-s border-border">
+            {order}
+            {footer}
           </div>
         </div>
-      </div>
-
-      {canModify && (
-        <div
-          className="z-20 shrink-0 space-y-2 border-t border-border bg-white p-3 max-lg:pb-[calc(0.75rem+env(safe-area-inset-bottom))]"
-          data-testid="order-footer"
-        >
-          {needsReconcile && (() => {
-            const copy = reconcileBannerCopy({ isTakeaway, reason: reconcileReason })
-            return (
-              <div className="flex flex-col gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 sm:flex-row sm:items-center sm:justify-between">
-                <span>{reconcileDetail && <strong className="block">{reconcileDetail}</strong>}{copy.title}</span>
-                {copy.action === 'reload' ? (
-                  <Button size="sm" variant="outline" onClick={() => void reconcileFromServer()} disabled={submitting}>
-                    Reload from server
-                  </Button>
-                ) : (
-                  <Button size="sm" variant="outline" onClick={leaveWithoutResending} disabled={submitting}>
-                    Leave without resending
-                  </Button>
-                )}
-              </div>
-            )
-          })()}
-          <div className="flex items-center justify-between px-1">
-            <span className="text-sm font-semibold text-gray-700">Total</span>
-            <span className="text-lg font-semibold">{formatCurrency(total)}</span>
-          </div>
-          <div className="flex gap-2">
-            <Button
-              variant="outline"
-              size="icon"
-              className="relative h-11 w-11 shrink-0"
-              disabled={isInteractionDisabled}
-              onClick={() => setOrderNoteOpen(true)}
-              aria-label={orderComment ? 'Edit order note' : 'Add order note'}
-            >
-              <MessageSquare className="h-5 w-5" />
-              {orderComment ? (
-                <span
-                  className="absolute end-1.5 top-1.5 h-2 w-2 rounded-full bg-blue-600"
-                  data-testid="order-note-indicator"
-                  aria-hidden
-                />
-              ) : null}
-            </Button>
-            <Button
-              className="flex-1"
-              size="lg"
-              onClick={mode === 'menu' ? () => setMode('order') : handleSend}
-              disabled={isInteractionDisabled || activeOrders.length === 0}
-            >
-              {submitting ? (
-                <span className="flex items-center gap-2">
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                  Saving…
-                </span>
-              ) : mode === 'menu' ? (
-                'Review Order'
-              ) : isUpdatingOrder ? (
-                'Update Order'
-              ) : (
-                'Send Order'
-              )}
-            </Button>
-          </div>
-        </div>
+      ) : (
+        <>
+          {/* The menu grid or the order list is the only thing that scrolls, so the header, the
+              customer band and the footer stay put. No overflow-hidden: it would clip the search list. */}
+          <div className="flex min-h-0 flex-1 flex-col">{isBrowsing ? menu : order}</div>
+          {(canModify || hasLines || notice || !isTakeaway) && footer}
+        </>
       )}
 
       <CommentDialog
@@ -908,11 +996,11 @@ export default function OrderPage() {
         onOpenChange={setOrderNoteOpen}
         onSave={setOrderComment}
         initialComment={orderComment}
-        title="Order note"
-        label="Comment"
-        placeholder="Instructions for this order…"
-        cancelLabel="Cancel"
-        saveLabel="Save"
+        title={t('serve.order_note')}
+        label={t('serve.note')}
+        placeholder={t('serve.order_note_placeholder')}
+        cancelLabel={t('common.cancel')}
+        saveLabel={t('common.save')}
       />
 
       <CommentDialog
@@ -922,50 +1010,50 @@ export default function OrderPage() {
           if (noteLine) updateItemComment(noteLine.uniqueId, comment)
         }}
         initialComment={noteLine?.comment || ''}
-        title="Item note"
-        label="Comment"
-        placeholder="Kitchen note…"
-        cancelLabel="Cancel"
-        saveLabel="Save"
+        title={t('serve.item_note')}
+        label={t('serve.note')}
+        placeholder={t('serve.item_note_placeholder')}
+        cancelLabel={t('common.cancel')}
+        saveLabel={t('common.save')}
       />
 
       <TablePickerDialog
         open={transferOpen}
         onOpenChange={setTransferOpen}
         sourceName={table || ''}
-        options={transferDestinations.map((t) => ({
-          name: t.name,
-          room: t.restaurant_room,
+        options={transferDestinations.map((row) => ({
+          name: row.name,
+          room: row.restaurant_room,
         }))}
         loading={transferLoading}
         onConfirm={async (newTable) => {
           if (!table || !invoiceId || submitting) return
           const fresh = await refreshContext()
           if (fresh && !fresh.permissions.transfer_table) {
-            showToast.error('You can no longer transfer this table.')
-            return
+            throw new Error(t('serve.lost_transfer'))
           }
           setSubmitting(true)
           try {
             await tableTransfer(table, newTable, invoiceId)
             clearTableOrder()
-            showToast.success('Table transferred')
+            showToast.success(t('serve.table_moved', { table: newTable }))
             navigate('/')
           } catch (e) {
-            showToast.error(e instanceof Error ? e.message : 'Transfer failed')
+            throw new Error(apiErrorMessage(e, t('serve.table_move_failed')))
           } finally {
             setSubmitting(false)
           }
         }}
         labels={{
-          title: 'Transfer table',
-          description: 'Pick a free destination table',
-          currentLabel: 'Current table',
-          searchPlaceholder: 'Search tables',
-          empty: 'No free tables',
-          cancel: 'Cancel',
-          confirm: 'Transfer',
-          loading: 'Loading…',
+          title: t('serve.transfer_table'),
+          description: t('serve.transfer_table_help'),
+          currentLabel: t('serve.current_table'),
+          searchPlaceholder: t('serve.search_tables'),
+          empty: t('serve.no_free_tables'),
+          cancel: t('common.cancel'),
+          confirm: t('serve.move'),
+          loading: t('ops.loading'),
+          errorFallback: t('serve.table_move_failed'),
         }}
       />
 
@@ -980,8 +1068,7 @@ export default function OrderPage() {
           if (!invoiceId || submitting) return
           const fresh = await refreshContext()
           if (fresh && !fresh.permissions.transfer_captain) {
-            showToast.error('You can no longer transfer this order.')
-            return
+            throw new Error(t('serve.lost_transfer'))
           }
           setSubmitting(true)
           try {
@@ -991,42 +1078,52 @@ export default function OrderPage() {
               invoiceId
             )
             clearTableOrder()
-            showToast.success('Captain transferred')
+            showToast.success(t('serve.captain_moved'))
             navigate('/')
           } catch (e) {
-            showToast.error(e instanceof Error ? e.message : 'Captain transfer failed')
+            throw new Error(apiErrorMessage(e, t('serve.captain_move_failed')))
           } finally {
             setSubmitting(false)
           }
         }}
         labels={{
-          title: 'Transfer captain',
-          description: 'Choose the new captain',
-          searchPlaceholder: 'Search users',
-          empty: 'No users found',
-          cancel: 'Cancel',
-          confirm: 'Transfer',
-          loading: 'Loading…',
+          title: t('serve.transfer_captain'),
+          description: t('serve.transfer_captain_help'),
+          searchPlaceholder: t('serve.search_captains'),
+          empty: t('serve.no_captains'),
+          cancel: t('common.cancel'),
+          confirm: t('serve.give'),
+          loading: t('ops.loading'),
+          errorFallback: t('serve.captain_move_failed'),
         }}
       />
 
       <ConfirmDialog
         open={cancelOpen}
         onOpenChange={setCancelOpen}
-        title="Cancel order"
-        description="This cancels the draft invoice and frees the table."
+        title={t('serve.cancel_order')}
+        description={t('serve.cancel_help')}
+        cancelLabel={t('serve.keep_order')}
+        loadingLabel={t('serve.cancelling')}
+        isSubmitting={submitting}
         confirmVariant="danger"
-        confirmLabel="Cancel order"
+        confirmLabel={t('serve.cancel_order')}
         onConfirm={async () => {
           if (!invoiceId || submitting) return
           setSubmitting(true)
           try {
+            // The guest may have paid while the dialog was open.
+            if (!(await isPaidOnlineClear())) {
+              setCancelOpen(false)
+              return
+            }
             await cancelOrder(invoiceId, 'Cancelled from Serve')
             clearTableOrder()
-            showToast.success('Order cancelled')
+            showToast.success(t('serve.order_cancelled'))
             navigate('/')
           } catch (e) {
-            showToast.error(apiErrorMessage(e, 'Cancel failed'))
+            setCancelOpen(false)
+            setNotice(apiErrorMessage(e, t('serve.cancel_failed')))
           } finally {
             setSubmitting(false)
           }
@@ -1038,6 +1135,7 @@ export default function OrderPage() {
           open={splitOpen}
           onOpenChange={setSplitOpen}
           invoiceId={invoiceId}
+          warning={splitStale ? t('serve.split_stale') : null}
           items={splitServerItems.map((item) => ({
             name: item.name,
             item_name: item.item_name,
@@ -1047,12 +1145,21 @@ export default function OrderPage() {
           }))}
           customerId={selectedCustomer?.id}
           onSuccess={() => {
-            showToast.success('Bill split')
+            showToast.success(t('serve.split_done'))
             clearTableOrder()
             navigate('/')
           }}
         />
       )}
     </div>
+  )
+}
+
+function OrderSection({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section>
+      <h2 className="px-4 pb-1 pt-4 text-13 font-semibold text-muted-foreground">{title}</h2>
+      <div className="divide-y divide-border">{children}</div>
+    </section>
   )
 }
