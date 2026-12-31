@@ -62,7 +62,7 @@ const buttonVariants = cva(
         ghost:
           "hover:bg-accent hover:text-accent-foreground active:bg-accent/80",
         link: "underline-offset-4 hover:underline text-primary active:scale-100 active:text-primary-600",
-        tab: "bg-gray-100 text-gray-700 font-medium border-0 hover:bg-gray-200 active:bg-gray-300 data-[selected=true]:bg-primary-50 data-[selected=true]:text-primary-700 data-[selected=true]:hover:bg-primary-100",
+        tab: "border border-transparent bg-gray-100 text-gray-700 font-medium hover:bg-gray-200 active:bg-gray-300 data-[selected=true]:border-primary data-[selected=true]:bg-primary-tint data-[selected=true]:text-primary data-[selected=true]:hover:bg-primary-tint",
         success:
           "bg-success-600 text-white shadow-sm hover:bg-success-700 active:bg-success-800 active:shadow-none",
         warning:
@@ -79,6 +79,9 @@ const buttonVariants = cva(
         default: "h-9 px-3.5 text-[13px] rounded-[7px] gap-1.5",
         sm: "h-9 px-3 rounded-md",
         lg: "h-12 px-6 text-base rounded-md",
+        // Touch steps: `touch` is the smallest text button a finger gets, `xl` the screen's main action.
+        touch: "h-11 px-4 text-sm rounded-md gap-1.5",
+        xl: "h-14 px-6 text-lg rounded-md gap-2",
         icon: "h-11 w-11 p-0",
         xs: "h-8 px-2.5 text-xs rounded-sm",
         compact: "h-7 px-2.5 text-xs rounded-[7px] gap-1.5",

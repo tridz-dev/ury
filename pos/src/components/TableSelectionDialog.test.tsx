@@ -45,11 +45,8 @@ vi.mock("../lib/table-utils", () => ({
 }));
 
 vi.mock("../i18n", () => ({
+  getActiveLanguage: () => "en",
   t: (key: string) => key,
-}));
-
-vi.mock("./TableShapeIcon", () => ({
-  TableShapeIcon: () => <div>Table Icon</div>,
 }));
 
 describe("TableSelectionDialog", () => {
@@ -160,7 +157,7 @@ describe("TableSelectionDialog", () => {
     render(<TableSelectionDialog onClose={vi.fn()} />);
 
     await waitFor(() => {
-      const errorMessages = screen.queryAllByText("errors.failed_load_rooms");
+      const errorMessages = screen.queryAllByText("tables.failed_to_load_rooms");
       if (errorMessages.length === 0) {
         expect(screen.getByText("Failed to load rooms")).toBeInTheDocument();
       } else {
@@ -175,7 +172,7 @@ describe("TableSelectionDialog", () => {
     render(<TableSelectionDialog onClose={vi.fn()} />);
 
     await waitFor(() => {
-      const errorMessages = screen.queryAllByText("errors.failed_load_tables");
+      const errorMessages = screen.queryAllByText("tables.failed_to_load_tables");
       if (errorMessages.length === 0) {
         expect(screen.getByText("Failed to load tables")).toBeInTheDocument();
       } else {
@@ -303,5 +300,29 @@ describe("TableSelectionDialog", () => {
       expect(screen.getByText("Table-2")).toBeInTheDocument();
     });
     expect(screen.getAllByText("tables.occupied").length).toBeGreaterThan(0);
+  });
+
+  it.each([
+    ["rooms", getRoomsMock, "tables.failed_to_load_rooms"],
+    ["tables", getTablesMock, "tables.failed_to_load_tables"],
+  ])("retries %s that failed to load", async (_what, mock, key) => {
+    mock.mockRejectedValueOnce(new Error("offline"));
+    render(<TableSelectionDialog onClose={vi.fn()} />);
+
+    expect(await screen.findByText(key)).toBeInTheDocument();
+    expect(screen.queryByText("common.no_tables_found")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "common.retry" }));
+
+    expect(await screen.findByText("Table-1")).toBeInTheDocument();
+  });
+
+  it("keeps free tables quiet and names only the exceptions", async () => {
+    render(<TableSelectionDialog onClose={vi.fn()} />);
+
+    await screen.findByText("Table-1");
+    expect(screen.queryByText("tables.available")).not.toBeInTheDocument();
+    expect(screen.getByText("tables.occupied")).toHaveClass("text-13");
+    // No checkbox-like shape: a table's card holds words only.
+    expect(screen.getByText("Table-1").closest("button")!.querySelector("svg")).not.toBeInTheDocument();
   });
 });

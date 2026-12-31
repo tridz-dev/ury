@@ -146,15 +146,16 @@ const BillSplitDialog = ({
         variant="large"
         size="lg"
         onClose={() => handleOpenChange(false)}
-        className="max-h-dialog-max-h overflow-y-auto"
+        className="flex max-h-dialog-max-h flex-col"
       >
-        <DialogHeader>
+        <DialogHeader className="shrink-0">
           <DialogTitle>{t('bill_split.split_bill')}</DialogTitle>
           <DialogDescription>
             {t('bill_split.select_items', { invoice: invoiceName })}
           </DialogDescription>
         </DialogHeader>
 
+        <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="space-y-3 px-6 pb-2">
           {items.map((item) => {
             const moveQty = moveQtyByRow[item.name] ?? 0;
@@ -174,30 +175,30 @@ const BillSplitDialog = ({
                   }
                 }}
                 className={cn(
-                  'rounded-lg border p-3 transition-colors',
+                  'min-h-12 rounded-lg border p-3 transition-colors',
                   isSubmitting ? 'cursor-default' : 'cursor-pointer',
-                  isSelected ? 'border-primary bg-primary-50/40' : 'border-border hover:border-border'
+                  isSelected ? 'border-primary bg-primary-tint' : 'border-border'
                 )}
               >
                 <div className="flex items-start gap-3">
                   <div
                     className={cn(
-                      'mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded border',
-                      isSelected ? 'border-foreground bg-foreground text-background' : 'border-border bg-white'
+                      'flex h-6 w-6 shrink-0 items-center justify-center rounded border',
+                      isSelected ? 'border-foreground bg-foreground text-background' : 'border-border bg-card'
                     )}
                     aria-hidden
                   >
-                    {isSelected && <Check className="h-3 w-3" strokeWidth={3} />}
+                    {isSelected && <Check className="h-4 w-4" strokeWidth={3} />}
                   </div>
                   <div className="min-w-0 flex-1">
                     <div className="flex items-start justify-between gap-2">
                       <div>
-                        <p className="font-medium text-gray-900">{item.item_name}</p>
-                        <p className="text-xs text-gray-500">
+                        <p className="font-medium text-foreground">{item.item_name}</p>
+                        <p className="text-sm text-muted-foreground">
                           {t('bill_split.available_qty', { qty: item.qty })}
                         </p>
                       </div>
-                      <span className="text-sm font-semibold text-gray-900">
+                      <span className="text-sm font-semibold text-foreground">
                         {formatCurrency(item.amount)}
                       </span>
                     </div>
@@ -208,14 +209,14 @@ const BillSplitDialog = ({
                         onClick={(e) => e.stopPropagation()}
                         onKeyDown={(e) => e.stopPropagation()}
                       >
-                        <span className="text-xs font-medium text-gray-600">
+                        <span className="text-sm font-medium text-muted-foreground">
                           {t('bill_split.move_qty')}
                         </span>
                         <Button
                           type="button"
                           variant="outline"
                           size="icon"
-                          className="h-7 w-7"
+                          className="h-11 w-11"
                           onClick={(e) => {
                             e.stopPropagation();
                             adjustQty(item, -1);
@@ -229,7 +230,7 @@ const BillSplitDialog = ({
                           type="button"
                           variant="outline"
                           size="icon"
-                          className="h-7 w-7"
+                          className="h-11 w-11"
                           onClick={(e) => {
                             e.stopPropagation();
                             adjustQty(item, 1);
@@ -248,8 +249,8 @@ const BillSplitDialog = ({
         </div>
 
         <div className="mx-6 mb-4 space-y-3 rounded-lg border border-border p-4">
-          <p className="text-sm font-medium text-gray-900">{t('bill_split.customer_for_new_bill')}</p>
-          <label className="flex items-center gap-2 text-sm text-gray-700">
+          <p className="text-sm font-medium text-foreground">{t('bill_split.customer_for_new_bill')}</p>
+          <label className="flex min-h-11 items-center gap-2 text-sm text-foreground">
             <input
               type="checkbox"
               checked={sameAsOriginal}
@@ -272,24 +273,26 @@ const BillSplitDialog = ({
           )}
         </div>
 
-        <div className="mx-6 mb-2 grid grid-cols-2 gap-3 rounded-lg bg-gray-50 p-4 text-sm">
+        <div className="mx-6 mb-2 grid grid-cols-2 gap-3 rounded-lg bg-muted p-4 text-sm">
           <div>
-            <p className="text-gray-500">{t('bill_split.stays_on_bill')}</p>
-            <p className="font-semibold text-gray-900">{formatCurrency(totals.staying)}</p>
+            <p className="text-muted-foreground">{t('bill_split.stays_on_bill')}</p>
+            <p className="font-semibold text-foreground">{formatCurrency(totals.staying)}</p>
           </div>
           <div>
-            <p className="text-gray-500">{t('bill_split.moves_to_new_bill')}</p>
+            <p className="text-muted-foreground">{t('bill_split.moves_to_new_bill')}</p>
             <p className="font-semibold text-primary">{formatCurrency(totals.moving)}</p>
           </div>
         </div>
 
-        {error && <p className="px-6 pb-2 text-sm text-red-600">{error}</p>}
+        </div>
 
-        <DialogFooter>
-          <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={isSubmitting}>
+        {error && <p className="shrink-0 px-6 pb-2 text-sm text-destructive">{error}</p>}
+
+        <DialogFooter className="shrink-0 border-t border-border pt-4">
+          <Button variant="outline" size="lg" onClick={() => handleOpenChange(false)} disabled={isSubmitting}>
             {t('common.cancel')}
           </Button>
-          <Button onClick={handleConfirm} disabled={isSubmitting || !hasValidSelection}>
+          <Button size="lg" onClick={handleConfirm} disabled={isSubmitting || !hasValidSelection}>
             {isSubmitting ? t('common.loading') : t('bill_split.split_confirm')}
           </Button>
         </DialogFooter>

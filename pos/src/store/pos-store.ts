@@ -9,7 +9,7 @@ import { getCurrencyInfo, PosProfileCombined, getCombinedPosProfile } from '../l
 import { getMenuCourses } from '../lib/menu-course-api';
 import { getCustomerGroups, getCustomerTerritories } from '../lib/customer-api';
 import { DEFAULT_ORDER_TYPE, OrderType } from '../data/order-types';
-import { getTableOrder, POSInvoiceItem, TableOrder } from '../lib/order-api';
+import { getTableOrder, POSInvoice, POSInvoiceItem, TableOrder } from '../lib/order-api';
 import { getPaymentModes } from '../lib/payment-api';
 import { getItemAvailability, ItemAvailability } from '../lib/availability-api';
 import { cartQtyByItem, cartQtyForItem, remainingHeadroom } from '../lib/cart-capacity';
@@ -157,6 +157,8 @@ interface POSState {
   orderLoading: boolean;
   profileLoading: boolean;
   error: string | null;
+  /** Why the last cart change was refused. Shown in the cart; `error` is for loads that failed. */
+  cartError: string | null;
   paymentModes: string[];
   orders: Order[];
   selectedAggregator: Aggregator | null;
@@ -244,6 +246,11 @@ interface POSStore extends POSState {
    * `OrderPanel`/`ProductDialog` behavior, which never calls this.
    */
   updateItemComment: (uniqueId: string, comment: string) => void;
+  clearCartError: () => void;
+  /** Puts back the lines of a cart that was just cleared. */
+  restoreCart: (lines: OrderItem[]) => void;
+  /** Opens a saved POS Invoice (as `frappe.client.get` returns it) for editing on the register. */
+  restoreOrderForEdit: (invoice: POSInvoice) => void;
   setShowVoluntaryClosing: (show: boolean) => void;
 }
 
@@ -408,6 +415,7 @@ export const usePOSStore = create<POSStore>((set, get) => ({
   orderLoading: false,
   profileLoading: false,
   error: null,
+  cartError: null,
   paymentModes: ['Cash'],
   orders: [],
   posProfile: null,
@@ -527,6 +535,9 @@ export const usePOSStore = create<POSStore>((set, get) => ({
     const leftDineIn = isUpdatingOrder && selectedOrderType !== 'Dine In' && selectedOrderType !== savedOrderType(get());
     const selectedRoom = leftDineIn ? null : get().selectedRoom;
     if (!posProfile?.branch) return;
+    // An aggregator has its own menu and prices, whoever asks for the menu.
+    const aggregator = selectedOrderType === 'Aggregators' ? get().selectedAggregator?.customer : undefined;
+    if (aggregator) return get().fetchAggregatorMenu(aggregator);
     const request = ++latestMenuRequest;
 
     try {
@@ -551,10 +562,11 @@ export const usePOSStore = create<POSStore>((set, get) => ({
       if (request !== latestMenuRequest) return;
       set({ menuItems, activeOrders: cartPricedFrom(menuItems, get()) });
     } catch (error) {
-      set({ error: 'Failed to load menu items' });
+      if (request === latestMenuRequest) set({ error: 'Failed to load menu items' });
       console.error('Error loading menu items:', error);
     } finally {
-      set({ menuLoading: false });
+      // An older request must not end the wait for a newer one.
+      if (request === latestMenuRequest) set({ menuLoading: false });
     }
   },
 
@@ -576,7 +588,7 @@ export const usePOSStore = create<POSStore>((set, get) => ({
       if (request !== latestMenuRequest) return;
       set({ menuItems, activeOrders: cartPricedFrom(menuItems, get()), menuLoading: false });
     } catch (error) {
-      set({ error: 'Failed to load aggregator menu', menuLoading: false });
+      if (request === latestMenuRequest) set({ error: 'Failed to load aggregator menu', menuLoading: false });
       console.error('Error loading aggregator menu:', error);
     }
   },
@@ -613,9 +625,10 @@ export const usePOSStore = create<POSStore>((set, get) => ({
   },
 
   addToOrder: async (item: OrderItem, replaceUniqueId?: string) => {
+    if (get().cartError) set({ cartError: null });
     try {
       if (!get().validateQuantity(item.quantity)) {
-        throw new CartError(`Quantity must be between ${MIN_QUANTITY} and ${MAX_QUANTITY}`);
+        throw new CartError(t('cart.quantity_range', { min: MIN_QUANTITY, max: MAX_QUANTITY }));
       }
 
       const { orderId, selectedTable, selectedOrderType } = get();
@@ -652,7 +665,7 @@ export const usePOSStore = create<POSStore>((set, get) => ({
         const newComment = item.comment !== undefined ? item.comment : existingItem?.comment || "";
 
         if (!get().validateQuantity(newQuantity)) {
-          throw new CartError(`Cannot add item. Total quantity would exceed ${MAX_QUANTITY}`);
+          throw new CartError(t('cart.quantity_max', { max: MAX_QUANTITY }));
         }
 
         const newOrders = [...cartLines];
@@ -676,9 +689,9 @@ export const usePOSStore = create<POSStore>((set, get) => ({
       return true;
     } catch (error) {
       if (error instanceof CartError) {
-        set({ error: error.message });
+        set({ cartError: error.message });
       } else {
-        set({ error: 'Failed to add item to cart' });
+        set({ cartError: t('cart.add_failed') });
       }
       return false;
     }
@@ -694,14 +707,15 @@ export const usePOSStore = create<POSStore>((set, get) => ({
       const newOrders = get().activeOrders.filter(item => item.uniqueId !== uniqueId);
       set({ activeOrders: newOrders });
     } catch (error) {
-      set({ error: 'Failed to remove item from cart' });
+      set({ cartError: t('cart.remove_failed') });
     }
   },
 
   updateQuantity: async (uniqueId: string, quantity: number) => {
+    if (get().cartError) set({ cartError: null });
     try {
       if (!get().validateQuantity(quantity)) {
-        throw new CartError(`Quantity must be between ${MIN_QUANTITY} and ${MAX_QUANTITY}`);
+        throw new CartError(t('cart.quantity_range', { min: MIN_QUANTITY, max: MAX_QUANTITY }));
       }
 
       const line = get().activeOrders.find(item => item.uniqueId === uniqueId);
@@ -716,9 +730,9 @@ export const usePOSStore = create<POSStore>((set, get) => ({
       set({ activeOrders: newOrders });
     } catch (error) {
       if (error instanceof CartError) {
-        set({ error: error.message });
+        set({ cartError: error.message });
       } else {
-        set({ error: 'Failed to update quantity' });
+        set({ cartError: t('cart.update_failed') });
       }
     }
   },
@@ -734,9 +748,9 @@ export const usePOSStore = create<POSStore>((set, get) => ({
 
   clearOrder: async () => {
     try {
-      set({ activeOrders: [] });
+      set({ activeOrders: [], cartError: null });
     } catch (error) {
-      set({ error: 'Failed to clear cart' });
+      set({ cartError: t('cart.clear_failed') });
     }
   },
 
@@ -781,7 +795,8 @@ export const usePOSStore = create<POSStore>((set, get) => ({
       ...(followDefault ? { selectedCustomer: resolveDefaultCustomer(type, posProfile) } : {}),
     });
     
-    if (type !== 'Aggregators') {
+    // With no aggregator chosen yet, choosing one loads its menu.
+    if (type !== 'Aggregators' || get().selectedAggregator) {
       fetchMenuItems();
     }
   },
@@ -808,7 +823,8 @@ export const usePOSStore = create<POSStore>((set, get) => ({
         ? { selectedTable: null, selectedRoom: null }
         : {}),
     });
-    if (type !== 'Aggregators') {
+    // With no aggregator chosen yet, choosing one loads its menu.
+    if (type !== 'Aggregators' || get().selectedAggregator) {
       fetchMenuItems();
     }
   },
@@ -943,7 +959,7 @@ export const usePOSStore = create<POSStore>((set, get) => ({
           customerSource: 'order',
           isUpdatingOrder: true,
           orderId: order.name,
-          noOfPax: order.no_of_pax || 1,
+          noOfPax: Number(order.no_of_pax) || 1,
           lastModifiedTime: order.modified || null,
           orderComment: order.custom_comments || '',
         });
@@ -968,7 +984,7 @@ export const usePOSStore = create<POSStore>((set, get) => ({
               }),
           isUpdatingOrder: false,
           orderId: order?.name || null,
-          noOfPax: order?.no_of_pax || 1,
+          noOfPax: Number(order?.no_of_pax) || 1,
           lastModifiedTime: order?.modified || null,
           orderComment: order?.custom_comments || '',
         });
@@ -1007,6 +1023,27 @@ export const usePOSStore = create<POSStore>((set, get) => ({
     });
   },
 
+  clearCartError: () => set({ cartError: null }),
+  restoreCart: (lines) => set({ activeOrders: lines }),
+  restoreOrderForEdit: (invoice) => {
+    get().resetOrderState();
+    get().setSelectedOrderType(invoice.order_type as OrderType);
+    get().setOrderForUpdate(invoice.name, invoice.modified ?? null);
+    const table = invoice.restaurant_table || null;
+    set({ tableOrder: table ? { message: invoice } : null });
+    if (table) get().setSelectedTable(table, invoice.custom_restaurant_room || null, true);
+    // An aggregator order's customer is the aggregator, and it has its own menu.
+    if (invoice.order_type === 'Aggregators') {
+      const aggregator = invoice.custom_aggregator_id || invoice.customer;
+      set({ selectedAggregator: { customer: aggregator } });
+      get().fetchAggregatorMenu(aggregator);
+    }
+    get().setSelectedCustomer({ id: invoice.customer, name: invoice.customer_name, phone: invoice.mobile_number });
+    // Saving sends both, so the edit must start from the saved values.
+    set({ noOfPax: Number(invoice.no_of_pax) || 1, orderComment: invoice.custom_comments || '' });
+    get().loadOrderItems(invoice.items || []);
+  },
+
   setOrderForUpdate: (orderId: string | null, modified: string | null = null) => {
     set({ 
       isUpdatingOrder: orderId !== null,
@@ -1033,6 +1070,7 @@ export const usePOSStore = create<POSStore>((set, get) => ({
       orderLoading: false,
       menuItems: [],
       error: null,
+      cartError: null,
       selectedOrderType: DEFAULT_ORDER_TYPE,
       orderComment: '',
       noOfPax: 1,

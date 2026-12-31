@@ -1,6 +1,7 @@
-import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
+import { BrowserRouter as Router, Routes, Route, Navigate, useMatch } from 'react-router-dom';
 import AppLayout from './components/AppLayout';
 import Orders from './pages/Orders';
+import Payment from './pages/Payment';
 import POS from './pages/POS';
 import Table from './pages/Table';
 import Reservations from './pages/Reservations';
@@ -16,6 +17,7 @@ import CaptainRouteGuard from './captain/components/CaptainRouteGuard';
 import CaptainTables from './captain/pages/CaptainTables';
 import CaptainOrder from './captain/pages/CaptainOrder';
 import { ToastProvider } from '@ury/ui';
+import { PAYMENT_ROUTE } from './lib/payment-route';
 import { usePOSStore } from './store/pos-store';
 import { useEffect, useRef, useState } from 'react';
 import { getActiveLanguage, getActiveDirection } from './i18n';
@@ -25,6 +27,11 @@ import ChatWidget, {
   AiEnabledProvider,
   type ChatWidgetHandle,
 } from './components/chat/ChatWidget';
+
+/** The floating button would sit on top of the Pay button. */
+function FloatingChat({ chatRef }: { chatRef: React.RefObject<ChatWidgetHandle | null> }) {
+  return useMatch(PAYMENT_ROUTE) ? null : <ChatWidget ref={chatRef} />;
+}
 
 function useAiSettings() {
   // Fail-closed: no AI surface renders until the backend explicitly says
@@ -103,6 +110,7 @@ function App() {
                         <Route path="/tables" element={<Table />} />
                         <Route path="/table" element={<Table />} />
                         <Route path="/orders" element={<Orders />} />
+                        <Route path={PAYMENT_ROUTE} element={<Payment />} />
                         <Route path="/reservations" element={<Reservations />} />
                         <Route path="/settings" element={<Settings />} />
                         <Route path="/open-entries" element={<OpenEntries />} />
@@ -133,7 +141,7 @@ function App() {
                         }
                       />
                     </Routes>
-                    {aiEnabled && <ChatWidget ref={chatRef} />}
+                    {aiEnabled && <FloatingChat chatRef={chatRef} />}
                   </ChatWidgetRefProvider>
                 </AiEnabledProvider>
               </ActiveReportProvider>

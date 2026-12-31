@@ -8,7 +8,7 @@ vi.mock("@ury/core", () => ({
 }));
 
 vi.mock("../i18n", () => ({
-  t: (key: string) => key,
+  t: (key: string, params?: { amount?: string }) => (params?.amount ? `${key} ${params.amount}` : key),
 }));
 
 vi.mock("@ury/ui", () => ({
@@ -138,23 +138,56 @@ describe("ClosingPaymentTable", () => {
     expect(screen.getByText("Payment Mode")).toBeInTheDocument();
   });
 
-  it("masks the expected amount when hideExpected is set", () => {
-    render(
+  it("says Not counted yet until an amount is typed, and again once it is cleared", async () => {
+    const user = userEvent.setup();
+    const rows = [{ ...mockRows[0], closing_amount: 0, difference: 0 }];
+    const onChange = vi.fn();
+    const { rerender } = render(
+      <ClosingPaymentTable rows={rows} touchedModes={new Set()} onChange={onChange} />
+    );
+    expect(screen.getByText("pos_closing.not_counted")).toBeInTheDocument();
+    expect(screen.queryByText(/pos_closing.short/)).not.toBeInTheDocument();
+
+    await user.type(screen.getByRole("spinbutton"), "4");
+    const counted = [{ ...rows[0], closing_amount: 4 }];
+    rerender(<ClosingPaymentTable rows={counted} touchedModes={new Set(["Cash"])} onChange={onChange} />);
+    expect(screen.getByText("pos_closing.short Rs. 496.00")).toHaveClass("text-destructive");
+
+    await user.clear(screen.getByRole("spinbutton"));
+    expect(onChange).toHaveBeenLastCalledWith("Cash", 0, true);
+    rerender(
       <ClosingPaymentTable
-        rows={mockRows}
-        touchedModes={new Set()}
-        onChange={vi.fn()}
-        hideExpected
+        rows={rows}
+        touchedModes={new Set(["Cash"])}
+        emptiedModes={new Set(["Cash"])}
+        onChange={onChange}
       />
     );
-    expect(screen.queryByText("Rs. 500.00")).toBeNull();
-    expect(screen.queryByText("Rs. 300.00")).toBeNull();
-    // Expected and Difference are both masked for every row.
-    expect(screen.getAllByText("—")).toHaveLength(4);
-    screen.getAllByRole("row").slice(1).forEach((row) => {
-      const cells = row.querySelectorAll("td");
-      expect(cells[2].textContent).toBe("—"); // Expected
-      expect(cells[4].textContent).toBe("—"); // Difference
-    });
+    expect(screen.getByText("pos_closing.not_counted")).toBeInTheDocument();
+  });
+
+  it("colours a row only when the count is wrong", () => {
+    const rows = [
+      { mode_of_payment: "Cash", opening_amount: 0, expected_amount: 100, closing_amount: 100 },
+      { mode_of_payment: "Card", opening_amount: 0, expected_amount: 100, closing_amount: 105 },
+    ];
+    const { container } = render(
+      <ClosingPaymentTable rows={rows as any} touchedModes={new Set(["Cash", "Card"])} onChange={vi.fn()} />
+    );
+    const matched = screen.getAllByRole("row")[1].querySelectorAll("td")[4].firstElementChild;
+    expect(matched).toHaveTextContent("Rs. 0.00");
+    expect(matched).toHaveClass("text-foreground");
+    expect(screen.getByText("pos_closing.over Rs. 5.00")).toHaveClass("text-warning");
+    expect(container.querySelector('[class*="bg-warning"], [class*="border-warning"]')).toBeNull();
+  });
+
+  it("masks the expected amount when hideExpected is set", () => {
+    render(
+      <ClosingPaymentTable rows={mockRows as any} touchedModes={new Set(["Cash"])} onChange={vi.fn()} hideExpected />
+    );
+    expect(screen.queryByText("pos_closing.expected")).not.toBeInTheDocument();
+    expect(screen.queryByText("pos_closing.difference")).not.toBeInTheDocument();
+    expect(screen.queryByText("Rs. 500.00")).not.toBeInTheDocument();
+    expect(screen.queryByText("—")).not.toBeInTheDocument();
   });
 });

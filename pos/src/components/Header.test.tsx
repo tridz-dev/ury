@@ -4,6 +4,8 @@ import userEvent from "@testing-library/user-event";
 import Header from "./Header";
 import { BrowserRouter } from "react-router-dom";
 
+const mockPath = vi.hoisted(() => ({ current: "/register" }));
+
 const { mockIsPrintStatusDisabled } = vi.hoisted(() => ({
   mockIsPrintStatusDisabled: vi.fn(),
 }));
@@ -12,7 +14,7 @@ vi.mock("react-router-dom", async () => {
   const actual = await vi.importActual("react-router-dom");
   return {
     ...actual,
-    useLocation: () => ({ pathname: "/register" }),
+    useLocation: () => ({ pathname: mockPath.current }),
     useNavigate: () => vi.fn(),
   };
 });
@@ -100,6 +102,18 @@ describe("Header", () => {
 
     const searchInput = screen.getByPlaceholderText("header.search_placeholder_menu");
     expect(searchInput).toBeInTheDocument();
+  });
+
+  it("has no search on the payment page", () => {
+    mockPath.current = "/orders/INV-1/pay";
+    render(
+      <BrowserRouter>
+        <Header />
+      </BrowserRouter>
+    );
+    mockPath.current = "/register";
+
+    expect(screen.queryByRole("textbox")).toBeNull();
   });
 
   it("opens user menu when user button is clicked", async () => {
@@ -247,5 +261,23 @@ describe("Header", () => {
 
     expect(screen.getAllByRole("button", { name: /Test User/i })).toHaveLength(1);
     expect(screen.getAllByTestId("printer-status-button")).toHaveLength(1);
+  });
+
+  it("asks before clearing the cache", async () => {
+    render(
+      <BrowserRouter>
+        <Header />
+      </BrowserRouter>
+    );
+    localStorage.setItem("keep", "1");
+
+    await userEvent.click(screen.getByRole("button", { name: /Test User/i }));
+    await userEvent.click(screen.getByText("header.clear_cache"));
+    expect(screen.getByText("header.clear_cache_title")).toBeInTheDocument();
+    expect(localStorage.getItem("keep")).toBe("1");
+
+    await userEvent.click(screen.getByRole("button", { name: "common.cancel" }));
+    expect(screen.queryByText("header.clear_cache_title")).not.toBeInTheDocument();
+    expect(localStorage.getItem("keep")).toBe("1");
   });
 });

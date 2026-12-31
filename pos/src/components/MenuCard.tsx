@@ -1,5 +1,6 @@
-import { FC, useEffect, useState } from 'react';
-import { MenuItemCard } from '@ury/ui';
+import { FC, ReactNode, useEffect, useId, useRef, useState } from 'react';
+import { cn } from '@ury/ui';
+import type { DishView } from '../lib/register-display';
 import { formatCurrency } from '@ury/core';
 import { t } from '../i18n';
 import {
@@ -7,6 +8,10 @@ import {
   getItemAvailability,
   ItemAvailability,
 } from '../lib/availability-api';
+
+const HOLD_MS = 500;
+/** How far a finger may drift before a hold counts as a scroll. */
+const HOLD_SLOP_PX = 10;
 
 interface MenuCardProps {
   id: string;
@@ -16,11 +21,17 @@ interface MenuCardProps {
   course?: string;
   item: string;
   onClick?: () => void;
+  /** Opens notes, variants and add-ons: press and hold, right click, or Shift+Enter. */
+  onOptions?: () => void;
+  /** Shown beside the price: how many are in the cart. */
+  count?: ReactNode;
   disabled?: boolean;
   branch?: string;
   company?: string;
   availability?: ItemAvailability | null;
   showImage?: boolean;
+  view?: DishView;
+  compact?: boolean;
 }
 
 const MenuCard: FC<MenuCardProps> = ({
@@ -30,11 +41,15 @@ const MenuCard: FC<MenuCardProps> = ({
   course,
   item,
   onClick,
+  onOptions,
+  count,
   disabled,
   branch,
   company,
   availability: propAvailability,
   showImage = true,
+  view = 'small-pictures',
+  compact = false,
 }) => {
   const [internalAvailability, setInternalAvailability] = useState<ItemAvailability | null>(null);
 
@@ -71,56 +86,147 @@ const MenuCard: FC<MenuCardProps> = ({
     ? getAvailabilityMessage(availability?.reason_code)
     : null;
 
-  // Determine badge variant and text for availability status
-  const getAvailabilityTag = (): {
-    variant: 'tagDestructive' | 'tagWarning' | 'tagSuccess';
-    text: string;
-    showDot: boolean;
-  } | null => {
-    if (!availability) return null;
+  // Stock state is shown only where the cashier has to act on it: low, or not for sale.
+  const lowStock = !isUnavailable && availability?.available_qty != null && availability.available_qty < 5;
+  const stockText = isUnavailable
+    ? unavailableMessage || t('menu.unavailable')
+    : lowStock
+      ? t('menu.qty_left', { qty: availability?.available_qty ?? 0 })
+      : null;
 
-    if (
-      !availability.sellable ||
-      (availability.available_qty != null && availability.available_qty <= 0)
-    ) {
-      return {
-        variant: 'tagDestructive',
-        text: unavailableMessage || t('menu.unavailable'),
-        showDot: false,
-      };
-    }
+  const [imageFailed, setImageFailed] = useState(false);
+  useEffect(() => setImageFailed(false), [item_image]);
+  const inList = view === 'list';
+  const large = view === 'large-pictures';
+  // No image element at all where pictures are off, so none is downloaded.
+  const showPhoto = showImage && !inList && view !== 'no-pictures' && Boolean(item_image) && !imageFailed;
 
-    if (availability.available_qty != null && availability.available_qty < 5) {
-      return {
-        variant: 'tagWarning',
-        text: t('menu.qty_left', { qty: availability.available_qty }),
-        showDot: false,
-      };
-    }
+  const detailsId = useId();
+  const hold = useRef<{ timer: ReturnType<typeof setTimeout>; x: number; y: number } | null>(null);
+  // The click that ends a hold must not also add the dish.
+  const held = useRef(false);
 
-    if (availability.available_qty == null) {
-      return { variant: 'tagSuccess', text: t('menu.available_chip'), showDot: true };
-    }
+  const endHold = () => {
+    if (hold.current) clearTimeout(hold.current.timer);
+    hold.current = null;
+  };
+  useEffect(() => endHold, []);
 
-    return {
-      variant: 'tagSuccess',
-      text: t('menu.qty_left', { qty: availability.available_qty }),
-      showDot: true,
-    };
+  const openOptions = () => {
+    endHold();
+    held.current = true;
+    onOptions?.();
   };
 
-  const availabilityTag = getAvailabilityTag();
+  const nameText = (
+    <span
+      className={cn(
+        inList
+          ? 'me-auto truncate text-base font-medium'
+          : cn('min-h-10 text-sm font-semibold leading-5', view === 'no-pictures' ? 'line-clamp-3' : 'line-clamp-2'),
+      )}
+    >
+      {name}
+    </span>
+  );
+  // A dish that cannot be sold says why instead of what it would cost.
+  const priceText = isUnavailable ? stockText : formatCurrency(price);
+  const lowText = lowStock && <span className="whitespace-nowrap font-medium text-warning">{stockText}</span>;
 
   return (
-    <MenuItemCard
-      name={name}
-      priceLabel={formatCurrency(price)}
-      imageUrl={showImage ? item_image : null}
-      course={course}
-      onClick={onClick}
+    <button
+      type="button"
+      aria-label={name}
+      aria-describedby={detailsId}
+      aria-keyshortcuts={onOptions ? 'Shift+Enter' : undefined}
+      title={course}
       disabled={disabled || isUnavailable}
-      availabilityTag={availabilityTag}
-    />
+      className={cn(
+        'relative flex w-full touch-manipulation select-none overflow-hidden bg-card text-start text-card-foreground transition-colors active:bg-primary-tint [-webkit-touch-callout:none]',
+        inList
+          ? cn('items-center gap-2 border-b border-e border-border px-3 hover:bg-muted', compact ? 'h-11' : 'h-12')
+          : 'rounded-lg border border-border hover:border-hair2',
+        !inList && (large ? cn('flex-col', compact ? 'h-40' : 'h-48') : !compact && 'min-h-20'),
+        'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
+        isUnavailable && 'bg-transparent text-muted-foreground',
+      )}
+      onClick={() => {
+        if (held.current) {
+          held.current = false;
+          return;
+        }
+        onClick?.();
+      }}
+      onPointerDown={(e) => {
+        held.current = false;
+        if (!onOptions || (e.pointerType === 'mouse' && e.button !== 0)) return;
+        endHold();
+        hold.current = { timer: setTimeout(openOptions, HOLD_MS), x: e.clientX, y: e.clientY };
+      }}
+      onPointerMove={(e) => {
+        const start = hold.current;
+        if (start && Math.hypot(e.clientX - start.x, e.clientY - start.y) > HOLD_SLOP_PX) endHold();
+      }}
+      onPointerUp={endHold}
+      onPointerCancel={endHold}
+      onPointerLeave={endHold}
+      onContextMenu={(e) => {
+        if (!onOptions) return;
+        e.preventDefault();
+        // Touch screens send this for the hold itself, which may have opened the options already.
+        if (!held.current) openOptions();
+      }}
+      onKeyDown={(e) => {
+        held.current = false;
+        if (onOptions && e.key === 'Enter' && e.shiftKey) {
+          e.preventDefault();
+          onOptions();
+        }
+      }}
+    >
+      {showPhoto && (
+        <img
+          src={item_image!}
+          alt={name}
+          draggable={false}
+          loading="lazy"
+          className={cn(
+            'flex-shrink-0 bg-muted object-cover',
+            large ? 'h-0 w-full flex-1' : 'h-auto w-14 self-stretch lg:w-16',
+            isUnavailable && 'opacity-50 grayscale',
+          )}
+          onError={() => setImageFailed(true)}
+        />
+      )}
+      {/* A quiet surface where the photo would be, so names line up across a row. */}
+      {large && !showPhoto && <span aria-hidden className="h-0 w-full flex-1 bg-secondary" />}
+      {inList ? (
+        <>
+          {nameText}
+          <span id={detailsId} className="flex flex-shrink-0 items-center gap-2 text-sm">
+            {lowText}
+            {count}
+            <span className="min-w-16 text-end text-base tabular-nums text-muted-foreground">{priceText}</span>
+          </span>
+        </>
+      ) : (
+        <span
+          className={cn(
+            'flex min-w-0 flex-col justify-between',
+            compact ? 'py-1' : 'py-2',
+            view === 'no-pictures' ? 'px-2' : 'px-3',
+            large ? 'w-full flex-shrink-0' : 'flex-1',
+          )}
+        >
+          {nameText}
+          <span id={detailsId} className="flex h-5 items-center gap-2 text-sm text-muted-foreground">
+            <span className="me-auto truncate tabular-nums">{priceText}</span>
+            {lowText}
+            {count}
+          </span>
+        </span>
+      )}
+    </button>
   );
 };
 

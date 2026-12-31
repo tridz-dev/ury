@@ -5,22 +5,18 @@ interface ScreenSizeProviderProps {
   children: React.ReactNode;
 }
 
-// This app-wide 1024px floor predates the Captain migration and is correct
-// for the desktop-oriented Cashier POS — but it renders ABOVE the router
-// (App.tsx: ScreenSizeProvider > AuthGuard > POSOpeningProvider > Router),
-// so a blind width check makes the Captain surface (`/ury/order*`),
-// deliberately built mobile-first per PLAN.md, completely unreachable on
-// any phone. Found via live E2E test at a real phone viewport — every
-// prior test in this migration ran at >=1024px and never hit this. Exempt
-// Captain routes from the desktop-only gate rather than raising the floor
-// for the whole app (Cashier POS genuinely isn't usable below 1024px).
-const isCaptainRoute = () => window.location.pathname.includes('/order');
+// The POS needs a tablet-wide screen: 768px and up. The width check renders
+// above the router (App.tsx), so the Captain routes (`/pos/order`,
+// `/pos/order/table/:table`), which are built for phones, are exempted here.
+// Match the whole path segment: `/pos/orders` is a Cashier route.
+const MIN_WIDTH = 768;
+const isCaptainRoute = () => /\/order(\/|$)/.test(window.location.pathname);
 
 const ScreenSizeProvider = ({ children }: ScreenSizeProviderProps) => {
   const [isScreenTooSmall, setIsScreenTooSmall] = useState(false);
 
   const checkScreenSize = () => {
-    const isSmall = window.innerWidth < 1024 && !isCaptainRoute();
+    const isSmall = window.innerWidth < MIN_WIDTH && !isCaptainRoute();
     setIsScreenTooSmall(isSmall);
   };
 

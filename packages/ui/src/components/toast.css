@@ -1,108 +1,73 @@
-/* Override default toast styles for custom design.
-   Shape, density and elevation now sit on the same scale as everything else:
-   the shared --radius token instead of a hardcoded 8px, the top of the
-   elevation scale (a toast floats over the whole app), and the 12/14px
-   padding rhythm the other surfaces use. The semantic colours further down
-   are left as literals on purpose — the token set has no success/info ramp to
-   map them onto, and inventing one is a colour-system change, not a design
-   pass. */
+/* A toast is a neutral card with a status icon: the card tokens for every kind, colour on the icon only. */
+.Toastify__toast-container--bottom-center {
+  /* Above the navigation bar and a page's own action bar. */
+  bottom: var(--toast-bottom, 9rem) !important;
+}
+
+/* Under 1024px the cart is a drawer on the end side with its actions at the bottom: the toast sits on
+   the dimmed part beside it. */
+@media only screen and (min-width: 481px) and (max-width: 1023px) {
+  :root:has(aside.absolute) .Toastify__toast-container--bottom-center {
+    inset-inline: 8px auto !important;
+    transform: none !important;
+    width: min(320px, calc(100vw - 28rem - 16px)) !important;
+  }
+}
+
+/* A dialog's buttons can be anywhere below the middle, and what is above it is out of reach behind the
+   backdrop: the newest toast only, at the top. */
+:root:has([aria-modal='true'], .fixed.inset-0) .Toastify__toast-container--bottom-center {
+  top: 8px !important;
+  bottom: auto !important;
+}
+
+:root:has([aria-modal='true'], .fixed.inset-0) .Toastify__toast ~ .Toastify__toast {
+  display: none !important;
+}
+
 .Toastify__toast {
+  border: 1px solid hsl(var(--border)) !important;
   border-radius: var(--radius) !important;
+  background-color: hsl(var(--card)) !important;
+  color: hsl(var(--card-foreground)) !important;
   font-family: inherit !important;
-  padding: 12px 14px !important;
-  min-height: auto !important;
+  font-size: 14px !important;
+  line-height: 20px !important;
+  font-weight: 500 !important;
+  padding-block: 12px !important;
+  padding-inline: 14px 32px !important;
+  min-height: 48px !important;
+  margin-bottom: 8px !important;
   box-shadow: 0 8px 16px -4px hsl(var(--black) / 0.08),
     0 24px 40px -8px hsl(var(--black) / 0.14) !important;
 }
 
 .Toastify__toast-icon {
-  margin-right: 12px !important;
+  margin-inline-end: 12px !important;
   width: 20px !important;
 }
 
-/* Success Toast */
-.toast-success {
-  background-color: #ecfdf5 !important;
-  color: #065f46 !important;
-}
-
 .toast-success .Toastify__toast-icon svg {
-  color: #059669 !important;
-}
-
-.toast-success .Toastify__progress-bar {
-  background-color: #059669 !important;
-}
-
-.toast-success .Toastify__close-button {
-  color: #065f46 !important;
-}
-
-/* Error Toast */
-.toast-error {
-  background-color: #fef2f2 !important;
-  color: #991b1b !important;
+  color: hsl(var(--success)) !important;
 }
 
 .toast-error .Toastify__toast-icon svg {
-  color: #dc2626 !important;
-}
-
-.toast-error .Toastify__progress-bar {
-  background-color: #dc2626 !important;
-}
-
-.toast-error .Toastify__close-button {
-  color: #991b1b !important;
-}
-
-/* Info Toast */
-.toast-info {
-  background-color: #eff6ff !important;
-  color: #1e40af !important;
+  color: hsl(var(--destructive)) !important;
 }
 
 .toast-info .Toastify__toast-icon svg {
-  color: #3b82f6 !important;
-}
-
-.toast-info .Toastify__progress-bar {
-  background-color: #3b82f6 !important;
-}
-
-.toast-info .Toastify__close-button {
-  color: #1e40af !important;
-}
-
-/* Warning Toast */
-.toast-warning {
-  background-color: #fffbe6 !important;
-  color: #92400e !important;
+  color: hsl(var(--primary)) !important;
 }
 
 .toast-warning .Toastify__toast-icon svg {
-  color: #d97706 !important;
-}
-
-.toast-warning .Toastify__progress-bar {
-  background-color: #d97706 !important;
-}
-
-.toast-warning .Toastify__close-button {
-  color: #92400e !important;
-}
-
-/* Common styles for all toasts */
-.Toastify__toast-body {
-  font-size: 0.8rem !important;
-  line-height: 1.15rem !important;
-  font-weight: 500 !important;
+  color: hsl(var(--warning)) !important;
 }
 
 .Toastify__close-button {
+  color: inherit !important;
   opacity: 0.8 !important;
   padding: 0 !important;
-  margin-left: 12px !important;
+  inset-inline: auto 6px !important;
 }
 
 .Toastify__close-button:hover {
@@ -110,7 +75,7 @@
 }
 
 /* On ≤480px react-toastify forces the container to top:0 / width:100vw and
-   zeroes toast radius. That sits under the status bar on notched phones and
+   zeroes toast radius. That sits under the home bar on notched phones and
    installed PWAs (serve at /ury/serve/), and reads edge-to-edge. Re-apply
    safe-area insets with an env() fallback, add the same 12px rhythm the toast
    padding uses, and keep the toast a floating card so --radius stays visible. */
@@ -127,16 +92,14 @@
     margin: 0 !important;
   }
 
-  .Toastify__toast-container--top-left,
-  .Toastify__toast-container--top-center,
-  .Toastify__toast-container--top-right {
-    top: calc(env(safe-area-inset-top, 0px) + 12px) !important;
+  .Toastify__toast-container--bottom-center {
+    bottom: calc(var(--toast-bottom, 9rem) + env(safe-area-inset-bottom, 0px)) !important;
+    transform: none !important;
   }
 
   .Toastify__toast {
     width: min(320px, 100%) !important;
     max-width: 100% !important;
-    margin-bottom: 0.75rem !important;
-    border-radius: var(--radius) !important;
+    margin-inline: auto !important;
   }
 }

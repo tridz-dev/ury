@@ -6,12 +6,15 @@ vi.mock("../i18n", () => ({
 }));
 
 vi.mock("@ury/ui", () => ({
+  Button: ({ children, ...props }: any) => <button {...props}>{children}</button>,
+  EmptyState: ({ title, action }: any) => <div>{title}{action && <button onClick={action.onClick}>{action.label}</button>}</div>,
   Spinner: ({ message }) => <div>{message}</div>,
   cn: (...args) => args.filter(Boolean).join(" "),
 }));
 
 vi.mock("lucide-react", () => ({
   Star: () => <span>Star</span>,
+  AlertCircle: () => <span>AlertCircle</span>,
   TrendingUp: () => <span>TrendingUp</span>,
   Bell: () => <span>Bell</span>,
   Users: () => <span>Users</span>,
@@ -36,7 +39,7 @@ vi.mock("lucide-react", () => ({
 }));
 
 vi.mock("../components/Sidebar", () => ({
-  default: ({ disabled }) => <div>Sidebar</div>,
+  default: () => <div>Sidebar</div>,
 }));
 
 vi.mock("../components/OrderPanel", () => ({
@@ -82,13 +85,6 @@ describe("POS", () => {
     expect(screen.getByText("Sidebar")).toBeInTheDocument();
     expect(screen.getByText("OrderPanel")).toBeInTheDocument();
     expect(screen.getByText("MenuList")).toBeInTheDocument();
-  });
-
-  it("renders quick filter buttons", () => {
-    render(<POS />);
-
-    expect(screen.getByText("common.all")).toBeInTheDocument();
-    expect(screen.getByText("menu.special_items")).toBeInTheDocument();
   });
 
   it("renders all components", () => {

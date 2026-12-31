@@ -11,18 +11,31 @@ vi.mock("../lib/pos-closing-api", () => ({
 // Mock the store
 const mockPosStore = {
   posProfile: { name: "POS-001", branch: "Kozhikode" },
+  setShowVoluntaryClosing: vi.fn(),
 };
+const mockUser = { name: "user1@example.com", roles: ["URY Cashier"] };
+vi.mock("../store/root-store", () => ({
+  useRootStore: () => ({ user: mockUser }),
+}));
+vi.mock("../components/POSClosingDialog", () => ({
+  default: ({ openingEntryName }: any) => <div>closing {openingEntryName}</div>,
+}));
 vi.mock("../store/pos-store", () => ({
   usePOSStore: () => mockPosStore,
 }));
 
 // Mock i18n
 vi.mock("../i18n", () => ({
-  t: (key: string) => key,
+  getActiveLanguage: () => "en",
+  getActiveDirection: () => "ltr",
+  t: (key: string, params?: Record<string, string>) =>
+    params ? `${key} ${Object.values(params).join(" ")}` : key,
 }));
 
 // Mock UI components
-vi.mock("@ury/ui", () => ({
+vi.mock("@ury/ui", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  Button: ({ children, onClick }: any) => <button onClick={onClick}>{children}</button>,
   Card: ({ children }: any) => <div data-testid="card">{children}</div>,
   CardContent: ({ children }: any) => <div data-testid="card-content">{children}</div>,
   Spinner: ({ size }: any) => <div data-testid="spinner">{size}</div>,
@@ -118,8 +131,8 @@ describe("OpenEntries", () => {
     render(<OpenEntries />);
 
     await waitFor(() => {
-      // The date should be formatted as "Jan 15, 2024, 10:30 AM"
-      const dateText = screen.getByText(/Jan 15, 2024/);
+      // The date should be formatted as "Jan 15, 10:30 AM": no year, in the screen's language.
+      const dateText = screen.getByText(/Jan 15, 10:30 AM/);
       expect(dateText).toBeInTheDocument();
     });
   });
@@ -138,5 +151,59 @@ describe("OpenEntries", () => {
 
     // Reset for other tests
     mockPosStore.posProfile = { name: "POS-001", branch: "Kozhikode" };
+  });
+
+  beforeEach(() => {
+    mockPosStore.posProfile = { name: "POS-001", branch: "Kozhikode" };
+  });
+
+  const twoShifts = [
+    { name: "entry-1", user: "user1@example.com", period_start_date: "2024-01-15T10:30:00", pos_profile: "POS-001" },
+    { name: "entry-2", user: "user2@example.com", period_start_date: "2024-01-15T14:45:00", pos_profile: "POS-001" },
+  ];
+
+  it("lets a cashier close only their own shift, through the shift gate", async () => {
+    getOpenPosOpeningEntriesMock.mockResolvedValueOnce(twoShifts);
+    render(<OpenEntries />);
+
+    const buttons = await screen.findAllByRole("button", { name: "header.close_shift" });
+    expect(buttons).toHaveLength(1);
+    buttons[0].click();
+    expect(mockPosStore.setShowVoluntaryClosing).toHaveBeenCalledWith(true);
+  });
+
+  it("lets a manager close another cashier's shift", async () => {
+    mockUser.roles = ["URY Manager"];
+    getOpenPosOpeningEntriesMock.mockResolvedValueOnce(twoShifts);
+    render(<OpenEntries />);
+
+    const buttons = await screen.findAllByRole("button", { name: "header.close_shift" });
+    buttons[1].click();
+    expect(await screen.findByText("closing entry-2")).toBeInTheDocument();
+    mockUser.roles = ["URY Cashier"];
+  });
+
+  it("retries a failed load", async () => {
+    getOpenPosOpeningEntriesMock.mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce(twoShifts);
+    render(<OpenEntries />);
+
+    (await screen.findByRole("button", { name: /common.retry/ })).click();
+    expect(await screen.findByText("user2@example.com")).toBeInTheDocument();
+  });
+
+  it("names the signed-in person and says how long the shift has been open", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2024-01-15T16:45:00") });
+    try {
+      getOpenPosOpeningEntriesMock.mockResolvedValueOnce(twoShifts);
+      (mockUser as any).full_name = "Asha Nair";
+      render(<OpenEntries />);
+
+      expect(await screen.findByText("Asha Nair")).toBeInTheDocument();
+      expect(screen.queryByText("user1@example.com")).not.toBeInTheDocument();
+      expect(screen.getByText("open_entries.since_for 10:30 AM open_entries.hours 6")).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+      delete (mockUser as any).full_name;
+    }
   });
 });

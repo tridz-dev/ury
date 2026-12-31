@@ -7,6 +7,7 @@ import { getTableOrder, POSInvoice } from '../lib/order-api';
 import { getCombinedOrderTotals } from '../lib/invoice-api';
 import { Button, Input, Select, SelectItem } from '@ury/ui';
 import { t } from '../i18n';
+import { formatClockTime, TABLE_STATE_STYLES } from './TableCard';
 
 
 
@@ -15,9 +16,11 @@ interface Props {
   tables: Table[];
   onBackToGrid: () => void;
   onRefresh?: () => void; // Add refresh callback
+  /** Tables held by a reservation now, with the time booked. */
+  reservedAtByTable?: ReadonlyMap<string, string>;
 }
 
-const LayoutView: React.FC<Props> = ({ selectedRoom, tables, onBackToGrid, onRefresh }) => {
+const LayoutView: React.FC<Props> = ({ selectedRoom, tables, onBackToGrid, onRefresh, reservedAtByTable }) => {
   const isRTL = document.dir === 'rtl';
   const [isEditMode, setIsEditMode] = useState(false);
 
@@ -180,10 +183,15 @@ const LayoutView: React.FC<Props> = ({ selectedRoom, tables, onBackToGrid, onRef
     setDragOffset({ x: 0, y: 0 });
   };
 
-  const getTableStatusColor = (occupied: number) => {
-    return occupied
-      ? 'bg-warning-100 border-warning-300 text-warning-900 shadow-sm'
-      : 'bg-success-50 border-success-200 text-success-800 hover:shadow-md';
+  const reservedLabel = (name: string) => {
+    const at = reservedAtByTable?.get(name);
+    return at === undefined ? null : `${t('tables.reserved_badge')} ${formatClockTime(at)}`;
+  };
+
+  const getTableStatusColor = (occupied: number, reserved: boolean) => {
+    if (occupied) return 'bg-warning-100 border-warning-300 text-warning-900 shadow-sm';
+    if (reserved) return cn(TABLE_STATE_STYLES.reserved, 'text-foreground');
+    return 'bg-success-50 border-success-200 text-success-800 hover:shadow-md';
   };
 
   const handleMouseDown = (e: React.MouseEvent, table: typeof tablesWithPosition[0]) => {
@@ -231,10 +239,11 @@ const LayoutView: React.FC<Props> = ({ selectedRoom, tables, onBackToGrid, onRef
 
   const TableShape = ({ table }: { table: typeof tablesWithPosition[0] }) => {
     const dimensions = getTableDimensions(table.table_shape, table.no_of_seats);
+    const reserved = table.occupied ? null : reservedLabel(table.name);
 
     const baseClasses = cn(
       'absolute border-2 flex items-center justify-center text-sm font-semibold cursor-pointer transition-all select-none',
-      getTableStatusColor(table.occupied),
+      getTableStatusColor(table.occupied, Boolean(reserved)),
       isEditMode && 'hover:ring-2 hover:ring-primary-400 cursor-move',
       draggedTable === table.name && 'shadow-xl scale-105 z-20',
       selectedTable === table.name && 'ring-2 ring-primary-600 z-10'
@@ -270,6 +279,9 @@ const LayoutView: React.FC<Props> = ({ selectedRoom, tables, onBackToGrid, onRef
             <Users className="w-3 h-3" />
             {table.no_of_seats || '-'}
           </div>
+          {reserved && (
+            <div className="text-[10px] font-semibold">{reserved}</div>
+          )}
         </div>
         {isEditMode && (
           <>
@@ -505,7 +517,9 @@ const LayoutView: React.FC<Props> = ({ selectedRoom, tables, onBackToGrid, onRef
             <div>
               <label className="block text-sm font-medium mb-1">{t('tables.status')}</label>
               <div className="w-full px-3 py-2 border border-border bg-gray-50 rounded-md text-sm cursor-not-allowed capitalize">
-                {selectedTableData.occupied ? t('tables.occupied') : t('tables.available')}
+                {selectedTableData.occupied
+                  ? t('tables.occupied')
+                  : reservedLabel(selectedTableData.name) ?? t('tables.available')}
               </div>
             </div>
 

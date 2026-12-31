@@ -10,7 +10,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@ury/ui';
-import { LogOut, CheckCircle2 } from 'lucide-react';
+import { CheckCircle2 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { t } from '../i18n';
 import POSClosingDialog from './POSClosingDialog';
@@ -66,8 +66,7 @@ const POSCloseFlow = () => {
             {t('settings.close_pos_title')}
           </h2>
           <p className="text-sm text-gray-600 mb-4">{t('settings.close_pos_description')}</p>
-          <Button variant="danger" onClick={() => setConfirmOpen(true)} className="gap-2">
-            <LogOut className="h-4 w-4" />
+          <Button variant="outline" size="touch" onClick={() => setConfirmOpen(true)}>
             {t('settings.close_pos_button')}
           </Button>
         </CardContent>

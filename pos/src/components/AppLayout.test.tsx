@@ -1,6 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { BrowserRouter, Routes, Route } from "react-router-dom";
+import { BrowserRouter, MemoryRouter, Routes, Route } from "react-router-dom";
 import AppLayout from "./AppLayout";
 
 vi.mock("./Header", () => ({
@@ -49,7 +49,7 @@ describe("AppLayout", () => {
 
     const layoutDiv = container.querySelector(".bg-gray-100");
     expect(layoutDiv).toBeInTheDocument();
-    expect(layoutDiv?.classList.contains("font-inter")).toBe(true);
+    expect(layoutDiv?.classList.contains("font-inter")).toBe(false);
   });
 
   it("content area has proper overflow handling", () => {
@@ -57,5 +57,23 @@ describe("AppLayout", () => {
 
     const contentDiv = container.querySelector(".flex-1");
     expect(contentDiv?.classList.contains("overflow-hidden")).toBe(true);
+  });
+
+  it("hides the bottom bar on the payment page only", () => {
+    const at = (path: string) =>
+      render(
+        <MemoryRouter initialEntries={[path]}>
+          <Routes>
+            <Route element={<AppLayout />}>
+              <Route path="*" element={<div />} />
+            </Route>
+          </Routes>
+        </MemoryRouter>
+      );
+    const { unmount } = at("/orders/INV-1/pay");
+    expect(screen.queryByTestId("footer")).toBeNull();
+    unmount();
+    at("/orders");
+    expect(screen.getByTestId("footer")).toBeInTheDocument();
   });
 });

@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { usePOSStore } from '../store/pos-store';
 import { useRootStore } from '../store/root-store';
-import { cn } from '@ury/ui';
-import { Button } from '@ury/ui';
+import { Button, cn, selectedClass } from '@ury/ui';
+import ClearCartDialog from './common/ClearCartDialog';
 import TableSelectionDialog from './TableSelectionDialog';
 import { DEFAULT_ORDER_TYPE, DINE_IN, ORDER_TYPES, orderTypeLabel, type OrderType} from '../data/order-types';
 import { HandPlatter } from 'lucide-react';
@@ -23,7 +23,11 @@ const OrderTypeSelect = ({ disabled }: OrderTypeSelectProps) => {
     tableOrder,
     posProfile,
     isUpdatingOrder,
+    activeOrders,
   } = usePOSStore();
+  // Waiting for "yes, clear the cart".
+  const [pendingType, setPendingType] = useState<OrderType | null>(null);
+  const itemCount = Math.round((activeOrders ?? []).reduce((sum, line) => sum + line.quantity, 0) * 1000) / 1000;
   const { user } = useRootStore();
   const [showTableDialog, setShowTableDialog] = useState(false);
 
@@ -44,6 +48,15 @@ const OrderTypeSelect = ({ disabled }: OrderTypeSelectProps) => {
       return;
     }
 
+    if (type !== selectedOrderType && itemCount > 0) {
+      setPendingType(type);
+      return;
+    }
+    switchTo(type);
+  };
+
+  // Starts a new order of this type, which empties the cart.
+  const switchTo = (type: OrderType) => {
     setSelectedOrderType(type);
     if (type === DINE_IN) {
       setShowTableDialog(true);
@@ -80,45 +93,57 @@ const OrderTypeSelect = ({ disabled }: OrderTypeSelectProps) => {
       : selectedTable;
 
   return (
-    <div>
-      <div className="flex gap-2 overflow-x-auto pb-2 -mx-2 px-2">
-        {ORDER_TYPES.map(({ value, icon: Icon }) => {
+    <div className="contents">
+      {/* One control: every type in one row, each as wide as its name needs, so none wraps or scrolls away. */}
+      <div className="col-span-2 flex rounded-lg bg-muted p-1">
+        {ORDER_TYPES.map(({ value }) => {
           const isDineIn = value === DINE_IN;
           const lockedWhileUpdating = isUpdatingOrder && !canEditExistingOrderType;
           const isDisabled = disabled || (isDineIn && isRestrictedFromTableOrders) || lockedWhileUpdating;
-          
+          const selected = selectedOrderType === value;
+
           return (
             <Button
               key={value}
               onClick={() => handleOrderTypeSelect(value)}
-              variant={selectedOrderType === value ? 'default' : 'outline'}
+              variant="ghost"
+              aria-pressed={selected}
               className={cn(
-                'h-fit flex items-center gap-2 px-3 py-1.5 rounded-lg text-sm font-medium whitespace-nowrap bg-white border transition-colors',
-                selectedOrderType === value
-                ? 'text-primary-700 bg-primary-50 border-primary-600 hover:bg-primary-50'
-                : 'text-gray-700 border-border hover:bg-gray-50',
-                isDisabled && 'opacity-50 cursor-not-allowed'
+                'h-12 flex-auto whitespace-normal border border-transparent px-1 text-center font-semibold leading-tight',
+                selected ? cn(selectedClass, 'hover:bg-primary-tint hover:text-primary') : 'text-muted-foreground',
+                // The type of a locked order is still the one thing here worth reading.
+                selected && lockedWhileUpdating && 'disabled:opacity-100',
               )}
               disabled={isDisabled}
               title={isDineIn && isRestrictedFromTableOrders ? t('errors.dine_in_restricted') || 'Dine In is not available for your role' : undefined}
             >
-              <Icon className="w-4 h-4" />
               {orderTypeLabel(value)}
             </Button>
           );
         })}
       </div>
-
-      {selectedOrderType === DINE_IN && selectedTable && (
+      {selectedOrderType === DINE_IN && (
         <Button
           onClick={() => setShowTableDialog(true)}
-          variant="ghost"
-          className="h-fit w-fit gap-x-2 mt-2 text-sm text-primary-600 hover:text-primary-700"
+          variant="chrome"
+          size="touch"
+          className="min-w-0 justify-start gap-2 px-3"
           disabled={disabled}
         >
-          <HandPlatter className="w-4 h-4" /> {tableDisplayLabel}
+          <HandPlatter className="h-4 w-4 text-muted-foreground" />
+          <span className="truncate">{selectedTable ? tableDisplayLabel : t('common.select_table_title')}</span>
         </Button>
       )}
+
+      <ClearCartDialog
+        to={pendingType ? orderTypeLabel(pendingType) : null}
+        count={itemCount}
+        onKeep={() => setPendingType(null)}
+        onConfirm={() => {
+          if (pendingType) switchTo(pendingType);
+          setPendingType(null);
+        }}
+      />
 
       {showTableDialog && (
         <TableSelectionDialog onClose={handleTableDialogClose} />
@@ -127,4 +152,4 @@ const OrderTypeSelect = ({ disabled }: OrderTypeSelectProps) => {
   );
 };
 
-export default OrderTypeSelect; 
+export default OrderTypeSelect;

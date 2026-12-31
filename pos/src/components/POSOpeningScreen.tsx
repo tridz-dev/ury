@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Store, RefreshCw, AlertTriangle, Lock } from 'lucide-react';
-import { Button, Badge, Select, SelectItem, Spinner, showToast } from '@ury/ui';
+import { RefreshCw, AlertTriangle, Lock } from 'lucide-react';
+import { Button, Select, SelectItem, Spinner, showToast } from '@ury/ui';
 import { formatCurrency } from '@ury/core';
 import { useRootStore } from '../store/root-store';
 import {
@@ -45,11 +45,6 @@ const POSOpeningScreen = ({ onSuccess, onError }: POSOpeningScreenProps) => {
   const [error, setError] = useState<string | null>(null);
   const [balances, setBalances] = useState<POSOpeningPayment[]>([]);
   const [zeroBalanceConfirmed, setZeroBalanceConfirmed] = useState(false);
-
-  const sessionStart = useMemo(() => {
-    const timestamp = context?.session_start || new Date().toISOString();
-    return new Date(timestamp).toLocaleString();
-  }, [context?.session_start]);
 
   const loadContext = async (posProfile?: string) => {
     setIsLoading(true);
@@ -193,44 +188,44 @@ const POSOpeningScreen = ({ onSuccess, onError }: POSOpeningScreenProps) => {
     switch (blockingError) {
       case 'no_permission':
         return (
-          <div className="flex items-start gap-3 p-4 bg-red-50 border border-red-200 rounded-lg">
-            <Lock className="w-5 h-5 text-red-600 mt-0.5 shrink-0" />
-            <p className="text-red-700 text-sm">{t('pos_opening.no_permission')}</p>
+          <div className="flex items-start gap-3 p-4 bg-destructive/10 border border-destructive/40 rounded-lg">
+            <Lock className="w-5 h-5 text-destructive mt-0.5 shrink-0" />
+            <p className="text-destructive text-sm">{t('pos_opening.no_permission')}</p>
           </div>
         );
       case 'no_profiles':
         return (
-          <div className="flex items-start gap-3 p-4 bg-red-50 border border-red-200 rounded-lg">
-            <AlertTriangle className="w-5 h-5 text-red-600 mt-0.5 shrink-0" />
-            <p className="text-red-700 text-sm">{t('pos_opening.no_profiles')}</p>
+          <div className="flex items-start gap-3 p-4 bg-destructive/10 border border-destructive/40 rounded-lg">
+            <AlertTriangle className="w-5 h-5 text-destructive mt-0.5 shrink-0" />
+            <p className="text-destructive text-sm">{t('pos_opening.no_profiles')}</p>
           </div>
         );
       case 'no_payment_modes':
         return (
-          <div className="flex items-start gap-3 p-4 bg-red-50 border border-red-200 rounded-lg">
-            <AlertTriangle className="w-5 h-5 text-red-600 mt-0.5 shrink-0" />
-            <p className="text-red-700 text-sm">{t('pos_opening.no_payment_modes')}</p>
+          <div className="flex items-start gap-3 p-4 bg-destructive/10 border border-destructive/40 rounded-lg">
+            <AlertTriangle className="w-5 h-5 text-destructive mt-0.5 shrink-0" />
+            <p className="text-destructive text-sm">{t('pos_opening.no_payment_modes')}</p>
           </div>
         );
       case 'daily_close_pending':
         return (
-          <div className="flex items-start gap-3 p-4 bg-orange-50 border border-orange-200 rounded-lg">
-            <AlertTriangle className="w-5 h-5 text-orange-600 mt-0.5 shrink-0" />
-            <p className="text-orange-700 text-sm">{t('pos_opening.previous_day_not_closed')}</p>
+          <div className="flex items-start gap-3 p-4 bg-warning-tint border border-warning rounded-lg">
+            <AlertTriangle className="w-5 h-5 text-warning mt-0.5 shrink-0" />
+            <p className="text-warning text-sm">{t('pos_opening.previous_day_not_closed')}</p>
           </div>
         );
       case 'main_cashier_not_configured':
         return (
-          <div className="flex items-start gap-3 p-4 bg-orange-50 border border-orange-200 rounded-lg">
-            <AlertTriangle className="w-5 h-5 text-orange-600 mt-0.5 shrink-0" />
-            <p className="text-orange-700 text-sm">{t('pos_opening.main_cashier_not_configured')}</p>
+          <div className="flex items-start gap-3 p-4 bg-warning-tint border border-warning rounded-lg">
+            <AlertTriangle className="w-5 h-5 text-warning mt-0.5 shrink-0" />
+            <p className="text-warning text-sm">{t('pos_opening.main_cashier_not_configured')}</p>
           </div>
         );
       case 'main_cashier_not_open':
         return (
-          <div className="flex items-start gap-3 p-4 bg-orange-50 border border-orange-200 rounded-lg">
-            <AlertTriangle className="w-5 h-5 text-orange-600 mt-0.5 shrink-0" />
-            <p className="text-orange-700 text-sm">{t('pos_opening.main_cashier_not_open')}</p>
+          <div className="flex items-start gap-3 p-4 bg-warning-tint border border-warning rounded-lg">
+            <AlertTriangle className="w-5 h-5 text-warning mt-0.5 shrink-0" />
+            <p className="text-warning text-sm">{t('pos_opening.main_cashier_not_open')}</p>
           </div>
         );
       default:
@@ -240,7 +235,7 @@ const POSOpeningScreen = ({ onSuccess, onError }: POSOpeningScreenProps) => {
 
   if (isLoading && !context) {
     return (
-      <div className="fixed inset-0 bg-white flex items-center justify-center z-50">
+      <div className="fixed inset-0 bg-card flex items-center justify-center z-50">
         <Spinner message={t('pos_opening.loading')} />
       </div>
     );
@@ -249,56 +244,29 @@ const POSOpeningScreen = ({ onSuccess, onError }: POSOpeningScreenProps) => {
   const showProfileSelect = (context?.allowed_profiles.length ?? 0) > 1;
 
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4 overflow-y-auto">
-      <div className="bg-white rounded-xl shadow-xl w-full max-w-2xl my-auto">
+    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+      <div className="flex max-h-full w-full max-w-2xl flex-col rounded-xl bg-card shadow-xl">
         {/* Header */}
-        <div className="px-8 pt-8 pb-6 border-b border-gray-100">
-          <div className="flex items-center gap-3 mb-3">
-            <div className="p-2 bg-blue-50 rounded-lg">
-              <Store className="w-6 h-6 text-blue-600" />
-            </div>
-            <div>
-              <h1 className="text-2xl font-bold text-gray-900">
-                {t('pos_opening.title')}
-              </h1>
-              <p className="text-sm text-gray-500">
-                {t('pos_opening.subtitle')}
-              </p>
-            </div>
-          </div>
+        <div className="border-b border-border px-6 py-4">
+          <h1 className="text-lg font-semibold text-foreground">{t('pos_opening.title')}</h1>
+          <p className="text-sm text-muted-foreground">{t('pos_opening.subtitle')}</p>
         </div>
 
-        <div className="px-8 py-6 space-y-8">
-          {/* Session Details */}
-          <section className="space-y-4">
-            <h2 className="text-sm font-semibold text-gray-500 uppercase tracking-wider">
-              {t('pos_opening.session_details')}
-            </h2>
-
-            <div className="flex flex-wrap gap-2">
-              {context?.company && (
-                <Badge variant="secondary" size="sm">
-                  {t('pos_opening.company')}: {context.company}
-                </Badge>
-              )}
-              {context?.branch && (
-                <Badge variant="secondary" size="sm">
-                  {t('pos_opening.branch')}: {context.branch}
-                </Badge>
-              )}
-              {(context?.user || user?.full_name || user?.name) && (
-                <Badge variant="secondary" size="sm">
-                  {t('pos_opening.cashier')}: {context?.user_full_name || user?.full_name || user?.name}
-                </Badge>
-              )}
-              <Badge variant="secondary" size="sm">
-                {t('pos_opening.session_start')}: {sessionStart}
-              </Badge>
-            </div>
+        <div className="min-h-0 space-y-6 overflow-y-auto px-6 py-4">
+          {/* Who is opening which register */}
+          <section className="space-y-3">
+            <p className="text-base text-foreground">
+              {[
+                context?.user_full_name || user?.full_name || user?.name,
+                !showProfileSelect && context?.selected_profile,
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+            </p>
 
             {showProfileSelect ? (
               <div className="space-y-1.5">
-                <label className="text-sm font-medium text-gray-700">
+                <label className="text-sm font-medium text-foreground">
                   {t('pos_opening.pos_profile')}
                 </label>
                 <Select
@@ -314,30 +282,12 @@ const POSOpeningScreen = ({ onSuccess, onError }: POSOpeningScreenProps) => {
                   ))}
                 </Select>
               </div>
-            ) : (
-              context?.selected_profile && (
-                <div className="flex items-center gap-2 text-sm">
-                  <span className="text-gray-500">{t('pos_opening.pos_profile')}:</span>
-                  <Badge variant="info" size="sm">
-                    {context.selected_profile}
-                  </Badge>
-                </div>
-              )
-            )}
+            ) : null}
           </section>
 
-          {/* Opening Balance */}
+          {/* The cash in the drawer */}
           {context && context.payment_modes.length > 0 && (
             <section className="space-y-4">
-              <div className="flex items-center justify-between">
-                <h2 className="text-sm font-semibold text-gray-500 uppercase tracking-wider">
-                  {t('pos_opening.opening_balance')}
-                </h2>
-                <span className="text-sm font-semibold text-gray-900">
-                  {formatCurrency(totalOpeningBalance)}
-                </span>
-              </div>
-
               <POSOpeningPaymentTable
                 payments={balances}
                 onChange={(next) => {
@@ -348,31 +298,60 @@ const POSOpeningScreen = ({ onSuccess, onError }: POSOpeningScreenProps) => {
               />
             </section>
           )}
+        </div>
 
-          {/* Status / Alerts */}
+        {/* Actions */}
+        <div className="space-y-3 rounded-b-xl border-t border-border bg-card px-4 py-3">
+          {/* Why the button is off, or what went wrong, sits directly above it. */}
           {error && (
-            <div className="p-4 bg-red-50 border border-red-200 rounded-lg">
-              <p className="text-red-700 text-sm">{error}</p>
+            <div className="p-4 bg-destructive/10 border border-destructive/40 rounded-lg">
+              <p className="text-destructive text-sm">{error}</p>
             </div>
           )}
 
           {zeroBalanceConfirmed && totalOpeningBalance <= 0 && (
-            <div className="flex items-start gap-3 p-4 bg-orange-50 border border-orange-200 rounded-lg">
-              <AlertTriangle className="w-5 h-5 text-orange-600 mt-0.5 shrink-0" />
-              <p className="text-orange-700 text-sm">{t('pos_opening.zero_balance_warning', { amount: formatCurrency(0) })}</p>
+            <div className="flex items-start gap-3 p-4 bg-warning-tint border border-warning rounded-lg">
+              <AlertTriangle className="w-5 h-5 text-warning mt-0.5 shrink-0" />
+              <p className="text-warning text-sm">{t('pos_opening.zero_balance_warning', { amount: formatCurrency(0) })}</p>
             </div>
           )}
 
           {renderBlockingMessage()}
-        </div>
+          <div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
+            <Button
+              onClick={() => {
+                const isUryManager = Boolean(user?.roles?.includes('URY Manager'));
+                if (isUryManager) {
+                  window.location.href = '/ury/dashboard';
+                } else {
+                  window.location.href = '/pos/dashboard';
+                }
+              }}
+              variant="outline"
+              size="lg"
+              className="w-full sm:w-auto"
+            >
+              {t('pos_opening.back_to_dashboard')}
+            </Button>
 
-        {/* Actions */}
-        <div className="px-8 py-6 border-t border-gray-100 bg-gray-50 rounded-b-xl">
-          <div className="flex flex-col sm:flex-row gap-3">
+            {(error || !context || blockingError !== BLOCKING_ERROR_NONE) && (
+              <Button
+                onClick={() => loadContext(context?.selected_profile || undefined)}
+                disabled={isLoading || isSubmitting}
+                variant="outline"
+                size="lg"
+                className="w-full sm:w-auto"
+              >
+                <RefreshCw className="w-4 h-4 me-2" />
+                {t('pos_opening.retry')}
+              </Button>
+            )}
+
             <Button
               onClick={handleSubmit}
               disabled={!canSubmit}
-              className="w-full sm:w-auto sm:flex-1"
+              size="lg"
+              className="w-full sm:w-auto"
             >
               {isSubmitting ? (
                 <span className="flex items-center justify-center gap-2">
@@ -384,31 +363,6 @@ const POSOpeningScreen = ({ onSuccess, onError }: POSOpeningScreenProps) => {
               ) : (
                 t('pos_opening.open_session')
               )}
-            </Button>
-
-            <Button
-              onClick={() => loadContext(context?.selected_profile || undefined)}
-              disabled={isLoading || isSubmitting}
-              variant="outline"
-              className="w-full sm:w-auto"
-            >
-              <RefreshCw className="w-4 h-4 me-2" />
-              {t('pos_opening.retry')}
-            </Button>
-
-            <Button
-              onClick={() => {
-                const isUryManager = Boolean(user?.roles?.includes('URY Manager'));
-                if (isUryManager) {
-                  window.location.href = '/ury/dashboard';
-                } else {
-                  window.location.href = '/pos/dashboard';
-                }
-              }}
-              variant="outline"
-              className="w-full sm:w-auto"
-            >
-              {t('pos_opening.back_to_dashboard')}
             </Button>
           </div>
         </div>

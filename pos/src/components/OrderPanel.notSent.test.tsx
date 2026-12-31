@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { MemoryRouter } from "react-router-dom";
 import OrderPanel from "./OrderPanel";
 
 const h = vi.hoisted(() => ({
@@ -21,7 +22,7 @@ vi.mock("../store/pos-store", () => ({
     orderLoading: false,
     isOrderInteractionDisabled: () => false,
     isUpdatingOrder: false,
-    posProfile: { name: "prof1", cashier: "c1", owner: "o1" },
+    posProfile: { name: "prof1", cashier: "c1", owner: "o1", role_allowed_for_billing: [{ role: "URY Cashier" }] },
     selectedOrderType: "Take Away",
     selectedTable: null,
     selectedRoom: null,
@@ -51,9 +52,8 @@ vi.mock("../i18n", () => ({
 
 const send = async (message: unknown) => {
   h.syncOrder.mockResolvedValue({ message });
-  render(<OrderPanel />);
-  const buttons = screen.getAllByRole("button");
-  fireEvent.click(buttons[buttons.length - 1]);
+  render(<OrderPanel />, { wrapper: MemoryRouter });
+  fireEvent.click(screen.getByText("cart.send_to_kitchen"));
   await waitFor(() => expect(h.resetOrderState).toHaveBeenCalled());
 };
 

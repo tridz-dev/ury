@@ -1,4 +1,3 @@
-import { Card, CardContent } from '@ury/ui';
 import { t } from '../i18n';
 import POSCloseFlow from '../components/POSCloseFlow';
 
@@ -14,12 +13,6 @@ export default function Settings() {
           </h2>
           <POSCloseFlow />
         </div>
-
-        <Card className="bg-white border border-border">
-          <CardContent className="p-8 text-center">
-            <p className="text-gray-600 text-sm">{t('settings.coming_soon')}</p>
-          </CardContent>
-        </Card>
       </div>
     </div>
   );

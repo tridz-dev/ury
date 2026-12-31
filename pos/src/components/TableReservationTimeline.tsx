@@ -2,7 +2,7 @@ import { useMemo, useRef, useEffect, useState } from 'react';
 import { Clock, User, Phone, BookLock } from 'lucide-react';
 import { Badge } from '@ury/ui';
 import type { Table, TableReservation } from '../lib/table-api';
-import { t } from '../i18n';
+import { getActiveDirection, t } from '../i18n';
 
 interface TableReservationTimelineProps {
   tables?: Table[];
@@ -158,10 +158,12 @@ export default function TableReservationTimeline({
       // Position current time comfortably within the viewport (with context before and upcoming ahead)
       const scrollTarget = Math.max(0, currentPx - Math.max(160, containerWidth / 3));
 
+      // Right to left, a box scrolls towards negative numbers.
+      const left = getActiveDirection() === 'rtl' ? -scrollTarget : scrollTarget;
       requestAnimationFrame(() => {
         if (scrollContainerRef.current) {
           scrollContainerRef.current.scrollTo({
-            left: scrollTarget,
+            left,
             behavior: 'smooth',
           });
         }
@@ -172,7 +174,8 @@ export default function TableReservationTimeline({
         behavior: 'auto',
       });
     }
-  }, [selectedDate, isToday]);
+    // `loading`: the grid is not there to scroll until the bookings are read.
+  }, [selectedDate, isToday, loading]);
 
   const getStatusColorClasses = (status: string) => {
     switch (status) {
@@ -311,7 +314,7 @@ export default function TableReservationTimeline({
                   onMouseLeave={() => setHoveredId(null)}
                   onClick={onSelectReservation ? () => onSelectReservation!(res) : undefined}
                   style={{
-                    left: `${item.leftPx}px`,
+                    insetInlineStart: `${item.leftPx}px`,
                     top: `${item.topPx}px`,
                     width: `${item.widthPx}px`,
                     height: `${CARD_HEIGHT}px`,
@@ -367,7 +370,8 @@ export default function TableReservationTimeline({
                     className={`flex items-center justify-between text-[10px] pt-0.5 ${isCancelled ? 'text-red-700/80' : 'text-gray-500'
                       }`}
                   >
-                    <span className={`text-[10px] ${isCancelled ? 'text-red-800' : 'text-gray-600'}`}>
+                    {/* Left to right and unbroken: in Arabic it read end first, over two lines that hid the name. */}
+                    <span dir="ltr" className={`shrink-0 whitespace-nowrap text-[10px] ${isCancelled ? 'text-red-800' : 'text-gray-600'}`}>
                       {item.timeStr} - {item.endTimeStr}
                     </span>
                     {res.customer_phone && (
