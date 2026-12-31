@@ -527,6 +527,7 @@
     "empty_timeline_hint": "Les réservations apparaîtront le long de l'axe temporel."
   },
   "bill_split": {
+    "split_unclear": "Pas de réponse : l'addition a peut-être été divisée. Vérifiez les additions avant de recommencer.",
     "split_bill": "Diviser l'addition",
     "select_items": "Choisissez les articles à déplacer vers une nouvelle addition depuis {{invoice}}",
     "stays_on_bill": "Reste sur l'addition d'origine",

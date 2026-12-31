@@ -630,6 +630,7 @@
     "empty_timeline_hint": "Reservations will appear along the time axis."
   },
   "bill_split": {
+    "split_unclear": "No answer: the bill may or may not have been split. Check the bills before splitting again.",
     "split_bill": "Split bill",
     "select_items": "Choose items to move to a new bill from {{invoice}}",
     "stays_on_bill": "Stays on original bill",

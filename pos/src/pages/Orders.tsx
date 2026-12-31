@@ -43,6 +43,7 @@ import { mayTakePayment } from '../lib/may-take-payment';
 import { parseFrappeError } from '@ury/core';
 import { formatMergedTableLabel } from '../lib/table-utils';
 import { prepaidOf } from '../lib/prepaid';
+import { isUnanswered } from '../lib/pending-send';
 import { getActiveLanguage, t } from '../i18n';
 import {
   getPrintWarningState,
@@ -502,7 +503,18 @@ export default function Orders() {
   }) {
     if (!selectedOrder) return;
     await refusePaidOnline(selectedOrder);
-    const result = await splitBill(selectedOrder.name, payload.itemsToMove, payload.customer);
+    let result: Awaited<ReturnType<typeof splitBill>>;
+    try {
+      result = await splitBill(selectedOrder.name, payload.itemsToMove, payload.customer);
+    } catch (error) {
+      if (!isUnanswered(error)) throw error;
+      // The server cannot tell a second try from a new split, so none is offered: the dialog closes and the
+      // bills are read again for the cashier to check.
+      showToast.warning(t('bill_split.split_unclear'), { autoClose: false });
+      closeOrder();
+      await fetchOrders();
+      return;
+    }
     showToast.success(t('bill_split.split_success', { invoice: result.new_invoice }));
 
     const childOnUnbilledTab =

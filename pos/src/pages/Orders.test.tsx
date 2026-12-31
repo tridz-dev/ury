@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { showToast } from "@ury/ui";
 import Orders from "./Orders";
-import { cancelOrder, reduceOrderItemQty, reprintKot } from "../lib/order-api";
+import { cancelOrder, reduceOrderItemQty, reprintKot, splitBill } from "../lib/order-api";
 import { searchPosInvoice } from "../lib/invoice-api";
 import { MemoryRouter } from "react-router-dom";
 import { printOrder } from "../lib/print";
@@ -126,6 +126,7 @@ vi.mock("@ury/core", () => ({
     canSettlePayment: Boolean(user?.roles?.includes("URY Cashier")),
   }),
   parseFrappeError: (err: any, fallback?: string) => err?.message || fallback,
+  isServerAnswer: (err: any) => err?.httpStatus >= 400 && err?.httpStatus <= 500,
   call: {
     get: vi.fn().mockResolvedValue({ message: { has_permission: true } }),
   },
@@ -184,7 +185,9 @@ vi.mock("../components/OrderStatusSidebar", () => ({
 }));
 
 vi.mock("../components/BillSplitDialog", () => ({
-  default: () => <div data-testid="split-dialog" />,
+  default: ({ onConfirm }: { onConfirm: (payload: object) => Promise<void> }) => (
+    <button data-testid="split-dialog" onClick={() => void onConfirm({ itemsToMove: [{ name: "r1", qty: 1 }] })} />
+  ),
 }));
 
 vi.mock("../components/BillMergeDialog", () => ({
@@ -396,6 +399,19 @@ describe("Orders Page", () => {
     expect(screen.getAllByText("paid_online.part_badge")).toHaveLength(2);
     // Only the footer's amount row uses the plain wording; no badge claims the bill is paid.
     expect(screen.getAllByTestId("badge").map((b) => b.textContent)).not.toContain("paid_online.badge");
+  });
+
+  it("offers no second try when a split got no answer: it says to check the bills", async () => {
+    mockPosStore.posProfile = { name: "POS-001" };
+    vi.mocked(splitBill).mockRejectedValueOnce({ httpStatus: 0, message: "Network Error" });
+    show(bill);
+    mockRootStoreState.fetchOrders.mockClear();
+    fireEvent.click(screen.getByTestId("split-dialog"));
+
+    await waitFor(() => expect(showToast.warning).toHaveBeenCalledWith("bill_split.split_unclear", { autoClose: false }));
+    expect(mockRootStoreState.fetchOrders).toHaveBeenCalled();
+    expect(showToast.success).not.toHaveBeenCalled();
+    expect(splitBill).toHaveBeenCalledTimes(1);
   });
 
   describe("Cards", () => {

@@ -588,6 +588,7 @@
     "empty_timeline_hint": "Las reservas aparecerán a lo largo del eje de tiempo."
   },
   "bill_split": {
+    "split_unclear": "Sin respuesta: la cuenta puede haberse dividido o no. Revisa las cuentas antes de volver a dividir.",
     "split_bill": "Dividir cuenta",
     "select_items": "Elige artículos para mover a una nueva cuenta desde {{invoice}}",
     "stays_on_bill": "Se quedan en la cuenta original",
