@@ -190,6 +190,7 @@ function LandscapeKioskScreens({ session }: { session: ReturnType<typeof useOrde
         </header>
         <div className="flex-1 overflow-y-auto">
           <CheckoutScreen
+            currency={context?.currency}
             capabilities={
               context?.capabilities || {
                 customer_payment_enabled: false,

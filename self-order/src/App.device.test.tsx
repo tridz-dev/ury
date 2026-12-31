@@ -258,10 +258,11 @@ describe.each([
     await waitFor(() => expect(text('order')).toBe('TEA'))
     await press('Pay')
     call.get.mockClear()
+    call.post.mockClear()
     await press('Idle')
     await waitFor(() => expect(text('session')).toBe('S1'))
     // Only the request that does not extend the session, or it would never end.
-    expect(call.get.mock.calls.map(([m]) => m.split('.').pop())).toEqual(['get_payment_status'])
+    expect([...call.get.mock.calls, ...call.post.mock.calls].map(([m]) => m.split('.').pop())).toEqual(['get_payment_status'])
     state.expired.push('S1')
     await press('Idle')
     await welcome()

@@ -105,6 +105,29 @@ describe("CartPanel", () => {
     expect(container).not.toHaveTextContent("₹")
   })
 
+  it("shows the order so far in the currency of the branch", () => {
+    render(
+      <CartPanel
+        context={{ ...baseContext, currency: "AED" }}
+        order={{ ...sampleOrder, grand_total: 360 }}
+        cartItems={[]}
+        cartCount={0}
+        cartTotal={0}
+        submitting={false}
+        billRequested={false}
+        payingOnline={false}
+        onIncrement={vi.fn()}
+        onDecrement={vi.fn()}
+        onSubmit={vi.fn()}
+        onRequestBill={vi.fn()}
+        onPayOnline={vi.fn()}
+      />
+    )
+
+    expect(screen.getByText("350 AED")).toBeInTheDocument()
+    expect(screen.getByText("360 AED")).toBeInTheDocument()
+  })
+
   it("renders cart items with increment/decrement controls", () => {
     render(
       <CartPanel

@@ -141,6 +141,7 @@ function TabletScreens({ session }: { session: ReturnType<typeof useOrderingSess
         </header>
         <div className="flex-1 overflow-y-auto pb-4">
           <CheckoutScreen
+            currency={context?.currency}
             capabilities={{
               customer_payment_enabled: context?.capabilities.customer_payment_enabled ?? false,
               pay_at_counter_enabled: context?.capabilities.pay_at_counter_enabled ?? false,

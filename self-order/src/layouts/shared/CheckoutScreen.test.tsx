@@ -51,6 +51,13 @@ describe("CheckoutScreen", () => {
     expect(prices.length).toBeGreaterThan(0)
   })
 
+  it("shows amounts in the currency, with the price of the chosen variant", () => {
+    render(<CheckoutScreen {...baseProps} cartItems={[{ ...cartEntry, unitPrice: 130 }]} cartTotal={265} currency="AED" />)
+
+    expect(screen.getByText("260 AED")).toBeInTheDocument()
+    expect(screen.getByText("265 AED")).toBeInTheDocument()
+  })
+
   it("displays item count and total in summary", () => {
     render(<CheckoutScreen {...baseProps} />)
 

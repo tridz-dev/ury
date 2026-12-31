@@ -2395,6 +2395,14 @@ def request_bill(session):
 # Status
 # ---------------------------------------------------------------------------
 
+@frappe.whitelist(allow_guest=True, methods=["POST"])
+def keep_session_open(session):
+    """The order status, asked because the guest is active: it moves the end of
+    the session. Only a POST can: Frappe rolls back what a GET writes, so
+    polling get_order_status does not keep an abandoned page's session open."""
+    return get_order_status(session)
+
+
 @frappe.whitelist(allow_guest=True)
 def get_order_status(session):
     session = _resolve_session(session, read_only=True)
@@ -2648,6 +2656,7 @@ def create_payment_request(session):
 @frappe.whitelist(allow_guest=True)
 def get_payment_status(session):
     """The last online payment request. `settled`: nothing is left to pay online.
+    Call it with POST: money not yet on the bill is added, which a GET rolls back.
     Does not extend the session: an abandoned kiosk asks this until the payment
     is settled or the session has ended."""
     session = _resolve_session(session, extend=False)

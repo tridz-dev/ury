@@ -12,6 +12,7 @@ const api = vi.hoisted(() => ({
   getCurrentOrder: vi.fn(),
   findSentOrder: vi.fn(),
   getStatus: vi.fn(),
+  keepSessionOpen: vi.fn(),
   addItems: vi.fn(),
   requestBill: vi.fn(),
   createPaymentRequest: vi.fn(),
@@ -538,13 +539,17 @@ describe('useOrderingSession portal mode', () => {
     const refusal = (error_code: string) => Object.assign(new Error('Please rescan the QR code.'), { httpStatus: 403, error_code })
     const sources = [['QR', () => qr('QR-1'), () => qr('QR-2')], ['web', () => webContext('WEB-1'), () => webContext('WEB-2')]] as const
 
-    /** Sessions end `idle` minutes after the last call that used them, as `_resolve_session` does. */
+    /** Sessions end `idle` minutes after the last POST that used them, as on the server. */
     function server(...contexts: OrderingContext[]) {
       const ends: Record<string, number> = {}
       const closed = new Set<string>()
-      const use = (s: string) => {
+      const check = (s: string) => {
         if (closed.has(s)) throw refusal('SESSION_CLOSED')
         if (Date.now() > ends[s]) throw refusal('SESSION_EXPIRED')
+      }
+      /** A POST. Frappe undoes what a GET writes, so reads leave the end where it was. */
+      const use = (s: string) => {
+        check(s)
         ends[s] = Date.now() + 30 * MINUTE
       }
       const open = async () => {
@@ -554,8 +559,8 @@ describe('useOrderingSession portal mode', () => {
       }
       api.bootstrap.mockImplementation(open)
       api.openWebSession.mockImplementation(open)
-      api.getMenu.mockImplementation(async (s: string) => { use(s); return { items: [item('TEA'), item('CAKE', 25)], modified_time: null, name: null } })
-      api.getStatus.mockImplementation(async (s: string) => { use(s); return { session_status: 'Active', invoice: null } })
+      api.getMenu.mockImplementation(async (s: string) => { check(s); return { items: [item('TEA'), item('CAKE', 25)], modified_time: null, name: null } })
+      api.keepSessionOpen.mockImplementation(async (s: string) => { use(s); return { session_status: 'Active', invoice: null } })
       api.addItems.mockImplementation(async (s: string) => { use(s); return { invoice: `INV-${s}`, items: [], grand_total: 10, billed: false } })
       return { closed, expire: (s: string) => { ends[s] = 0 } }
     }
@@ -586,7 +591,7 @@ describe('useOrderingSession portal mode', () => {
         await touch()
       }
       // At most one quiet request in five minutes, however often the guest taps.
-      expect(api.getStatus.mock.calls.length).toBeLessThanOrEqual(10)
+      expect(api.keepSessionOpen.mock.calls.length).toBeLessThanOrEqual(10)
       expect(await submit(result)).toBe(true)
     })
 
@@ -594,7 +599,7 @@ describe('useOrderingSession portal mode', () => {
       server(qr())
       await page('QR')
       await pass(29 * MINUTE)
-      expect(api.getStatus).not.toHaveBeenCalled()
+      expect(api.keepSessionOpen).not.toHaveBeenCalled()
     })
 
     it.each([
@@ -604,12 +609,12 @@ describe('useOrderingSession portal mode', () => {
       const state = server(qr())
       const { result } = await page('QR')
       if ('closed' in how) state.closed.add('QR-1')
-      else api.getStatus.mockResolvedValue(how.status)
+      else api.keepSessionOpen.mockResolvedValue(how.status)
       for (let i = 0; i < 4; i++) {
         await pass(6 * MINUTE)
         await touch()
       }
-      expect(api.getStatus).toHaveBeenCalledTimes(1)
+      expect(api.keepSessionOpen).toHaveBeenCalledTimes(1)
       expect(result.current.error).toBeNull()
     })
 
@@ -639,6 +644,11 @@ describe('useOrderingSession portal mode', () => {
       expect(api.bootstrap).toHaveBeenCalledTimes(1)
       expect(result.current.context?.session).toBe('QR-1')
       expect(result.current.cartCount).toBe(1)
+      // No "try again": the page offers a new order instead.
+      expect([result.current.closed, result.current.error]).toEqual([true, null])
+      await act(async () => result.current.resetSession({ another: true }))
+      await pass(1)
+      expect([result.current.closed, result.current.context?.session, result.current.cartCount]).toEqual([false, 'QR-2', 0])
     })
 
     it('keeps the cart when the new session cannot be opened', async () => {

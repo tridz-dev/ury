@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@ury/ui'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@ury/ui'
 import type { useOrderingSession } from '../../hooks/useOrderingSession'
-import { pageLocale, translate } from '../../i18n'
+import { dirFor, pageLocale, translate, type MessageKey } from '../../i18n'
 import type { OrderingContext } from '../../lib/api'
+import { loadPendingOrder } from '../../lib/idempotency'
+import ClosedOrderDialog from './ClosedOrderDialog'
 
 const WARNING_MS = 15000
 /** A kiosk the server names no time for: the next guest at a public screen must not find this one's cart. */
@@ -17,14 +19,25 @@ function idleMs(context: OrderingContext | null): number {
 
 type Session = Pick<
   ReturnType<typeof useOrderingSession>,
-  'context' | 'loading' | 'submitting' | 'payingOnline' | 'cartCount' | 'order' | 'screen' | 'resetSession'
+  | 'context' | 'loading' | 'submitting' | 'payingOnline' | 'cartCount' | 'order' | 'screen' | 'resetSession'
+  | 'unfinished' | 'continueUnfinished' | 'closed' | 'paymentStarted'
 >
+
+/** What the end of the countdown does to this guest's order. */
+function warning({ context, cartCount, order, paymentStarted }: Session): MessageKey {
+  if (paymentStarted) return 'idle.payment'
+  // Sent, but not known to have arrived: the server is asked first, so promise nothing about it.
+  if (context && loadPendingOrder(context.session)) return 'idle.restart'
+  if (order?.invoice) return cartCount > 0 ? 'idle.orderedCart' : 'idle.ordered'
+  return cartCount > 0 ? 'idle.cart' : 'idle.restart'
+}
 
 /**
  * Clears a kiosk or tablet its guest has walked away from: a countdown first,
  * on every screen, and any touch keeps the order. It waits while an order or
  * a payment is on its way, and starts counting again when `resetSession` keeps
- * the page because one of them has no answer yet.
+ * the page because one of them has no answer yet. Such a page then asks whose
+ * order it is, so that the next guest does not add to it.
  */
 function IdleGuard({ session }: { session: Session }) {
   const { context, cartCount, order, screen } = session
@@ -65,13 +78,44 @@ function IdleGuard({ session }: { session: Session }) {
   }, [total, stay])
 
   const locale = pageLocale()
+  if (session.closed) {
+    return <ClosedOrderDialog open unsent={cartCount > 0} onStartAgain={() => session.resetSession({ another: true })} />
+  }
+  if (session.unfinished) {
+    return (
+      <Dialog open closeOnEscape={false} dir={dirFor(locale)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{translate(locale, 'unfinished.title')}</DialogTitle>
+            <DialogDescription className="text-base">{translate(locale, 'unfinished.text')}</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <button
+              onClick={() => session.resetSession({ another: true })}
+              className="w-full rounded-md border py-3 text-base font-medium"
+            >
+              {translate(locale, 'unfinished.start')}
+            </button>
+            <button
+              onClick={session.continueUnfinished}
+              className="w-full rounded-md bg-primary py-3 text-base font-medium text-primary-foreground"
+            >
+              {translate(locale, 'unfinished.continue')}
+            </button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    )
+  }
   return (
-    <Dialog open={secondsLeft !== null} onOpenChange={(open) => !open && stay()}>
+    <Dialog open={secondsLeft !== null} onOpenChange={(open) => !open && stay()} dir={dirFor(locale)}>
       <DialogContent onClose={stay}>
         <DialogHeader>
           <DialogTitle>{translate(locale, 'idle.title')}</DialogTitle>
+          <DialogDescription className="text-base">
+            {translate(locale, warning(session), { n: secondsLeft ?? 0 })}
+          </DialogDescription>
         </DialogHeader>
-        <p className="text-base text-muted-foreground">{translate(locale, 'idle.countdown', { n: secondsLeft ?? 0 })}</p>
         <DialogFooter>
           <button
             onClick={stay}

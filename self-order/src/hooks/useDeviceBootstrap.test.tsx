@@ -3,11 +3,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const bootstrapDeviceMock = vi.fn()
 const getMenuMock = vi.fn()
+const getCurrentOrderMock = vi.fn()
 const findSentOrderMock = vi.fn()
 const getStoredContextMock = vi.fn()
 
 vi.mock('../lib/api', () => ({
   getMenu: () => getMenuMock(),
+  getCurrentOrder: () => getCurrentOrderMock(),
   findSentOrder: () => findSentOrderMock(),
   getStoredContext: () => getStoredContextMock(),
   bootstrapDevice: (...args: Parameters<typeof import('../lib/api').bootstrapDevice>) => bootstrapDeviceMock(...args),
@@ -47,6 +49,7 @@ describe('useDeviceBootstrap', () => {
     localStorage.clear()
     bootstrapDeviceMock.mockReset()
     getMenuMock.mockReset().mockResolvedValue({ items: [] })
+    getCurrentOrderMock.mockReset().mockResolvedValue({ invoice: null })
     findSentOrderMock.mockReset().mockResolvedValue({ received: null })
     getStoredContextMock.mockReset().mockReturnValue(null)
     clearPendingOrder('OLD')
@@ -160,6 +163,20 @@ describe('useDeviceBootstrap', () => {
     getStoredContextMock.mockReturnValue(buildContext({ session: 'OLD', source }))
     bootstrapDeviceMock.mockResolvedValue(buildContext({ session: 'NEW', source }))
     if (unanswered) savePendingOrder('OLD', [{ item: 'TEA', qty: 1 }])
+    const { result } = renderHook(() => useDeviceBootstrap())
+    await waitFor(() => expect(result.current.deviceLoading).toBe(false))
+    expect(result.current.deviceContext?.session).toBe(session)
+  })
+
+  it.each([
+    ['Table Tablet', 'OLD'],
+    ['Kiosk', 'NEW'],
+  ])('after a reload a %s with an order placed uses session %s', async (source, session) => {
+    localStorage.setItem(DEVICE_ID_KEY, 'D1')
+    localStorage.setItem(DEVICE_CREDENTIAL_KEY, 'C1')
+    getStoredContextMock.mockReturnValue(buildContext({ session: 'OLD', source }))
+    bootstrapDeviceMock.mockResolvedValue(buildContext({ session: 'NEW', source }))
+    getCurrentOrderMock.mockResolvedValue({ invoice: 'INV-1' })
     const { result } = renderHook(() => useDeviceBootstrap())
     await waitFor(() => expect(result.current.deviceLoading).toBe(false))
     expect(result.current.deviceContext?.session).toBe(session)

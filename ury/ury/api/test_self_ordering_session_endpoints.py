@@ -2601,6 +2601,66 @@ class TestDeviceRounds(PayOnlineFixtures):
 		)
 
 
+class TestWritesOverHttp(PayOnlineFixtures):
+	"""Real requests by a signed-out guest: Frappe rolls back what a GET writes, which a direct call does not show."""
+
+	def request(self, http, method, **args):
+		from frappe.tests.test_api import make_request
+		from frappe.utils import get_test_client
+
+		frappe.db.commit()
+		client = get_test_client(use_cookies=False)
+		reply = make_request(
+			target=getattr(client, http), args=(f"/api/method/{method}",),
+			kwargs={"data": args} if http == "post" else {"query_string": args}, site=frappe.local.site,
+		)
+		frappe.db.rollback()  # see what the request committed
+		return reply
+
+	def idle_session(self):
+		"""A session last used 20 minutes ago that ends in 10."""
+		raw, _context = self.open_real_session()
+		name = self.session_doc(raw).name
+		ends = add_to_date(now_datetime(), minutes=10, as_datetime=True).replace(microsecond=0)
+		frappe.db.set_value("URY Ordering Session", name, {
+			"last_activity": add_to_date(now_datetime(), minutes=-20), "expires_at": ends,
+		})
+		return raw, name, ends
+
+	def ends(self, name):
+		return frappe.db.get_value("URY Ordering Session", name, "expires_at")
+
+	def test_an_active_guest_moves_the_end_of_the_session(self):
+		raw, name, ends = self.idle_session()
+		reply = self.request("post", "ury.ury.api.self_ordering.keep_session_open", session=raw)
+		self.assertEqual(reply.status_code, 200, reply.text)
+		self.assertEqual(reply.json["message"]["session_status"], "Active")
+		self.assertGreater(self.ends(name), add_to_date(ends, minutes=15))
+
+	def test_polling_and_a_get_leave_it(self):
+		raw, name, ends = self.idle_session()
+		self.assertEqual(self.request("get", "ury.ury.api.self_ordering.get_order_status", session=raw).status_code, 200)
+		self.assertEqual(self.ends(name), ends)
+		self.assertNotEqual(self.request("get", "ury.ury.api.self_ordering.keep_session_open", session=raw).status_code, 200)
+
+	def test_a_closed_session_is_not_opened_again(self):
+		raw, name, ends = self.idle_session()
+		frappe.db.set_value("URY Ordering Session", name, "status", "Closed")
+		reply = self.request("post", "ury.ury.api.self_ordering.keep_session_open", session=raw)
+		self.assertEqual((reply.status_code, reply.json["error_code"]), (403, "SESSION_CLOSED"))
+		self.assertEqual((self.ends(name), self.session_doc(raw).status), (ends, "Closed"))
+
+	def test_money_found_while_asking_for_the_payment_stays_on_the_bill(self):
+		raw = self.web_session()
+		out, _kot = self.order(raw)
+		request = self.pay(raw)["payment_request"]
+		# reported by the gateway, but it could not be added to the bill then
+		frappe.db.set_value("Payment Request", request, {"status": "Paid", "outstanding_amount": 0})
+		reply = self.request("post", "ury.ury.api.self_ordering.get_payment_status", session=raw)
+		self.assertEqual(reply.status_code, 200, reply.text)
+		self.assertEqual([row.amount for row in self.invoice(out).payments if row.reference_no], [120])
+
+
 class TestOrderCaps(HookFixtures):
 	def set_profile(self, **values):
 		def reset():

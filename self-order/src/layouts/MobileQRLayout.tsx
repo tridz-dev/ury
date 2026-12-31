@@ -7,6 +7,7 @@ import { useOrderingSession } from "../hooks/useOrderingSession";
 import type { CustomerOrder, OrderingContext } from "../lib/api";
 import CategoryTabs from "./shared/CategoryTabs";
 import SearchBar from "./shared/SearchBar";
+import ClosedOrderDialog from "./shared/ClosedOrderDialog";
 import MenuGrid from "./shared/MenuGrid";
 import ProductDetail from "./shared/ProductDetail";
 import CartPage from "./shared/CartPage";
@@ -86,7 +87,9 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
     fillCart,
     goToCheckout,
     goToStatus,
+    closed,
   } = useOrderingSession(initialContext);
+  const currency = context?.currency ?? context?.portal?.currency;
 
   // Service-mode registry: the mode chosen on the selector is bound to the
   // portal session once it opens (modes needing extra fields, such as a
@@ -247,6 +250,12 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
     );
   }
 
+  if (closed) {
+    return (
+      <ClosedOrderDialog open unsent={cartCount > 0} onStartAgain={isPortal ? startNewOrder : () => resetSession({ another: true })} />
+    );
+  }
+
   if (linkPreview && (needsBranch || needsMode)) {
     return (
       <I18nProvider locale={pageLocale()}>
@@ -302,7 +311,7 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
               otp={accountOtp}
               verified={v}
               highlight={linkRef}
-              currency={context?.portal?.currency}
+              currency={currency}
               onExpired={verification.expire}
               onReorder={(payload) => {
                 const result = buildReorder(payload, fullMenu ?? menu);
@@ -350,7 +359,7 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
               cartLines={cartItems}
               cartCount={cartCount}
               cartTotal={cartTotal}
-              currency={context?.portal?.currency}
+              currency={currency}
               title={title}
               subtitle={isPortal ? context?.branch : null}
               showImages={context?.capabilities.show_item_images ?? false}
@@ -358,7 +367,7 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
               error={error}
               orderSoFar={
                 order && order.items.length > 0 ? (
-                  <OrderSoFar order={order} pickup={isPickup} currency={context?.portal?.currency} />
+                  <OrderSoFar order={order} pickup={isPickup} currency={currency} />
                 ) : null
               }
               onAdd={addToCart}
@@ -429,13 +438,13 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
                   <span>
                     {row.item_name} × {row.qty}
                   </span>
-                  <span>{row.amount}</span>
+                  <bdi>{formatMoney(row.amount, currency)}</bdi>
                 </li>
               ))}
             </ul>
             <div className="mt-2 flex justify-between border-t pt-2 text-sm font-semibold">
               <span>Total</span>
-              <span>{order.grand_total}</span>
+              <bdi>{formatMoney(order.grand_total, currency)}</bdi>
             </div>
           </section>
         )}
@@ -467,7 +476,7 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
           imageClassName="h-24 w-full object-cover"
           branch={context?.branch}
           company={context?.company}
-          currency={context?.portal?.currency}
+          currency={currency}
         />
 
         {cartCount > 0 && (
@@ -477,7 +486,7 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
               className="w-full rounded-md bg-primary py-3 font-medium text-primary-foreground"
             >
               View Cart ({cartCount} item{cartCount > 1 ? "s" : ""}) •{" "}
-              {formatMoney(cartTotal, context?.portal?.currency)}
+              {formatMoney(cartTotal, currency)}
             </button>
           </div>
         )}
@@ -501,7 +510,7 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
         itemCode={detailItemCode}
         menuItem={menuItem}
         menu={menu}
-        currency={context?.portal?.currency}
+        currency={currency}
         onAddToCart={addToCart}
         onBack={goToMenu}
       />
@@ -517,7 +526,7 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
         cartCount={cartCount}
         cartTotal={cartTotal}
         itemNotesEnabled={context?.capabilities.item_notes_enabled ?? false}
-        currency={context?.portal?.currency}
+        currency={currency}
         onIncrement={addToCart}
         onDecrement={decrementCart}
         onBack={goToMenu}
@@ -549,7 +558,7 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
                 delivery_fee: context?.portal?.delivery_fee,
                 min_total: context?.portal?.min_total,
               }}
-              currency={context?.portal?.currency}
+              currency={currency}
               verification={verification}
               accountOtp={accountOtp}
               onMyOrders={openOrders}
@@ -569,6 +578,8 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
             />
           ) : (
             <CheckoutScreen
+              currency={currency}
+              error={error}
               capabilities={{
                 customer_payment_enabled:
                   context?.capabilities.customer_payment_enabled ?? false,
@@ -631,7 +642,7 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
           tracking={{ stage: tracking.stage, error: tracking.error }}
           order={order}
           onNewOrder={startNewOrder}
-          currency={context?.portal?.currency}
+          currency={currency}
           orderType={context?.order_type}
           onMyOrders={verifiedNow ? openOrders : undefined}
           onSavedAddresses={verifiedNow ? openAddresses : undefined}
