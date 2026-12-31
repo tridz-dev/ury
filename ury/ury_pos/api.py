@@ -86,36 +86,68 @@ def getMenuCourses():
     courses = frappe.get_all("URY Menu Course", fields=["name", "icon"])
     return [{"name": d.name, "label": _(d.name), "icon": d.icon} for d in courses]
 
-@frappe.whitelist()
-def getBranch():
-    user = frappe.session.user
-    sql_query = """
-        SELECT b.branch
+def _listed_branches():
+    """The branches whose staff list names the user, one row per room, always in the same order."""
+    return frappe.db.sql(
+        """
+        SELECT b.name, b.branch, a.room, r.disabled
         FROM `tabURY User` AS a
         INNER JOIN `tabBranch` AS b ON a.parent = b.name
+        LEFT JOIN `tabURY Room` AS r ON r.name = a.room
         WHERE a.user = %s
+        ORDER BY b.name, a.idx
+        """,
+        frappe.session.user,
+        as_dict=True,
+    )
+
+
+def _working_rows():
+    """The rows of the branch chosen for this sign-in, or all of them when none is.
+
+    The choice lives in the login session, so two tills with the same account do not change each other, and jobs have
+    none. The staff list is read every time: a branch the user was taken off no longer counts.
     """
-    branch_array = frappe.db.sql(sql_query, user, as_dict=True)
-    if not branch_array:
+    rows = _listed_branches()
+    chosen = (frappe.session.get("data") or {}).get("ury_branch")
+    return [row for row in rows if row.name == chosen] or rows
+
+
+@frappe.whitelist()
+def getBranch():
+    rows = _working_rows()
+    if not rows:
         frappe.throw("User is not Associated with any Branch.Please refresh Page")
+    return rows[0].branch
 
-    branch_name = branch_array[0].get("branch")
 
-    return branch_name
+@frappe.whitelist()
+def get_working_branches():
+    """For the branch choice in the POS: the user's branches, the one in use, and whether it was chosen."""
+    branches = list(dict.fromkeys(row.name for row in _listed_branches()))
+    chosen = (frappe.session.get("data") or {}).get("ury_branch")
+    return {
+        "branches": branches,
+        "branch": chosen if chosen in branches else next(iter(branches), None),
+        "chosen": chosen in branches,
+    }
+
+
+@frappe.whitelist(methods=["POST"])
+def set_working_branch(branch):
+    """Work in `branch` until sign-out. Not a permission: what the user may do there is checked as before."""
+    if branch not in [row.name for row in _listed_branches()]:
+        frappe.throw(_("You don't have access to this branch"), frappe.PermissionError)
+    frappe.session.data.ury_branch = branch
+    frappe.local.session_obj.update(force=True)
+    return get_working_branches()
+
 
 @frappe.whitelist()
 def getBranchRoom():
-    user = frappe.session.user
-    sql_query = """
-        SELECT b.branch , a.room
-        FROM `tabURY User` AS a
-        INNER JOIN `tabBranch` AS b ON a.parent = b.name
-        WHERE a.user = %s
-    """
-    branch_array = frappe.db.sql(sql_query, user, as_dict=True)
-    
-    branch_name = branch_array[0].get("branch")
-    room_name = branch_array[0].get("room")
+    rows = _working_rows()
+    branch_name = rows[0].branch if rows else None
+    room_name = rows[0].room if rows else None
 
     if not branch_name:
         frappe.throw("Branch information is missing for the user. Please contact your administrator.")
@@ -130,29 +162,11 @@ def getBranchRoom():
 
 @frappe.whitelist()
 def getRoom():
-    user = frappe.session.user
-    sql_query = """
-        SELECT b.branch, a.room, r.disabled
-        FROM `tabURY User` AS a
-        INNER JOIN `tabBranch` AS b ON a.parent = b.name
-        LEFT JOIN `tabURY Room` AS r ON r.name = a.room
-        WHERE a.user = %s
-    """
-    branch_array = frappe.db.sql(sql_query, user, as_dict=True)
-    
-    if not branch_array:
+    rows = _working_rows()
+    if not rows:
         frappe.throw("No branch or room information found for the user. Please contact your administrator.")
-    
-    room_details = [
-        {
-            "name": row.get("room"),
-            "branch": row.get("branch"),
-            "disabled": row.get("disabled"),
-        }
-        for row in branch_array
-    ]
 
-    return room_details
+    return [{"name": row.room, "branch": row.branch, "disabled": row.disabled} for row in rows]
 
 @frappe.whitelist()
 def getModeOfPayment():
@@ -1179,11 +1193,15 @@ def get_open_pos_opening_entries(pos_profile):
     if not is_supervisor:
         filters["user"] = session_user
 
-    return frappe.get_all(
+    entries = frappe.get_all(
         "POS Opening Entry",
         filters=filters,
-        fields=["name", "period_start_date", "user", "pos_profile"],
+        fields=["name", "period_start_date", "user", "pos_profile", "company"],
+        order_by="period_start_date",
     )
+    for entry in entries:
+        entry.full_name = frappe.get_cached_value("User", entry.user, "full_name") or entry.user
+    return entries
 
 
 @frappe.whitelist()
@@ -1208,12 +1226,13 @@ def validate_pos_close(pos_profile):
     return "Failed" if unclosed_pos_opening else "Success"
 
 
-def _get_allowed_pos_profiles(company: str, user: str) -> list:
+def _get_allowed_pos_profiles(company: str, user: str, branch: str | None = None) -> list:
     """Return POS Profiles the user may open for the given company.
 
     Replicates ``erpnext.accounts.doctype.pos_profile.pos_profile.pos_profile_query``:
     non-disabled profiles for the company where the user is listed in
     ``applicable_for_users`` or where ``applicable_for_users`` is empty.
+    ``branch`` leaves out the registers of other branches.
 
     Returns a list of ``{"name": ..., "label": ...}`` dicts suitable for the
     ORI POS Opening screen.
@@ -1223,7 +1242,7 @@ def _get_allowed_pos_profiles(company: str, user: str) -> list:
 
     profiles = frappe.get_all(
         "POS Profile",
-        filters={"company": company, "disabled": 0},
+        filters={"company": company, "disabled": 0, **({"branch": branch} if branch else {})},
         fields=["name"],
     )
     if not profiles:
@@ -1330,6 +1349,7 @@ def create_pos_opening_entry(pos_profile: str, company: str = None, balance_deta
 
     if not frappe.has_permission("POS Profile", "read", doc=pos_profile_doc):
         frappe.throw(_("Not permitted to use this POS Profile."), frappe.PermissionError)
+    check_permitted_branches([pos_profile_doc.branch])
 
     # U24: derive company from the resolved POS Profile the same way
     # branch already is, rather than trusting a caller-supplied
@@ -1359,7 +1379,7 @@ def create_pos_opening_entry(pos_profile: str, company: str = None, balance_deta
 
 
 @frappe.whitelist()
-def get_pos_opening_screen_data() -> dict:
+def get_pos_opening_screen_data(pos_profile: str | None = None) -> dict:
     """Return the full context needed by the ORI native POS Opening screen.
 
     This is a read-only, permission-aware context call. It aggregates the
@@ -1372,6 +1392,8 @@ def get_pos_opening_screen_data() -> dict:
     The method does not create or mutate any document; submit-time
     validations (payment accounts, duplicate entries, multi-cashier rules)
     remain on the server.
+
+    ``pos_profile`` is the register chosen in the list; one the user may not open is ignored.
     """
     user = frappe.session.user
 
@@ -1380,7 +1402,9 @@ def get_pos_opening_screen_data() -> dict:
     if not company:
         company = frappe.db.get_default("Company")
 
-    allowed_profiles = _get_allowed_pos_profiles(company, user)
+    # A user on no staff list has no branch; the screen then says what is missing.
+    branches = _working_rows()
+    allowed_profiles = _get_allowed_pos_profiles(company, user, branches[0].branch if branches else None)
 
     # Resolve the active POS Profile. Prefer the existing URY helper; fall
     # back to the first allowed profile if the helper cannot resolve one.
@@ -1393,8 +1417,9 @@ def get_pos_opening_screen_data() -> dict:
         pos_profile_data = None
         pos_profile_name = None
 
-    if not pos_profile_name and allowed_profiles:
-        pos_profile_name = allowed_profiles[0]["name"]
+    allowed_names = [row["name"] for row in allowed_profiles]
+    if (pos_profile in allowed_names and pos_profile != pos_profile_name) or (not pos_profile_name and allowed_names):
+        pos_profile_name = pos_profile if pos_profile in allowed_names else allowed_names[0]
         try:
             pos_profile_doc = frappe.get_doc("POS Profile", pos_profile_name)
             pos_profile_data = {

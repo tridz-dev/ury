@@ -25,6 +25,7 @@ class Case(unittest.TestCase):
 			patch.object(frappe, "get_all", side_effect=get_all),
 			patch.object(frappe, "db", MagicMock(get_value=MagicMock(return_value="Branch 1"))),
 			patch.object(branch_access, "get_permitted_documents", return_value=[]),
+			patch.object(frappe, "get_cached_value", return_value="Asha"),
 		):
 			patcher.start()
 			self.addCleanup(patcher.stop)
@@ -37,6 +38,7 @@ class TestOpenShifts(Case):
 	def test_a_manager_sees_the_shift_of_a_cashier(self):
 		self.as_user("manager@example.com", ["URY Manager"], ["Branch 1"])
 		self.assertEqual(self.names(), ["POE-1", "POE-2"])
+		self.assertEqual(api.get_open_pos_opening_entries("Till 1")[0].full_name, "Asha")
 
 	def test_a_manager_of_several_branches_reaches_each_of_them(self):
 		self.as_user("manager@example.com", ["URY Manager"], ["Branch 2", "Branch 1"])

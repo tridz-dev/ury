@@ -3732,6 +3732,8 @@ def _prepare_invoice_for_payment(pos_profile, additionalDiscount=None, table=Non
 
     invoice = get_order_invoice(table, invoice, order_type, "Payments")
 
+    # The till may have moved to another branch since it showed this bill.
+    _refuse_other_branch_profile(invoice, pos_profile)
     invoice.pos_profile = pos_profile
     
     pos_prof = frappe.get_cached_doc("POS Profile", pos_profile)
