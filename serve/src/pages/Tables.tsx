@@ -50,6 +50,7 @@ import {
   resolveAttentionThresholdMinutes,
 } from '../lib/table-attention'
 import { captainTransfer, tableTransfer } from '../lib/order-api'
+import { isUnanswered, sendDestination } from '../lib/sync-outcome'
 import { useBillPrintFailures } from '../lib/bill-print-failures'
 import { BILL_PRINT_RESULT_EVENT } from '../lib/bill-print-events'
 import CaptainTableCard, { type CaptainTableOwnership } from '../components/CaptainTableCard'
@@ -75,13 +76,13 @@ export default function TablesPage() {
     refetch,
   } = useCaptainContext()
   const {
-    hasUnsentDraft,
     draftTable,
     discardDraft,
     startTakeaway,
     startDelivery,
     getDraftDestination,
     pendingSend,
+    refusedSend,
     posProfile,
     lastBrowsedRoom,
     setLastBrowsedRoom,
@@ -117,8 +118,16 @@ export default function TablesPage() {
   const [ownerNames, setOwnerNames] = useState<Map<string, string>>(new Map())
   const [tablesLoading, setTablesLoading] = useState(false)
   const [tablesFailed, setTablesFailed] = useState(false)
-  /** What the last tap could not do, shown under the room tabs until the next one. */
-  const [notice, setNotice] = useState<string | null>(null)
+  const notice = useServeStore((state) => state.tablesNotice)
+  const setNotice = useServeStore((state) => state.setTablesNotice)
+  // A message about a send is old as soon as that send has moved on.
+  const lastSend = useRef(pendingSend ?? refusedSend)
+  useEffect(() => {
+    const send = pendingSend ?? refusedSend
+    if (send !== lastSend.current) setNotice(null)
+    lastSend.current = send
+  }, [pendingSend, refusedSend, setNotice])
+  const [discardOpen, setDiscardOpen] = useState(false)
   const [mergeSource, setMergeSource] = useState<Table | null>(null)
   const [unmergeSource, setUnmergeSource] = useState<Table | null>(null)
   const [unmergeSubmitting, setUnmergeSubmitting] = useState(false)
@@ -424,9 +433,12 @@ export default function TablesPage() {
     navigate(`/table/${destination}`)
   }
 
+  /** Where the unsent dishes belong; a refused order counts also when its cart equals the saved one. */
+  const unsentDestination = refusedSend ? sendDestination(refusedSend.request) : getDraftDestination()
+
   const openDestination = (destination: string) => {
     setNotice(null)
-    const draftDest = getDraftDestination()
+    const draftDest = unsentDestination
 
     if (pendingSend) {
       if (draftDest === destination) {
@@ -438,7 +450,7 @@ export default function TablesPage() {
       return
     }
 
-    if (hasUnsentDraft() && draftDest && draftDest !== destination) {
+    if (draftDest && draftDest !== destination) {
       setPendingDestination(destination)
       return
     }
@@ -645,6 +657,22 @@ export default function TablesPage() {
           </div>
         )}
 
+        {refusedSend && (
+          <Notice
+            tone="warning"
+            action={{
+              label: t('serve.open_unclear', { order: draftLabel(unsentDestination) }),
+              onClick: () => navigateToDestination(unsentDestination!),
+            }}
+            secondary={{ label: t('serve.discard_dishes'), onClick: () => setDiscardOpen(true) }}
+          >
+            <strong className="block font-semibold">
+              {t('serve.refused_title', { order: draftLabel(unsentDestination) })}
+            </strong>
+            <span className="block">{refusedSend.detail || t('serve.refused_no_reason')}</span>
+            {t('serve.refused_help')}
+          </Notice>
+        )}
         {pendingSend?.unclear && !notice && (
           <Notice
             tone="warning"
@@ -820,6 +848,12 @@ export default function TablesPage() {
             setTransferDestinations([])
             refreshSelectedRoom()
           } catch (e) {
+            if (isUnanswered(e)) {
+              // The dialog closes, so it is not tried again blindly.
+              setNotice(t('serve.table_move_unclear', { from: transferSource.name, to: newTable }))
+              refreshSelectedRoom()
+              return
+            }
             // The dialog stays open and shows this.
             throw new Error(apiErrorMessage(e, t('serve.table_move_failed')))
           }
@@ -870,6 +904,11 @@ export default function TablesPage() {
             setCaptainOptions([])
             refreshSelectedRoom()
           } catch (e) {
+            if (isUnanswered(e)) {
+              setNotice(t('serve.captain_move_unclear', { order: draftLabel(captainTransferSource.table.name) }))
+              refreshSelectedRoom()
+              return
+            }
             throw new Error(apiErrorMessage(e, t('serve.captain_move_failed')))
           }
         }}
@@ -891,7 +930,7 @@ export default function TablesPage() {
         onOpenChange={(open) => !open && setPendingDestination(null)}
         title={t('serve.draft_title')}
         description={t('serve.draft_help', {
-          from: draftLabel(draftTable ?? getDraftDestination()),
+          from: draftLabel(unsentDestination ?? draftTable),
           to: draftLabel(pendingDestination),
         })}
         confirmVariant="danger"
@@ -906,12 +945,26 @@ export default function TablesPage() {
       />
 
       <ConfirmDialog
+        open={discardOpen && Boolean(refusedSend)}
+        onOpenChange={setDiscardOpen}
+        title={t('serve.draft_title')}
+        description={t('serve.discard_help', { order: draftLabel(unsentDestination) })}
+        confirmVariant="danger"
+        confirmLabel={t('serve.discard_dishes')}
+        cancelLabel={t('common.cancel')}
+        onConfirm={() => {
+          setDiscardOpen(false)
+          discardDraft()
+        }}
+      />
+
+      <ConfirmDialog
         open={logoutConfirmOpen}
         onOpenChange={(open) => !isLoggingOut && setLogoutConfirmOpen(open)}
         title={t('serve.logout')}
         description={
-          hasUnsentDraft()
-            ? `${t('serve.logout_unsent', { order: draftLabel(getDraftDestination()) })} ${t('serve.logout_help')}`
+          unsentDestination
+            ? `${t('serve.logout_unsent', { order: draftLabel(unsentDestination) })} ${t('serve.logout_help')}`
             : t('serve.logout_help')
         }
         confirmLabel={t('serve.logout')}

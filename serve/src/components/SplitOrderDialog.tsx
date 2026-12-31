@@ -12,6 +12,7 @@ import {
 } from '@ury/ui'
 import { splitBill } from '../lib/order-api'
 import { apiErrorMessage } from '../lib/api-error'
+import { isUnanswered } from '../lib/sync-outcome'
 import { t } from '../i18n'
 import { Notice } from './Notice'
 
@@ -34,6 +35,8 @@ export interface SplitOrderDialogProps {
   /** Shown above the buttons, when the quantities on screen may be old. */
   warning?: string | null
   onSuccess?: (result: { source_invoice: string; new_invoice: string }) => void
+  /** No answer: the bill may have been split. The dialog closes, so the split is not tried again blindly. */
+  onUnclear?: () => void
 }
 
 function dedupeByRowName(items: SplitOrderLine[]): SplitOrderLine[] {
@@ -64,6 +67,7 @@ export function SplitOrderDialog({
   customerId,
   warning,
   onSuccess,
+  onUnclear,
 }: SplitOrderDialogProps) {
   const lines = useMemo(() => dedupeByRowName(items), [items])
   const [moveQty, setMoveQty] = useState<Record<string, string>>({})
@@ -133,6 +137,11 @@ export function SplitOrderDialog({
       onSuccess?.(result)
       onOpenChange(false)
     } catch (err) {
+      if (isUnanswered(err)) {
+        onUnclear?.()
+        onOpenChange(false)
+        return
+      }
       setError(apiErrorMessage(err, t('serve.split_failed')))
     } finally {
       setSubmitting(false)

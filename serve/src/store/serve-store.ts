@@ -150,6 +150,12 @@ export interface PendingSend {
   unclear: boolean
 }
 
+/** A send the server did not save. Its dishes are still in the cart, also when the captain has left the page. */
+export interface RefusedSend extends PendingSend {
+  /** The reason, if one was given. */
+  detail: string
+}
+
 interface ServeState {
   menuItems: MenuItem[]
   categories: Category[]
@@ -184,7 +190,14 @@ interface ServeState {
   lastModifiedTime: string | null
   submitting: boolean
   pendingSend: PendingSend | null
+  /** Also ends an earlier refusal. */
   setPendingSend: (value: PendingSend | null) => void
+  refusedSend: RefusedSend | null
+  /** The send is over, and nothing was saved. */
+  setRefusedSend: (value: RefusedSend) => void
+  /** What Tables says under its rooms until the next tap; an order page can leave a message there. */
+  tablesNotice: string | null
+  setTablesNotice: (value: string | null) => void
   loadGeneration: number
   draftBaseline: DraftBaseline | null
 
@@ -269,6 +282,12 @@ function baselinesDiffer(baseline: DraftBaseline, state: {
   return false
 }
 
+/** The answer to a table load that is still running belongs to a page that was left: it must not fill another cart. */
+const dropTableLoad = (state: { loadGeneration: number }) => ({
+  loadGeneration: state.loadGeneration + 1,
+  orderLoading: false,
+})
+
 /** Number of the newest menu request: an answer to an older one is dropped. */
 let latestMenuRequest = 0
 
@@ -305,7 +324,11 @@ export const useServeStore = create<ServeState>((set, get) => ({
   lastModifiedTime: null,
   submitting: false,
   pendingSend: null,
-  setPendingSend: (value) => set({ pendingSend: value }),
+  setPendingSend: (value) => set({ pendingSend: value, refusedSend: null }),
+  refusedSend: null,
+  setRefusedSend: (value) => set({ pendingSend: null, refusedSend: value }),
+  tablesNotice: null,
+  setTablesNotice: (value) => set({ tablesNotice: value }),
   loadGeneration: 0,
   draftBaseline: null,
   sentItems: [],
@@ -476,6 +499,7 @@ export const useServeStore = create<ServeState>((set, get) => ({
     const freshEntry = !state.hasUnsentDraft()
 
     set({
+      ...dropTableLoad(state),
       selectedOrderType: type,
       selectedTable: null,
       selectedRoom: null,
@@ -603,6 +627,8 @@ export const useServeStore = create<ServeState>((set, get) => ({
     if (opts?.preserveDraft && get().hasUnsentDraft()) return
     set({
       pendingSend: null,
+      refusedSend: null,
+      ...dropTableLoad(get()),
       tableOrder: null,
       activeOrders: [],
       selectedCustomer: resolveDefaultCustomer(get().selectedOrderType, get().posProfile),
@@ -621,7 +647,10 @@ export const useServeStore = create<ServeState>((set, get) => ({
 
   discardDraft: () => {
     set({
+      tablesNotice: null,
       pendingSend: null,
+      refusedSend: null,
+      ...dropTableLoad(get()),
       activeOrders: [],
       selectedCustomer: resolveDefaultCustomer(get().selectedOrderType, get().posProfile),
       customerSource: 'auto',
@@ -660,6 +689,8 @@ export const useServeStore = create<ServeState>((set, get) => ({
   resetOrderState: () => {
     set({
       pendingSend: null,
+      refusedSend: null,
+      ...dropTableLoad(get()),
       selectedCustomer: resolveDefaultCustomer(DEFAULT_ORDER_TYPE, get().posProfile),
       customerSource: 'auto',
       selectedTable: null,
