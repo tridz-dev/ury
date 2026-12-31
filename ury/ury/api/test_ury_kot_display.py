@@ -164,7 +164,7 @@ class TestURYKOTDisplaySEC06(FrappeTestCase):
             confirm_cancel_kot("KOT-001")
 
     @patch("ury.ury.api.ury_kot_display.frappe.db.set_value")
-    @patch("ury.ury.api.ury_kot_display.getBranch")
+    @patch("ury.ury.api.ury_kot_display.may_use_branch")
     @patch("ury.ury.api.ury_kot_display.frappe.has_permission")
     @patch("ury.ury.api.ury_kot_display.frappe.get_doc")
     @patch("ury.ury.api.ury_kot_display.frappe.get_roles")
@@ -178,7 +178,7 @@ class TestURYKOTDisplaySEC06(FrappeTestCase):
         mock_get_doc.return_value = mock_doc
         
         mock_has_permission.return_value = True
-        mock_get_branch.return_value = "Branch A"
+        mock_get_branch.return_value = True
         
         confirm_cancel_kot("KOT-001")
         
@@ -206,7 +206,7 @@ class TestURYKOTDisplaySEC06(FrappeTestCase):
             confirm_cancel_kot("KOT-001")
 
     @patch("ury.ury.api.ury_kot_display.frappe.db.set_value")
-    @patch("ury.ury.api.ury_kot_display.getBranch")
+    @patch("ury.ury.api.ury_kot_display.may_use_branch")
     @patch("ury.ury.api.ury_kot_display.frappe.has_permission")
     @patch("ury.ury.api.ury_kot_display.frappe.get_doc")
     @patch("ury.ury.api.ury_kot_display.frappe.get_roles")
@@ -220,7 +220,7 @@ class TestURYKOTDisplaySEC06(FrappeTestCase):
         mock_get_doc.return_value = mock_doc
         
         mock_has_permission.return_value = True
-        mock_get_branch.return_value = "Branch A" # Mismatched branch
+        mock_get_branch.return_value = False # Mismatched branch
         
         with self.assertRaisesRegex(frappe.PermissionError, "You do not have permission to modify KOTs from other branches"):
             confirm_cancel_kot("KOT-001")

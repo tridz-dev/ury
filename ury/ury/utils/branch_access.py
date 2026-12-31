@@ -26,6 +26,13 @@ def get_permitted_branches(user=None):
 	return [branch for branch in listed if not permitted or branch in permitted]
 
 
+def may_use_branch(branch):
+	"""May the signed-in user act on a record of `branch`? A user can work in several branches, so this is not the
+	same as `getBranch()`, which names one working branch."""
+	permitted = get_permitted_branches()
+	return permitted is None or branch in permitted
+
+
 def check_permitted_branches(branches):
 	permitted = get_permitted_branches()
 	if permitted is not None and not set(branches) <= set(permitted):

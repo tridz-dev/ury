@@ -634,7 +634,7 @@ class TestWhoMayResolve(FrappeTestCase):
 		kot_doc.branch = "Branch A"
 		with patch(
 			f"{MODULE}.require_cancel_kot_access", ury_kot_display.require_cancel_kot_access
-		), patch("ury.ury.api.ury_kot_display.getBranch", return_value=branch), patch(
+		), patch("ury.ury.api.ury_kot_display.may_use_branch", side_effect=lambda other: other == branch), patch(
 			f"{MODULE}.frappe.get_roles", return_value=roles
 		), patch(f"{MODULE}.frappe.has_permission", return_value=can_write), patch(
 			f"{MODULE}.frappe.db.exists", side_effect=_existence_side_effect()

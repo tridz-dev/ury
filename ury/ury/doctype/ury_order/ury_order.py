@@ -22,6 +22,7 @@ from ury.ury.utils.online_payments import (
 	refund_task_made,
 	take_off_refunds,
 )
+from ury.ury.utils.branch_access import may_use_branch
 from ury.ury.utils.totals import amount_due, loyalty_amount, payable_total
 from ury.ury_pos.api import getBranch, getBranchRoom, getRoom, posOpening
 from ury.ury.utils.branch_settings import (
@@ -455,6 +456,13 @@ def _refuse_moved_order(invoice, table):
         frappe.throw(_("Order {0} is not on table {1}. Refresh and try again.").format(invoice, table))
 
 
+def _refuse_other_branch_profile(invoice, pos_profile):
+    """A table-less bill has no table whose branch is checked: a send must not put another branch's profile on it."""
+    profile_branch = frappe.db.get_value("POS Profile", pos_profile, "branch")
+    if profile_branch and invoice.branch and invoice.branch != profile_branch:
+        frappe.throw(_("Not permitted to modify this order"), frappe.PermissionError)
+
+
 def _table_in_invoice(row, table):
     """Exact membership: the table is the invoice's own table or one of its merged partners."""
     return row.get("restaurant_table") == table or table in _parse_merged_with(row.get("custom_merged_tables"))
@@ -697,15 +705,7 @@ def split_bill(source_invoice, items_to_move, customer=None):
     if not frappe.has_permission("POS Invoice", "write", doc=source):
         frappe.throw(_("Not permitted to split this invoice."), frappe.PermissionError)
 
-    try:
-        user_branch = getBranch()
-    except frappe.ValidationError:
-        if frappe.session.user == "Administrator" or "System Manager" in frappe.get_roles():
-            user_branch = None
-        else:
-            raise
-
-    if user_branch and source.branch != user_branch:
+    if not may_use_branch(source.branch):
         frappe.throw(_("Not permitted to split invoices from another branch."), frappe.PermissionError)
 
     # Same ownership / elevated / billing / billed / room gates as sync_order.
@@ -996,8 +996,7 @@ def _resolve_or_create_pos_invoice(table, invoiceNo, order_type, is_payment, che
             return
         if not frappe.has_permission("POS Invoice", "read", doc=invoice):
             frappe.throw(frappe._("Not permitted to view this order"), frappe.PermissionError)
-        user_branch = getBranch()
-        if invoice.branch and user_branch and invoice.branch != user_branch:
+        if invoice.branch and not may_use_branch(invoice.branch):
             frappe.throw(frappe._("Not permitted to view orders outside your active branch"), frappe.PermissionError)
 
     if table:
@@ -1091,7 +1090,9 @@ def _resolve_or_create_pos_invoice(table, invoiceNo, order_type, is_payment, che
             invoice = frappe.new_doc("POS Invoice")
             invoice.is_pos = 1
 
-        branch = override_branch or getBranch()
+        # An existing bill keeps its own branch, which need not be the user's working branch.
+        own_branch = override_branch or (invoice_name and invoice.branch)
+        branch = own_branch or getBranch()
         invoice.branch = branch
 
         if not invoice_name:
@@ -1099,8 +1100,8 @@ def _resolve_or_create_pos_invoice(table, invoiceNo, order_type, is_payment, che
 
         # A self-order runs as Administrator, whose own branch can be another one.
         menu = (
-            get_branch_menu(override_branch, order_type=order_type, cashier=True)
-            if override_branch
+            get_branch_menu(own_branch, order_type=order_type, cashier=True)
+            if own_branch
             else get_menu_name(order_type)
         )
 
@@ -1699,18 +1700,10 @@ def get_table_order_context(table):
         "cancel": False,
     }
 
-    try:
-        user_branch = getBranch()
-    except frappe.ValidationError:
-        if frappe.session.user == "Administrator" or "System Manager" in frappe.get_roles():
-            user_branch = None
-        else:
-            raise
-
     # Branch scoping: deny outright (mirrors get_order_invoice's branch check)
     # rather than leaking table/order details for a table outside the user's
     # active branch.
-    if user_branch and table_doc.branch != user_branch:
+    if not may_use_branch(table_doc.branch):
         return {
             "table": table_doc.as_dict(),
             "order": None,
@@ -1733,7 +1726,7 @@ def get_table_order_context(table):
         if not frappe.has_permission("POS Invoice", "read", doc=invoice):
             frappe.throw(_("Not permitted to view this order"), frappe.PermissionError)
 
-        if invoice.branch and user_branch and invoice.branch != user_branch:
+        if invoice.branch and not may_use_branch(invoice.branch):
             frappe.throw(
                 _("Not permitted to view orders outside your active branch"),
                 frappe.PermissionError,
@@ -2523,6 +2516,9 @@ def _sync_order(
     if invoice.name and not frappe.has_permission("POS Invoice", "write", doc=invoice):
         frappe.throw(_("Not permitted to modify this order"), frappe.PermissionError)
 
+    if invoice.name and not table:
+        _refuse_other_branch_profile(invoice, pos_profile)
+
     # Reuse Phase 2's ownership formula (_has_role + is_mine/elevated/billing)
     # directly: block a Captain from modifying another Captain's table order,
     # and block modification of an already-billed/printed invoice unless the
@@ -3301,15 +3297,12 @@ def cancel_order(invoice_id, reason):
             frappe.PermissionError,
         )
 
-    # Branch scoping: the invoice must belong to the session user's branch
-    # (mirrors the getBranch() pattern used across the URY APIs).
-    if frappe.session.user != "Administrator":
-        user_branch = getBranch()
-        if pos_invoice.branch != user_branch:
-            frappe.throw(
-                _("You are not allowed to cancel an invoice from another branch."),
-                frappe.PermissionError,
-            )
+    # Branch scoping: the invoice must belong to one of the session user's branches.
+    if frappe.session.user != "Administrator" and not may_use_branch(pos_invoice.branch):
+        frappe.throw(
+            _("You are not allowed to cancel an invoice from another branch."),
+            frappe.PermissionError,
+        )
 
     # Refuse before anything below starts changing tables, tickets or stock.
     if pos_invoice.docstatus == 2:

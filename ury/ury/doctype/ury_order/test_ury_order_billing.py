@@ -1469,7 +1469,7 @@ class TestSplitBillGuards(FrappeTestCase):
             stack.enter_context(
                 patch(f"{MODULE}.frappe.new_doc", return_value=new or _FakeInvoice(items=[], payments=[]))
             )
-            stack.enter_context(patch(f"{MODULE}.getBranch", return_value=user_branch))
+            stack.enter_context(patch(f"{MODULE}.may_use_branch", side_effect=lambda branch: branch == user_branch))
             stack.enter_context(patch(f"{MODULE}._enforce_order_access"))
             stack.enter_context(patch(f"{MODULE}.reconcile_order_reservations"))
             stack.enter_context(patch(f"{MODULE}.frappe.db.set_value"))

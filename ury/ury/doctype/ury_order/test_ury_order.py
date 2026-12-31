@@ -25,6 +25,26 @@ from ury.ury.doctype.ury_order.ury_order import (
     table_transfer,
 )
 
+def _in_mocked_branch(branch):
+    """These tests give the user one branch by mocking getBranch; test_two_branches covers several."""
+    from ury.ury.doctype.ury_order import ury_order
+
+    try:
+        return branch == ury_order.getBranch()
+    except frappe.ValidationError:
+        return True  # Administrator, in no branch
+
+
+def setUpModule():
+    patcher = patch("ury.ury.doctype.ury_order.ury_order.may_use_branch", side_effect=_in_mocked_branch)
+    patcher.start()
+    unittest.addModuleCleanup(patcher.stop)
+    # Reads the profile's real branch; test_two_branches covers it.
+    profile_check = patch("ury.ury.doctype.ury_order.ury_order._refuse_other_branch_profile")
+    profile_check.start()
+    unittest.addModuleCleanup(profile_check.stop)
+
+
 def _branch_settings(**overrides):
     """Shape returned by `get_branch_settings` (one Branch `get_value(as_dict=True)`)."""
     settings = frappe._dict(

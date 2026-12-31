@@ -77,13 +77,13 @@ class TestReprintKOTAuthorization(FrappeTestCase):
             reprint_kot("POS-INV-1")
         self.assertIn("Not permitted to view this order", str(context.exception))
 
-    @patch(f"{MODULE}.getBranch")
+    @patch(f"{MODULE}.may_use_branch")
     @patch(f"{MODULE}.frappe.get_doc")
     @patch(f"{MODULE}.frappe.has_permission")
     def test_denied_outside_active_branch(self, mock_has_permission, mock_get_doc, mock_get_branch):
         mock_get_doc.return_value = _invoice(branch="Other Branch")
         mock_has_permission.return_value = True
-        mock_get_branch.return_value = "Test Branch"
+        mock_get_branch.return_value = False
 
         with self.assertRaises(frappe.PermissionError) as context:
             reprint_kot("POS-INV-1")
@@ -91,7 +91,7 @@ class TestReprintKOTAuthorization(FrappeTestCase):
 
     @patch(f"{MODULE}.frappe.get_roles")
     @patch(f"{MODULE}.frappe.session")
-    @patch(f"{MODULE}.getBranch")
+    @patch(f"{MODULE}.may_use_branch")
     @patch(f"{MODULE}._order_ownership_flags")
     @patch(f"{MODULE}.frappe.get_doc")
     @patch(f"{MODULE}.frappe.has_permission")
@@ -126,7 +126,7 @@ class TestReprintKOTAuthorization(FrappeTestCase):
             f"{MODULE}.frappe.get_doc", return_value=_invoice(waiter="captain_b@example.com")
         ), patch(
             f"{MODULE}.frappe.has_permission", return_value=True
-        ), patch(f"{MODULE}.getBranch", return_value="Test Branch"), patch(
+        ), patch(f"{MODULE}.may_use_branch", return_value="Test Branch"), patch(
             f"{MODULE}._order_ownership_flags",
             return_value={"is_mine": False, "has_elevated_access": False, "is_billing_user": False, **flags},
         ), patch(f"{MODULE}.frappe.get_roles", return_value=list(roles)), patch(
@@ -158,7 +158,7 @@ class TestReprintKOTAuthorization(FrappeTestCase):
 
     @patch(f"{MODULE}.is_kot_reprint_enabled", return_value=True)
     @patch(f"{MODULE}._reprint")
-    @patch(f"{MODULE}.getBranch")
+    @patch(f"{MODULE}.may_use_branch")
     @patch(f"{MODULE}._order_ownership_flags")
     @patch(f"{MODULE}.frappe.get_doc")
     @patch(f"{MODULE}.frappe.has_permission")
@@ -189,7 +189,7 @@ class TestReprintKOTAuthorization(FrappeTestCase):
 
     @patch(f"{MODULE}.is_kot_reprint_enabled", return_value=True)
     @patch(f"{MODULE}._reprint")
-    @patch(f"{MODULE}.getBranch")
+    @patch(f"{MODULE}.may_use_branch")
     @patch(f"{MODULE}._order_ownership_flags")
     @patch(f"{MODULE}.frappe.get_doc")
     @patch(f"{MODULE}.frappe.has_permission")
