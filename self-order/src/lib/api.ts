@@ -35,6 +35,8 @@ export interface OrderingContext {
    * requires branch+company). Sourced server-side from the ordering profile's
    * branch -> company lookup — see self_ordering.py's `_ordering_context_response`. */
   company: string
+  /** Currency the order is billed in. Absent on older servers: amounts are then shown without one. */
+  currency?: string | null
   table: string | null
   /** Dine In, Take Away or Delivery. Absent on older servers. */
   order_type?: string
@@ -43,6 +45,8 @@ export interface OrderingContext {
   /** Per-profile idle timeout (defaults to 30 server-side) — used to configure
    * idle-reset timers instead of hardcoding a value. */
   session_idle_timeout_minutes: number
+  /** Kiosks and tablets only: seconds without a touch before the page starts over. */
+  idle_timeout_seconds?: number
   /** From the server's context extras hook; absent when no app registers one. */
   portal?: PortalExtras
 }
@@ -444,6 +448,12 @@ export async function getStatus(session: string): Promise<OrderStatus> {
   return response.message
 }
 
+/** The same for an active guest: moves the end of the session, which a GET cannot do. */
+export async function keepSessionOpen(session: string): Promise<OrderStatus> {
+  const response = await call.post<FrappeResponse<OrderStatus>>(`${M}.keep_session_open`, { session })
+  return response.message
+}
+
 export interface PaymentRequestResult {
   payment_request: string
   amount: number
@@ -456,6 +466,8 @@ export interface PaymentStatusResult {
   status: string | null
   payment_request?: string
   amount?: number
+  /** Nothing is left to pay online, or the bill is closed. */
+  settled?: boolean
 }
 
 export async function createPaymentRequest(session: string): Promise<PaymentRequestResult> {
@@ -464,7 +476,8 @@ export async function createPaymentRequest(session: string): Promise<PaymentRequ
 }
 
 export async function getPaymentStatus(session: string): Promise<PaymentStatusResult> {
-  const response = await call.get<FrappeResponse<PaymentStatusResult>>(`${M}.get_payment_status`, { session })
+  // POST: the server may add money it received to the bill, and rolls back what a GET writes.
+  const response = await call.post<FrappeResponse<PaymentStatusResult>>(`${M}.get_payment_status`, { session })
   return response.message
 }
 

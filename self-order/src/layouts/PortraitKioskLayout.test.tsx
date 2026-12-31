@@ -3,21 +3,12 @@ import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const useOrderingSessionMock = vi.fn()
-const useIdleResetMock = vi.fn()
 
 vi.mock("../hooks/useOrderingSession", async () => {
   const actual = await vi.importActual<typeof import("../hooks/useOrderingSession")>("../hooks/useOrderingSession")
   return {
     ...actual,
     useOrderingSession: (...args: any[]) => useOrderingSessionMock(...args),
-  }
-})
-
-vi.mock("../hooks/useIdleReset", async () => {
-  const actual = await vi.importActual<typeof import("../hooks/useIdleReset")>("../hooks/useIdleReset")
-  return {
-    ...actual,
-    useIdleReset: (...args: any[]) => useIdleResetMock(...args),
   }
 })
 
@@ -95,8 +86,6 @@ const createMockOrderingSession = (overrides = {}) => ({
 describe("PortraitKioskLayout", () => {
   beforeEach(() => {
     useOrderingSessionMock.mockReset()
-    useIdleResetMock.mockReset()
-    useIdleResetMock.mockImplementation(() => {})
   })
 
   it("shows loading state while menu is loading", () => {
@@ -191,6 +180,19 @@ describe("PortraitKioskLayout", () => {
 
     render(<PortraitKioskLayout />)
     expect(screen.getByText(/2 items/)).toBeInTheDocument()
+  })
+
+  it.each([
+    ["AED", "300 AED", "250 AED"],
+    [undefined, "300", "250"],
+  ])("shows prices in the currency of the branch (%s)", (currency, total, price) => {
+    const session = createMockOrderingSession({ menu: mockMenuItems, cartCount: 2, cartTotal: 300 })
+    useOrderingSessionMock.mockReturnValue({ ...session, context: { ...session.context, currency } })
+
+    const { container } = render(<PortraitKioskLayout />)
+    expect(screen.getByText(total)).toBeInTheDocument()
+    expect(screen.getByText(price)).toBeInTheDocument()
+    expect(container).not.toHaveTextContent("₹")
   })
 
   it("hides cart bar when no items in cart", () => {

@@ -30,6 +30,11 @@ export function isSessionExpired(err: unknown): boolean {
   return !!err && typeof err === 'object' && (err as Record<string, unknown>).error_code === 'SESSION_EXPIRED'
 }
 
+/** The order was paid, cancelled or taken over: this session takes nothing more. */
+export function isSessionClosed(err: unknown): boolean {
+  return !!err && typeof err === 'object' && (err as Record<string, unknown>).error_code === 'SESSION_CLOSED'
+}
+
 /**
  * A refusal can arrive after framework notes (for example "Note: Changed
  * customer name to ..."). Show only the last real message.

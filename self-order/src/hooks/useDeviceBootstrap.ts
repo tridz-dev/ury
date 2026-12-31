@@ -1,5 +1,6 @@
 import { createContext, useCallback, useEffect, useState } from 'react'
-import { bootstrapDevice, getMenu, getStoredContext, type OrderingContext } from '../lib/api'
+import { parseFrappeError } from '@ury/core'
+import { bootstrapDevice, getCurrentOrder, getMenu, getStoredContext, type OrderingContext } from '../lib/api'
 import { loadPendingOrder } from '../lib/idempotency'
 import { nav } from '../lib/nav'
 import { statusOf } from '../lib/orderErrors'
@@ -53,21 +54,22 @@ export type RenewSession = (prepare: (session: string) => Promise<unknown>) => P
 /**
  * The session of a device that was reloaded while an order had no answer: only
  * that session can tell whether the order arrived. A table tablet keeps it in
- * any case, its guests are still there and get their cart back. A kiosk keeps
+ * any case, and also with an order placed: its guests are still there. A kiosk keeps
  * it only to show an order that did arrive, else it starts afresh.
  *
  * A reload during an order and the next guest are told apart by what is left in
- * sessionStorage: a reload keeps the stored session and its unanswered order,
+ * sessionStorage: a reload keeps the stored session and its order,
  * while `resetSession` (New Order, Done, idle timeout) removes both first. So
  * after a reset there is nothing to find here and a new session is opened.
  */
 async function unansweredSession(): Promise<OrderingContext | null> {
   const stored = getStoredContext()
   if (stored?.source !== 'Table Tablet') return sessionWithReceivedOrder(['Kiosk'])
-  if (!loadPendingOrder(stored.session)) return null
+  const pending = loadPendingOrder(stored.session)
   try {
     await getMenu(stored.session)
-    return stored
+    // An order that did arrive is kept too: without it the guest could no longer see or pay it.
+    return pending || (await getCurrentOrder(stored.session)).invoice ? stored : null
   } catch (err) {
     if (statusOf(err) !== 403) throw err
     return null
@@ -108,7 +110,9 @@ export function useDeviceBootstrap() {
         setResumed(!!unanswered)
         setDeviceContext(unanswered ?? (await bootstrapDevice(device.id, device.credential)))
       } catch (err) {
-        setDeviceError(err instanceof Error ? err.message : 'Unable to bootstrap this device.')
+        const fallback = 'Unable to bootstrap this device.'
+        // A refusal by the server is a plain object with the reason in it.
+        setDeviceError(err instanceof Error ? err.message : typeof err === 'object' ? parseFrappeError(err, fallback) : fallback)
       } finally {
         setDeviceLoading(false)
       }

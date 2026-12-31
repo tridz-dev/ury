@@ -6,6 +6,7 @@ import {
   createPaymentRequest,
   getCurrentOrder,
   getMenu,
+  getPaymentStatus,
   getStatus,
   getStoredContext,
   getStoredWebContext,
@@ -39,7 +40,7 @@ import { pageLocale, translate } from '../i18n'
 import { getVerified, setVerified } from '../lib/otpSession'
 import { repeatServiceMode } from '../lib/serviceModes'
 import { dishesOnly, lineKey, priceLine } from '../lib/cartLine'
-import { isSessionExpired, mapOrderError, statusOf, type OrderError } from '../lib/orderErrors'
+import { isSessionClosed, isSessionExpired, mapOrderError, statusOf, type OrderError } from '../lib/orderErrors'
 
 // `comment`/`variant`/`addons` extend the original `{item, qty}` shape so a
 // cart line can carry the per-item note the backend already accepts
@@ -103,6 +104,11 @@ export function useOrderingSession(initialContext?: OrderingContext) {
   const restartDevice = useContext(DeviceRestartContext)
   const reopenDevice = useContext(DeviceReopenContext)
   const handedOver = useRef(false)
+  // An online payment was started here and its outcome is not known.
+  const paymentOpen = useRef(false)
+  // The guest has left with something unfinished: the next touch may be someone else's.
+  const [unfinished, setUnfinished] = useState(false)
+  const [closed, setClosed] = useState(false)
   const [orderError, setOrderError] = useState<OrderError | null>(null)
   const [context, setContext] = useState<OrderingContext | null>(null)
   const [menu, setMenu] = useState<MenuItem[]>([])
@@ -279,6 +285,7 @@ export function useOrderingSession(initialContext?: OrderingContext) {
       await loadOrder(ctx.session)
       if (ctx.source === 'Web' && entry.view === 'status') setScreen('status')
     } catch (err) {
+      if (isSessionClosed(err)) return setClosed(true)
       setError(err instanceof Error ? err.message : 'Unable to load the menu. Please rescan the QR code.')
     } finally {
       setLoading(false)
@@ -327,15 +334,15 @@ export function useOrderingSession(initialContext?: OrderingContext) {
    * Before a new session replaces this one: ask about an order that had no
    * answer. When it did not arrive, the server closes the session, so it cannot
    * be placed there later. When it did, true is returned and the order is shown,
-   * so the guest does not place it again; after the idle timeout it is not, the
-   * guest has left. Without an answer from the server the caller goes on.
+   * so the guest does not place it again. Without an answer from the server the
+   * caller goes on.
    */
   const settleUnanswered = useCallback(
-    async (ctx: OrderingContext, idle: boolean): Promise<boolean> => {
+    async (ctx: OrderingContext): Promise<boolean> => {
       setLoading(true)
       const giveUp = new Promise<null>((resolve) => setTimeout(resolve, LOOKUP_TIMEOUT_MS, null))
       const received = await Promise.race([findReceived(ctx.session, true).catch(() => null), giveUp])
-      if (!received || idle) return false
+      if (!received) return false
       setError(null)
       showReceived(ctx, received, {})
       setLoading(false)
@@ -376,6 +383,9 @@ export function useOrderingSession(initialContext?: OrderingContext) {
     setOrderStatus(null)
     setBillRequested(false)
     setPaymentRequest(null)
+    paymentOpen.current = false
+    setUnfinished(false)
+    setClosed(false)
     setPayingOnline(false)
     setSubmitting(false)
     setError(null)
@@ -386,19 +396,53 @@ export function useOrderingSession(initialContext?: OrderingContext) {
     init()
   }, [init, context, initialContext, restartDevice])
 
+  /**
+   * True when nothing of this guest is still on its way: a sent order without
+   * an answer, or an online payment not yet paid, failed or cancelled. Asked
+   * before an idle page is cleared; no answer counts as not settled.
+   */
+  const allSettled = useCallback(async (ctx: OrderingContext): Promise<boolean> => {
+    const ask = async () => {
+      if (loadPendingOrder(ctx.session)) await findReceived(ctx.session, true)
+      if (!paymentOpen.current) return true
+      // This request does not extend the session, so an unfinished payment
+      // holds the page no longer than the session lasts on the server.
+      const payment = await getPaymentStatus(ctx.session)
+      return !payment.status || !!payment.settled || ['Paid', 'Failed', 'Cancelled'].includes(payment.status)
+    }
+    const giveUp = new Promise<boolean>((resolve) => setTimeout(resolve, LOOKUP_TIMEOUT_MS, false))
+    // 403: the session was closed or has expired, so the server takes nothing more on it.
+    return Promise.race([ask().catch((err) => statusOf(err) === 403), giveUp])
+  }, [])
+
+  /**
+   * `idle`: nobody touched the page; it stays while something is unfinished.
+   * `another`: a guest who finds such a page says it is not theirs, so the order
+   * on it is looked up but never shown to them.
+   */
   const resetSession = useCallback(
-    ({ idle = false }: { idle?: boolean } = {}) => {
+    ({ idle = false, another = false }: { idle?: boolean; another?: boolean } = {}) => {
       // An idle timer of the guest before must not end the next guest's session.
       if (handedOver.current) return
       const ctx = context ?? initialContext
-      if (!ctx || !loadPendingOrder(ctx.session)) return startOver()
+      if (!ctx || !(loadPendingOrder(ctx.session) || (idle && paymentOpen.current))) return startOver()
       handedOver.current = true
-      settleUnanswered(ctx, idle).then((shown) => {
+      if (idle || another) {
+        setLoading(true)
+        allSettled(ctx).then((settled) => {
+          handedOver.current = false
+          if (settled || another) return startOver()
+          setUnfinished(true)
+          setLoading(false)
+        })
+        return
+      }
+      settleUnanswered(ctx).then((shown) => {
         handedOver.current = false
         if (!shown) startOver()
       })
     },
-    [context, initialContext, settleUnanswered, startOver],
+    [context, initialContext, settleUnanswered, allSettled, startOver],
   )
 
   /**
@@ -580,6 +624,10 @@ export function useOrderingSession(initialContext?: OrderingContext) {
       }
     } catch (failure) {
       let err = failure
+      if (isSessionClosed(failure)) {
+        setClosed(true)
+        return false
+      }
       if (isSessionExpired(failure)) {
         // The order was refused, so it is nowhere yet. Take a new session and
         // let the guest send the same cart again.
@@ -606,7 +654,7 @@ export function useOrderingSession(initialContext?: OrderingContext) {
         setOrderError(mapped)
         setError(mapped.message)
       } else {
-        setError(err instanceof Error ? err.message : 'Could not place the order. Please try again.')
+        setError(err instanceof Error ? err.message : mapOrderError(err).message)
       }
       return false
     } finally {
@@ -620,7 +668,7 @@ export function useOrderingSession(initialContext?: OrderingContext) {
    * opens a new one, with a full page load like the status page itself.
    */
   async function startNewOrder() {
-    if (context && loadPendingOrder(context.session) && (await settleUnanswered(context, false))) return
+    if (context && loadPendingOrder(context.session) && (await settleUnanswered(context))) return
     if (context) clearPendingOrder(context.session)
     if (context?.source === 'Web') clearCartLines(context.session)
     clearStoredContext()
@@ -642,6 +690,7 @@ export function useOrderingSession(initialContext?: OrderingContext) {
       await requestBill(context.session)
       setBillRequested(true)
     } catch (err) {
+      if (isSessionClosed(err)) return setClosed(true)
       setError(err instanceof Error ? err.message : 'Could not request the bill. Please ask staff for help.')
     }
   }
@@ -650,6 +699,7 @@ export function useOrderingSession(initialContext?: OrderingContext) {
     if (!context) return
     setPayingOnline(true)
     setError(null)
+    paymentOpen.current = true
     try {
       const result = await createPaymentRequest(context.session)
       setPaymentRequest(result)
@@ -657,6 +707,9 @@ export function useOrderingSession(initialContext?: OrderingContext) {
         window.location.href = result.payment_url
       }
     } catch (err) {
+      // Refused: no payment was started. Without an answer it may have been.
+      if (statusOf(err)) paymentOpen.current = false
+      if (isSessionClosed(err)) return setClosed(true)
       // Includes the graceful "online payment isn't set up yet" case from
       // the backend — surfaced as a normal error message, not a crash.
       setError(err instanceof Error ? err.message : 'Could not start online payment. Please pay at the counter.')
@@ -685,6 +738,12 @@ export function useOrderingSession(initialContext?: OrderingContext) {
     handleRequestBill,
     payOnline,
     resetSession,
+    /** An idle page kept an order that is not finished: ask whose it is before anything is added. */
+    unfinished,
+    continueUnfinished: () => setUnfinished(false),
+    /** The order was closed by the restaurant: only a new one can follow. */
+    closed,
+    paymentStarted: paymentOpen.current,
     isPortal,
     orderError,
     receivedNotice,

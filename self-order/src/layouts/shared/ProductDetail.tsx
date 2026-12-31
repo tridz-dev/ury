@@ -18,7 +18,7 @@ export interface ProductDetailProps {
   menuItem: MenuItem
   /** Full menu, to price the chosen variant and add-ons like the cart does. */
   menu?: MenuItem[]
-  /** Portal currency shown next to prices. */
+  /** Currency shown next to prices. */
   currency?: string | null
   /** Called with the same options shape `useOrderingSession`'s `addToCart` accepts. */
   onAddToCart: (item: MenuItem, options: { comment?: string; variant?: string; addons?: string[] }) => void

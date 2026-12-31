@@ -1,7 +1,5 @@
-import { useMemo, useRef, useState } from 'react'
-import { formatCurrency } from '@ury/core'
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@ury/ui'
-import { useIdleReset } from '../hooks/useIdleReset'
+import { useMemo, useState } from 'react'
+import { formatMoney } from '../lib/cartLine'
 import { useOrderingSession } from '../hooks/useOrderingSession'
 import type { MenuItem, OrderingContext } from '../lib/api'
 import SearchBar from './shared/SearchBar'
@@ -10,8 +8,7 @@ import ProductDetail from './shared/ProductDetail'
 import CartPage from './shared/CartPage'
 import CheckoutScreen from './shared/CheckoutScreen'
 import OrderStatusScreen from './shared/OrderStatusScreen'
-
-const IDLE_RESET_GRACE_MS = 15000
+import IdleGuard from './shared/IdleGuard'
 
 const ALL_CATEGORY = '__all__'
 
@@ -35,7 +32,7 @@ interface LayoutProps {
  * while staying persistent and within a standing customer's thumb reach at
  * the bottom of the screen.
  */
-function PortraitKioskLayout({ initialContext }: LayoutProps) {
+function PortraitKioskScreens({ session }: { session: ReturnType<typeof useOrderingSession> }) {
   const {
     context,
     menu,
@@ -63,39 +60,16 @@ function PortraitKioskLayout({ initialContext }: LayoutProps) {
     goToDetail,
     goToCheckout,
     goToStatus,
-  } = useOrderingSession(initialContext)
+  } = session
 
   const [selectedCategory, setSelectedCategory] = useState<string>(ALL_CATEGORY)
   const [cartExpanded, setCartExpanded] = useState(false)
-  const [showIdleWarning, setShowIdleWarning] = useState(false)
-  const idleResetTimerRef = useRef<ReturnType<typeof setTimeout>>()
-  const idleWarnMs = (context?.session_idle_timeout_minutes ?? 30) * 60000
   const [searchQuery, setSearchQuery] = useState('')
 
   function handleReset() {
     if (window.confirm('Start a new order? Current cart will be cleared.')) {
       resetSession()
     }
-  }
-
-  // Unattended-kiosk protection: warn after idleWarnMs of no interaction,
-  // then reset after an additional IDLE_RESET_GRACE_MS if the guest doesn't
-  // respond. Never fires mid-checkout — submitting/payingOnline gate both
-  // the warning and the reset itself.
-  useIdleReset(() => {
-    if (submitting || payingOnline) return
-    setShowIdleWarning(true)
-    idleResetTimerRef.current = setTimeout(() => {
-      setShowIdleWarning(false)
-      if (!submitting && !payingOnline) {
-        resetSession({ idle: true })
-      }
-    }, IDLE_RESET_GRACE_MS)
-  }, idleWarnMs)
-
-  function handleStillHere() {
-    clearTimeout(idleResetTimerRef.current)
-    setShowIdleWarning(false)
   }
 
   const categories = useMemo(() => {
@@ -181,6 +155,7 @@ function PortraitKioskLayout({ initialContext }: LayoutProps) {
         </header>
 
         <ProductDetail
+          currency={context?.currency}
           session={context!.session}
           itemCode={detailItemCode!}
           menuItem={detailItem}
@@ -207,6 +182,7 @@ function PortraitKioskLayout({ initialContext }: LayoutProps) {
         </header>
 
         <CartPage
+          currency={context?.currency}
           cartItems={cartItems}
           cartCount={cartCount}
           cartTotal={cartTotal}
@@ -238,6 +214,7 @@ function PortraitKioskLayout({ initialContext }: LayoutProps) {
 
         <div className="flex flex-1 flex-col overflow-y-auto">
           <CheckoutScreen
+            currency={context?.currency}
             capabilities={{
               customer_payment_enabled: context?.capabilities.customer_payment_enabled ?? false,
               pay_at_counter_enabled: context?.capabilities.pay_at_counter_enabled ?? false,
@@ -321,13 +298,13 @@ function PortraitKioskLayout({ initialContext }: LayoutProps) {
             {order.items.map((row, idx) => (
               <li key={`${row.item_code}-${idx}`} className="flex justify-between">
                 <span>{row.item_name} × {row.qty}</span>
-                <span>{row.amount}</span>
+                <bdi>{formatMoney(row.amount, context?.currency)}</bdi>
               </li>
             ))}
           </ul>
           <div className="mt-2 flex justify-between border-t pt-2 text-base font-semibold">
             <span>Total</span>
-            <span>{order.grand_total}</span>
+            <bdi>{formatMoney(order.grand_total, context?.currency)}</bdi>
           </div>
         </section>
       )}
@@ -381,6 +358,7 @@ function PortraitKioskLayout({ initialContext }: LayoutProps) {
           imageClassName="h-48 w-full object-cover"
           branch={context?.branch}
           company={context?.company}
+          currency={context?.currency}
         />
       </div>
 
@@ -424,7 +402,7 @@ function PortraitKioskLayout({ initialContext }: LayoutProps) {
               <span className="text-base font-semibold">
                 {cartCount} item{cartCount > 1 ? 's' : ''}
               </span>
-              <span className="text-base font-semibold tabular-nums">{formatCurrency(cartTotal)}</span>
+              <span className="text-base font-semibold tabular-nums">{formatMoney(cartTotal, context?.currency)}</span>
             </button>
             <button
               onClick={goToCheckout}
@@ -436,23 +414,17 @@ function PortraitKioskLayout({ initialContext }: LayoutProps) {
           </div>
         </div>
       )}
-
-      <Dialog open={showIdleWarning} onOpenChange={(open) => !open && handleStillHere()}>
-        <DialogContent onClose={handleStillHere}>
-          <DialogHeader>
-            <DialogTitle>Still there?</DialogTitle>
-          </DialogHeader>
-          <DialogFooter>
-            <button
-              onClick={handleStillHere}
-              className="w-full rounded-md bg-primary py-3 text-base font-medium text-primary-foreground"
-            >
-              I'm still here
-            </button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
     </div>
+  )
+}
+
+function PortraitKioskLayout({ initialContext }: LayoutProps) {
+  const session = useOrderingSession(initialContext)
+  return (
+    <>
+      <PortraitKioskScreens session={session} />
+      <IdleGuard session={session} />
+    </>
   )
 }
 

@@ -32,6 +32,7 @@ function Screen({ initialContext }: { initialContext?: OrderingContext }) {
       <p data-testid="error">{s.error}</p>
       <button onClick={() => s.addToCart(s.menu[0])}>Add</button>
       <button onClick={() => s.submitCart()}>Send</button>
+      <button onClick={() => s.payOnline()}>Pay</button>
       <button onClick={() => s.resetSession()}>New Order</button>
       <button onClick={() => s.resetSession({ idle: true })}>Idle</button>
     </div>
@@ -43,7 +44,7 @@ import { LOOKUP_TIMEOUT_MS, useOrderingSession } from './hooks/useOrderingSessio
 
 /** The server: one order per session. `lost`: the order arrives, its reply does not. `cut`: neither. */
 function server(source: string, layout: string) {
-  const state = { opened: 0, offline: false, lost: false, cut: false, silent: false, closed: [] as string[], expired: [] as string[], orders: {} as Record<string, { key: string; items: string[] }> }
+  const state = { opened: 0, offline: false, lost: false, cut: false, silent: false, payment: 'Requested', closed: [] as string[], expired: [] as string[], orders: {} as Record<string, { key: string; items: string[] }> }
   const reply = (session: string) => {
     const order = state.orders[session]
     return {
@@ -64,6 +65,8 @@ function server(source: string, layout: string) {
       if (!args.idempotency_key || name === 'add_customer_items') throw Object.assign(new Error('expired'), { httpStatus: 403, error_code: 'SESSION_EXPIRED' })
     }
     if (name === 'get_customer_menu') return { items: [{ item: 'TEA', item_name: 'TEA', rate: 1, disabled: 0 }] }
+    if (name === 'create_payment_request') return { payment_request: 'PR', payment_url: null }
+    if (name === 'get_payment_status') return { status: state.payment, settled: state.payment === 'Paid' }
     if (name === 'get_order_status') return { session_status: 'Active', invoice: null }
     if (name === 'get_customer_order') {
       if (state.silent && args.close_if_missing) return new Promise<never>(() => {})
@@ -212,6 +215,58 @@ describe.each([
     await press('Idle')
     await welcome()
     expect([text('session'), text('order'), text('screen')]).toEqual(['S2', '', 'menu'])
+  })
+
+  it('the idle timeout keeps an order nobody can tell the fate of, and clears it once the server answers', async () => {
+    const state = server(source, layout)
+    await sendUnanswered(state, 'cut')
+    state.offline = true
+    await press('Idle')
+    await waitFor(() => expect(text('session')).toBe('S1'))
+    expect(text('cart')).toBe('1')
+    expect(state.opened).toBe(1)
+    state.offline = false
+    await press('Idle')
+    await welcome()
+    expect(text('session')).toBe('S2')
+    expect(state.closed).toEqual(['S1'])
+  })
+
+  it('the idle timeout waits for a payment that is still open', async () => {
+    const state = server(source, layout)
+    render(<App />)
+    await welcome()
+    await press('Add')
+    await press('Send')
+    await waitFor(() => expect(text('order')).toBe('TEA'))
+    await press('Pay')
+    await press('Idle')
+    await waitFor(() => expect(text('session')).toBe('S1'))
+    expect(state.opened).toBe(1)
+    state.payment = 'Paid'
+    await press('Idle')
+    await welcome()
+    expect(text('session')).toBe('S2')
+  })
+
+  it('the idle timeout clears an unfinished payment once the session has ended on the server', async () => {
+    const state = server(source, layout)
+    render(<App />)
+    await welcome()
+    await press('Add')
+    await press('Send')
+    await waitFor(() => expect(text('order')).toBe('TEA'))
+    await press('Pay')
+    call.get.mockClear()
+    call.post.mockClear()
+    await press('Idle')
+    await waitFor(() => expect(text('session')).toBe('S1'))
+    // Only the request that does not extend the session, or it would never end.
+    expect([...call.get.mock.calls, ...call.post.mock.calls].map(([m]) => m.split('.').pop())).toEqual(['get_payment_status'])
+    state.expired.push('S1')
+    await press('Idle')
+    await welcome()
+    expect(text('session')).toBe('S2')
   })
 
   it('New Order goes on when the look-up gets no answer at all', async () => {

@@ -8,7 +8,7 @@ interface CartPageProps {
   cartCount: number
   cartTotal: number
   itemNotesEnabled?: boolean
-  /** Portal currency shown next to amounts. */
+  /** Currency shown next to amounts. */
   currency?: string | null
   onIncrement: (item: MenuItem, options?: { variant?: string; addons?: string[]; comment?: string }) => void
   onDecrement: (itemCode: string) => void

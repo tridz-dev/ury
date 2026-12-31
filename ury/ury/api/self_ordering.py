@@ -841,6 +841,10 @@ def _open_session(profile, source, table, device=None, order_type=None, service_
     if order_type not in _enabled_order_types(profile):
         _throw("SM_MODE_DISABLED", _("{0} ordering is not enabled").format(_(order_type)))
 
+    if device:
+        from ury.ury.api.self_ordering_device import close_earlier_sessions
+
+        close_earlier_sessions(device)
     if table:
         _check_table_session_cap(profile, table)
 
@@ -1043,10 +1047,11 @@ def _lock_session(session_token):
     return rows[0][0]
 
 
-def _resolve_session(session_token, read_only=False):
+def _resolve_session(session_token, read_only=False, extend=True):
     """The session of `session_token`. With `read_only`, a closed session whose
     order is billed or cancelled still resolves until it expires, so the guest
-    can keep following that order."""
+    can keep following that order. Without `extend` the call does not count as
+    activity of the guest."""
     if not session_token:
         _throw("SESSION_EXPIRED", _("Missing ordering session"), frappe.PermissionError)
 
@@ -1091,7 +1096,7 @@ def _resolve_session(session_token, read_only=False):
         write_interval = min(LAST_ACTIVITY_WRITE_INTERVAL_SECONDS, timeout_minutes * 30)
         due = not session.last_activity or time_diff_in_seconds(now, session.last_activity) >= write_interval
         # A settled order's session is about to be closed by a job: not extended.
-        if due and not _settled(session.invoice):
+        if extend and due and not _settled(session.invoice):
             session.last_activity = now
             session.expires_at = add_to_date(now, minutes=timeout_minutes)
             session.save(ignore_permissions=True)
@@ -1102,6 +1107,16 @@ def _resolve_session(session_token, read_only=False):
 # ---------------------------------------------------------------------------
 # Bootstrap
 # ---------------------------------------------------------------------------
+
+def _profile_currency(profile):
+    """Currency the orders of `profile` are billed in."""
+    if profile.get("pos_profile"):
+        currency = frappe.db.get_value("POS Profile", profile.pos_profile, "currency")
+        if currency:
+            return currency
+    company = frappe.db.get_value("Branch", profile.branch, "company")
+    return frappe.db.get_value("Company", company, "default_currency") if company else None
+
 
 def _ordering_context_response(raw_session_token, source, profile, table, layout, order_type=None, portal=None,
         session=None):
@@ -1120,6 +1135,7 @@ def _ordering_context_response(raw_session_token, source, profile, table, layout
         # from profile.branch the same way _resolve_or_create_pos_invoice() already
         # does (see this file's invoice.company fallback), never guessed client-side.
         "company": frappe.db.get_value("Branch", profile.branch, "company"),
+        "currency": _profile_currency(profile),
         "table": table,
         "order_type": order_type or ("Dine In" if table else "Take Away"),
         # "Mobile" for QR sessions (no device involved); otherwise the
@@ -1148,6 +1164,10 @@ def _ordering_context_response(raw_session_token, source, profile, table, layout
     if session is not None:
         from ury.ury.api import self_ordering_modes as modes
 
+        if session.get("device"):
+            from ury.ury.api.self_ordering_device import device_idle_timeout_seconds
+
+            response["idle_timeout_seconds"] = device_idle_timeout_seconds(session.device)
         response.update(modes.session_mode_context(session))
     if portal:
         response["portal"] = portal
@@ -2375,6 +2395,14 @@ def request_bill(session):
 # Status
 # ---------------------------------------------------------------------------
 
+@frappe.whitelist(allow_guest=True, methods=["POST"])
+def keep_session_open(session):
+    """The order status, asked because the guest is active: it moves the end of
+    the session. Only a POST can: Frappe rolls back what a GET writes, so
+    polling get_order_status does not keep an abandoned page's session open."""
+    return get_order_status(session)
+
+
 @frappe.whitelist(allow_guest=True)
 def get_order_status(session):
     session = _resolve_session(session, read_only=True)
@@ -2627,7 +2655,11 @@ def create_payment_request(session):
 
 @frappe.whitelist(allow_guest=True)
 def get_payment_status(session):
-    session = _resolve_session(session)
+    """The last online payment request. `settled`: nothing is left to pay online.
+    Call it with POST: money not yet on the bill is added, which a GET rolls back.
+    Does not extend the session: an abandoned kiosk asks this until the payment
+    is settled or the session has ended."""
+    session = _resolve_session(session, extend=False)
     if not session.invoice:
         return {"status": None}
 
@@ -2640,10 +2672,11 @@ def get_payment_status(session):
             as_dict=True,
             order_by="creation desc",
         )
+        settled = bool(pr) and (_settled(session.invoice) or _is_paid_online(session.invoice))
 
     if not pr:
         return {"status": None}
-    return {"payment_request": pr.name, "status": pr.status, "amount": pr.grand_total}
+    return {"payment_request": pr.name, "status": pr.status, "amount": pr.grand_total, "settled": settled}
 
 
 # ---------------------------------------------------------------------------

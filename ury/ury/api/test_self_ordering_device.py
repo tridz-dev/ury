@@ -7,6 +7,7 @@ from unittest.mock import patch
 import frappe
 from frappe.tests import IntegrationTestCase
 
+from ury.ury.api import self_ordering as so
 from ury.ury.api import self_ordering_device as dev
 from ury.ury.doctype.ury_lockout import ury_lockout
 
@@ -98,3 +99,27 @@ class TestIdleTimeout(IntegrationTestCase):
 
 		with patch.object(frappe.db, "get_value", side_effect=get_value):
 			self.assertEqual(dev.device_idle_timeout_seconds(DEVICE), 90)
+
+	def test_the_device_then_90_seconds_for_a_kiosk_and_the_profile_for_others(self):
+		def seconds(device, minutes, device_type="Kiosk"):
+			values = {"idle_timeout_seconds": device, "session_idle_timeout_minutes": minutes,
+				"device_type": device_type, "ordering_profile": "P"}
+			with patch.object(frappe.db, "get_value", side_effect=lambda dt, name, field, *a, **k: values.get(field)):
+				return dev.device_idle_timeout_seconds(DEVICE)
+
+		self.assertEqual(seconds(45, 30), 45)
+		self.assertEqual(seconds(0, 30), 90)
+		self.assertEqual(seconds(45, 30, "Table Tablet"), 45)
+		self.assertEqual(seconds(0, 10, "Table Tablet"), 600)
+		self.assertEqual(seconds(0, 0, "Table Tablet"), 1800)
+
+	def test_the_page_is_told_the_device_time(self):
+		profile = frappe._dict(name="P", branch=None)
+		with patch.object(dev, "device_idle_timeout_seconds", return_value=45) as asked:
+			response = so._ordering_context_response(
+				"t", "Kiosk", profile, None, "Portrait Kiosk", session=frappe._dict(device=DEVICE),
+			)
+			asked.assert_called_once_with(DEVICE)
+			phone = so._ordering_context_response("t", "QR Table", profile, "T", "Mobile", session=frappe._dict())
+		self.assertEqual(response["idle_timeout_seconds"], 45)
+		self.assertNotIn("idle_timeout_seconds", phone)

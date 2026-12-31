@@ -1,6 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@ury/ui'
-import { useIdleReset } from '../hooks/useIdleReset'
+import { useMemo, useState } from 'react'
 import { useOrderingSession } from '../hooks/useOrderingSession'
 import type { OrderingContext } from '../lib/api'
 import CartPanel from './shared/CartPanel'
@@ -9,10 +7,9 @@ import CategoryTabs from './shared/CategoryTabs'
 import CheckoutScreen from './shared/CheckoutScreen'
 import MenuGrid from './shared/MenuGrid'
 import OrderStatusScreen from './shared/OrderStatusScreen'
+import IdleGuard from './shared/IdleGuard'
 import ProductDetail from './shared/ProductDetail'
 import SearchBar from './shared/SearchBar'
-
-const IDLE_RESET_GRACE_MS = 15000
 
 interface LayoutProps {
   initialContext?: OrderingContext
@@ -33,7 +30,7 @@ interface LayoutProps {
  * items go through MenuGrid, which layers V3-44 stock-availability gating
  * (dims/disables out-of-stock items) on top of the shared ProductCard.
  */
-function LandscapeKioskLayout({ initialContext }: LayoutProps) {
+function LandscapeKioskScreens({ session }: { session: ReturnType<typeof useOrderingSession> }) {
   const {
     context,
     menu,
@@ -63,11 +60,8 @@ function LandscapeKioskLayout({ initialContext }: LayoutProps) {
     cartItems,
     cartCount,
     cartTotal,
-  } = useOrderingSession(initialContext)
+  } = session
 
-  const [showIdleWarning, setShowIdleWarning] = useState(false)
-  const idleResetTimerRef = useRef<ReturnType<typeof setTimeout>>()
-  const idleWarnMs = (context?.session_idle_timeout_minutes ?? 30) * 60000
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
 
@@ -75,26 +69,6 @@ function LandscapeKioskLayout({ initialContext }: LayoutProps) {
     if (window.confirm('Start a new order? Current cart will be cleared.')) {
       resetSession()
     }
-  }
-
-  // Unattended-kiosk protection: warn after idleWarnMs of no interaction,
-  // then reset after an additional IDLE_RESET_GRACE_MS if the guest doesn't
-  // respond. Never fires mid-checkout — submitting/payingOnline gate both
-  // the warning and the reset itself.
-  useIdleReset(() => {
-    if (submitting || payingOnline) return
-    setShowIdleWarning(true)
-    idleResetTimerRef.current = setTimeout(() => {
-      setShowIdleWarning(false)
-      if (!submitting && !payingOnline) {
-        resetSession({ idle: true })
-      }
-    }, IDLE_RESET_GRACE_MS)
-  }, idleWarnMs)
-
-  function handleStillHere() {
-    clearTimeout(idleResetTimerRef.current)
-    setShowIdleWarning(false)
   }
 
   // Build unique categories from menu
@@ -184,6 +158,7 @@ function LandscapeKioskLayout({ initialContext }: LayoutProps) {
         </header>
         <div className="flex-1">
           <CartPage
+            currency={context?.currency}
             cartItems={cartItems}
             cartCount={cartCount}
             cartTotal={cartTotal}
@@ -215,6 +190,7 @@ function LandscapeKioskLayout({ initialContext }: LayoutProps) {
         </header>
         <div className="flex-1 overflow-y-auto">
           <CheckoutScreen
+            currency={context?.currency}
             capabilities={
               context?.capabilities || {
                 customer_payment_enabled: false,
@@ -317,6 +293,7 @@ function LandscapeKioskLayout({ initialContext }: LayoutProps) {
             <div className="fixed inset-0 z-20 flex items-center justify-center bg-black/50">
               <div className="h-5/6 w-2/3 overflow-hidden rounded-lg bg-background shadow-lg">
                 <ProductDetail
+                  currency={context?.currency}
                   session={context.session}
                   itemCode={detailItemCode || ''}
                   menuItem={detailProduct}
@@ -339,6 +316,7 @@ function LandscapeKioskLayout({ initialContext }: LayoutProps) {
             imageClassName="h-40 w-full object-cover"
             branch={context?.branch}
             company={context?.company}
+            currency={context?.currency}
           />
 
           {visibleMenu.length === 0 && (
@@ -368,23 +346,17 @@ function LandscapeKioskLayout({ initialContext }: LayoutProps) {
           className="flex w-[420px] shrink-0 flex-col overflow-hidden border-l bg-background p-6 text-base"
         />
       </div>
-
-      <Dialog open={showIdleWarning} onOpenChange={(open) => !open && handleStillHere()}>
-        <DialogContent onClose={handleStillHere}>
-          <DialogHeader>
-            <DialogTitle>Still there?</DialogTitle>
-          </DialogHeader>
-          <DialogFooter>
-            <button
-              onClick={handleStillHere}
-              className="w-full rounded-md bg-primary py-3 text-base font-medium text-primary-foreground"
-            >
-              I'm still here
-            </button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
     </div>
+  )
+}
+
+function LandscapeKioskLayout({ initialContext }: LayoutProps) {
+  const session = useOrderingSession(initialContext)
+  return (
+    <>
+      <LandscapeKioskScreens session={session} />
+      <IdleGuard session={session} />
+    </>
   )
 }
 

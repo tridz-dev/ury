@@ -71,7 +71,12 @@ function KioskGate({
 
   return (
     <>
-      <KioskFlow api={memberApi} modes={modes} onStart={start} />
+      <KioskFlow
+        api={memberApi}
+        modes={modes}
+        onStart={start}
+        idleTimeoutMs={context.idle_timeout_seconds ? context.idle_timeout_seconds * 1000 : undefined}
+      />
       {error && (
         <p role="alert" className="fixed inset-x-0 bottom-4 text-center text-destructive">
           {error}

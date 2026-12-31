@@ -27,6 +27,13 @@ describe("OrderStatusScreen", () => {
     ).toBeInTheDocument()
   })
 
+  it("shows amounts of a table order in the currency", () => {
+    const order = { invoice: "INV-001", items: [{ item_code: "A", item_name: "A", qty: 1, comment: null, rate: 36, amount: 36 }], grand_total: 36, billed: false, table: "T1", pickup_code: null }
+    render(<OrderStatusScreen status={baseStatus} isPickup={false} canAddMore={false} order={order} currency="AED" />)
+
+    expect(screen.getByText("36 AED")).toBeInTheDocument()
+  })
+
   it("displays the pickup code for pickup orders", () => {
     render(
       <OrderStatusScreen

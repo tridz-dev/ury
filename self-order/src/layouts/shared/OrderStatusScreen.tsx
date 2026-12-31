@@ -24,7 +24,7 @@ interface OrderStatusScreenProps {
   order?: CustomerOrder | null
   /** Start a new order (reorder) after this one. */
   onNewOrder?: () => void
-  /** Portal only: currency code to show next to amounts, and the order type label. */
+  /** Currency shown next to amounts, and (portal only) the order type label. */
   currency?: string | null
   orderType?: string | null
   /** Portal with a verified phone: entry points to the account screens. */
@@ -57,9 +57,8 @@ function OrderStatusScreen({
 }: OrderStatusScreenProps) {
   const { t, dir, locale, value, message } = useI18n()
   const openRequests = status?.open_requests ?? []
-  // Portal (tracked) orders show the currency; table orders keep bare numbers.
   // <bdi>: "25 AED" keeps its order on a right-to-left page.
-  const money = (n: number) => <bdi>{tracking ? formatMoney(n, currency) : String(n)}</bdi>
+  const money = (n: number) => <bdi>{formatMoney(n, currency)}</bdi>
   const cancelled = tracking?.stage === 'cancelled'
   // A closed order is past the last step: every step is done, none is current.
   const currentIndex =

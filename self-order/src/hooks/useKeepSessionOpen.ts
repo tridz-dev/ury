@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import { getStatus, type OrderingContext } from '../lib/api'
+import { keepSessionOpen, type OrderingContext } from '../lib/api'
 import { statusOf } from '../lib/orderErrors'
 
 const EXTEND_EVERY_MS = 5 * 60000
@@ -7,8 +7,7 @@ const ACTIVITY = ['pointerdown', 'keydown', 'wheel'] as const
 
 /**
  * Reading the menu makes no request, so the server would count the guest as
- * gone. While they touch the page, ask for the order status now and then: any
- * such read extends an open session. At most once in five minutes (less for a
+ * gone. While they touch the page, tell it now and then. At most once in five minutes (less for a
  * very short timeout), nothing while nobody is there, and no more once the
  * session is closed or its order is settled.
  */
@@ -28,7 +27,7 @@ export function useKeepSessionOpen(context: OrderingContext | null) {
     function onActivity() {
       if (Date.now() - last < every) return
       last = Date.now()
-      getStatus(session!)
+      keepSessionOpen(session!)
         .then((status) => {
           if (status.session_status !== 'Active' || status.submitted || status.cancelled) stop()
         })

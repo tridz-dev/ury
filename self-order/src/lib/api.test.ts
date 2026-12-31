@@ -21,6 +21,7 @@ import {
   getMenu,
   getPaymentStatus,
   getStatus,
+  keepSessionOpen,
   getStoredContext,
   getStoredSession,
   OrderingContext,
@@ -204,6 +205,12 @@ describe('self-order api', () => {
     })
   })
 
+  it('keepSessionOpen() posts: the server undoes what a GET writes', async () => {
+    callPostMock.mockResolvedValueOnce({ message: { session_status: 'Active', invoice: null } })
+    await keepSessionOpen('sess-1')
+    expect(callPostMock).toHaveBeenCalledWith(`${M}.keep_session_open`, { session: 'sess-1' })
+  })
+
   describe('createPaymentRequest()', () => {
     it('posts session and unwraps the payment request result', async () => {
       const payment = { payment_request: 'PR-1', amount: 500, currency: 'INR', payment_url: null, status: 'Initiated' }
@@ -219,11 +226,11 @@ describe('self-order api', () => {
   describe('getPaymentStatus()', () => {
     it('gets payment status and unwraps the response', async () => {
       const status = { status: 'Paid' }
-      callGetMock.mockResolvedValueOnce({ message: status })
+      callPostMock.mockResolvedValueOnce({ message: status })
 
       const result = await getPaymentStatus('sess-1')
 
-      expect(callGetMock).toHaveBeenCalledWith(`${M}.get_payment_status`, { session: 'sess-1' })
+      expect(callPostMock).toHaveBeenCalledWith(`${M}.get_payment_status`, { session: 'sess-1' })
       expect(result).toEqual(status)
     })
   })

@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import type { CartEntry } from '../../hooks/useOrderingSession'
+import { formatMoney } from '../../lib/cartLine'
 import type { OrderingCapabilities, PaymentRequestResult } from '../../lib/api'
 
 // Local, UI-only concept — `pay_at_counter_enabled` has no backend action of
@@ -21,6 +22,8 @@ export interface CheckoutScreenProps {
   cartCount: number
   /** Cart total, matching useOrderingSession's cartTotal. */
   cartTotal: number
+  /** Currency shown next to amounts. */
+  currency?: string | null
   /** True while an order submission is in flight (from useOrderingSession's submitting). */
   submitting: boolean
   /** True while an online payment request is being created (payingOnline). */
@@ -54,6 +57,7 @@ function CheckoutScreen({
   cartItems,
   cartCount,
   cartTotal,
+  currency,
   submitting,
   payingOnline,
   billRequested,
@@ -81,11 +85,11 @@ function CheckoutScreen({
         <h2 className="mb-2 text-sm font-medium text-muted-foreground">Order Summary</h2>
         <ul className="space-y-1 text-sm">
           {cartItems.map((entry) => (
-            <li key={entry.item.item} className="flex justify-between">
+            <li key={entry.key ?? entry.item.item} className="flex justify-between">
               <span>
                 {entry.item.item_name} × {entry.qty}
               </span>
-              <span>{entry.qty * entry.item.rate}</span>
+              <bdi>{formatMoney(entry.qty * (entry.unitPrice ?? entry.item.rate), currency)}</bdi>
             </li>
           ))}
         </ul>
@@ -93,7 +97,7 @@ function CheckoutScreen({
           <span>
             {cartCount} item{cartCount > 1 ? 's' : ''}
           </span>
-          <span>{cartTotal}</span>
+          <bdi>{formatMoney(cartTotal, currency)}</bdi>
         </div>
       </section>
 
