@@ -1,5 +1,7 @@
-import { useState } from 'react';
-import { call } from '@ury/core';
+import { useEffect, useRef, useState } from 'react';
+import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Input } from '@ury/ui';
+import { call, formatCurrency, parseFrappeError } from '@ury/core';
+import { t } from '../i18n';
 
 const COLLECT_METHOD = 'ury.ury.api.collect_order.collect_order';
 
@@ -7,57 +9,112 @@ interface CollectOrderDialogProps {
   isOpen: boolean;
   invoice: string;
   orderNumber?: string | null;
+  /** False when the order has no collection code: staff only confirm the handover. */
+  needsCode: boolean;
+  /** Money still to take. The order is handed over only after that. */
+  toPay?: number;
+  onPay?: () => void;
   onClose: () => void;
   onCollected: (invoice: string) => void;
 }
 
-/** Hand an order over against its 4-digit collection code. */
-const CollectOrderDialog = ({ isOpen, invoice, orderNumber, onClose, onCollected }: CollectOrderDialogProps) => {
+/** Hand an order over against its 4-digit collection code, or on a plain confirmation when it has none. */
+const CollectOrderDialog = ({
+  isOpen,
+  invoice,
+  orderNumber,
+  needsCode,
+  toPay = 0,
+  onPay,
+  onClose,
+  onCollected,
+}: CollectOrderDialogProps) => {
   const [code, setCode] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // Set synchronously: `busy` lags a fast second tap.
+  const sending = useRef(false);
+  const unpaid = !needsCode && toPay > 0;
 
-  if (!isOpen) return null;
+  useEffect(() => {
+    if (!isOpen) return;
+    setCode('');
+    setError(null);
+  }, [isOpen, invoice]);
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
+    if (unpaid || sending.current) return;
+    sending.current = true;
     setBusy(true);
     setError(null);
     try {
-      await call.post(COLLECT_METHOD, { invoice, code });
-      setCode('');
+      await call.post(COLLECT_METHOD, needsCode ? { invoice, code } : { invoice });
       onCollected(invoice);
     } catch (err) {
-      setError(err instanceof Error && err.message ? err.message : 'Wrong collection code');
+      setError(parseFrappeError(err, t('collect_order.failed')));
     } finally {
+      sending.current = false;
       setBusy(false);
     }
   };
 
   return (
-    <div role="dialog" aria-label="Collect order" className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
-      <form onSubmit={submit} className="w-80 rounded-lg bg-white p-4 shadow-lg">
-        <h2 className="mb-2 text-lg font-semibold">Collect order {orderNumber ? `#${orderNumber}` : ''}</h2>
-        <label className="block text-sm" htmlFor="collect-code">Collection code</label>
-        <input
-          id="collect-code"
-          inputMode="numeric"
-          autoComplete="off"
-          maxLength={4}
-          pattern="[0-9]{4}"
-          value={code}
-          onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
-          className="mt-1 w-full rounded border px-2 py-1 text-center text-2xl tracking-widest"
-        />
-        {error && <p role="alert" className="mt-2 text-sm text-red-600">{error}</p>}
-        <div className="mt-4 flex justify-end gap-2">
-          <button type="button" onClick={onClose} className="rounded border px-3 py-1">Cancel</button>
-          <button type="submit" disabled={busy || code.length !== 4} className="rounded bg-black px-3 py-1 text-white disabled:opacity-50">
-            Collected
-          </button>
-        </div>
-      </form>
-    </div>
+    <Dialog open={isOpen} onOpenChange={(open) => !open && !busy && onClose()}>
+      <DialogContent>
+        <form onSubmit={submit}>
+          <DialogHeader>
+            <DialogTitle>
+              {t('collect_order.title')} {orderNumber ? <bdi>#{orderNumber}</bdi> : null}
+            </DialogTitle>
+            {!needsCode && (
+              <DialogDescription>
+                {unpaid ? t('collect_order.to_pay', { amount: formatCurrency(toPay) }) : t('collect_order.confirm')}
+              </DialogDescription>
+            )}
+          </DialogHeader>
+          <div className="px-6">
+            {needsCode && (
+              <>
+                <label className="mb-1 block text-sm text-foreground" htmlFor="collect-code">
+                  {t('collect_order.code')}
+                </label>
+                <Input
+                  id="collect-code"
+                  dir="ltr"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  maxLength={4}
+                  value={code}
+                  onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
+                  className="mb-3 text-center"
+                />
+              </>
+            )}
+            {error && (
+              <p role="alert" className="mb-3 text-sm text-destructive">
+                {error}
+              </p>
+            )}
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="outline" size="lg" onClick={onClose} disabled={busy}>
+              {t('common.cancel')}
+            </Button>
+            {!unpaid && (
+              <Button type="submit" size="lg" disabled={busy || (needsCode && code.length !== 4)}>
+                {busy ? t('collect_order.sending') : t('collect_order.action')}
+              </Button>
+            )}
+            {unpaid && onPay && (
+              <Button type="button" size="lg" onClick={onPay}>
+                {t('orders.pay')}
+              </Button>
+            )}
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 };
 

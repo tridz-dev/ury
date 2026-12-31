@@ -56,11 +56,6 @@ class TestCollectOrder(unittest.TestCase):
 			mod.collect_order("POS-INV-1", "0427")
 		db.set_value.assert_not_called()
 
-	def test_no_code_refused(self):
-		self._patch(fields={})
-		with self.assertRaises(frappe.ValidationError):
-			mod.collect_order("POS-INV-1", "0427")
-
 	def test_fulfilment_field_used_when_present(self):
 		db, _ = self._patch(meta=("custom_mode_fields", "fulfilment_state"))
 		mod.collect_order("POS-INV-1", "0427")
@@ -77,6 +72,109 @@ class TestCollectOrder(unittest.TestCase):
 			result = mod.mark_no_shows("Main POS", "2026-12-22")
 		self.assertEqual(result["no_show"], ["A", "C"])
 		self.assertEqual([c.args[1] for c in setter.call_args_list], ["no_show", "no_show"])
+
+
+class _Bill(frappe._dict):
+	def precision(self, _field):
+		return 2
+
+
+class TestCollectWithoutCode(unittest.TestCase):
+	"""An order of a profile that does not ask for codes."""
+
+	def _patch(self, state="called", fields=None, asks=False, **bill):
+		doc = _Bill({"name": "INV-1", "docstatus": 0, "custom_service_mode": "PICKUP", "currency": "AED", "grand_total": 40.0,
+			"payments": [frappe._dict(reference_no="PAY-1", amount=40.0)], "custom_mode_fields": json.dumps(fields or {}), **bill})
+		self.db = MagicMock()
+		self.db.get_value.return_value = doc.custom_mode_fields
+		for p in (
+			patch(f"{MODULE}.frappe.db", self.db),
+			patch(f"{MODULE}.frappe.get_doc", return_value=doc),
+			patch(f"{MODULE}.frappe.get_meta", return_value=_Meta(("custom_mode_fields",))),
+			patch(f"{MODULE}.frappe.has_permission", return_value=True),
+			patch(f"{MODULE}.fmt_money", side_effect=lambda amount, currency: f"{currency} {amount:.2f}"),
+			patch(f"{MODULE}._current_state", return_value=state),
+			patch(f"{MODULE}._log_mismatch"),
+			patch(f"{MODULE}.collection_code_required", return_value=asks),
+			patch(f"{MODULE}.fire_gate.invoice_mode", return_value="COUNTER"),
+			patch("ury.ury.utils.online_payments.frappe.get_hooks", return_value=[]),
+		):
+			p.start()
+			self.addCleanup(p.stop)
+
+	def _refused(self, text, *args):
+		with self.assertRaises(frappe.ValidationError) as refused:
+			mod.collect_order("INV-1", *args)
+		self.assertIn(text, str(refused.exception))
+		self.db.set_value.assert_not_called()
+
+	def _state_written(self):
+		return json.loads(self.db.set_value.call_args[0][3])["fulfilment_state"]
+
+	def test_paid_order_is_collected(self):
+		self._patch()
+		self.assertEqual(mod.collect_without_code("INV-1"), {"ready": True, "to_pay": 0.0})
+		mod.collect_order("INV-1")
+		self.assertEqual(self._state_written(), "collected")
+
+	def test_mode_comes_from_the_order_when_the_bill_has_none(self):
+		self._patch(custom_service_mode=None)
+		mod.collect_order("INV-1")
+		self.assertEqual(self._state_written(), "collected")
+
+	def test_refused_when_the_profile_asks_for_a_code(self):
+		self._patch(asks=True)
+		self.assertFalse(mod.collect_without_code("INV-1")["ready"])
+		self._refused("no collection code")
+
+	def test_a_code_on_the_order_is_still_asked_for(self):
+		self._patch(fields={"collection_code": "0427"})
+		self.assertFalse(mod.collect_without_code("INV-1")["ready"])
+		self._refused("Wrong collection code")
+
+	def test_only_counter_and_pickup(self):
+		for mode in ("TABLE", "DELIVERY"):
+			with self.subTest(mode):
+				self._patch(custom_service_mode=mode)
+				self.assertFalse(mod.collect_without_code("INV-1")["ready"])
+				self._refused("no collection code")
+
+	def test_kitchen_must_be_done(self):
+		for state in ("placed", "accepted", "preparing"):
+			with self.subTest(state):
+				self._patch(state=state)
+				self.assertFalse(mod.collect_without_code("INV-1")["ready"])
+				self._refused("kitchen has not finished")
+
+	def test_not_twice(self):
+		for state in ("collected", "no_show", "closed", "cancelled"):
+			with self.subTest(state):
+				self._patch(state=state)
+				self.assertFalse(mod.collect_without_code("INV-1")["ready"])
+				self._refused("already handed over")
+
+	def test_money_left_is_refused_with_the_amount(self):
+		for payments, left in (([], 40.0), ([frappe._dict(reference_no="PAY-1", amount=25.0)], 15.0),
+				([frappe._dict(reference_no=None, amount=40.0)], 40.0)):
+			with self.subTest(left):
+				self._patch(payments=payments)
+				self.assertEqual(mod.collect_without_code("INV-1"), {"ready": True, "to_pay": left})
+				self._refused(f"AED {left:.2f} is still to pay")
+
+	def test_refunded_online_payment_is_to_pay_again(self):
+		self._patch()
+		with patch("ury.ury.utils.online_payments.frappe.get_hooks", return_value=["app.held"]), \
+			patch("ury.ury.utils.online_payments.frappe.get_attr", return_value=lambda refs: {"PAY-1": 0}):
+			self._refused("AED 40.00 is still to pay")
+
+	def test_points_count_as_paid(self):
+		self._patch(payments=[], redeem_loyalty_points=1, loyalty_amount=40.0)
+		mod.collect_order("INV-1")
+		self.assertEqual(self._state_written(), "collected")
+
+	def test_nothing_to_pay_on_a_bill_closed_at_the_till(self):
+		self._patch(docstatus=1, payments=[frappe._dict(reference_no=None, amount=40.0)])
+		self.assertEqual(mod.collect_without_code("INV-1")["to_pay"], 0.0)
 
 
 class TestNoShowHook(unittest.TestCase):

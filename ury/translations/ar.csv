@@ -3070,3 +3070,8 @@ A refund of {0} is due for this bill. A task to refund it was created.,يجب ر
 This table has more than one open bill. Please ask our staff.,توجد أكثر من فاتورة مفتوحة على هذه الطاولة. يرجى سؤال فريقنا.,
 The bill for this table is already printed. Please ask our staff.,فاتورة هذه الطاولة مطبوعة بالفعل. يرجى سؤال فريقنا.,
 "Please scan the table code again, then repeat your request.",يرجى مسح رمز الطاولة مرة أخرى ثم إعادة طلبك.,
+This order has no collection code,لا يوجد رمز استلام لهذا الطلب,
+Wrong collection code,رمز الاستلام غير صحيح,
+{0} is still to pay for this order. Take the payment first.,ما زال على هذا الطلب ⁨{0}⁩. حصّل المبلغ أولاً.,
+The kitchen has not finished this order yet.,لم ينته المطبخ من هذا الطلب بعد.,
+"This order was already handed over, closed or cancelled.",سبق تسليم هذا الطلب أو إغلاقه أو إلغاؤه.,
