@@ -36,6 +36,10 @@ vi.mock('../store/root-store', () => {
   return { useRootStore };
 });
 vi.mock('../lib/print', () => ({ printOrder: vi.fn() }));
+vi.mock('../lib/customer-api', () => ({
+  searchCustomers: vi.fn(async () => [{ name: 'CUST-1', content: 'Customer Name : Sara | Mobile Number : 0550000000' }]),
+  addCustomer: vi.fn(),
+}));
 const panel = vi.hoisted(() => ({ mount: vi.fn() }));
 vi.mock('/assets/demo/panel.js', () => panel);
 vi.mock('@ury/core', async (original) => ({
@@ -315,6 +319,66 @@ describe('a part of the bill (UB-236)', () => {
     await ready(/^Pay .*75/);
     type(screen.getByLabelText('Cash received'), '60');
     expect(button(/^Pay /)).toBeDisabled();
+  });
+});
+
+describe('no part payment for the unnamed customer (R22-3)', () => {
+  const chooseSara = async () => {
+    fireEvent.click(screen.getByTestId('payment-customer'));
+    type(screen.getByPlaceholderText(/search/i), 'Sara');
+    fireEvent.mouseDown(await screen.findByText('Sara'));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  };
+  const allowPart = () => {
+    env.profile.allow_partial_payment = 1;
+    env.profile.default_customer = { customer: 'Walk-in' };
+  };
+
+  it('holds Pay until a customer is chosen, then bills them and shows their name', async () => {
+    allowPart();
+    await openPage();
+    noPrint();
+    type(await screen.findByLabelText('Cash received'), '60');
+    expect(screen.getByTestId('payment-part')).toHaveTextContent(/needs a named customer.*65.* would stay open/);
+    expect(button(/^Pay /)).toBeDisabled();
+    await chooseSara();
+    expect(screen.getByTestId('payment-part')).toHaveTextContent(/65.* stays open.*Sara.* owes it/);
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Sara');
+    await press(/^Take part payment/);
+    await settle();
+    expect(makeInvoice()[0]).toMatchObject({ customer: 'CUST-1', payments: [{ mode_of_payment: 'Cash', amount: 60 }] });
+  });
+
+  it('counts the customer of an order type as unnamed too, and not a full payment', async () => {
+    allowPart();
+    env.profile.order_type_customer_map = { 'Take Away': { customer: 'Guest' } };
+    server.bill.customer = 'Guest';
+    await openPage();
+    expect(screen.queryByTestId('payment-part')).toBeNull();
+    await ready(/^Pay /);
+    type(screen.getByLabelText('Cash received'), '60');
+    expect(screen.getByTestId('payment-customer')).toBeEnabled();
+    expect(button(/^Pay /)).toBeDisabled();
+  });
+
+  it('checks the chosen customer for membership, and Cancel loyalty goes back to them', async () => {
+    withLoyalty();
+    allowPart();
+    await openPage();
+    type(await screen.findByLabelText('Cash received'), '60');
+    await chooseSara();
+    await waitFor(() =>
+      expect(vi.mocked(call.post)).toHaveBeenCalledWith('ury.loyalty.api.lookup', { phone: '0550000000' })
+    );
+    // The number leads to the record MEMBER, not to the one chosen.
+    fireEvent.click(await screen.findByTestId('loyalty-add'));
+    fireEvent.click(await screen.findByTestId('loyalty-open'));
+    await screen.findByTestId('loyalty-balance');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel loyalty' }));
+    noPrint();
+    await press(/^Take part payment/);
+    await settle();
+    expect(makeInvoice()[0].customer).toBe('CUST-1');
   });
 });
 
@@ -1085,7 +1149,9 @@ describe('loyalty block', () => {
   });
 
   it('says so when loyalty does not answer, takes the payment and can try again', async () => {
-    answer({ lookup: Promise.reject(Object.assign(new Error('down'), { code: 'PROVIDER_DOWN' })) });
+    const down = Promise.reject(Object.assign(new Error('down'), { code: 'PROVIDER_DOWN' }));
+    down.catch(() => {}); // handled when the till asks
+    answer({ lookup: down });
     server.bill.mobile_number = '0500000000';
     await openPage();
     expect(await card('unavailable')).toHaveTextContent('Take the payment as usual.');

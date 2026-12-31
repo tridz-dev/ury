@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef } from 'react';
+import { isUnnamedCustomer } from '../lib/unnamed-customer';
 import { Printer } from 'lucide-react';
 import DangerButton from '../components/common/DangerButton';
 import { Badge, Button, Card, CardContent, cn } from '@ury/ui';
@@ -613,11 +614,7 @@ export default function Orders() {
 
   // A walk-in's name says nothing, so its bill number leads.
   const profile = posStore.posProfile;
-  const walkIns = [
-    profile?.default_customer,
-    ...Object.values(profile?.order_type_customer_map ?? {}),
-  ].map((entry) => entry?.customer);
-  const isWalkIn = (order: POSInvoice) => !order.restaurant_table && walkIns.includes(order.customer);
+  const isWalkIn = (order: POSInvoice) => !order.restaurant_table && isUnnamedCustomer(profile, order.customer);
   const billTitle = (order: POSInvoice) =>
     isWalkIn(order) ? `${shortNumber(order.name)} ${orderTitle(order)}` : orderTitle(order);
   const onePage = pagination.currentPage === 1 && !pagination.hasNextPage;

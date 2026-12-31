@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { call, formatCurrency, parseFrappeError, isServerAnswer } from '@ury/core';
-import { usePOSStore } from '../../store/pos-store';
+import { type Customer, usePOSStore } from '../../store/pos-store';
 import { useRootStore } from '../../store/root-store';
 import { t } from '../../i18n';
 import { resolvePrintFormat } from '../../lib/invoice-api';
@@ -10,6 +10,7 @@ import { loyaltyConfig } from '../../lib/pos-loyalty-api';
 import { mayTakePayment } from '../../lib/may-take-payment';
 import { prepaidOf, readTotals, roundMoney } from '../../lib/prepaid';
 import { printOrder } from '../../lib/print';
+import { isUnnamedCustomer } from '../../lib/unnamed-customer';
 import { amountText, savedDiscount, type Bill, type Discount } from './bill';
 
 /** A second tap must not land on a button that has just changed: Save and pay or Print bill into Pay, or Pay into another amount. */
@@ -134,6 +135,8 @@ export function usePayment({ bill, openedByTap, refreshBill, onPaid }: Options) 
   const [loyaltyActive, setLoyaltyActive] = useState(false);
   const [reloadingBill, setReloadingBill] = useState(false);
   const [customer, setCustomer] = useState(bill.customer);
+  /** The customer the cashier chose on this page; loyalty goes back to them, not to the bill's. */
+  const [picked, setPicked] = useState<Customer | null>(null);
   const [panelPayload, setPanelPayload] = useState<Record<string, unknown>>({});
   const panelOwnsDiscount = panelDiscount > 0;
 
@@ -276,7 +279,10 @@ export function usePayment({ bill, openedByTap, refreshBill, onPaid }: Options) 
   const change = overWithoutCash > 0 ? 0 : Math.max(0, roundMoney(entered - due));
 
   /** The POS Profile lets a bill close with a part unpaid. Not with money received online: that must fit the total. */
-  const partPayment = remaining > 0 && entered > 0 && !isPrepaid && Number(posProfile?.allow_partial_payment) === 1;
+  const partAllowed = remaining > 0 && entered > 0 && !isPrepaid && Number(posProfile?.allow_partial_payment) === 1;
+  // Nobody can be asked for the rest of an unnamed bill.
+  const partNeedsCustomer = partAllowed && isUnnamedCustomer(posProfile, customer);
+  const partPayment = partAllowed && !partNeedsCustomer;
 
   const loyaltyOpen = loyaltyActive && !isPrepaid;
   const settled = totals !== null && !loadingTotals && !reloadingBill && working === null;
@@ -536,6 +542,12 @@ export function usePayment({ bill, openedByTap, refreshBill, onPaid }: Options) 
     entered,
     remaining,
     partPayment,
+    partNeedsCustomer,
+    picked,
+    pickCustomer: (next: Customer | null) => {
+      setPicked(next);
+      setCustomer(next?.id ?? bill.customer);
+    },
     overWithoutCash,
     change,
     // methods
@@ -569,7 +581,7 @@ export function usePayment({ bill, openedByTap, refreshBill, onPaid }: Options) 
     loyaltyOpen,
     customer,
     setCustomer,
-    resetCustomer: () => setCustomer(bill.customer),
+    resetCustomer: () => setCustomer(picked?.id ?? bill.customer),
     setLoyaltyActive,
     handlePanelDiscount,
     handlePanelPayload,

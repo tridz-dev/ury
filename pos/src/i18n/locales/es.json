@@ -220,7 +220,10 @@
     "part_left_open": "Quedan {{amount}} pendientes. La cuenta se cierra y la caja no podrá cobrar el resto después.",
     "part_open": "Quedan {{amount}} pendientes en esta cuenta",
     "loyalty": "Fidelidad",
-    "paid_with_points": "Pagado con {{label}}"
+    "paid_with_points": "Pagado con {{label}}",
+    "part_needs_customer": "Un pago parcial necesita un cliente con nombre. Quedarían {{amount}} pendientes.",
+    "part_owed_by": "Quedan {{amount}} pendientes, a cargo de {{name}}.",
+    "choose_customer": "Elegir cliente"
   },
   "pos": {
     "not_opened_title": "POS no abierto",

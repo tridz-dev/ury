@@ -3089,3 +3089,5 @@ You don't have access to this branch,ليس لديك صلاحية الوصول �
 "Money was paid online for this order, so it cannot be discarded. Use Cancel Order in the POS, which also asks for the refund.",دُفع مبلغ عبر الإنترنت لهذا الطلب، لذلك لا يمكن تجاهله. استخدم «إلغاء الطلب» في نقطة البيع، فهو يطلب أيضاً رد المبلغ.,
 Roles Allowed To Refund,الأدوار المسموح لها برد المبالغ,
 Someone else is changing this table. Try again.,هناك شخص آخر يغيّر هذه الطاولة الآن. حاول مرة أخرى.,
+{0} is still to pay on bill {1}. Choose a named customer or take the full amount.,لا يزال {0} مستحقاً على الفاتورة {1}. اختر عميلاً محدداً أو استلم المبلغ كاملاً.,
+Customer Needed,يلزم تحديد العميل,

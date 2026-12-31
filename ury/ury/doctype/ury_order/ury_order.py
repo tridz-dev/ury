@@ -17,6 +17,7 @@ from ury.ury.utils.online_payments import (
     _set_draft_discount,
 	can_make_refund_task,
 	keep_online_rows,
+	money_on,
 	online_rows,
 	paid_by_payment_request,
 	paid_online,
@@ -3957,6 +3958,8 @@ def make_invoice(customer, payments, cashier, pos_profile, owner, additionalDisc
     # to collect, and which ERPNext counts in the paid amount next to the payment rows.
     try:
         _check_left_to_collect([invoice, target] if target else [invoice], payments)
+        # Here too, so that a part payment that cannot close is not printed first.
+        _refuse_unnamed_debt([invoice, target] if target else [invoice])
     except frappe.ValidationError:
         if flt(invoice.discount_amount) != asked:
             # The till reads its total from the draft: without this every new try is refused for the same amount.
@@ -3976,7 +3979,37 @@ def make_invoice(customer, payments, cashier, pos_profile, owner, additionalDisc
     return {"name": invoice.name, "status": "Submitted"}
 
 
+def _refuse_unnamed_debt(bills):
+    """Where a part may stay open, not on the customer used when nobody is named: nobody could be asked for it."""
+    for bill in bills:
+        if bill.get("is_return"):
+            continue
+        left = flt(amount_due(bill) - money_on(bill), bill.precision("grand_total"))
+        if left <= 0:
+            continue
+        profile = frappe.get_cached_doc("POS Profile", bill.pos_profile)
+        if not cint(profile.get("allow_partial_payment")):
+            continue  # ERPNext refuses any part payment then
+        config = get_default_customer_config(profile)
+        entries = [config["default_customer"], *config["order_type_customer_map"].values()]
+        if any(entry and entry["customer"] == bill.customer for entry in entries):
+            frappe.throw(
+                _("{0} is still to pay on bill {1}. Choose a named customer or take the full amount.").format(
+                    left, bill.name
+                ),
+                title=_("Customer Needed"),
+            )
+
+
 def _submit_and_release_tables(invoice):
+    bills = [invoice]
+    if invoice.custom_merged_pos_invoice:
+        # The other bill of a merged pair closes with this one.
+        other = frappe.get_doc("POS Invoice", invoice.custom_merged_pos_invoice)
+        if other.docstatus == 0:
+            bills.append(other)
+    _refuse_unnamed_debt(bills)
+
     try:
         invoice.submit()
     except (frappe.QueryDeadlockError, frappe.QueryTimeoutError):

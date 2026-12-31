@@ -31,9 +31,11 @@ const LoyaltySection = ({ payment, bill }: { payment: Payment; bill: Bill }) => 
 
   // The customer used when nobody is named has no phone of a guest.
   const named = bill.customer !== posProfile?.default_customer?.customer;
-  const billPhone = named ? usablePhone(bill.mobile_number) : null;
+  // A customer chosen on this page takes the place of the bill's, with their phone.
+  const chosen = payment.picked;
+  const billPhone = chosen ? usablePhone(chosen.phone) : named ? usablePhone(bill.mobile_number) : null;
   const waiting = memberPhone === undefined;
-  const phone = waiting ? null : (memberPhone ?? billPhone);
+  const phone = waiting ? null : chosen ? billPhone : (memberPhone ?? billPhone);
   const used = pointsPaid > 0 || applied !== null;
   const { again, ...asked } = useMemberCheck(used || member ? null : phone);
   const check = waiting && billPhone ? { state: 'checking' as const } : asked;
@@ -63,7 +65,7 @@ const LoyaltySection = ({ payment, bill }: { payment: Payment; bill: Bill }) => 
           setStart({
             mode,
             phone: phone ?? '',
-            name: named ? bill.customer_name || '' : '',
+            name: chosen?.name ?? (named ? bill.customer_name || '' : ''),
             member: member ?? (check.state === 'member' ? check.member : null),
           })
         }

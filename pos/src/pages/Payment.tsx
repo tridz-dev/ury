@@ -98,9 +98,12 @@ const OpenBill = ({ bill, openedByTap, notSent, onDismissNotSent, refreshBill, o
   );
   const billPane = linesFailed ? <ErrorState onRetry={loadLines} /> : <BillPane lines={lines} payment={payment} full={narrow} />;
 
+  const guest =
+    payment.picked && payment.picked.id === payment.customer ? payment.picked.name : bill.customer_name || bill.customer;
+
   return (
     <Shell
-      title={[where, bill.customer_name || bill.customer].filter(Boolean).join(getActiveDirection() === 'rtl' ? '، ' : ', ')}
+      title={[where, guest].filter(Boolean).join(getActiveDirection() === 'rtl' ? '، ' : ', ')}
       invoice={bill.name}
       onBack={onBack}
       backDisabled={payment.working !== null}

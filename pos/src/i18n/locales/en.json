@@ -241,7 +241,10 @@
     "check_other_till": "If you took this payment, you are done. If another till took it, do not keep a second payment.",
     "part_pay_button": "Take part payment {{amount}}",
     "part_left_open": "{{amount}} stays open. This bill then closes, and the till cannot collect the rest later.",
-    "part_open": "{{amount}} stays open on this bill"
+    "part_open": "{{amount}} stays open on this bill",
+    "part_needs_customer": "A part payment needs a named customer. {{amount}} would stay open.",
+    "part_owed_by": "{{amount}} stays open. {{name}} owes it.",
+    "choose_customer": "Choose customer"
   },
   "pos": {
     "not_opened_title": "POS Not Opened",

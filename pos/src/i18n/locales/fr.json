@@ -222,7 +222,10 @@
     "part_left_open": "{{amount}} restent dus. L’addition sera clôturée et la caisse ne pourra pas encaisser le reste plus tard.",
     "part_open": "{{amount}} restent dus sur cette addition",
     "loyalty": "Fidélité",
-    "paid_with_points": "Payé avec {{label}}"
+    "paid_with_points": "Payé avec {{label}}",
+    "part_needs_customer": "Un paiement partiel exige un client nommé. {{amount}} resteraient dus.",
+    "part_owed_by": "{{amount}} restent dus par {{name}}.",
+    "choose_customer": "Choisir le client"
   },
   "pos": {
     "not_opened_title": "PDV non ouvert",
