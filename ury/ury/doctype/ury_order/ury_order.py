@@ -3931,6 +3931,9 @@ def make_invoice(customer, payments, cashier, pos_profile, owner, additionalDisc
     if target:
         target.change_amount = target.base_change_amount = 0
         _split_merged_payments(invoice, target, payments)
+        # A part left open on the other bill goes to the customer named for this one: the till can set no other.
+        if _is_unnamed_debt(target) and not _is_unnamed(invoice.pos_profile, customer):
+            target.customer = customer
         # The other bill shows this bill's total, which a discount may have changed.
         target.custom_merged_total = _payable_total(invoice)
         target.flags.ignore_payment_sync = True
@@ -3979,20 +3982,27 @@ def make_invoice(customer, payments, cashier, pos_profile, owner, additionalDisc
     return {"name": invoice.name, "status": "Submitted"}
 
 
+def _is_unnamed(pos_profile, customer):
+    """Whether this is a customer the POS Profile puts on a bill when nobody is named."""
+    config = get_default_customer_config(frappe.get_cached_doc("POS Profile", pos_profile))
+    entries = [config["default_customer"], *config["order_type_customer_map"].values()]
+    return any(entry and entry["customer"] == customer for entry in entries)
+
+
+def _is_unnamed_debt(bill):
+    """Something stays open on a bill of an unnamed customer, where a part may stay open at all."""
+    if bill.get("is_return") or flt(amount_due(bill) - money_on(bill), bill.precision("grand_total")) <= 0:
+        return False
+    if not cint(frappe.get_cached_doc("POS Profile", bill.pos_profile).get("allow_partial_payment")):
+        return False  # ERPNext refuses any part payment then
+    return _is_unnamed(bill.pos_profile, bill.customer)
+
+
 def _refuse_unnamed_debt(bills):
     """Where a part may stay open, not on the customer used when nobody is named: nobody could be asked for it."""
     for bill in bills:
-        if bill.get("is_return"):
-            continue
-        left = flt(amount_due(bill) - money_on(bill), bill.precision("grand_total"))
-        if left <= 0:
-            continue
-        profile = frappe.get_cached_doc("POS Profile", bill.pos_profile)
-        if not cint(profile.get("allow_partial_payment")):
-            continue  # ERPNext refuses any part payment then
-        config = get_default_customer_config(profile)
-        entries = [config["default_customer"], *config["order_type_customer_map"].values()]
-        if any(entry and entry["customer"] == bill.customer for entry in entries):
+        if _is_unnamed_debt(bill):
+            left = flt(amount_due(bill) - money_on(bill), bill.precision("grand_total"))
             frappe.throw(
                 _("{0} is still to pay on bill {1}. Choose a named customer or take the full amount.").format(
                     left, bill.name

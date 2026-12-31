@@ -64,3 +64,44 @@ class TestUnnamedDebt(unittest.TestCase):
 	def test_the_other_bill_of_a_merged_pair_is_checked_too(self):
 		printed = bill(paid=125, customer="CUST-1", custom_merged_pos_invoice="POS-2")
 		self.refused(printed, other=bill("POS-2"))
+
+	def pay(self, printed, other, amount, customer):
+		profile = MagicMock(get=lambda key: {"allow_partial_payment": 1}.get(key))
+		with (
+			patch.object(frappe, "get_cached_doc", return_value=profile),
+			patch.object(frappe, "get_cached_value", return_value="Cash"),
+			patch.object(ury_order, "get_default_customer_config", return_value=CONFIG),
+			patch.object(ury_order, "lock_tables"),
+			patch.object(ury_order, "_prepare_invoice_for_payment", return_value=(printed, other)),
+			patch.object(ury_order, "_check_billing_access"),
+			patch.object(ury_order, "_get_closing_user", return_value=None),
+			patch.object(ury_order, "_set_closing_owner"),
+			patch.object(ury_order, "_run_make_invoice_extensions"),
+			patch.object(ury_order, "_submit_and_release_tables"),
+		):
+			ury_order.make_invoice(
+				customer, [{"mode_of_payment": "Cash", "amount": amount}], "c", "Till 1", "o", invoice="POS-1"
+			)
+
+	def pair(self, other_customer="Walk-in"):
+		return bill(payments=[]), bill("POS-2", payments=[], customer=other_customer)
+
+	def test_the_chosen_customer_takes_what_is_open_on_an_unnamed_merged_bill(self):
+		for amount in (60, 185):
+			printed, other = self.pair()
+			self.pay(printed, other, amount, "CUST-1")
+			self.assertEqual(printed.customer, "CUST-1")
+			# Below the other bill's total it stays open; above it, it is paid and keeps its customer.
+			self.assertEqual(other.customer, "CUST-1" if amount < 125 else "Walk-in")
+			self.assertEqual(other.saved, 1)
+
+	def test_a_named_merged_bill_keeps_its_customer(self):
+		printed, other = self.pair("CUST-2")
+		self.pay(printed, other, 60, "CUST-1")
+		self.assertEqual(other.customer, "CUST-2")
+
+	def test_nobody_named_is_still_refused_on_a_merged_pair(self):
+		printed, other = self.pair()
+		with self.assertRaisesRegex(frappe.ValidationError, "named customer"):
+			self.pay(printed, other, 60, "Walk-in")
+		self.assertEqual(other.customer, "Walk-in")
