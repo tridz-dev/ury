@@ -43,6 +43,7 @@ from ury.ury.doctype.ury_order.ury_order import (
     price_items_for_invoice,
     price_set_by_hand,
     _invoices_holding_table,
+    _table_in_invoice,
     _serialized_order_sync,
     _sync_order_lock_name,
 )
@@ -2364,15 +2365,25 @@ def cancel_customer_order(session, invoice):
 # Request bill
 # ---------------------------------------------------------------------------
 
-def _on_table_since(bill, table):
-    """When `bill` came to `table`: when it was made, or last moved or merged."""
+def _on_table_since(bill):
+    """When `bill` came to its own table: when it was made, or last moved."""
     moved = frappe.get_all(
         "Version",
-        filters={"ref_doctype": "POS Invoice", "docname": bill},
-        or_filters=[["data", "like", '%["restaurant_table",%'], ["data", "like", '%["custom_merged_tables",%']],
+        filters={"ref_doctype": "POS Invoice", "docname": bill, "data": ["like", '%["restaurant_table",%']},
         pluck="creation", order_by="creation desc", limit=1,
     )
     return moved[0] if moved else frappe.db.get_value("POS Invoice", bill, "creation")
+
+
+def table_of_guests(session, invoice):
+    """Where staff find the guests of `session`: its table, unless their bill
+    `invoice` was moved to another one since."""
+    bill = invoice and frappe.db.get_value(
+        "POS Invoice", invoice, ["restaurant_table", "custom_merged_tables"], as_dict=True,
+    )
+    if not bill or not bill.restaurant_table or _table_in_invoice(bill, session.table):
+        return session.table
+    return bill.restaurant_table
 
 
 def _refuse_bill_request(code, message):
@@ -2388,7 +2399,9 @@ def bill_to_ask_about(session):
 
     Only a session opened with the table's code can use the table's bill, and
     only one opened after the bill came to the table: an older one may be left
-    from the party before. Scanning the code again opens a new session."""
+    from the party before. Scanning the code again opens a new session.
+    A merge of tables leaves no time, so a guest at a table that was merged into
+    the bill's table is always refused."""
     if session.table and session.invoice:
         if _settled(session.invoice):
             # The job that closes the session has not run yet; new guests may sit there.
@@ -2405,7 +2418,7 @@ def bill_to_ask_about(session):
     bill = bills[0]
     if bill.invoice_printed:
         _refuse_bill_request("TABLE_BILL_PRINTED", _("The bill for this table is already printed. Please ask our staff."))
-    if session.opened_at <= _on_table_since(bill.name, session.table):
+    if bill.restaurant_table != session.table or session.opened_at <= _on_table_since(bill.name):
         _refuse_bill_request("TABLE_SCAN_AGAIN", _("Please scan the table code again, then repeat your request."))
     _check_table_join(session, frappe.get_doc("URY Self Ordering Profile", session.ordering_profile), bill.name, None)
     return bill.name
@@ -2426,15 +2439,20 @@ def request_bill(session):
     with _elevated():
         existing = frappe.db.exists(
             "URY Service Request",
-            {"table": session.table, "invoice": invoice, "request_type": "Bill", "status": ["!=", "Resolved"]},
+            {"invoice": invoice, "request_type": "Bill", "status": ["!=", "Resolved"]},
         )
+        table = table_of_guests(session, invoice)
         if existing:
+            asked_from = frappe.db.get_value("URY Service Request", existing, "table")
+            if asked_from and table_of_guests(frappe._dict(table=asked_from), invoice) != asked_from:
+                # Asked before the bill was moved.
+                frappe.db.set_value("URY Service Request", existing, "table", table)
             return {"status": "Already Requested", "request": existing}
 
         req = frappe.get_doc({
             "doctype": "URY Service Request",
             "request_type": "Bill",
-            "table": session.table,
+            "table": table,
             "invoice": invoice,
             "session": session.name,
             "status": "Open",

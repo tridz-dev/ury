@@ -74,7 +74,7 @@ from ury.ury.api.self_ordering import (
 	get_payment_status,
 	open_web_session,
 )
-from ury.ury.api.self_ordering_table import request_pack_leftovers
+from ury.ury.api.self_ordering_table import request_assistance, request_pack_leftovers
 from ury.ury.api.ury_order_kot_status import get_customer_order_status, get_order_kot_status
 from ury.ury.tests.factories import make_branch, make_customer, make_item, make_pos_profile
 from ury.ury.utils.online_payments import HELD_HOOK
@@ -1533,7 +1533,7 @@ class TestAskingForTheTablesBill(TableFixtures):
 	def setUp(self):
 		super().setUp()
 		settings = patch("ury.ury.api.self_ordering_table.settings_for",
-			return_value=frappe._dict(enable_pack_leftovers=1))
+			return_value=frappe._dict(enable_pack_leftovers=1, enable_request_assistance=1))
 		settings.start()
 		self.addCleanup(settings.stop)
 
@@ -1611,6 +1611,65 @@ class TestAskingForTheTablesBill(TableFixtures):
 		doc.save(ignore_permissions=True, ignore_version=False)
 		self.assert_refused(leftover, "scan the table code again", "TABLE_SCAN_AGAIN")
 		self.assertEqual(request_bill(self.open_real_session()[0])["status"], "Requested")
+
+	def merge(self, guests_at, bill_at):
+		"""The till's own merge of a free table into the one with the bill."""
+		from ury.ury.doctype.ury_order.ury_order import merge_tables_batch
+
+		frappe.db.set_value("URY Table", guests_at, "occupied", 0)
+		merge_tables_batch(bill_at, [guests_at])
+
+	def second_table(self):
+		name = f"{self.a['table']} next door"
+		if not frappe.db.exists("URY Table", name):
+			doc = frappe.copy_doc(frappe.get_doc("URY Table", self.a["table"]))
+			doc.name = name
+			doc.table_name = name
+			doc.insert(ignore_permissions=True, set_name=name)
+		self.addCleanup(self.remove_table, name)
+		return name
+
+	def remove_table(self, name):
+		frappe.db.set_value("URY Table", self.a["table"], "merged_with", None)
+		frappe.db.delete("URY Service Request", {"table": name})
+		frappe.db.delete("URY Ordering Session", {"table": name})
+		frappe.db.delete("POS Invoice", {"restaurant_table": name, "docstatus": 0})
+		frappe.db.delete("URY Table", {"name": name})
+		frappe.db.commit()
+
+	def test_a_table_merged_into_the_bills_table(self):
+		other = self.second_table()
+		guest = get_ordering_context(token=generate_qr_token(self.a["profile"], other))["session"]
+		bill = self.place(self.open_real_session()[0])["invoice"]
+		later = get_ordering_context(token=generate_qr_token(self.a["profile"], other))["session"]
+		self.merge(other, self.a["table"])
+		self.assertEqual(frappe.db.get_value("POS Invoice", bill, "custom_merged_tables"), other)
+		for raw in (guest, later):
+			self.assert_refused(raw, "scan the table code again", "TABLE_SCAN_AGAIN")
+		# Guests at the bill's own table are not affected.
+		self.assertEqual(request_bill(self.open_real_session()[0])["status"], "Requested")
+
+	def test_a_request_names_the_table_the_guests_were_moved_to(self):
+		raw = self.open_real_session()[0]
+		bill = self.place(raw)["invoice"]
+		other = self.second_table()
+		asked_before = request_bill(raw)["request"]
+		frappe.db.set_value("POS Invoice", bill, "restaurant_table", other)
+		self.assertEqual(request_bill(raw), {"status": "Already Requested", "request": asked_before})
+		table = lambda name: frappe.db.get_value("URY Service Request", name, "table")
+		self.assertEqual(table(asked_before), other)
+		frappe.db.delete("URY Service Request", {"name": asked_before})
+		for ask in (*self.asks(), request_assistance):
+			with self.subTest(ask=ask.__name__):
+				self.assertEqual(table(ask(raw)["request"]), other)
+
+	def test_guests_at_a_merged_table_are_found_at_their_own(self):
+		other = self.second_table()
+		raw = get_ordering_context(token=generate_qr_token(self.a["profile"], other))["session"]
+		bill = self.place(self.open_real_session()[0])["invoice"]
+		self.merge(other, self.a["table"])
+		frappe.db.set_value("URY Ordering Session", self.session_doc(raw).name, "invoice", bill)
+		self.assertEqual(frappe.db.get_value("URY Service Request", request_bill(raw)["request"], "table"), other)
 
 	def test_two_bills_on_the_table(self):
 		first = self.place(self.open_real_session()[0])["invoice"]
