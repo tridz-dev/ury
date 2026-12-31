@@ -1,5 +1,5 @@
-import { cn, selectedClass } from '@ury/ui';
-import { Button } from '@ury/ui';
+import { Archive, Armchair, CircleCheck, History, Undo2, Wallet, type LucideIcon } from 'lucide-react';
+import { cn, NavPanel, NavPanelItem } from '@ury/ui';
 import { getOrderStatusTypes, OrderStatusType } from '../data/order-types';
 import { usePOSStore } from '../store/pos-store';
 import { t } from '../i18n';
@@ -12,7 +12,16 @@ interface OrderStatusSidebarProps {
 
 const statusKey = (status: string) => status.toLowerCase().replace(/ /g, '_');
 
-/** The order tabs: a column from 1024, a row of chips below that. */
+const ICONS: Record<OrderStatusType, LucideIcon> = {
+  Draft: Wallet,
+  Unbilled: Armchair,
+  'Recently Paid': History,
+  Paid: CircleCheck,
+  Consolidated: Archive,
+  Return: Undo2,
+};
+
+/** The order tabs: a panel from 1024, a row below that. No counts: only the list in view is loaded. */
 const OrderStatusSidebar = ({ disabled, selectedStatus, setSelectedStatus }: OrderStatusSidebarProps) => {
   const { posProfile } = usePOSStore();
 
@@ -20,41 +29,35 @@ const OrderStatusSidebar = ({ disabled, selectedStatus, setSelectedStatus }: Ord
   const statusTypes = getOrderStatusTypes(posProfile?.view_all_status, posProfile?.paid_limit);
 
   return (
-    <div
+    <nav
       className={cn(
-        'shrink-0 bg-card border-b border-border lg:w-44 xl:w-52 lg:border-b-0 lg:border-e lg:overflow-y-auto',
+        'flex shrink-0 flex-col bg-muted px-2 pt-2 lg:w-48 lg:py-2 lg:pe-0 xl:w-56',
         disabled && 'opacity-50 pointer-events-none',
       )}
     >
-      <nav className="p-2 lg:p-3">
-        <h2 className="hidden lg:block text-sm font-medium text-muted-foreground uppercase tracking-wide mb-2 px-3">
-          {t('orders.status_title')}
-        </h2>
-        <div className="flex gap-1 overflow-x-auto lg:flex-col">
+      <NavPanel title={t('orders.status_title')} className="lg:flex-1 [&>h2]:hidden lg:[&>h2]:block">
+        <div className="flex gap-1 overflow-x-auto p-1 lg:flex-col lg:overflow-y-auto lg:pt-0">
           {statusTypes.map((status) => {
             const selected = selectedStatus === status.value;
+            const Icon = ICONS[status.value as OrderStatusType];
             return (
-              <Button
+              <NavPanelItem
                 key={status.value}
-                onClick={() => setSelectedStatus(status.value as OrderStatusType)}
-                variant="ghost"
+                icon={<Icon aria-hidden />}
+                // The "newest" list is the newest `paid_limit` bills of the one "Paid, shift not closed" pages through.
+                label={t(`orders.tabs.${statusKey(status.value)}`, { count: posProfile?.paid_limit ?? 0 })}
+                active={selected}
+                aria-pressed={undefined}
                 aria-current={selected ? 'true' : undefined}
-                className={cn(
-                  'h-auto min-h-12 shrink-0 justify-start whitespace-nowrap border px-3 py-2 text-start text-sm lg:w-full lg:whitespace-normal',
-                  // The "newest" list is the newest `paid_limit` bills of the one "Paid, shift not closed" pages through.
-                  selected
-                    ? cn(selectedClass, 'font-semibold hover:bg-primary-tint hover:text-primary')
-                    : 'border-transparent text-muted-foreground',
-                )}
+                onClick={() => setSelectedStatus(status.value as OrderStatusType)}
                 disabled={disabled}
-              >
-                {t(`orders.tabs.${statusKey(status.value)}`, { count: posProfile?.paid_limit ?? 0 })}
-              </Button>
+                className="w-auto shrink-0 whitespace-nowrap lg:w-full lg:whitespace-normal"
+              />
             );
           })}
         </div>
-      </nav>
-    </div>
+      </NavPanel>
+    </nav>
   );
 };
 
