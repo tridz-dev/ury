@@ -3,13 +3,47 @@ import { createPortal } from 'react-dom';
 import { Gift } from 'lucide-react';
 import { t } from '../../i18n';
 import { rememberMember, usablePhone, useMemberCheck } from '../../lib/member-check';
-import { loyaltyMissing, type LoyaltyMember } from '../../lib/pos-loyalty-api';
+import { loyaltyMissing, posLoyaltyApi, type LoyaltyMember } from '../../lib/pos-loyalty-api';
 import { usePOSStore } from '../../store/pos-store';
 import LoyaltyRedeemPanel, { type LoyaltyApplication, type LoyaltyStart } from '../LoyaltyRedeemPanel';
 import SideSheet from '../common/SideSheet';
+import { Button } from '@ury/ui';
 import type { Bill } from './bill';
 import LoyaltyCard from './LoyaltyCard';
 import type { Payment } from './usePayment';
+
+/** ERPNext points saved on the bill where this till's panel does not handle them (loyalty off, or another system chosen
+ * since): they can still be taken off. */
+const PointsOnBill = ({ payment, invoice }: { payment: Payment; invoice: string }) => {
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
+  const remove = async () => {
+    setBusy(true);
+    setFailed(null);
+    try {
+      await posLoyaltyApi.remove(invoice);
+      await payment.handleLoyaltyTender();
+    } catch (error) {
+      setFailed(error instanceof Error ? error.message : String(error));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+      <span>{t('loyalty.points_used', { n: payment.totals?.loyalty_points ?? 0 })}</span>
+      <Button
+        variant="outline"
+        onClick={() => void remove()}
+        disabled={busy || payment.working !== null}
+        data-testid="points-on-bill-remove"
+      >
+        {t('loyalty.remove')}
+      </Button>
+      {failed && <p className="w-full text-destructive">{failed}</p>}
+    </div>
+  );
+};
 
 /** Loyalty as a block of its own that opens a side sheet. It says by itself whether the guest is a member. */
 const LoyaltySection = ({ payment, bill }: { payment: Payment; bill: Bill }) => {
@@ -50,14 +84,22 @@ const LoyaltySection = ({ payment, bill }: { payment: Payment; bill: Bill }) => 
     if (found && key) rememberMember(key, found);
   }, []);
 
+  const onBill =
+    pointsPaid > 0 && (!loyalty || loyalty.capabilities.redeem_mode === 'discount') ? (
+      <PointsOnBill payment={payment} invoice={bill.name} />
+    ) : null;
   if (!loyalty) {
     const missing = loyaltyMissing();
-    return missing ? (
-      <p className="text-sm text-muted-foreground" data-testid="loyalty-missing">{missing}</p>
-    ) : null;
+    return (
+      <>
+        {onBill}
+        {missing && <p className="text-sm text-muted-foreground" data-testid="loyalty-missing">{missing}</p>}
+      </>
+    );
   }
   return (
     <>
+      {onBill}
       <LoyaltyCard
         label={payment.loyaltyLabel}
         capabilities={loyalty.capabilities}
