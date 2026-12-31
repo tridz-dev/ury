@@ -6,7 +6,7 @@ from unittest.mock import MagicMock, patch
 
 import frappe
 
-from ury.loyalty import api, boot, guard
+from ury.loyalty import api, boot, guard, modes
 from ury.loyalty import invoice as loyalty_invoice
 from ury.loyalty import provider as p
 from ury.loyalty.providers.erpnext import ERPNextLoyaltyProvider
@@ -127,6 +127,33 @@ class TestReturnKeepsSystem(unittest.TestCase):
 			):
 				loyalty_invoice.before_validate(doc)
 			self.assertEqual(doc.loyalty_program, expected)
+
+
+class TestEarningSystem(unittest.TestCase):
+	"""What another app reads before it awards points for a bill."""
+
+	def ask(self, prov, doc=None, **site_values):
+		with site(prov, **site_values), patch.object(modes.registry, "get_provider", return_value=prov):
+			return modes.earning_system(doc or bill(docstatus=1))
+
+	def test_it_names_the_system_of_the_till(self):
+		self.assertEqual(self.ask(external()), "external")
+		self.assertEqual(self.ask(erpnext()), "erpnext")
+		self.assertEqual(self.ask(external(), enabled=0), "off")
+		self.assertEqual(self.ask(external(), profile_on=0), "off")
+
+	def test_a_bill_holding_erpnext_points_stays_erpnexts(self):
+		doc = bill(docstatus=1, redeem_loyalty_points=1, loyalty_program="LP")
+		self.assertEqual(self.ask(external(), doc), "erpnext")
+
+	def test_bills_outside_urys_point_of_sale_are_none_of_urys_business(self):
+		for doc in (bill(pos_profile="Back Office"), bill(pos_profile=None), FakeDoc(name="SI-1", doctype="Sales Invoice")):
+			self.assertIsNone(self.ask(external(), doc))
+
+	def test_unreadable_settings_are_an_error_not_an_answer(self):
+		with site(external()), patch.object(modes.registry, "get_settings", side_effect=RuntimeError):
+			with self.assertRaises(RuntimeError):
+				modes.earning_system(bill())
 
 
 class TestProgramGuard(unittest.TestCase):
