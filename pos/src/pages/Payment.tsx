@@ -214,22 +214,39 @@ const Payment = () => {
   };
   const leaveLabel = t(leaveTo === '/tables' ? 'payment.back_to_tables' : 'payment.back_to_orders');
 
-  const buttons = (
+  const nextOrder = (variant: 'default' | 'outline') => (
     <div className="flex flex-wrap justify-center gap-3 pt-3">
       <Button variant="outline" size="xl" onClick={leave}>{leaveLabel}</Button>
-      <Button size="xl" className="min-w-72" onClick={() => navigate('/register', { replace: true })}>{t('payment.new_order')}</Button>
+      <Button variant={variant} size="xl" className="min-w-72" onClick={() => navigate('/register', { replace: true })}>{t('payment.new_order')}</Button>
     </div>
   );
+  // It may have been this till or another: say which bill, and what to do in both cases.
   if (result?.unconfirmed) {
+    const where = bill && (billTableLabel(bill) ?? bill.customer_name ?? bill.customer);
     return (
       <Outcome
         icon={<AlertTriangle className="h-16 w-16 text-warning" aria-hidden="true" />}
         title={t('payment.paid_unconfirmed')}
       >
-        <p className="text-lg font-medium" role="alert">
-          {t(result.change > 0 ? 'payment.check_other_till_change' : 'payment.check_other_till')}
+        <p className="text-2xl font-semibold">
+          {where}
+          {result.paid > 0 && (
+            <>
+              {getActiveDirection() === 'rtl' ? '، ' : ', '}
+              <bdi className="tabular-nums">{formatCurrency(result.paid)}</bdi>
+            </>
+          )}
         </p>
-        {buttons}
+        <p className="text-sm text-muted-foreground" dir="ltr">{invoice}</p>
+        {result.paid > 0 && (
+          <p className="max-w-xl text-lg font-medium" role="alert">
+            {result.change > 0
+              ? t('payment.check_other_till_change', { amount: `\u2068${formatCurrency(result.change)}\u2069` })
+              : t('payment.check_other_till')}
+          </p>
+        )}
+        {/* Neither button is solid: the advice above is read first. */}
+        {nextOrder('outline')}
       </Outcome>
     );
   }
@@ -250,7 +267,7 @@ const Payment = () => {
             {t('payment.change_due_label')} <span dir="ltr" className="tabular-nums">{formatCurrency(result.change)}</span>
           </p>
         )}
-        {buttons}
+        {nextOrder('default')}
       </Outcome>
     );
   }

@@ -974,14 +974,16 @@ describe('getting in and out', () => {
     };
 
     /* Another till can send the same rows, so a closed bill does not say whose payment it holds. */
-    const alreadyPaid = async (advice = 'Check whether another till took it before giving change.') => {
+    const withChange = /^If you took this cash, give \u2068.*75.*\u2069 change\. If another till took it, give the customer's money back\.$/;
+    const alreadyPaid = async (advice: RegExp | string = withChange) => {
       expect(await screen.findByRole('heading', { name: 'This bill is already paid' })).toBeInTheDocument();
       expect(screen.getByRole('alert')).toHaveTextContent(advice);
+      expect(screen.getByText('INV-1')).toBeInTheDocument();
+      // The change is only told with its condition, never as a fact.
       expect(screen.queryByTestId('payment-change-due')).toBeNull();
-      expect(screen.queryByText(/75/)).toBeNull();
     };
 
-    it('says the bill is paid, and shows no change to hand out', async () => {
+    it('shows the bill, the amount and what to do with the change', async () => {
       loseAnswer([{ mode_of_payment: 'Cash', amount: 200 }]);
       await payWith200();
       await alreadyPaid();
@@ -1000,7 +1002,7 @@ describe('getting in and out', () => {
       await ready(/^Pay .*10$/);
       fireEvent.click(screen.getByRole('radio', { name: 'Credit Card' }));
       await press(/^Pay .*10$/);
-      await alreadyPaid('Check whether another till took it.');
+      await alreadyPaid('If you took this payment, you are done. If another till took it, do not keep a second payment.');
       expect(makeInvoice()).toHaveLength(1);
     });
 
