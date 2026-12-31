@@ -102,6 +102,7 @@ const {
     startTakeaway: vi.fn(),
     startDelivery: vi.fn(),
     hasUnsentDraft: vi.fn(() => false),
+    getDraftDestination: () => null,
     pendingSend: null as unknown,
     error: null as string | null,
     setPendingSend: vi.fn((v: unknown) => {

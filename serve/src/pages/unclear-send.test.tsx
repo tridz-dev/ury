@@ -779,3 +779,135 @@ describe('what is kept on the tablet', () => {
     expect(entries()).toEqual([])
   })
 })
+
+describe('dishes that were typed and not sent', () => {
+  const go = (path: string) => Object.assign(h, { path, params: path.startsWith('/table/') ? { table: path.slice(7) } : {} })
+  const entries = () => Object.keys(localStorage).filter((key) => key.includes('pending_send'))
+  const typeAndLeave = async () => {
+    const page = await open(dish('Soup', 2))
+    act(() => {
+      store().setSelectedCustomer({ id: 'C1', name: 'Ada Lovelace', phone: '555' })
+      store().updateItemComment(store().activeOrders[0].uniqueId!, 'ALLERGY: nuts')
+      store().setOrderComment('window seat')
+      store().setNoOfPax(9)
+    })
+    page.unmount()
+  }
+  const expectAllBack = () => {
+    expect(store().activeOrders.map((line) => [line.name, line.quantity, line.comment])).toEqual([['Soup', 2, 'ALLERGY: nuts']])
+    expect(store()).toMatchObject({ orderComment: 'window seat', noOfPax: 9, selectedCustomer: { id: 'C1' }, draftTable: 'T1' })
+  }
+
+  it.each(['/table/T2', '/takeaway', '/delivery'])('are held when %s opens by Back or by its address', async (path) => {
+    server.orders.push({ name: 'INV-2', table: 'T2', items: [row('Rice', 3)], version: 1 })
+    await typeAndLeave()
+    go(path)
+    render(<OrderPage />)
+    expect(await screen.findByText('Table T1 has unsent dishes.')).toBeInTheDocument()
+    expectAllBack()
+    await user.click(await button('Open Table T1'))
+    expect(h.navigate).toHaveBeenLastCalledWith('/table/T1')
+  })
+
+  it('are removed on the other page only after a question', async () => {
+    server.orders.push({ name: 'INV-2', table: 'T2', items: [row('Rice', 3)], version: 1 })
+    await typeAndLeave()
+    go('/table/T2')
+    render(<OrderPage />)
+    await user.click(await button('Discard the dishes'))
+    expectAllBack()
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Discard the dishes' }))
+    await button('Update order')
+    expect(cart()).toEqual([['Rice', 3]])
+    expect(entries()).toEqual([])
+  })
+
+  it('are shown on Tables, on the card too, never as sent', async () => {
+    await typeAndLeave()
+    render(<TablesPage />)
+    expect(await screen.findByText('Table T1 has unsent dishes.')).toBeInTheDocument()
+    expect(screen.getByText(en.serve.unsent_help)).toBeInTheDocument()
+    expect(await button('T1, Free, Not sent')).toBeInTheDocument()
+    expect(await button('T2, Free')).toBeInTheDocument()
+    expect(server.sends).toHaveLength(0)
+    await user.click(await button('Discard the dishes'))
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Discard the dishes' }))
+    expect(screen.queryByText('Table T1 has unsent dishes.')).not.toBeInTheDocument()
+    expect(cart()).toEqual([])
+  })
+
+  it('come back after a browser reload, for the same user only, without a name or phone', async () => {
+    await typeAndLeave()
+    expect(JSON.stringify(localStorage)).not.toMatch(/Ada|555/)
+    reload('other')
+    expect(cart()).toEqual([])
+    expect(store().getDraftDestination()).toBeNull()
+    reload('me')
+    expectAllBack()
+    render(<OrderPage />)
+    await user.click(await button('Order'))
+    await send()
+    await waitFor(() => expect(server.orders).toHaveLength(1))
+    expect(server.sends[0]).toMatchObject({ table: 'T1', invoice: null, comments: 'window seat', no_of_pax: 9, customer: 'C1' })
+    expect(entries()).toEqual([])
+  })
+
+  it('go 12 hours after the last change', async () => {
+    await typeAndLeave()
+    await minutes(11 * 60)
+    expect(entries()).toHaveLength(1)
+    act(() => store().setNoOfPax(3))
+    await minutes(11 * 60)
+    expect(entries()).toHaveLength(1)
+    await minutes(65)
+    expect(entries()).toEqual([])
+  })
+
+  it('keep a removed dish and a removed note on an order that was sent before', async () => {
+    server.orders.push({ name: 'INV-1', table: 'T1', items: [row('Soup', 2), row('Tea', 1)], version: 1 })
+    const page = render(<OrderPage />)
+    await button('Update order')
+    await act(() => store().removeFromOrder('Tea'))
+    page.unmount()
+    reload('me')
+    expect(store().hasUnsentDraft()).toBe(true)
+    render(<OrderPage />)
+    expect(await screen.findByText(en.serve.to_remove)).toBeInTheDocument()
+    expect(screen.queryByText(en.serve.outdated_title)).not.toBeInTheDocument()
+    // The name is read again with the order.
+    await waitFor(() => expect(store().selectedCustomer?.name).toBe('Ada'))
+  })
+
+  it.each([
+    ['a new order', () => {}],
+    ['an order that was open', () => server.orders.push({ name: 'INV-1', table: 'T1', items: [row('Tea', 1)], version: 1 })],
+  ])('on %s: a change by a colleague is told, and nothing is mixed', async (_name, before) => {
+    before()
+    const page = render(<OrderPage />)
+    await button(/^(Send to kitchen|View order|Update order)$/)
+    await act(() => store().addToOrder(dish('Soup', 2) as never))
+    act(() => store().setSelectedCustomer({ id: 'C1', name: 'Ada', phone: '' }))
+    page.unmount()
+    server.orders = [{ name: 'INV-1', table: 'T1', items: [row('Rice', 3)], version: 2 }]
+    render(<OrderPage />)
+    expect(await screen.findByText(en.serve.outdated_title)).toBeInTheDocument()
+    await user.click(await button('Order'))
+    await send()
+    expect(await screen.findByText(/The order was not sent/)).toBeInTheDocument()
+    expect(server.orders[0].items.map((item) => item.item)).toEqual(['Rice'])
+    expect(cart()).toContainEqual(['Soup', 2])
+  })
+
+  it('added after a refusal are kept over a reload too', async () => {
+    const page = await open(dish('Soup', 2))
+    server.next = [{ httpStatus: 417, message: 'Closed.' }]
+    await send()
+    await screen.findByText('Closed.')
+    await act(() => store().addToOrder(dish('Tea', 1) as never))
+    act(() => store().setOrderComment('later note'))
+    page.unmount()
+    reload('me')
+    expect(cart()).toEqual([['Soup', 2], ['Tea', 1]])
+    expect(store()).toMatchObject({ orderComment: 'later note', refusedSend: { detail: 'Closed.' } })
+  })
+})

@@ -542,8 +542,14 @@ export const useServeStore = create<ServeState>((set, get) => ({
         if (opts?.force) throw new Error('Order changed while reloading. Try again.')
         return
       }
-      if (keepDraft) return
       const order = response.message
+      if (keepDraft) {
+        // After a browser reload only the id of the customer is known.
+        if (order?.customer && order.customer === get().selectedCustomer?.id) {
+          set({ selectedCustomer: { id: order.customer, name: order.customer_name, phone: order.mobile_number } })
+        }
+        return
+      }
       if (order?.name && order.items?.length) {
         const orderItems: OrderItem[] = order.items.map((item, index) => {
           const mapped: OrderItem = {

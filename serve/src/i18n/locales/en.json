@@ -748,7 +748,12 @@
     "discard_help": "{{order}}: the dishes that were not sent are removed.",
     "split_unclear": "No answer: the bill may or may not have been split. Check the bills of {{order}} before splitting again.",
     "table_move_unclear": "No answer: the order may or may not have been moved. Check tables {{from}} and {{to}} before moving it again.",
-    "captain_move_unclear": "No answer: the order may or may not have been handed over. Check who has {{order}} before handing it over again."
+    "captain_move_unclear": "No answer: the order may or may not have been handed over. Check who has {{order}} before handing it over again.",
+    "unsent_title": "{{order}} has unsent dishes.",
+    "unsent_help": "The kitchen does not have them. Open it to send them.",
+    "unsent_badge": "Not sent",
+    "outdated_title": "This table has changed since you typed these dishes.",
+    "outdated_help": "They are not sent. Reload the order to see what is saved now, then add them again."
   },
   "ops": {
     "notifications": "Notifications",

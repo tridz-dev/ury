@@ -1,18 +1,18 @@
 import { useRootStore } from '../store/root-store'
 import { useServeStore, type PendingSend } from '../store/serve-store'
-import { REPEAT_LIMIT_MS } from './sync-outcome'
+import { REPEAT_LIMIT_MS, sendDestination } from './sync-outcome'
 
 /**
- * Keeps an unclear or refused send, and the cart it came from, across a browser reload. One entry for each
- * user, so a send is never shown to someone else. It goes when the send is settled, the user signs out, or
- * after 12 hours, whoever uses the tablet by then.
+ * Keeps a cart that is not safely with the server across a browser reload: dishes that were typed and not sent,
+ * and a send that is unclear or refused. One entry for each user, so it is never shown to someone else. It goes
+ * when the order is sent, discarded or reloaded, the user signs out, or 12 hours after its last change, whoever
+ * uses the tablet by then.
  */
 const PREFIX = 'ury_serve_pending_send:'
 const SWEEP_EVERY_MS = 60_000
 const CART = [
   'activeOrders',
   'sentItems',
-  'draftTable',
   'selectedOrderType',
   'customerSource',
   'noOfPax',
@@ -23,21 +23,30 @@ const CART = [
 
 type State = ReturnType<typeof useServeStore.getState>
 type Saved = Pick<State, (typeof CART)[number]> & {
-  send: PendingSend
-  /** Why the server did not save it; null while that is not known. */
+  /** The last change, or the send. */
+  at: number
+  /** The table, `takeaway` or `delivery` these dishes belong to. */
+  destination: string
+  /** Null for dishes that were never sent. */
+  send: PendingSend | null
+  /** Why the server did not save it; null when it did not say so. */
   refused: string | null
-  baseline: Omit<NonNullable<State['draftBaseline']>, 'orderComment'> | null
-  /** The order note itself is only in the request, which cannot be repeated without it. */
-  isNoteChanged: boolean
+  customer: string | null
+  /** The order note; left out when it is the one in the request. */
+  note?: string
+  /** `orderComment` is left out when it is the note above. */
+  baseline: (Omit<NonNullable<State['draftBaseline']>, 'orderComment'> & { orderComment?: string }) | null
 }
 
-const isExpired = ({ at }: PendingSend) => !(Math.abs(Date.now() - at) <= REPEAT_LIMIT_MS)
+/** A change to one of these is saved. */
+const WATCHED = [...CART, 'orderComment', 'selectedCustomer', 'draftBaseline', 'pendingSend', 'refusedSend'] as const
+
+const isExpired = ({ at }: { at: number }) => !(Math.abs(Date.now() - at) <= REPEAT_LIMIT_MS)
 
 function read(user: string): Saved | null {
   try {
     const saved = JSON.parse(localStorage.getItem(PREFIX + user) ?? 'null') as Saved | null
-    const isUsable = saved?.send?.request?.request_id && Array.isArray(saved.activeOrders) && !isExpired(saved.send)
-    return isUsable ? saved : null
+    return saved?.destination && Array.isArray(saved.activeOrders) && !isExpired(saved) ? saved : null
   } catch {
     return null
   }
@@ -68,31 +77,39 @@ function sweep() {
   for (const user of savedUsers()) if (!read(user)) write(user, null)
 }
 
-/** The request has the customer's id. The name and phone have no business in the storage of a shared tablet. */
+/** The customer's id is enough. The name and phone have no business in the storage of a shared tablet. */
 function savedFrom(state: State): Saved | null {
   const send = state.pendingSend ?? state.refusedSend
-  if (!send || isExpired(send)) return null
+  const destination = send ? sendDestination(send.request) : state.getDraftDestination()
+  const at = state.pendingSend?.at ?? Date.now()
+  if (!destination || isExpired({ at })) return null
   const cart = Object.fromEntries(CART.map((key) => [key, state[key]])) as Pick<State, (typeof CART)[number]>
-  const { orderComment = '', ...baseline } = state.draftBaseline ?? {}
+  const { orderComment, draftBaseline } = state
   return {
     ...cart,
-    send: { request: send.request, user: send.user, at: send.at, unclear: send.unclear },
-    refused: state.pendingSend ? null : (state.refusedSend?.detail ?? ''),
-    baseline: state.draftBaseline && (baseline as Saved['baseline']),
-    isNoteChanged: orderComment !== (send.request.comments ?? ''),
+    at,
+    destination,
+    send: send && { request: send.request, user: send.user, at: send.at, unclear: send.unclear },
+    refused: state.pendingSend ? null : (state.refusedSend?.detail ?? null),
+    customer: state.selectedCustomer?.id ?? null,
+    note: orderComment === (send?.request.comments ?? '') ? undefined : orderComment,
+    baseline: draftBaseline && {
+      ...draftBaseline,
+      orderComment: draftBaseline.orderComment === orderComment ? undefined : draftBaseline.orderComment,
+    },
   }
 }
 
-function restore({ send, refused, baseline, isNoteChanged, ...cart }: Saved) {
-  const customer = send.request.customer
-  const orderComment = send.request.comments ?? ''
+function restore({ at: _at, destination, send, refused, customer, note, baseline, ...cart }: Saved) {
+  const orderComment = note ?? send?.request.comments ?? ''
   useServeStore.setState({
     ...cart,
+    draftTable: destination,
     orderComment,
     selectedCustomer: customer ? { id: customer, name: customer, phone: '' } : null,
-    draftBaseline: baseline && { ...baseline, orderComment: isNoteChanged ? '' : orderComment },
-    pendingSend: refused === null ? { ...send, unclear: true } : null,
-    refusedSend: refused === null ? null : { ...send, detail: refused },
+    draftBaseline: baseline && { ...baseline, orderComment: baseline.orderComment ?? orderComment },
+    pendingSend: send && refused === null ? { ...send, unclear: true } : null,
+    refusedSend: send && refused !== null ? { ...send, detail: refused } : null,
   })
 }
 
@@ -114,7 +131,7 @@ export function startPendingSendStorage(): () => void {
   sweep()
   const timer = setInterval(sweep, SWEEP_EVERY_MS)
   const stopServe = useServeStore.subscribe((state, before) => {
-    if (!owner || (state.pendingSend === before.pendingSend && state.refusedSend === before.refusedSend)) return
+    if (!owner || WATCHED.every((key) => state[key] === before[key])) return
     write(owner, savedFrom(state))
   })
   const stopRoot = useRootStore.subscribe((state) => signedIn(state.user?.name))
@@ -132,6 +149,6 @@ export function endPendingSendsOfThisLogin() {
   if (state.pendingSend) state.setPendingSend({ ...state.pendingSend, user: '' })
   for (const user of savedUsers()) {
     const saved = read(user)
-    if (saved) write(user, { ...saved, send: { ...saved.send, user: '' } })
+    if (saved?.send) write(user, { ...saved, send: { ...saved.send, user: '' } })
   }
 }
