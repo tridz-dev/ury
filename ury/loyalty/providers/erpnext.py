@@ -39,6 +39,7 @@ from ury.loyalty.provider import (
 
 class ERPNextLoyaltyProvider(LoyaltyProvider):
 	label = "Loyalty"
+	title = "ERPNext loyalty"
 
 	# ---- configuration ---------------------------------------------------------------------------------------------
 
@@ -73,6 +74,13 @@ class ERPNextLoyaltyProvider(LoyaltyProvider):
 			limit=1,
 		)
 		return programs[0] if programs else None
+
+	def open_bills(self):
+		return frappe.get_all(
+			"POS Invoice",
+			filters={"docstatus": 0, "redeem_loyalty_points": 1, "loyalty_program": ["is", "set"]},
+			pluck="name",
+		)
 
 	def missing(self, ctx):
 		program = self.enrol_program(ctx.company)

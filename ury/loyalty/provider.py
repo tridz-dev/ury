@@ -224,6 +224,8 @@ class LoyaltyProvider(ABC):
 
 	#: registry name, set by the registry when the class is loaded
 	name = None
+	#: the name shown in URY Loyalty Settings; the registry name when None
+	title = None
 	#: how points pay: "tender" (ERPNext's redemption fields) or "discount" (a discount on the bill)
 	redeem_mode = "tender"
 
@@ -290,6 +292,10 @@ class LoyaltyProvider(ABC):
 	def earns_by_itself(self) -> bool:
 		"""True when the provider awards points from its own hooks even while another one is chosen."""
 		return False
+
+	def open_bills(self) -> list:
+		"""Names of draft bills that hold points of this provider."""
+		return []
 
 	def awards_through_erpnext(self) -> bool:
 		"""True when earning runs through ERPNext's Loyalty Point Entry (the double-award guard allows it)."""

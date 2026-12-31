@@ -4,6 +4,9 @@
  "doctype": "DocType",
  "engine": "InnoDB",
  "field_order": [
+  "mode",
+  "status_html",
+  "section_options",
   "enabled",
   "provider",
   "provider_label",
@@ -29,19 +32,37 @@
  ],
  "fields": [
   {
+   "fieldname": "mode",
+   "fieldtype": "Autocomplete",
+   "label": "Loyalty",
+   "is_virtual": 1,
+   "description": "Off, ERPNext loyalty (the default), or an installed provider. Only the chosen one is used and shown. Each POS Profile can also switch loyalty off for its own till."
+  },
+  {
+   "fieldname": "status_html",
+   "fieldtype": "HTML",
+   "label": "Status"
+  },
+  {
+   "fieldname": "section_options",
+   "fieldtype": "Section Break",
+   "label": "Options"
+  },
+  {
    "fieldname": "enabled",
    "fieldtype": "Check",
    "label": "Enabled",
    "default": "1",
-   "description": "Show loyalty at the till and in Serve."
+   "description": "Show loyalty at the till and in Serve.",
+   "hidden": 1
   },
   {
    "fieldname": "provider",
    "fieldtype": "Autocomplete",
    "label": "Provider",
    "default": "erpnext",
-   "reqd": 1,
-   "description": "erpnext (built in) or a provider registered by an installed app through the ury_loyalty_providers hook."
+   "description": "erpnext (built in) or a provider registered by an installed app through the ury_loyalty_providers hook.",
+   "hidden": 1
   },
   {
    "fieldname": "provider_label",
@@ -165,7 +186,7 @@
  ],
  "issingle": 1,
  "links": [],
- "modified": "2026-12-30 00:00:00.000000",
+ "modified": "2026-12-31 00:00:00.000000",
  "modified_by": "Administrator",
  "module": "URY",
  "name": "URY Loyalty Settings",

@@ -3,10 +3,19 @@ from frappe import _
 from frappe.model.document import Document
 from frappe.utils import flt
 
-from ury.loyalty import guard, registry
+from ury.loyalty import guard, registry, status
 
 
 class URYLoyaltySettings(Document):
+	@property
+	def mode(self):
+		"""The one choice the form shows, over the stored `enabled` and `provider`."""
+		return status.mode_of(self)
+
+	@mode.setter
+	def mode(self, value):
+		pass  # the form sets `enabled` and `provider`
+
 	def validate(self):
 		self.provider = (self.provider or "erpnext").strip()
 		if self.provider not in registry.provider_names():
@@ -17,6 +26,7 @@ class URYLoyaltySettings(Document):
 		if self.enabled:
 			provider = registry.get_provider(self, self.provider)
 			guard.check(provider, {row.company for row in self.program_companies} or None)
+		status.check_change(self)
 
 	def validate_program_companies(self):
 		rows = self.program_companies or []
@@ -58,6 +68,6 @@ class URYLoyaltySettings(Document):
 
 
 @frappe.whitelist()
-def get_provider_names():
+def get_status():
 	frappe.only_for(("System Manager", "URY Manager", "URY Admin"))
-	return registry.provider_names()
+	return {"choices": status.choices(), "lines": status.lines()}
