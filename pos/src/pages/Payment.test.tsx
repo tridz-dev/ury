@@ -8,6 +8,7 @@ import { TillContext } from '../components/till-context';
 import recorded from '../test/payment-bodies.json';
 import { printOrder } from '../lib/print';
 import { forgetMembers } from '../lib/member-check';
+import { searchCustomers } from '../lib/customer-api';
 
 /* A small stand-in for the server: one bill, its discount, its points and what was paid online. */
 const server = vi.hoisted(() => ({
@@ -340,7 +341,9 @@ describe('no part payment for the unnamed customer (R22-3)', () => {
     noPrint();
     type(await screen.findByLabelText('Cash received'), '60');
     expect(screen.getByTestId('payment-part')).toHaveTextContent(/needs a named customer.*65.* would stay open/);
+    expect(screen.getByTestId('payment-part').textContent).toMatch(/\S\u00a065/); // never broken over two lines
     expect(button(/^Pay /)).toBeDisabled();
+    expect(screen.getByTestId('payment-customer')).toHaveClass('border-primary', 'text-primary'); // the next step
     await chooseSara();
     expect(screen.getByTestId('payment-part')).toHaveTextContent(/65.* stays open.*Sara.* owes it/);
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Sara');
@@ -359,6 +362,95 @@ describe('no part payment for the unnamed customer (R22-3)', () => {
     type(screen.getByLabelText('Cash received'), '60');
     expect(screen.getByTestId('payment-customer')).toBeEnabled();
     expect(button(/^Pay /)).toBeDisabled();
+  });
+
+  it('names a member found or added for the bill as the one who owes the rest', async () => {
+    withLoyalty();
+    allowPart();
+    server.bill.mobile_number = '0500000000';
+    server.bill.customer = 'OTHER';
+    server.bill.customer_name = 'Omar';
+    env.profile.order_type_customer_map = { 'Take Away': { customer: 'OTHER' } };
+    await openPage();
+    type(await screen.findByLabelText('Cash received'), '60');
+    fireEvent.click(await screen.findByTestId('loyalty-add'));
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Asha');
+    expect(screen.getByTestId('payment-part')).toHaveTextContent(/65.* stays open.*Asha.* owes it/);
+    expect(screen.getByTestId('payment-customer')).toHaveTextContent('Change');
+  });
+
+  it('names a member found in the sheet, also after it is closed', async () => {
+    withLoyalty();
+    allowPart();
+    await openPage();
+    type(await screen.findByLabelText('Cash received'), '60');
+    fireEvent.click(await screen.findByTestId('loyalty-open'));
+    type(screen.getByLabelText(/phone/i), '501234567');
+    fireEvent.click(screen.getByRole('button', { name: 'Find' }));
+    await screen.findByTestId('loyalty-use-points');
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Asha');
+    expect(screen.getByTestId('payment-part')).toHaveTextContent(/Asha.* owes it/);
+  });
+
+  it('drops the member of the customer chosen before, and checks the new one', async () => {
+    const card = (state: string) =>
+      waitFor(() => {
+        expect(screen.getByTestId('loyalty-card')).toHaveAttribute('data-state', state);
+        return screen.getByTestId('loyalty-card');
+      });
+    withLoyalty();
+    allowPart();
+    const rows = (name: string, id: string, phone: string) => [
+      { name: id, content: `Customer Name : ${name} | Mobile Number : ${phone}` },
+    ];
+    vi.mocked(searchCustomers)
+      .mockResolvedValueOnce(rows('Asha', 'MEMBER', '0551111111'))
+      .mockResolvedValueOnce(rows('Omar', 'CUST-2', '0552222222'));
+    const usual = vi.mocked(call.post).getMockImplementation()!;
+    vi.mocked(call.post).mockImplementation((async (method: string, body: any) =>
+      last(method) === 'lookup' && body.phone === '0552222222' ? { message: { found: false } } : usual(method, body)) as any);
+    const choose = async (name: string) => {
+      fireEvent.click(screen.getByTestId('payment-customer'));
+      const change = within(screen.getByRole('dialog')).queryByRole('button', { name: 'Change' });
+      if (change) fireEvent.click(change);
+      type(screen.getByPlaceholderText(/search/i), name);
+      fireEvent.mouseDown(await screen.findByText(name, { selector: 'div' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    };
+    await openPage();
+    type(await screen.findByLabelText('Cash received'), '60');
+    await choose('Asha');
+    await card('member');
+    fireEvent.click(screen.getByTestId('loyalty-open'));
+    await screen.findByTestId('loyalty-balance');
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await choose('Omar');
+    expect(await card('not_member')).not.toHaveTextContent('Asha');
+    noPrint();
+    await press(/^Take part payment/);
+    await settle();
+    expect(makeInvoice()[0].customer).toBe('CUST-2');
+  });
+
+  it('keeps the customer while their points are a discount on the bill', async () => {
+    withLoyalty();
+    allowPart();
+    (window as any).frappe.boot.ury_pos_loyalty.capabilities.redeem_mode = 'discount';
+    const usual = vi.mocked(call.post).getMockImplementation()!;
+    vi.mocked(call.post).mockImplementation((async (method: string, body: any) => {
+      if (last(method) !== 'apply') return usual(method, body);
+      server.bill.discount_amount = 20;
+      return { message: { ok: true, points: 200, amount: 20, redeem_mode: 'discount', hold_id: null } };
+    }) as any);
+    await openPage();
+    await redeemPoints();
+    await waitFor(() => expect(screen.getByTestId('payment-due')).toHaveTextContent('105'));
+    type(screen.getByLabelText('Cash received'), '60');
+    expect(screen.getByTestId('payment-part')).toHaveTextContent(/Asha.* owes it/);
+    expect(screen.queryByTestId('payment-customer')).toBeNull();
   });
 
   it('checks the chosen customer for membership, and Cancel loyalty goes back to them', async () => {

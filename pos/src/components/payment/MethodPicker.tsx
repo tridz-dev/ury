@@ -31,11 +31,13 @@ const MethodPicker = ({ payment }: { payment: Payment }) => {
   const { paymentModes, cashModes, mode, split, due } = payment;
   const disabled = !payment.totals || payment.working !== null;
   const [choosing, setChoosing] = useState(false);
-  // Named here as who owes the rest, unless loyalty has put another customer on the bill since.
-  const owes = payment.picked && payment.picked.id === payment.customer ? payment.picked : null;
+  const { owes } = payment;
+  // The picker shows the chosen one only while the bill is still theirs.
+  const chosen = payment.picked?.id === payment.customer ? payment.picked : null;
   // Points on the bill belong to its customer.
-  const fixed = (payment.totals?.loyalty ?? 0) > 0;
-  const amount = `\u2068${formatCurrency(payment.remaining)}\u2069`;
+  const fixed = (payment.totals?.loyalty ?? 0) > 0 || payment.loyaltyDiscount;
+  // Currency and figure stay on one line.
+  const amount = `\u2068${formatCurrency(payment.remaining).replace(/ /g, '\u00a0')}\u2069`;
 
   return (
     <div className="space-y-3">
@@ -182,14 +184,19 @@ const MethodPicker = ({ payment }: { payment: Payment }) => {
             {payment.partNeedsCustomer
               ? t('payment.part_needs_customer', { amount })
               : owes
-                ? t('payment.part_owed_by', { amount, name: `\u2068${owes.name}\u2069` })
+                ? t('payment.part_owed_by', { amount, name: `\u2068${owes}\u2069` })
                 : t('payment.part_left_open', { amount })}
           </p>
           {!fixed && (payment.partNeedsCustomer || owes) && (
             <Button
               variant="outline"
               size="touch"
-              className="shrink-0 text-foreground"
+              className={cn(
+                'shrink-0',
+                payment.partNeedsCustomer
+                  ? 'border-primary bg-card font-semibold text-primary hover:border-primary hover:bg-primary-tint hover:text-primary'
+                  : 'text-foreground'
+              )}
               onClick={() => setChoosing(true)}
               disabled={disabled}
               data-testid="payment-customer"
@@ -201,7 +208,7 @@ const MethodPicker = ({ payment }: { payment: Payment }) => {
       )}
       <SideSheet open={choosing} onClose={() => setChoosing(false)} title={t('payment.choose_customer')}>
         <CustomerPicker
-          value={payment.picked}
+          value={chosen}
           onChange={(next) => {
             payment.pickCustomer(next);
             if (next) setChoosing(false);

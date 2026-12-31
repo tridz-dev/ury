@@ -21,7 +21,7 @@ interface LoyaltyCardProps {
   onOpen: (mode: 'find' | 'member' | 'enrol') => void;
   onRetry: () => void;
   /** Puts the member's customer on the bill, so that the sale earns for them. */
-  onAdd: (customer: string) => void;
+  onAdd: (customer: string, name: string) => void;
 }
 
 const TONES = {
@@ -88,7 +88,7 @@ const LoyaltyCard = ({
     );
     if (other) {
       text = t('loyalty.member_other_customer');
-      actions = action(t('loyalty.add_to_bill'), () => onAdd(other), { testId: 'loyalty-add' });
+      actions = action(t('loyalty.add_to_bill'), () => onAdd(other, name), { testId: 'loyalty-add' });
     } else if (member.has_points) {
       text = t(onBill ? 'loyalty.member_on_bill_points' : 'loyalty.member_has_points');
       actions = action(t('loyalty.use_points'), () => onOpen('member'), { testId: 'loyalty-open' });

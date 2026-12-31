@@ -98,12 +98,9 @@ const OpenBill = ({ bill, openedByTap, notSent, onDismissNotSent, refreshBill, o
   );
   const billPane = linesFailed ? <ErrorState onRetry={loadLines} /> : <BillPane lines={lines} payment={payment} full={narrow} />;
 
-  const guest =
-    payment.picked && payment.picked.id === payment.customer ? payment.picked.name : bill.customer_name || bill.customer;
-
   return (
     <Shell
-      title={[where, guest].filter(Boolean).join(getActiveDirection() === 'rtl' ? '، ' : ', ')}
+      title={[where, payment.customerName].filter(Boolean).join(getActiveDirection() === 'rtl' ? '، ' : ', ')}
       invoice={bill.name}
       onBack={onBack}
       backDisabled={payment.working !== null}
@@ -146,7 +143,7 @@ const OpenBill = ({ bill, openedByTap, notSent, onDismissNotSent, refreshBill, o
               )}
               {payment.mayBill && (
                 <div className="space-y-3">
-                  <LoyaltySection payment={payment} bill={bill} />
+                  <LoyaltySection key={payment.choice} payment={payment} bill={bill} />
                   <PrintNotice payment={payment} />
                   {!payment.nothingDue && <MethodPicker payment={payment} />}
                   <div className="grid gap-x-8 border-t border-border sm:auto-cols-fr sm:grid-flow-col">

@@ -14,6 +14,7 @@ from unittest.mock import patch
 
 import frappe
 
+from ury.loyalty.tests.utils import FakeDoc
 from ury.ury.doctype.ury_order import test_open_bill, ury_order
 from ury.ury.doctype.ury_order.ury_order import merge_tables_batch
 
@@ -508,7 +509,9 @@ class TestTableLocks(test_open_bill.TestOpenBill):
 		self.assertTrue(frappe.translate.get_translations_from_csv("ar", "ury").get(str(refusal.exception)))
 
 	def test_a_deadlock_while_settling_is_not_shown_as_database_text(self):
-		bill = frappe._dict(submit=lambda: (_ for _ in ()).throw(frappe.QueryDeadlockError("(1213,)")))
+		# A bill paid in full, so it gets as far as the submit.
+		bill = FakeDoc(grand_total=10.0, rounded_total=10.0, payments=[frappe._dict(amount=10.0)])
+		bill.submit = lambda: (_ for _ in ()).throw(frappe.QueryDeadlockError("(1213,)"))
 		with self.assertRaises(frappe.QueryDeadlockError):
 			ury_order._submit_and_release_tables(bill)
 
