@@ -114,6 +114,16 @@ def get_custom_fields():
 	return {
      	"POS Invoice": [
 				{
+					# Written at submit, see ury.loyalty.modes.earning_system
+					"fieldname": "ury_loyalty_system",
+					"fieldtype": "Data",
+					"label": "Loyalty System",
+					"insert_after": "loyalty_program",
+					"read_only": 1,
+					"no_copy": 1,
+					"print_hide": 1,
+				},
+				{
 					"fieldname": "mobile_number",
 					"fieldtype": "Data",
 					"fetch_from": "customer.mobile_number",
@@ -331,6 +341,16 @@ def get_custom_fields():
 				],
 
 		"Sales Invoice": [
+				{
+					# Written at submit, see ury.loyalty.modes.earning_system
+					"fieldname": "ury_loyalty_system",
+					"fieldtype": "Data",
+					"label": "Loyalty System",
+					"insert_after": "loyalty_program",
+					"read_only": 1,
+					"no_copy": 1,
+					"print_hide": 1,
+				},
 					{
 					"fieldname": "mobile_number",
 					"fieldtype": "Data",

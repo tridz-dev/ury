@@ -65,13 +65,9 @@ def on_program_validate(doc, method=None):
 	if not provider or provider.awards_through_erpnext():
 		earning = earning_by_itself()
 		if earning:
-			frappe.throw(
-				_(
-					"{0} still awards points on its own. Switch that off before making a Loyalty Program, or points "
-					"would be awarded twice."
-				).format(", ".join(earning)),
-				title=_("Points would be awarded twice"),
-			)
+			from ury.loyalty.status import still_awarding
+
+			frappe.throw(still_awarding(", ".join(earning)), title=_("Points would be awarded twice"))
 		return
 	served = {row.company for row in (provider.settings.get("program_companies") if provider.settings else None) or []}
 	if served and doc.company not in served:

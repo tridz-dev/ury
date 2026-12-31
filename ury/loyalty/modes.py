@@ -14,6 +14,8 @@ from frappe.utils import cint
 from ury.loyalty import registry
 
 TILL_FIELD = "ury_loyalty_enabled"
+# POS Invoice and Sales Invoice: the loyalty system that applied when the bill was submitted
+SYSTEM_FIELD = "ury_loyalty_system"
 
 
 def profile_on(pos_profile):
@@ -58,10 +60,20 @@ def earning_system(doc):
 	"""Which loyalty may award points for a bill: "off", "erpnext" or "external", or None when the bill is not from
 	URY's point of sale and URY has no say. For other apps that award points; they read this and keep no copy of the
 	setting. Errors are raised: a caller that cannot read the answer must not guess one.
+
+	A submitted bill answers with what was written on it at submit (`SYSTEM_FIELD`), so a question asked later is
+	answered with the settings of the bill's time. A bill outside URY's point of sale is URY's business only when
+	ERPNext loyalty awards it, so that nobody else does too.
 	"""
+	if doc.get(SYSTEM_FIELD):
+		return doc.get(SYSTEM_FIELD)
 	profile = ury_till(doc)
 	if not profile:
-		return None
+		if not doc.get("loyalty_program") or doc.get("is_consolidated"):
+			return None
+		settings = registry.get_settings()
+		external = settings.get("enabled") and not registry.get_provider(settings).awards_through_erpnext()
+		return None if external else "erpnext"
 	# A bill that holds ERPNext points started there, whatever the setting says now. Another system's redemption
 	# clears the program.
 	if doc.get("redeem_loyalty_points") and doc.get("loyalty_program"):

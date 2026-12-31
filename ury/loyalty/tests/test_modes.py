@@ -156,8 +156,33 @@ class TestEarningSystem(unittest.TestCase):
 		self.assertEqual(self.ask(external(), doc), "erpnext")
 
 	def test_bills_outside_urys_point_of_sale_are_none_of_urys_business(self):
-		for doc in (bill(pos_profile="Back Office"), bill(pos_profile=None), FakeDoc(name="SI-1", doctype="Sales Invoice")):
+		for doc in (bill(pos_profile="Back Office", loyalty_program=None), bill(pos_profile=None, loyalty_program=None),
+				FakeDoc(name="SI-1", doctype="Sales Invoice")):
 			self.assertIsNone(self.ask(external(), doc))
+
+	def test_a_bill_outside_the_till_that_erpnext_awards_is_not_awarded_again(self):
+		doc = FakeDoc(name="SI-1", doctype="Sales Invoice", loyalty_program="LP")
+		self.assertEqual(self.ask(erpnext(), doc), "erpnext")
+		self.assertEqual(self.ask(external(), doc, enabled=0), "erpnext")
+
+	def test_a_bill_keeps_the_system_of_its_time(self):
+		self.assertEqual(self.ask(erpnext(), bill(docstatus=1, ury_loyalty_system="external")), "external")
+		self.assertEqual(self.ask(external(), bill(docstatus=1, ury_loyalty_system="off")), "off")
+
+	def test_the_system_is_written_on_the_bill_when_it_is_submitted(self):
+		doc = bill(docstatus=1)
+		prov = external()
+		with site(prov), patch.object(modes.registry, "get_provider", return_value=prov):
+			loyalty_invoice.before_submit(doc)
+		self.assertEqual(doc.ury_loyalty_system, "external")
+
+	def test_an_unreadable_system_never_stops_a_sale(self):
+		doc = bill(docstatus=1)
+		with site(external()), patch.object(modes.registry, "get_settings", side_effect=RuntimeError), patch.object(
+			frappe, "log_error"
+		):
+			loyalty_invoice.before_submit(doc)
+		self.assertIsNone(doc.get("ury_loyalty_system"))
 
 	def test_unreadable_settings_are_an_error_not_an_answer(self):
 		with site(external()), patch.object(modes.registry, "get_settings", side_effect=RuntimeError):

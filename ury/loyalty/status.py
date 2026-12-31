@@ -57,6 +57,13 @@ def till_profiles():
 	return frappe.get_all("POS Profile", filters={"branch": ["is", "set"], "disabled": 0}, fields=fields)
 
 
+def still_awarding(titles):
+	return _(
+		"{0} still awards points on its own, so ERPNext loyalty would award them twice. Update its connector. Do not "
+		"disable it: returns and cancellations of earlier bills would no longer be sent back."
+	).format(titles)
+
+
 def check_change(doc):
 	"""On save: refuse a change that would award points twice, and list the open bills a change does not move."""
 	before = doc.get_doc_before_save()
@@ -70,12 +77,7 @@ def check_change(doc):
 		earning = [title_of(n, p) for n, p in providers.items() if n != new and p.earns_by_itself()]
 		# even with no Loyalty Program yet: the one made later would award next to it
 		if earning:
-			frappe.throw(
-				_(
-					"{0} still awards points on its own. Switch that off first, or points would be awarded twice."
-				).format(", ".join(earning)),
-				title=_("Points would be awarded twice"),
-			)
+			frappe.throw(still_awarding(", ".join(earning)), title=_("Points would be awarded twice"))
 	bills = open_bills(doc)
 	if bills:
 		frappe.msgprint(
@@ -128,12 +130,7 @@ def lines(settings=None):
 			say(False, _("Switched off on these points of sale: {0}.").format(", ".join(off)))
 	for name, provider in providers.items():
 		if name != mode and provider.earns_by_itself():
-			say(
-				False,
-				_("{0} still awards points on its own although it is not chosen. Switch it off.").format(
-					title_of(name, provider)
-				),
-			)
+			say(False, still_awarding(title_of(name, provider)))
 	bills = open_bills(settings)
 	if bills:
 		say(True, _("Open bills holding points: {0}.").format(", ".join(bills[:20])))

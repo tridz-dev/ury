@@ -192,8 +192,16 @@ def _set_return_redemption(doc):
 	)
 
 
+def _write_system(doc):
+	try:
+		doc.set(modes.SYSTEM_FIELD, modes.earning_system(doc))
+	except Exception:
+		frappe.log_error(title="ury loyalty: system not written on the bill")
+
+
 def before_submit(doc, method=None):
 	if not doc.get("is_return"):
+		_write_system(doc)
 		return
 	original = _original(doc)
 	if not original:
