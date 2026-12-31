@@ -23,7 +23,7 @@ const Row = ({
   <div
     className={cn(
       'flex justify-between gap-4 text-sm',
-      strong && 'text-base font-semibold',
+      strong && 'text-lg font-bold',
       tone === 'success' && 'text-success-700'
     )}
     data-testid={testId}
@@ -73,9 +73,12 @@ const BillPane = ({ lines, payment, full = false }: { lines: BillLines | null; p
   return (
     <section
       aria-label={t('payment.bill_heading')}
-      className={cn('flex min-h-0 flex-col rounded-lg border border-border bg-card', !full && 'lg:h-full')}
+      className={cn('flex min-h-0 flex-col overflow-hidden rounded-lg border border-border bg-card shadow', !full && 'lg:h-full')}
     >
-      <h2 className={cn('px-panelX pt-panelY text-lg font-semibold', !full && 'hidden lg:block')}>{t('payment.bill_heading')}</h2>
+      <h2 className={cn('px-panelX pt-panelY flex items-baseline justify-between gap-3 text-lg font-semibold', !full && 'hidden lg:flex')}>
+        {t('payment.bill_heading')}
+        {lines && <span className="text-sm font-normal text-muted-foreground">{itemCount}</span>}
+      </h2>
       <Button
         variant="ghost"
         className={cn('h-12 justify-between px-panelX text-sm lg:hidden', full && 'hidden')}
@@ -97,7 +100,7 @@ const BillPane = ({ lines, payment, full = false }: { lines: BillLines | null; p
           ))}
         </ul>
         {totals && (
-          <div className="space-y-1.5 border-t border-border px-panelX py-panelY">
+          <div className="space-y-1.5 border-t border-border bg-rail px-panelX py-panelY">
             {(taxesAddUp || discountShown > 0 || adjustment !== 0) && (
               <Row label={t('payment.subtotal')} testId="payment-subtotal">
                 {formatCurrency(taxesAddUp && lines ? lines.subtotal : totals.subtotal)}

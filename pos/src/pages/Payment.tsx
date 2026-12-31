@@ -11,7 +11,8 @@ import ErrorState from '../components/common/ErrorState';
 import BillPane from '../components/payment/BillPane';
 import DiscountRow from '../components/payment/DiscountRow';
 import LoyaltySection from '../components/payment/LoyaltySection';
-import MethodPicker from '../components/payment/MethodPicker';
+import MethodPicker, { SplitRow } from '../components/payment/MethodPicker';
+import OtherPanels from '../components/payment/OtherPanels';
 import PaymentBar from '../components/payment/PaymentBar';
 import PrintNotice from '../components/payment/PrintNotice';
 import DrawerNotice from '../components/payment/DrawerNotice';
@@ -129,24 +130,28 @@ const OpenBill = ({ bill, openedByTap, notSent, onDismissNotSent, refreshBill, o
             <div className="min-h-0 lg:col-span-5">{billPane}</div>
             <section
               aria-label={t('payment.pay_heading')}
-              className="min-h-0 rounded-lg border border-border bg-card px-panelX py-panelY lg:col-span-7 lg:h-full lg:overflow-y-auto"
+              className="min-h-0 rounded-lg border border-border bg-card px-panelX py-panelY shadow lg:col-span-7 lg:h-full lg:overflow-y-auto"
             >
               {notice}
               <p className="text-sm font-medium text-muted-foreground">{t('payment.amount_due')}</p>
               {payment.nothingDue ? (
-                <p className="mb-6 mt-1 text-2xl font-semibold" data-testid="payment-due">{t('payment.nothing_to_collect')}</p>
+                <p className="mb-4 mt-1 text-2xl font-semibold" data-testid="payment-due">{t('payment.nothing_to_collect')}</p>
               ) : (
-                <p className="mb-6 mt-1 text-5xl font-bold leading-none tabular-nums" data-testid="payment-due">
+                <p className="mb-4 mt-1 text-5xl font-bold leading-none tabular-nums" data-testid="payment-due">
                   <span dir="ltr">{payment.totals ? formatCurrency(payment.due) : '...'}</span>
                 </p>
               )}
               {payment.mayBill && (
-                <>
-                  <PrintNotice payment={payment} className="mb-3" />
+                <div className="space-y-3">
+                  <LoyaltySection payment={payment} bill={bill} />
+                  <PrintNotice payment={payment} />
                   {!payment.nothingDue && <MethodPicker payment={payment} />}
-                  <LoyaltySection payment={payment} invoice={bill.name} />
-                  {payment.discountAllowed && <DiscountRow payment={payment} />}
-                </>
+                  <div className="grid gap-x-8 border-t border-border sm:auto-cols-fr sm:grid-flow-col">
+                    {!payment.nothingDue && <SplitRow payment={payment} />}
+                    {payment.discountAllowed && <DiscountRow payment={payment} />}
+                  </div>
+                  <OtherPanels payment={payment} invoice={bill.name} />
+                </div>
               )}
             </section>
           </div>

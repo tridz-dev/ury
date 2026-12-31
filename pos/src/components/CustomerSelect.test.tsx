@@ -1,6 +1,8 @@
 import { render } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CustomerSelect } from "./CustomerSelect";
+import { forgetMembers } from "../lib/member-check";
+import { posLoyaltyApi } from "../lib/pos-loyalty-api";
 
 vi.mock("../store/pos-store", () => ({
   usePOSStore: () => storeState,
@@ -12,7 +14,7 @@ vi.mock("./AggregatorSelect", () => ({
 
 const pickerProps = vi.fn();
 const storeState = {
-  selectedCustomer: null,
+  selectedCustomer: null as null | { id: string; name: string; phone: string },
   setSelectedCustomer: vi.fn(),
   selectedOrderType: "Regular",
   isUpdatingOrder: false,
@@ -64,5 +66,56 @@ describe("CustomerSelect", () => {
   it("handles missing store gracefully", () => {
     const { container } = render(<CustomerSelect />);
     expect(container.firstChild).toBeTruthy();
+  });
+
+  describe("member mark", () => {
+    const pick = (phone: string, id = "C-1") =>
+      Object.assign(storeState, { selectedCustomer: { id, name: "Sample Guest", phone }, posProfile: { default_customer: { customer: "Walk-in" } } });
+    const boot = (cfg?: object) => {
+      (window as unknown as { frappe?: object }).frappe = cfg && { boot: { ury_pos_loyalty: cfg } };
+    };
+    const lookup = vi.spyOn(posLoyaltyApi, "lookup");
+
+    beforeEach(() => {
+      forgetMembers();
+      lookup.mockReset().mockResolvedValue({ found: true, name: "Sample Guest", has_points: true });
+      boot({});
+    });
+    afterEach(() => {
+      boot();
+      storeState.selectedCustomer = null;
+    });
+
+    it("shows a member after one request, however often it draws", async () => {
+      pick("0500000000");
+      const view = render(<CustomerSelect />);
+      expect(await view.findByTestId("member-mark")).toHaveTextContent("Member");
+      view.rerender(<CustomerSelect />);
+      view.unmount();
+      expect(await render(<CustomerSelect />).findByTestId("member-mark")).toBeInTheDocument();
+      expect(lookup).toHaveBeenCalledTimes(1);
+    });
+
+    it("asks nothing with loyalty off, for a captain, without a phone or for the default customer", () => {
+      pick("0500000000");
+      boot();
+      render(<CustomerSelect />);
+      boot({ lookup_only: true });
+      render(<CustomerSelect />);
+      boot({});
+      pick("");
+      render(<CustomerSelect />);
+      pick("0500000000", "Walk-in");
+      render(<CustomerSelect />);
+      expect(lookup).not.toHaveBeenCalled();
+    });
+
+    it("stops after 15 numbers in a minute, so that a cashier can still look one up", async () => {
+      for (let i = 0; i < 20; i++) {
+        pick(`05000001${10 + i}`);
+        render(<CustomerSelect />).unmount();
+      }
+      expect(lookup).toHaveBeenCalledTimes(15);
+    });
   });
 });

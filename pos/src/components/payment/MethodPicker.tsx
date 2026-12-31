@@ -79,11 +79,19 @@ const MethodPicker = ({ payment }: { payment: Payment }) => {
                 disabled={disabled}
                 onClick={() => payment.chooseMode(id)}
                 className={cn(
-                  'h-16 justify-start gap-2 whitespace-normal px-3 text-start text-sm leading-tight',
+                  'h-16 justify-start gap-3 whitespace-normal bg-card px-3 text-start text-sm font-semibold leading-tight',
                   selected && SELECTED
                 )}
               >
-                <Icon className="h-5 w-5 shrink-0" aria-hidden="true" />
+                <span
+                  className={cn(
+                    'flex h-9 w-9 shrink-0 items-center justify-center rounded-md',
+                    selected ? 'bg-card text-primary' : 'bg-muted text-muted-foreground'
+                  )}
+                  aria-hidden="true"
+                >
+                  <Icon className="h-5 w-5" />
+                </span>
                 <span className="line-clamp-2 min-w-0 flex-1 break-words">{id}</span>
                 {selected && <Check className="h-4 w-4 shrink-0" aria-hidden="true" />}
               </Button>
@@ -165,19 +173,24 @@ const MethodPicker = ({ payment }: { payment: Payment }) => {
           {t('payment.part_left_open', { amount: `\u2068${formatCurrency(payment.remaining)}\u2069` })}
         </p>
       )}
-
-      {paymentModes.length > 1 && (
-        <ExtraRow label={t('payment.split')}>
-          <RowAction
-            onClick={() => payment.setSplit(!split)}
-            disabled={disabled}
-            label={split ? undefined : t('payment.split')}
-          >
-            {split ? t('payment.single_method') : t('payment.split_action')}
-          </RowAction>
-        </ExtraRow>
-      )}
     </div>
+  );
+};
+
+/** One method for all of it, or an amount for each. */
+export const SplitRow = ({ payment }: { payment: Payment }) => {
+  const { paymentModes, split } = payment;
+  if (paymentModes.length < 2) return null;
+  return (
+    <ExtraRow label={t('payment.split')}>
+      <RowAction
+        onClick={() => payment.setSplit(!split)}
+        disabled={!payment.totals || payment.working !== null}
+        label={split ? undefined : t('payment.split')}
+      >
+        {split ? t('payment.single_method') : t('payment.split_action')}
+      </RowAction>
+    </ExtraRow>
   );
 };
 

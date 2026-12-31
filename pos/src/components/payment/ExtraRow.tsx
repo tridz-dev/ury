@@ -1,9 +1,9 @@
 import type { ReactNode } from 'react';
 import { Button } from '@ury/ui';
 
-/** One 48px line under the payment methods: what it is at the start, what to do about it at the end. */
+/** One 48px line: what it is at the start, what to do about it at the end. */
 const ExtraRow = ({ label, children, testId }: { label: string; children: ReactNode; testId?: string }) => (
-  <div className="flex min-h-12 items-center justify-between gap-2 border-t border-border" data-testid={testId}>
+  <div className="flex min-h-12 items-center justify-between gap-2" data-testid={testId}>
     <span className="text-sm font-medium">{label}</span>
     <div className="flex min-w-0 items-center gap-2">{children}</div>
   </div>
@@ -23,7 +23,7 @@ export const RowAction = ({ children, onClick, disabled, label, testId }: RowAct
   <Button
     variant="ghost"
     size="touch"
-    className="-me-4 min-w-0"
+    className="-me-4 min-w-0 font-semibold text-primary hover:text-primary"
     onClick={onClick}
     disabled={disabled}
     aria-label={label}

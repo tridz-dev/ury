@@ -7,6 +7,7 @@ import Payment from './Payment';
 import { TillContext } from '../components/till-context';
 import recorded from '../test/payment-bodies.json';
 import { printOrder } from '../lib/print';
+import { forgetMembers } from '../lib/member-check';
 
 /* A small stand-in for the server: one bill, its discount, its points and what was paid online. */
 const server = vi.hoisted(() => ({
@@ -51,6 +52,7 @@ const sequence = () => server.posts.map((p) => p.method);
 
 beforeEach(() => {
   vi.clearAllMocks();
+  forgetMembers();
   Object.assign(server, { subtotal: 125, paid_online: 0, points: 0, posts: [] });
   server.bill = {
     name: 'INV-1', docstatus: 0, customer: 'Walk-in', customer_name: 'Walk-in', order_type: 'Take Away',
@@ -960,6 +962,100 @@ describe('a printed bill whose total has changed', () => {
     await applyInPage('Percentage', '10');
     await ready(/^Pay .*112.5/);
     expect(notice()).toBeNull();
+  });
+});
+
+describe('loyalty block', () => {
+  const asked = (name: string) => vi.mocked(call.post).mock.calls.filter(([m]) => last(m as string) === name);
+  const answer = (replies: Record<string, unknown>) => {
+    withLoyalty();
+    const usual = vi.mocked(call.post).getMockImplementation()!;
+    vi.mocked(call.post).mockImplementation((async (method: string, body: any) =>
+      last(method)! in replies ? replies[last(method)!] : usual(method, body)) as any);
+  };
+  const card = (state: string) =>
+    waitFor(() => {
+      expect(screen.getByTestId('loyalty-card')).toHaveAttribute('data-state', state);
+      return screen.getByTestId('loyalty-card');
+    });
+
+  it('says by itself that the guest is a member, with one request and no balance', async () => {
+    withLoyalty();
+    server.bill.mobile_number = '0500000000';
+    await openPage();
+    const block = await card('member');
+    expect(block).toHaveTextContent('Asha');
+    expect(block).toHaveTextContent('Has points to use');
+    expect(block).not.toHaveTextContent('500');
+    await ready(/^Pay /);
+    expect(asked('lookup')).toHaveLength(1);
+    expect(asked('quote')).toHaveLength(0);
+    noPrint();
+    await press(/^Pay /);
+    await settle();
+    expect(makeInvoice()[0].customer).toBe('Walk-in'); // looking does not change the bill
+  });
+
+  it('goes from the block straight to the points when no code is needed', async () => {
+    withLoyalty();
+    server.bill.mobile_number = '0500000000';
+    await openPage();
+    await card('member');
+    fireEvent.click(screen.getByTestId('loyalty-open'));
+    expect(await screen.findByTestId('loyalty-balance')).toHaveTextContent('500');
+    expect(asked('quote')[0][1]).toMatchObject({ phone: '0500000000', customer: 'MEMBER' });
+  });
+
+  it.each([[null], ['12'], ['0000000000']])('asks nothing for the number %s', async (phone) => {
+    withLoyalty();
+    server.bill.mobile_number = phone;
+    await openPage();
+    await card('none');
+    expect(asked('lookup')).toHaveLength(0);
+  });
+
+  it('asks nothing for the customer used when nobody is named', async () => {
+    withLoyalty();
+    server.bill.mobile_number = '0500000000';
+    env.profile.default_customer = { customer: 'Walk-in' };
+    await openPage();
+    await card('none');
+    expect(asked('lookup')).toHaveLength(0);
+  });
+
+  it('offers to join with the phone and the name of the bill', async () => {
+    answer({ lookup: { message: { found: false } } });
+    (window as any).frappe.boot.ury_pos_loyalty.capabilities = {
+      ...(window as any).frappe.boot.ury_pos_loyalty.capabilities, enrol: true,
+    };
+    Object.assign(server.bill, { mobile_number: '0500000000', customer_name: 'Sample Guest' });
+    await openPage();
+    await card('not_member');
+    fireEvent.click(screen.getByTestId('loyalty-join'));
+    expect(await screen.findByDisplayValue('Sample Guest')).toBeInTheDocument();
+  });
+
+  it('never holds up Pay while it is checking', async () => {
+    answer({ lookup: new Promise(() => {}) });
+    server.bill.mobile_number = '0500000000';
+    await openPage();
+    await card('checking');
+    noPrint();
+    await press(/^Pay /);
+    await settle();
+    expect(makeInvoice()).toHaveLength(1);
+  });
+
+  it('says so when loyalty does not answer, takes the payment and can try again', async () => {
+    answer({ lookup: Promise.reject(Object.assign(new Error('down'), { code: 'PROVIDER_DOWN' })) });
+    server.bill.mobile_number = '0500000000';
+    await openPage();
+    expect(await card('unavailable')).toHaveTextContent('Take the payment as usual.');
+    await ready(/^Pay /);
+    withLoyalty();
+    answer({ lookup: { message: { found: true, name: 'Asha', has_points: false } } });
+    fireEvent.click(button(/^Try again/));
+    await card('member');
   });
 });
 

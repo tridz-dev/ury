@@ -10,6 +10,7 @@ export interface Bill {
   docstatus: number;
   customer: string;
   customer_name?: string | null;
+  mobile_number?: string | null;
   order_type?: string | null;
   restaurant_table?: string | null;
   custom_merged_tables?: string | null;

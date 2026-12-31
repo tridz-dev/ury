@@ -5,15 +5,20 @@ import { usePOSStore } from '../store/pos-store';
 import { t } from '../i18n';
 import { AggregatorSelect } from './AggregatorSelect';
 import { CustomerPicker } from './CustomerPicker';
+import MemberMark from './MemberMark';
+import { useMemberCheck } from '../lib/member-check';
 
 interface CustomerSelectProps {
   disabled?: boolean;
 }
 
 export function CustomerSelect({ disabled }: CustomerSelectProps) {
-  const { selectedCustomer, setSelectedCustomer, selectedOrderType } = usePOSStore();
+  const { selectedCustomer, setSelectedCustomer, selectedOrderType, posProfile } = usePOSStore();
   const picker = useRef<HTMLDivElement>(null);
   const [changing, setChanging] = useState(false);
+  // Not for the customer used when nobody is named: that one has no phone of a guest.
+  const named = selectedOrderType !== 'Aggregators' && selectedCustomer?.id !== posProfile?.default_customer?.customer;
+  const loyalty = useMemberCheck(named ? selectedCustomer?.phone : null);
 
   // Change is pressed to search for somebody else, so the search is ready to type in.
   useEffect(() => {
@@ -42,6 +47,7 @@ export function CustomerSelect({ disabled }: CustomerSelectProps) {
             </span>
           )}
         </p>
+        {loyalty.state === 'member' && <MemberMark member={loyalty.member} />}
         <Button
           variant="ghost"
           size="touch"

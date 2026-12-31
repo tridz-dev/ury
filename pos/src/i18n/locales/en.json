@@ -1113,7 +1113,21 @@
     "error_cap": "That is more points than this bill can take.",
     "error_not_supported": "This is not available with the current loyalty setup.",
     "paid_as_payment": "Paid as a Loyalty payment line; the rest is paid by cash or card.",
-    "continue_to_pay": "Continue without points to go back to Pay."
+    "continue_to_pay": "Continue without points to go back to Pay.",
+    "member": "Member",
+    "ask_member": "Is the guest a member?",
+    "find_member": "Find member",
+    "checking": "Checking membership...",
+    "member_has_points": "Has points to use",
+    "member_earns": "Earns points with this bill",
+    "member_other_customer": "Not on this bill yet",
+    "add_to_bill": "Add to bill",
+    "details": "Details",
+    "not_member": "Not a member yet",
+    "other_number": "Other number",
+    "join": "Join",
+    "not_answering": "Loyalty is not answering. Take the payment as usual.",
+    "points_used": "{{n}} points used"
   },
   "order_change": {
     "title": "Change to {{type}}?",

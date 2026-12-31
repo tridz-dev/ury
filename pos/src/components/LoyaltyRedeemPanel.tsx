@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Gift, X, Check, Loader2 } from 'lucide-react';
+import { CircleAlert, Gift, X, Check, Loader2 } from 'lucide-react';
 import { formatCurrency } from '@ury/core';
 import { Button, Checkbox, Input, selectedClass } from '@ury/ui';
 import { t } from '../i18n';
@@ -18,6 +18,8 @@ import {
 } from '../lib/pos-loyalty-api';
 
 const CODE_LENGTH = 6;
+/** Stays selected under the pointer: the outline button changes colour on hover. */
+const SELECTED = `${selectedClass} hover:border-primary hover:bg-primary-tint hover:text-primary`;
 
 type Step = 'closed' | 'phone' | 'enrol' | 'member' | 'code' | 'redeem' | 'applied';
 
@@ -30,6 +32,15 @@ export interface LoyaltyApplication {
   amount: number;
   mode: 'tender' | 'discount';
   hold_id: string | null;
+}
+
+/** What the sheet opens on. It has no effect on points already used, or on a member the cashier is half way with. */
+export interface LoyaltyStart {
+  mode: 'find' | 'member' | 'enrol';
+  phone: string;
+  /** The guest's name, to enrol with. */
+  name: string;
+  member: LoyaltyMember | null;
 }
 
 interface LoyaltyRedeemPanelProps {
@@ -56,12 +67,16 @@ interface LoyaltyRedeemPanelProps {
   onCancel?: () => void;
   /** Shown in a side sheet, which has the heading, the close button and the button that opens it. */
   sheet?: {
-    open: boolean;
+    /** null while it is closed. */
+    start: LoyaltyStart | null;
     /** Points were applied, or the cashier chose to go on without them. */
     onDone: () => void;
     onBusy: (busy: boolean) => void;
-    /** The member on this bill, for the line that opens the sheet. */
-    onMember: (name: string | null) => void;
+    /** The member on this bill and the number they were found with, for the block that opens the sheet. */
+    onMember: (member: LoyaltyMember | null, phone: string) => void;
+    onApplied: (applied: LoyaltyApplication | null) => void;
+    /** The bill was asked for its points: the phone of the member on it, or null when there is none or no answer. */
+    onStatus: (phone: string | null) => void;
   };
 }
 
@@ -159,27 +174,51 @@ const LoyaltyRedeemPanel: React.FC<LoyaltyRedeemPanelProps> = ({
     onActiveChange?.(MID_FLOW.includes(step));
   }, [step, onActiveChange]);
 
-  const sheetOpen = sheet?.open;
+  const start = sheet?.start;
   useEffect(() => {
-    if (!sheetOpen || step !== 'closed') return;
-    setMember(kept);
-    setStep(kept ? 'member' : 'phone');
+    if (!start || step === 'applied') return;
+    if (start.mode === 'find') {
+      if (step !== 'phone') reset();
+      setPhone(start.phone || billPhone);
+      setStep('phone');
+      return;
+    }
+    if (!['closed', 'phone', 'enrol'].includes(step)) return; // go on where the cashier left
+    setError(null);
+    if (start.phone && start.member !== kept) setPhone(start.phone);
+    if (start.mode === 'enrol') {
+      setEnrolName(start.name);
+      setStep('enrol');
+      return;
+    }
+    if (!start.member) return setStep('phone');
+    setMember(start.member);
+    if (start.member.customer) onCustomer(start.member.customer);
+    setStep('member');
+    // One tap is enough where nothing is left to ask. After points were taken off the cashier chooses again.
+    if (start.member.has_points && !needsCode) void openPoints(start.member, start.member === kept ? phone : start.phone);
     // Only when it opens: finishing or cancelling closes it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sheetOpen]);
+  }, [start]);
 
-  const memberName = (member ?? kept)?.name || (member ?? kept)?.member_id || null;
-  const { onBusy, onMember } = sheet ?? {};
+  const current = member ?? kept;
+  const { onBusy, onMember, onApplied, onStatus } = sheet ?? {};
   useEffect(() => onBusy?.(busy), [busy, onBusy]);
-  useEffect(() => onMember?.(memberName), [memberName, onMember]);
+  useEffect(() => onApplied?.(applied), [applied, onApplied]);
+  useEffect(() => {
+    onMember?.(current, phone);
+    // Not while a number is typed: it belongs to the member only once they are found.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [current, onMember]);
 
   // Reopening the dialog: points may already be on this bill. Restore them (with Remove) instead of starting over.
   useEffect(() => {
     let live = true;
-    if (!invoice || !api.status) return;
+    if (!invoice || !api.status) return onStatus?.(null);
     api.status(invoice).then(
       (s) => {
         if (!live) return;
+        onStatus?.(s?.phone || null);
         if (!s?.applied) {
           if (s?.phone) {
             setBillPhone(s.phone);
@@ -202,7 +241,7 @@ const LoyaltyRedeemPanel: React.FC<LoyaltyRedeemPanelProps> = ({
         setStep('applied');
         void notify(app.mode, app.amount);
       },
-      () => undefined, // older servers without status(): start fresh
+      () => live && onStatus?.(null), // older servers without status(): start fresh
     );
     return () => {
       live = false;
@@ -259,6 +298,15 @@ const LoyaltyRedeemPanel: React.FC<LoyaltyRedeemPanelProps> = ({
     setKept(null);
     onCancel?.();
     sheet?.onDone();
+  };
+
+  /** The guest gives another number: the bill's customer comes back until that member is found. */
+  const otherNumber = () => {
+    reset();
+    setKept(null);
+    onCancel?.();
+    setPhone('');
+    setStep('phone');
   };
 
   /** Continue without points: the member stays on the bill and the sale earns. */
@@ -324,8 +372,8 @@ const LoyaltyRedeemPanel: React.FC<LoyaltyRedeemPanelProps> = ({
   };
 
   /** No code step: read the member's points for this bill and go straight to choosing them. */
-  const usePoints = async () => {
-    const result = await run(() => api.quote(invoice, phone.replace(/[^\d+]/g, ''), null, member?.customer ?? null));
+  const openPoints = async (of = member, number = phone) => {
+    const result = await run(() => api.quote(invoice, number.replace(/[^\d+]/g, ''), null, of?.customer ?? null));
     if (!result) return;
     setWallet(result);
     setPoints('');
@@ -428,27 +476,31 @@ const LoyaltyRedeemPanel: React.FC<LoyaltyRedeemPanelProps> = ({
   };
 
   const memberCard = member && (
-    <div className="flex items-center justify-between gap-3 rounded-md bg-muted px-3 py-2" data-testid="loyalty-member">
-      <div className="min-w-0">
-        <p className="truncate font-medium text-foreground">{member.name || member.member_id}</p>
-        <p className="text-sm text-muted-foreground" dir="ltr">{phone}</p>
+    <div
+      className="flex items-center gap-3 rounded-lg border border-primary-tint-border bg-primary-tint px-3 py-3"
+      data-testid="loyalty-member"
+    >
+      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground" aria-hidden="true">
+        <Gift className="h-5 w-5" />
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="flex min-w-0 items-center gap-2 text-base font-semibold text-foreground">
+          <span className="truncate">{member.name || member.member_id}</span>
+          {caps.tiers && tierLabel(member) && (
+            <span className="shrink-0 rounded-full border border-warning-tint-border bg-warning-tint px-2 py-0.5 text-xs font-semibold text-warning-700" data-testid="loyalty-tier">
+              {tierLabel(member)}
+            </span>
+          )}
+        </p>
+        <p className="text-sm text-muted-foreground" dir="ltr"><span className="block rtl:text-right">{phone}</span></p>
       </div>
-      <div className="flex shrink-0 items-center gap-2">
-        {caps.tiers && tierLabel(member) && (
-          <span className="rounded-full bg-warning-tint px-2 py-0.5 text-xs font-semibold text-warning-700" data-testid="loyalty-tier">
-            {tierLabel(member)}
-          </span>
-        )}
-        <span
-          className={`flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-semibold ${
-            member.has_points ? 'bg-success-tint text-success-700' : 'bg-muted text-foreground'
-          }`}
-          data-testid="loyalty-has-points"
-        >
-          <span aria-hidden="true" className={`h-2 w-2 rounded-full ${member.has_points ? 'bg-success' : 'bg-muted-foreground'}`} />
-          {member.has_points ? t('loyalty.has_points') : t('loyalty.no_points')}
-        </span>
-      </div>
+      <span
+        className={`flex shrink-0 items-center gap-1.5 text-sm font-semibold ${member.has_points ? 'text-success-700' : 'text-muted-foreground'}`}
+        data-testid="loyalty-has-points"
+      >
+        <span aria-hidden="true" className={`h-2 w-2 rounded-full ${member.has_points ? 'bg-success' : 'bg-muted-foreground'}`} />
+        {member.has_points ? t('loyalty.has_points') : t('loyalty.no_points')}
+      </span>
     </div>
   );
 
@@ -473,7 +525,14 @@ const LoyaltyRedeemPanel: React.FC<LoyaltyRedeemPanelProps> = ({
       })
     : t('loyalty.ask_code_generic');
   const errorLine = error && (
-    <p role="alert" className="text-sm text-destructive" data-testid="loyalty-error">{errorText(error)}</p>
+    <p
+      role="alert"
+      className="flex items-center gap-2 rounded-md border border-destructive-tint-border bg-destructive-tint px-3 py-2 text-sm font-medium text-destructive-700"
+      data-testid="loyalty-error"
+    >
+      <CircleAlert className="h-5 w-5 shrink-0" aria-hidden="true" />
+      {errorText(error)}
+    </p>
   );
 
   const cancelFooter = (
@@ -509,13 +568,13 @@ const LoyaltyRedeemPanel: React.FC<LoyaltyRedeemPanelProps> = ({
 
   return (
     <section
-      className={sheet ? 'space-y-3' : 'mb-6 space-y-3 rounded-lg border border-border p-4'}
+      className={sheet ? 'space-y-4' : 'mb-6 space-y-3 rounded-lg border border-border p-4'}
       aria-label={t('loyalty.title')}
       data-testid="loyalty-panel"
     >
       {!sheet && <div className="flex items-center justify-between">
         <h3 className="flex items-center gap-2 text-lg font-semibold">
-          <Gift className="h-5 w-5 text-warning-700" />
+          <Gift className="h-5 w-5 text-primary" />
           {t('loyalty.title')}
         </h3>
         {step !== 'applied' && (
@@ -552,7 +611,7 @@ const LoyaltyRedeemPanel: React.FC<LoyaltyRedeemPanelProps> = ({
               size="lg"
               className="flex-1"
             />
-            <Button type="submit" size="lg" disabled={busy || phone.replace(/[^\d+]/g, '').length < 6}>
+            <Button type="submit" variant="accent" size="lg" disabled={busy || phone.replace(/[^\d+]/g, '').length < 6}>
               {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : t('loyalty.find')}
             </Button>
           </div>
@@ -605,7 +664,7 @@ const LoyaltyRedeemPanel: React.FC<LoyaltyRedeemPanelProps> = ({
           </label>
           )}
           {errorLine}
-          <Button type="submit" size="lg" className="w-full" disabled={busy || !enrolName.trim() || (caps.consent_required && !consent) || error?.code === 'OPTED_OUT'} data-testid="loyalty-enrol-submit">
+          <Button type="submit" variant="accent" size="lg" className="w-full" disabled={busy || !enrolName.trim() || (caps.consent_required && !consent) || error?.code === 'OPTED_OUT'} data-testid="loyalty-enrol-submit">
             {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : t('loyalty.enrol_submit')}
           </Button>
           {cancelFooter}
@@ -623,27 +682,34 @@ const LoyaltyRedeemPanel: React.FC<LoyaltyRedeemPanelProps> = ({
               <p className="text-sm text-foreground" data-testid="loyalty-ask-code">{askCode}</p>
               <div className="flex gap-2">
                 {cashierSends && (
-                  <Button size="lg" className="flex-1" onClick={() => void sendCode()} disabled={busy} data-testid="loyalty-send-code">
+                  <Button variant="accent" size="lg" className="flex-1" onClick={() => void sendCode()} disabled={busy} data-testid="loyalty-send-code">
                     {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : t('loyalty.send_code')}
                   </Button>
                 )}
-                <Button variant={cashierSends ? 'outline' : 'default'} size="lg" className="flex-1" onClick={enterCode} disabled={busy} data-testid="loyalty-enter-code">
+                <Button variant={cashierSends ? 'outline' : 'accent'} size="lg" className="flex-1" onClick={enterCode} disabled={busy} data-testid="loyalty-enter-code">
                   {t('loyalty.enter_code')}
                 </Button>
               </div>
             </>
           ) : member?.has_points ? (
-            <Button size="lg" className="w-full" onClick={() => void usePoints()} disabled={busy} data-testid="loyalty-use-points">
+            <Button variant="accent" size="lg" className="w-full" onClick={() => void openPoints()} disabled={busy} data-testid="loyalty-use-points">
               {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : t('loyalty.use_points')}
             </Button>
           ) : (
             <p className="text-sm text-foreground" data-testid="loyalty-earn-only">{t('loyalty.earn_only')}</p>
           )}
-          <div className="flex gap-2 border-t border-border pt-3">
-            <Button variant="outline" size="lg" className="flex-1" onClick={finish} disabled={busy} data-testid="loyalty-done">
+          <div className="space-y-2 border-t border-border pt-4">
+            <Button variant="outline" size="lg" className="w-full" onClick={finish} disabled={busy} data-testid="loyalty-done">
               {t('loyalty.continue_without')}
             </Button>
-            <Button variant="ghost" size="lg" onClick={cancel} disabled={busy} data-testid="loyalty-cancel">{t('loyalty.cancel')}</Button>
+            <div className="flex justify-between gap-2">
+              {sheet && (
+                <Button variant="ghost" size="touch" onClick={otherNumber} disabled={busy} data-testid="loyalty-other-number">
+                  {t('loyalty.other_number')}
+                </Button>
+              )}
+              <Button variant="ghost" size="touch" className="ms-auto" onClick={cancel} disabled={busy} data-testid="loyalty-cancel">{t('loyalty.cancel')}</Button>
+            </div>
           </div>
         </div>
       )}
@@ -723,16 +789,16 @@ const LoyaltyRedeemPanel: React.FC<LoyaltyRedeemPanelProps> = ({
           }}
         >
           {memberCard}
-          <div className="grid grid-cols-2 gap-2">
-            <div className="rounded-md bg-muted px-3 py-2">
+          <div className="flex items-end justify-between gap-3 rounded-lg border border-border bg-card px-panelX py-panelY shadow-sm">
+            <div className="min-w-0">
               <p className="text-sm text-muted-foreground">{t('loyalty.balance')}</p>
-              <p className="text-lg font-semibold tabular-nums" data-testid="loyalty-balance">
+              <p className="mt-1 text-2xl font-bold leading-none tabular-nums" data-testid="loyalty-balance">
                 {t('loyalty.points', { n: wallet.balance })}
               </p>
             </div>
-            <div className="rounded-md bg-muted px-3 py-2">
+            <div className="shrink-0 text-end">
               <p className="text-sm text-muted-foreground">{t('loyalty.worth')}</p>
-              <p className="text-lg font-semibold tabular-nums" dir="ltr">{money(wallet.balance * wallet.point_value)}</p>
+              <p className="mt-1 text-lg font-semibold leading-none tabular-nums" dir="ltr">{money(wallet.balance * wallet.point_value)}</p>
             </div>
           </div>
           {!canRedeem ? (
@@ -760,14 +826,14 @@ const LoyaltyRedeemPanel: React.FC<LoyaltyRedeemPanelProps> = ({
               data-testid="loyalty-points"
             />
           </div>
-          <div className="grid grid-cols-2 gap-2" data-testid="loyalty-quick">
+          <div className="grid auto-cols-fr grid-flow-col gap-2" data-testid="loyalty-quick">
             {quick.map((q) => (
               <Button
                 key={q.key}
                 type="button"
                 variant="outline"
                 size="lg"
-                className={pointsNum === q.value && pointsNum > 0 ? selectedClass : undefined}
+                className={`whitespace-normal px-2 text-sm leading-tight ${pointsNum === q.value && pointsNum > 0 ? SELECTED : 'bg-card'}`}
                 aria-pressed={pointsNum === q.value && pointsNum > 0}
                 onClick={() => {
                   setPoints(String(q.value));
@@ -789,11 +855,11 @@ const LoyaltyRedeemPanel: React.FC<LoyaltyRedeemPanelProps> = ({
           )}
           {errorLine}
           {!canRedeem ? (
-            <Button type="button" size="lg" className="w-full" onClick={finish} disabled={busy} data-testid="loyalty-done">
+            <Button type="button" variant="accent" size="lg" className="w-full" onClick={finish} disabled={busy} data-testid="loyalty-done">
               {t('loyalty.continue_without')}
             </Button>
           ) : (
-          <Button type="submit" size="lg" className="w-full" disabled={busy || !pointsValid} data-testid="loyalty-apply">
+          <Button type="submit" variant="accent" size="lg" className="w-full" disabled={busy || !pointsValid} data-testid="loyalty-apply">
             {busy ? (
               <Loader2 className="h-4 w-4 animate-spin" />
             ) : pointsNum > 0 ? (
@@ -809,12 +875,12 @@ const LoyaltyRedeemPanel: React.FC<LoyaltyRedeemPanelProps> = ({
 
       {step === 'applied' && applied && (
         <div className="space-y-3">
-          <div className="flex items-center justify-between rounded-md bg-success-tint px-3 py-2 text-success-700" data-testid="loyalty-applied">
+          <div className="flex items-center justify-between gap-3 rounded-lg border border-success-tint-border bg-success-tint px-panelX py-panelY text-success-700" data-testid="loyalty-applied">
             <span className="flex items-center gap-2 font-medium">
-              <Check className="h-4 w-4" />
+              <Check className="h-5 w-5" aria-hidden="true" />
               {t('loyalty.applied', { n: applied.points })}
             </span>
-            <span className="font-semibold tabular-nums" dir="ltr" data-testid="loyalty-applied-amount">
+            <span className="text-xl font-bold tabular-nums" dir="ltr" data-testid="loyalty-applied-amount">
               {applied.mode === 'tender' ? money(applied.amount) : `-${money(applied.amount)}`}
             </span>
           </div>
