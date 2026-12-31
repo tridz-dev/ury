@@ -4,7 +4,8 @@ One record per change: who asked, who approved, why, and the Loyalty Point Entry
 added. Rights, checked here and not on screen:
 
 - System Manager, URY Admin: give, take back, undo, and approve requests.
-- URY Manager: gives up to the limit in URY Loyalty Settings; anything else waits for an approver.
+- URY Manager: gives alone up to the limits in URY Loyalty Settings (per change and per day), which also covers
+  undoing a take back; anything else waits for an approver.
 - Everyone else: nothing.
 
 A gift is written as a "POS Invoice" row: ERPNext lets a bill spend only rows of its own type. A take back is written
@@ -13,7 +14,8 @@ now or after a row expires.
 
 A take back never blocks a refund. When the bill those points came from is returned or cancelled, the row is cut to
 what the bill still earns (`settle_bill`) and the record says how much could no longer be taken; an undo of the take
-back follows the same row. Redemption (`redeem`) draws only what is really left in each row.
+back follows the same row. Redemption at URY's till (`redeem`) draws only what is really left in each row; on any
+other bill ERPNext writes the rows and `deduct_missing` adds only what it left out.
 """
 
 import json
@@ -31,58 +33,96 @@ REQUESTED, POSTED, REJECTED = "Requested", "Posted", "Rejected"
 APPROVER_ROLES = {"System Manager", "URY Admin"}
 MANAGER_ROLE = "URY Manager"
 DEFAULT_GIVE_LIMIT = 500
+DEFAULT_DAY_LIMIT = 1000
 BILLS = ("POS Invoice", "Sales Invoice")
 
 
 # ---- pure ---------------------------------------------------------------------------------------------------------
 
 
+class _Room:
+	"""Balances "from this expiry day on" with two operations, both over the first days: the lowest of them, and a
+	draw from all of them. A tree, so that each costs the logarithm of the number of days."""
+
+	def __init__(self, per_day):
+		self.size = 1
+		while self.size < len(per_day):
+			self.size *= 2
+		self.low = [float("inf")] * (2 * self.size)
+		self.drawn = [0] * (2 * self.size)
+		later = 0
+		for i in range(len(per_day) - 1, -1, -1):
+			later += per_day[i]
+			self.low[self.size + i] = later
+		for node in range(self.size - 1, 0, -1):
+			self.low[node] = min(self.low[2 * node], self.low[2 * node + 1])
+
+	def lowest(self, last):
+		"""The lowest balance of days 0..last."""
+		node = self.size + last
+		lowest = self.low[node]
+		while node > 1:
+			if node & 1:
+				lowest = min(lowest, self.low[node - 1])
+			node >>= 1
+			lowest -= self.drawn[node]
+		return lowest
+
+	def draw(self, last, points):
+		"""Take points from days 0..last."""
+		low, drawn = self.low, self.drawn
+		node = self.size + last
+		low[node] -= points
+		while node > 1:
+			if node & 1:
+				low[node - 1] -= points
+				drawn[node - 1] += points
+			node >>= 1
+			low[node] = min(low[2 * node], low[2 * node + 1]) - drawn[node]
+
+
 def plan_take(rows, points, company, only=None, order=None):
-	"""Which entries a take back draws from: ([(entry, points)], points that are not there).
+	"""Which entries a take back or redemption draws from: ([(entry, points)], points that are not there).
 
 	`rows`: the customer's unexpired Loyalty Point Entries of the programme(s), with `points`. `only` limits the draw
 	to those entry names. The draw from one entry is limited so that the balance, of its company and in total, stays
 	zero or more today and after every earlier expiry."""
 	rows = [frappe._dict(r) for r in rows]
 	need = int(points)
-	spent = {}
-	for r in rows:
+	expiry = [getdate(r.expiry_date) for r in rows]
+	days = {day: i for i, day in enumerate(sorted(set(expiry)))}
+	spent, total, per_company = {}, [0] * len(days), {}
+	for r, day in zip(rows, expiry, strict=True):
+		r.day = days[day]
+		total[r.day] += r.points
+		per_company.setdefault(r.company, [0] * len(days))[r.day] += r.points
 		if r.points < 0 and r.redeem_against:
 			spent[r.redeem_against] = spent.get(r.redeem_against, 0) + r.points
+	total = _Room(total)
+	per_company = {name: _Room(values) for name, values in per_company.items()}
 
 	def bill(r):
 		return bool(r.invoice) and r.invoice_type in BILLS
 
 	sources = sorted(
 		(r for r in rows if r.points > 0 and (only is None or r.name in only)),
-		key=order or (lambda r: (r.company != company, bill(r), getdate(r.expiry_date), r.name)),
+		key=order or (lambda r: (r.company != company, bill(r), r.day, r.name)),
 	)
 	plan = []
 	for source in sources:
 		if need <= 0:
 			break
-		expiry = getdate(source.expiry_date)
-		room = source.points + spent.get(source.name, 0)
-		for day in {getdate(r.expiry_date) for r in rows if getdate(r.expiry_date) <= expiry}:
-			live = [r for r in rows if getdate(r.expiry_date) >= day]
-			room = min(
-				room,
-				sum(r.points for r in live),
-				sum(r.points for r in live if r.company == source.company),
-			)
+		own = per_company[source.company]
+		room = min(
+			source.points + spent.get(source.name, 0), total.lowest(source.day), own.lowest(source.day)
+		)
 		take = min(need, int(room))
 		if take <= 0:
 			continue
 		plan.append((source, take))
 		need -= take
-		rows.append(
-			frappe._dict(
-				company=source.company,
-				points=-take,
-				expiry_date=source.expiry_date,
-				redeem_against=source.name,
-			)
-		)
+		total.draw(source.day, take)
+		own.draw(source.day, take)
 	return plan, need
 
 
@@ -105,9 +145,31 @@ def _is_approver():
 	return _user() == "Administrator" or bool(_roles() & APPROVER_ROLES)
 
 
+def _limit(field, default):
+	value = frappe.db.get_singles_dict("URY Loyalty Settings").get(field)
+	return default if value in (None, "") else cint(value)
+
+
 def _give_limit():
-	value = frappe.db.get_singles_dict("URY Loyalty Settings").get("manager_give_limit")
-	return DEFAULT_GIVE_LIMIT if value in (None, "") else cint(value)
+	return _limit("manager_give_limit", DEFAULT_GIVE_LIMIT)
+
+
+def _day_limit():
+	return _limit("manager_daily_give_limit", DEFAULT_DAY_LIMIT)
+
+
+def _lock_user(user):
+	"""So that two gifts posted at once are both counted against the day."""
+	frappe.db.sql("select name from `tabUser` where name=%s for update", user)
+
+
+def _given_today(user):
+	rows = frappe.db.sql(
+		"""select coalesce(sum(points_moved), 0) from `tabURY Loyalty Adjustment`
+		where action=%s and status=%s and posted_by=%s and posted_on>=%s for update""",
+		(GIVE, POSTED, user, today()),
+	)
+	return cint(rows[0][0])
 
 
 def _require_erpnext():
@@ -144,22 +206,26 @@ def _lock_customer(customer):
 	frappe.db.sql("select name from `tabCustomer` where name=%s for update", customer)
 
 
-def _live_rows(customer, pairs, day=None):
-	"""Unexpired entries, read with a lock so that a change committed just before this one is seen."""
+def _live_rows(customer, pairs, day=None, lock=True):
+	"""Unexpired entries as a bill of `day` sees them. `lock`: read what was committed just before, holding the
+	customer's rows until this change is done."""
+	day = getdate(day or today())
 	out = []
 	for company, program in pairs:
 		out.extend(
 			frappe.db.sql(
 				"""select name, company, loyalty_program, loyalty_points as points, expiry_date, redeem_against,
-					invoice_type, invoice, loyalty_program_tier
+					invoice_type, invoice, loyalty_program_tier, posting_date
 				from `tabLoyalty Point Entry`
-				where customer=%s and loyalty_program=%s and company=%s and expiry_date>=%s and posting_date<=%s
-				for update""",
-				(customer, program, company, day or today(), day or today()),
+				where customer=%s and loyalty_program=%s and company=%s and expiry_date>=%s"""
+				+ (" for update" if lock else ""),
+				(customer, program, company, day),
 				as_dict=True,
 			)
 		)
-	return out
+	# points earned after a back-dated bill are not its to spend, but everything spent since counts against it
+	later = {r.name for r in out if r.points > 0 and r.posting_date and getdate(r.posting_date) > day}
+	return [r for r in out if r.name not in later and r.redeem_against not in later]
 
 
 def _give_terms(customer, program):
@@ -313,12 +379,12 @@ def new_undo(name, reason):
 def _may_post(doc):
 	if _is_approver():
 		return True
-	return (
-		MANAGER_ROLE in _roles()
-		and doc.action == GIVE
-		and not doc.undo_of
-		and cint(doc.points) <= _give_limit()
-	)
+	# undoing a take back is giving that amount, and needs a second person just when giving it would
+	if not (MANAGER_ROLE in _roles() and doc.action == GIVE and cint(doc.points) <= _give_limit()):
+		return False
+	user = _user()
+	_lock_user(user)
+	return _given_today(user) + cint(doc.points) <= _day_limit()
 
 
 def approve(name):
@@ -327,8 +393,9 @@ def approve(name):
 	if not _may_post(doc):
 		frappe.throw(
 			_(
-				"A URY Admin or System Manager has to approve this. A URY Manager can give up to {0} points."
-			).format(_give_limit()),
+				"A URY Admin or System Manager has to approve this. A URY Manager can give up to {0} points at a "
+				"time and {1} a day."
+			).format(_give_limit(), _day_limit()),
 			frappe.PermissionError,
 		)
 	if doc.status != REQUESTED:
@@ -510,12 +577,62 @@ def _record_difference(name, lines):
 
 
 def redeem(bill):
-	"""Write a bill's redemption rows, drawing only what is left in each row.
+	"""Write the redemption rows of a bill of URY's till, drawing only what is left in each row.
 
 	ERPNext adds the points already used back onto a row instead of subtracting them, so a second redemption can draw
 	a spent row again and the points return when it expires."""
 	_lock_customer(bill.customer)
-	for source, points in _redemption_plan(bill):
+	plan, short = _redemption_plan(bill, bill.loyalty_points)
+	if short:
+		_refuse_short(bill, short)
+	_write_redemption(bill, plan)
+
+
+def check_redemption(bill):
+	short = _redemption_plan(bill, bill.loyalty_points, lock=False)[1]
+	if short:
+		_refuse_short(bill, short)
+
+
+def deduct_missing(bill):
+	"""After ERPNext wrote a bill's redemption rows: deduct what the discount used and no row covers (ERPNext 15 and
+	early 16 only draw rows of the bill's own type, and say nothing). Never refuses."""
+	missing = cint(bill.loyalty_points) - _written(bill.doctype, bill.name)
+	if missing <= 0:
+		return
+	_lock_customer(bill.customer)
+	_write_redemption(bill, _redemption_plan(bill, missing)[0])
+
+
+def _written(doctype, bill):
+	rows = frappe.db.sql(
+		"""select coalesce(sum(-loyalty_points), 0) from `tabLoyalty Point Entry`
+		where invoice_type=%s and invoice=%s and loyalty_points<0 for update""",
+		(doctype, bill),
+	)
+	return cint(rows[0][0])
+
+
+def _refuse_short(bill, short):
+	frappe.throw(
+		_("Only {0} points are available to redeem.").format(cint(bill.loyalty_points) - short),
+		title=_("Loyalty"),
+	)
+
+
+def _redemption_plan(bill, points, lock=True):
+	rows = _live_rows(bill.customer, [(bill.company, bill.loyalty_program)], bill.posting_date, lock)
+	return plan_take(
+		rows,
+		points,
+		bill.company,
+		only={r.name for r in rows if r.invoice != bill.name},
+		order=lambda r: (r.day, r.name),
+	)
+
+
+def _write_redemption(bill, plan):
+	for source, points in plan:
 		_insert_entry(
 			{
 				"company": bill.company,
@@ -531,27 +648,3 @@ def redeem(bill):
 				"posting_date": bill.posting_date,
 			}
 		)
-
-
-def check_redemption(bill):
-	_redemption_plan(bill)
-
-
-def _redemption_plan(bill):
-	rows = _live_rows(bill.customer, [(bill.company, bill.loyalty_program)], bill.posting_date)
-	# as ERPNext: a bill spends only rows of its own type, and not its own. Rows with no type are points moved between
-	# companies before they were given one.
-	usable = {r.name for r in rows if r.invoice_type in (bill.doctype, None, "") and r.invoice != bill.name}
-	plan, short = plan_take(
-		rows,
-		bill.loyalty_points,
-		bill.company,
-		only=usable,
-		order=lambda r: (getdate(r.expiry_date), r.name),
-	)
-	if short:
-		frappe.throw(
-			_("Only {0} points are available to redeem.").format(cint(bill.loyalty_points) - short),
-			title=_("Loyalty"),
-		)
-	return plan

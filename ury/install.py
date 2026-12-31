@@ -88,6 +88,9 @@ def after_install():
         print("Setting up URY...")
         set_pos_invoice_type()
         setup()
+        from ury.patches.v16_0 import add_loyalty_indexes
+
+        add_loyalty_indexes.execute()
         from ury.ury.brief_admin import ensure_default
 
         ensure_default()

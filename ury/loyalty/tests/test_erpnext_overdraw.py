@@ -30,6 +30,7 @@ COLUMNS = (
 	"redeem_against",
 	"loyalty_points",
 	"expiry_date",
+	"posting_date",
 )
 
 
@@ -124,7 +125,7 @@ class TestOverDraw(unittest.TestCase):
 			apply(bill)
 
 	def redeem_with_ury(self, bill):
-		def live_rows(customer, pairs, day=None):
+		def live_rows(customer, pairs, day=None, lock=True):
 			return self.table.sql(
 				"select *, loyalty_points as points from `tabLoyalty Point Entry` where expiry_date>=%s",
 				(day,),
@@ -138,6 +139,38 @@ class TestOverDraw(unittest.TestCase):
 			with patch.object(adjust, "_lock_customer", lambda customer: None):
 				adjust.redeem(bill)
 
+	def test_a_sales_invoice_still_deducts_points_earned_at_the_till(self):
+		bill = self.bill("SINV-1", 150)
+		bill.doctype = "Sales Invoice"
+		self.redeem_with_erpnext(bill)
+		# 15.119 and 16.51 give the discount and deduct nothing; 16.64 deducts, and then nothing is added
+		self.assertIn(self.table.balance(TODAY), (200, 50))
+
+		def live_rows(customer, pairs, day=None, lock=True):
+			return self.table.sql(
+				"select *, loyalty_points as points from `tabLoyalty Point Entry`", as_dict=True
+			)
+
+		def written(doctype, name):
+			return self.table.sql(
+				"select coalesce(sum(-loyalty_points),0) from `tabLoyalty Point Entry` where invoice=%s",
+				(name,),
+			)[0][0]
+
+		def insert(values):
+			self.table.add(**{k: v for k, v in values.items() if k in COLUMNS})
+
+		with (
+			patch.object(adjust, "_live_rows", live_rows),
+			patch.object(adjust, "_written", written, create=True),
+		):
+			with (
+				patch.object(adjust, "_insert_entry", insert),
+				patch.object(adjust, "_lock_customer", lambda c: None),
+			):
+				adjust.deduct_missing(bill)
+		self.assertEqual(self.table.balance(TODAY), 50)
+
 	def balances_after(self, redeem):
 		redeem(self.bill("INV-1", 100))
 		redeem(self.bill("INV-2", 50))
@@ -149,6 +182,35 @@ class TestOverDraw(unittest.TestCase):
 
 	def test_ury_does_not(self):
 		self.assertEqual(self.balances_after(self.redeem_with_ury), (50, 50))
+
+
+class TestBackDated(unittest.TestCase):
+	def test_a_back_dated_bill_sees_what_was_spent_after_its_date(self):
+		table = Table()
+		common = {"company": "C", "loyalty_program": "LP", "customer": "CUST", "invoice_type": "POS Invoice"}
+		table.add(
+			name="a", invoice="E", loyalty_points=100, expiry_date=LATER, posting_date="2026-10-01", **common
+		)
+		table.add(
+			name="u",
+			invoice="INV-1",
+			redeem_against="a",
+			loyalty_points=-100,
+			expiry_date=LATER,
+			posting_date=TODAY,
+			**common,
+		)
+		bill = frappe._dict(
+			common, name="INV-2", doctype="POS Invoice", loyalty_points=50, posting_date="2026-10-15"
+		)
+		db = types.SimpleNamespace(
+			sql=lambda query, values=(), as_dict=False: table.sql(
+				query.replace("for update", ""), values, as_dict
+			)
+		)
+		with patch.object(adjust.frappe, "db", db, create=True):
+			with self.assertRaises(frappe.ValidationError):
+				adjust.check_redemption(bill)
 
 
 if __name__ == "__main__":

@@ -31,7 +31,8 @@
   "column_break_tender",
   "redemption_cost_center",
   "section_staff_points",
-  "manager_give_limit"
+  "manager_give_limit",
+  "manager_daily_give_limit"
  ],
  "fields": [
   {
@@ -223,6 +224,15 @@
    "non_negative": 1,
    "permlevel": 1,
    "description": "Per change. More than this, and any take back, waits for a URY Admin or System Manager. 0: a manager can only ask."
+  },
+  {
+   "fieldname": "manager_daily_give_limit",
+   "fieldtype": "Int",
+   "label": "A URY Manager can give a day (points)",
+   "default": "1000",
+   "non_negative": 1,
+   "permlevel": 1,
+   "description": "All gifts one manager posts alone in a day. 0: a manager can only ask."
   }
  ],
  "issingle": 1,

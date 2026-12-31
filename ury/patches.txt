@@ -90,3 +90,4 @@ ury.patches.v16_0.add_loyalty_liability_field
 ury.patches.v16_0.add_loyalty_system_field
 ury.patches.v16_0.add_loyalty_permission_rows
 ury.patches.v16_0.set_loyalty_give_limit
+ury.patches.v16_0.add_loyalty_indexes

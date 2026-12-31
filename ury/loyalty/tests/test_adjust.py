@@ -54,7 +54,7 @@ class TestPlan(unittest.TestCase):
 class Site:
 	"""In-memory stand-in for the site."""
 
-	def __init__(self, test, rows=(), mode_error=None, limit=500):
+	def __init__(self, test, rows=(), mode_error=None, limit=500, day_limit=1000):
 		self.rows = list(rows)
 		self.records = {}
 		self.roles = {"URY Admin"}
@@ -62,15 +62,22 @@ class Site:
 		self.locked = []
 		self.mode_error = mode_error
 		self.limit = limit
+		self.day_limit = day_limit
 		names = {
 			"_today": lambda: TODAY,
 			"_user": lambda: self.user,
 			"_roles": lambda: self.roles,
 			"_give_limit": lambda: self.limit,
+			"_day_limit": lambda: self.day_limit,
+			"_lock_user": lambda user: None,
+			"_given_today": self._given_today,
+			"_written": lambda doctype, name: (
+				-sum(r.points for r in self.rows if r.invoice == name and r.redeem_against and r.points < 0)
+			),
 			"_require_erpnext": self._require,
 			"_pairs": lambda customer, company: [(company, "LP")],
 			"_lock_customer": lambda customer: self.locked.append(customer),
-			"_live_rows": lambda customer, pairs, day=None: [
+			"_live_rows": lambda customer, pairs, day=None, lock=True: [
 				frappe._dict(r) for r in self.rows if r.expiry_date >= TODAY
 			],
 			"_insert_entry": self._insert,
@@ -94,6 +101,13 @@ class Site:
 			p = patch.object(adjust, name, fn, create=True)
 			p.start()
 			test.addCleanup(p.stop)
+
+	def _given_today(self, user):
+		return sum(
+			r.points_moved
+			for r in self.records.values()
+			if r.status == "Posted" and r.action == "Give" and r.posted_by == user
+		)
 
 	def _row(self, name):
 		return next((r for r in self.rows if r.name == name), None)
@@ -194,6 +208,32 @@ class TestRights(unittest.TestCase):
 		with self.assertRaises(frappe.ValidationError):
 			adjust.approve(name)
 		self.assertEqual(balance(site.rows), 40)
+
+
+class TestManagerAlone(unittest.TestCase):
+	def test_a_days_gifts_are_limited_too(self):
+		site = Site(self)
+		for _n in range(2):
+			adjust.approve(site.new(points=500, user=MANAGER[0], roles=MANAGER[1]))
+		with self.assertRaises(frappe.PermissionError):
+			adjust.approve(site.new(points=1))
+		# an approver posting it is not held back, and it does not count against the manager
+		site.user, site.roles = "admin@x.test", {"URY Admin"}
+		adjust.approve("ADJ-3")
+		self.assertEqual(balance(site.rows), 1001)
+
+	def test_undoing_a_take_back_follows_the_rule_for_giving_that_amount(self):
+		site = Site(self, [entry("a", 1000)], limit=100)
+		small, large = site.new("Take Back", 60), site.new("Take Back", 200)
+		for name in (small, large):
+			adjust.approve(name)
+		for name, taken in ((small, 60), (large, 200)):
+			undo = site.new("Give", taken, *MANAGER, undo_of=name)
+			if taken <= 100:
+				self.assertEqual(adjust.approve(undo).status, "Posted")
+			else:
+				with self.assertRaises(frappe.PermissionError):
+					adjust.approve(undo)
 
 
 class TestRefusals(unittest.TestCase):

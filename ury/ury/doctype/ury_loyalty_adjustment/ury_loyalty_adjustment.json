@@ -104,6 +104,7 @@
   },
   {
    "fieldname": "posted_by",
+   "search_index": 1,
    "fieldtype": "Link",
    "label": "Posted By",
    "options": "User",

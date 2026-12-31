@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 import frappe
 
-from ury.loyalty import adjust, bill_points
+from ury.loyalty import adjust, bill_points, modes, registry
 from ury.loyalty.tests.test_adjust import CO, LATER, MANAGER, SOON, TODAY, Site, balance, entry
 
 
@@ -55,6 +55,20 @@ class Erp:
 
 class Bill(bill_points.ErpnextPoints, Erp):
 	pass
+
+
+def till(test, on=True, ury=True):
+	"""A bill of URY's till with ERPNext loyalty on; `ury=False`: any other bill."""
+	provider = frappe._dict(awards_through_erpnext=lambda: True)
+	for module, name, value in (
+		(modes, "ury_till", lambda doc: "Till" if ury else None),
+		(modes, "profile_on", lambda profile: True),
+		(registry, "get_settings", lambda: frappe._dict(enabled=int(on))),
+		(registry, "get_provider", lambda *a: provider),
+	):
+		patcher = patch.object(module, name, value)
+		patcher.start()
+		test.addCleanup(patcher.stop)
 
 
 def refund(site, name, keeps=None):
@@ -143,6 +157,7 @@ class TestRefundAfterTakeBack(unittest.TestCase):
 
 class TestOverDraw(unittest.TestCase):
 	def setUp(self):
+		till(self)
 		self.site = Site(self)
 		self.site.rows += [entry("a", 100, SOON), entry("b", 100, LATER)]
 
@@ -178,6 +193,43 @@ class TestOverDraw(unittest.TestCase):
 		with patch.object(Erp, "apply_loyalty_points") as upstream:
 			self.redeem("RET-1", -30)
 		upstream.assert_called_once()
+
+
+class TestOutsideUry(unittest.TestCase):
+	"""Bills that are not URY's till, and a till with URY loyalty off: ERPNext's own behaviour, but a discount given
+	is always deducted."""
+
+	def setUp(self):
+		self.site = Site(self)
+		self.site.rows += [entry("a", 100, SOON), entry("b", 100, LATER)]
+
+	def bill(self, name, points, doctype="POS Invoice"):
+		bill = Bill(self.site, name, redeems=points)
+		bill.doctype = doctype
+		return bill
+
+	def test_erpnext_writes_the_rows_and_nothing_is_refused(self):
+		for on, ury in ((True, False), (False, True)):
+			with self.subTest(on=on, ury=ury):
+				self.setUp()
+				till(self, on=on, ury=ury)
+				self.site.rows.append(entry("u", -150, SOON, against="a", invoice="OLD"))
+				with patch.object(Erp, "apply_loyalty_points") as upstream:
+					with patch.object(adjust, "_written", lambda *a: 60):
+						self.bill("INV-3", 60).check_real_balance()
+						self.bill("INV-3", 60).apply_loyalty_points()
+				upstream.assert_called_once()
+				self.assertEqual(len(self.site.rows), 3)
+
+	def test_a_sales_invoice_deducts_what_erpnext_left_out(self):
+		till(self, ury=False)
+		self.bill("SINV-1", 150, "Sales Invoice").apply_loyalty_points()
+		self.assertEqual(balance(self.site.rows), 50)
+
+	def test_a_till_sales_invoice_can_spend_a_gift(self):
+		till(self)
+		self.bill("SINV-1", 150, "Sales Invoice").apply_loyalty_points()
+		self.assertEqual(balance(self.site.rows), 50)
 
 
 if __name__ == "__main__":
