@@ -12,6 +12,7 @@ import AuthGuard from './components/AuthGuard';
 import POSOpeningProvider from './components/POSOpeningProvider';
 import ScreenSizeProvider from './components/ScreenSizeProvider';
 import KotAlertListener from './components/KotAlertListener';
+import ShiftAlertListener from './components/ShiftAlertListener';
 import { PrinterWatchProvider } from './components/PrinterWatch';
 import CaptainRouteGuard from './captain/components/CaptainRouteGuard';
 import CaptainTables from './captain/pages/CaptainTables';
@@ -85,6 +86,7 @@ function App() {
     <PrinterWatchProvider>
       <ToastProvider />
       <KotAlertListener />
+      <ShiftAlertListener />
       <ScreenSizeProvider>
         <AuthGuard>
           <Router basename="/pos">

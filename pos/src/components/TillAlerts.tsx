@@ -89,7 +89,12 @@ function TillAlerts() {
                   <li key={alert.id} className="border-b border-hair px-4 py-2.5 last:border-b-0">
                     <p className="break-words text-sm text-foreground">{alert.message}</p>
                     <p className="text-xs text-text-tertiary">
-                      {alert.at.toLocaleTimeString(getActiveLanguage(), { hour: '2-digit', minute: '2-digit' })}
+                      {alert.at.toLocaleString(getActiveLanguage(), {
+                        // An older one says its day too.
+                        ...(alert.at.toDateString() !== new Date().toDateString() && { month: 'short', day: 'numeric' }),
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })}
                     </p>
                   </li>
                 ))}

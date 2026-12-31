@@ -69,6 +69,17 @@ def process_invoice(invoice):
             message = frappe.get_traceback()
             frappe.db.rollback(save_point=savepoint)
             frappe.log_error(title="KOT Validation Create KOT Failed", message=message)
+            tell_till(
+                posInvoice.branch,
+                production,
+                {
+                    "failed": 1,
+                    "invoice": invoice.name,
+                    "production": production,
+                    "pos_profile": pos_profile.name,
+                    "restaurant_table": posInvoice.restaurant_table,
+                },
+            )
 
 
 def needs_fallback_kot(posInvoice):
@@ -173,22 +184,27 @@ def create_kot_log(kotdoc, invoice):
 
     KOTLog.insert()
 
-    # Notify KDS error listeners in real-time on a dedicated channel. This is
-    # intentionally NOT "kot_update_{branch}_{production}" (see URY KOT.kotDisplayRealtime)
-    # since that channel is already consumed by the existing KDS mosaic app with an
-    # incompatible payload shape; reusing it would break that feature.
-    kot_error_channel = "kot_error_{}_{}".format(posInvoice.branch, kotdoc.production)
-    publish_to_branch(
+    tell_till(
         posInvoice.branch,
-        kot_error_channel,
+        kotdoc.production,
         {
             "kot": kotdoc.name,
             "invoice": posInvoice.name,
             "invoice_creation_time": posInvoice.creation,
             "branch": posInvoice.branch,
             "production": kotdoc.production,
+            "pos_profile": kotdoc.pos_profile,
+            "restaurant_table": kotdoc.restaurant_table,
         },
-        after_commit=True,
+    )
+
+
+def tell_till(branch, production, payload):
+    """Send a kitchen ticket warning to the branch's tills and kitchen screens."""
+    # Intentionally NOT "kot_update_{branch}_{production}" (see URY KOT.kotDisplayRealtime):
+    # the kitchen screen reads that channel with another payload shape.
+    publish_to_branch(
+        branch, "kot_error_{}_{}".format(branch, production), payload, after_commit=True
     )
 
 

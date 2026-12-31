@@ -68,10 +68,11 @@ export function useKotErrorChannels(
 
   // Stable primitive dependency: the subscription must not tear down and
   // re-attach just because the caller passed a new array with the same items.
-  const productionKey = productions.join(' ');
+  // Not joined with spaces: a unit's name may hold them.
+  const productionKey = JSON.stringify(productions);
 
   useEffect(() => {
-    const productionList = productionKey.split(' ').filter(Boolean);
+    const productionList: string[] = JSON.parse(productionKey).filter(Boolean);
     if (!branch || productionList.length === 0) {
       return;
     }

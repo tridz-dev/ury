@@ -20,13 +20,33 @@ vi.mock("@ury/core", () => ({ subscribeKotPrintFailed: () => () => {} }));
 vi.mock("@ury/ui", () => ({ showToast: showToastMock }));
 
 vi.mock("../store/pos-store", () => ({
-  usePOSStore: () => ({ posProfile: { branch: "Kozhikode" } }),
+  usePOSStore: () => ({ posProfile: { name: "Front Till", branch: "Kozhikode" } }),
 }));
 
 import KotAlertListener from "./KotAlertListener";
+import { useTillAlerts } from "../store/till-alerts";
+import { initI18n } from "../i18n";
+
+/** The handler the listener gave to the channels. */
+async function listening() {
+  getProductionUnitsForBranchMock.mockResolvedValueOnce(["Square Central Kitchen"]);
+  render(<KotAlertListener />);
+  await new Promise(r => setTimeout(r, 0));
+  return useKotErrorChannelsMock.mock.calls[0][2];
+}
+
+const late = {
+  kot: "KOT-7", invoice: "INV-12", production: "Square Central Kitchen",
+  pos_profile: "Front Till", restaurant_table: "T4",
+};
+const bell = () => useTillAlerts.getState().alerts.map((a) => a.message);
 
 describe("KotAlertListener", () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(async () => {
+    vi.clearAllMocks();
+    await initI18n("en");
+    useTillAlerts.getState().reset();
+  });
 
   it("is a headless component", () => {
     getProductionUnitsForBranchMock.mockResolvedValueOnce(["unit-1"]);
@@ -71,5 +91,38 @@ describe("KotAlertListener", () => {
     await new Promise(r => setTimeout(r, 100));
     expect(consoleSpy).toHaveBeenCalled();
     consoleSpy.mockRestore();
+  });
+
+  it("says which order was late and what to do, in toast and bell", async () => {
+    const handler = await listening();
+    handler(late);
+    const said = "The kitchen had no ticket for table T4 (Square Central Kitchen). One was made just now. Check with the kitchen that they have it.";
+    expect(showToastMock.error).toHaveBeenCalledWith(said);
+    expect(bell()).toEqual([said]);
+  });
+
+  it("says to tell the kitchen when no ticket could be made", async () => {
+    const handler = await listening();
+    handler({ invoice: "INV-12", production: "المطبخ", pos_profile: "Front Till", failed: 1 });
+    expect(bell()).toEqual([
+      "No kitchen ticket could be made for bill INV-12 (المطبخ). Tell the kitchen the order yourself, then ask a manager to check.",
+    ]);
+  });
+
+  it("warns once when the same news comes again, also after the bell is cleared", async () => {
+    const handler = await listening();
+    handler(late);
+    handler(late);
+    useTillAlerts.getState().clear();
+    handler(late);
+    expect(showToastMock.error).toHaveBeenCalledTimes(1);
+    expect(bell()).toEqual([]);
+  });
+
+  it("leaves another till's ticket to that till", async () => {
+    const handler = await listening();
+    handler({ ...late, pos_profile: "Bar Till" });
+    expect(showToastMock.error).not.toHaveBeenCalled();
+    expect(bell()).toEqual([]);
   });
 });

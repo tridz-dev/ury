@@ -59,7 +59,12 @@
   "alerts": {
     "title": "Alertes",
     "title_count": "Alertes : {{count}}",
-    "clear": "Tout effacer"
+    "clear": "Tout effacer",
+    "table": "table {{table}}",
+    "bill": "addition {{invoice}}",
+    "ticket_late": "La cuisine n’avait pas de bon pour {{target}} ({{production}}). Un bon vient d’être créé. Vérifiez auprès de la cuisine qu’elle l’a reçu.",
+    "ticket_failed": "Impossible de créer le bon de cuisine pour {{target}} ({{production}}). Annoncez vous-même la commande en cuisine, puis demandez à un responsable de vérifier.",
+    "ticket_unknown": "Un bon de cuisine pose problème. Vérifiez que la cuisine a bien la commande."
   },
   "roles": {
     "owner": "Propriétaire",

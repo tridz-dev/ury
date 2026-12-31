@@ -229,6 +229,21 @@ class TestCreateKotLog(FrappeTestCase):
         self.assertEqual(payload["kot"], "KOT-001")
         self.assertEqual(payload["invoice"], "POS-INV-001")
 
+    @patch(f"{MODULE}.publish_to_branch")
+    @patch(f"{MODULE}.frappe.new_doc")
+    @patch(f"{MODULE}.frappe.get_doc")
+    def test_the_till_is_told_which_till_and_table(self, mock_get_doc, mock_new_doc, publish):
+        mock_get_doc.return_value = frappe._dict(name="INV-1", creation=datetime(2024, 1, 1), branch="Old Town")
+        kotdoc = frappe._dict(
+            name="KOT-1", production="المطبخ الرئيسي", pos_profile="Front Till", restaurant_table="T4"
+        )
+
+        create_kot_log(kotdoc, "INV-1")
+
+        branch, event, payload = publish.call_args[0]
+        self.assertEqual((branch, event), ("Old Town", "kot_error_Old Town_المطبخ الرئيسي"))
+        self.assertEqual((payload["pos_profile"], payload["restaurant_table"]), ("Front Till", "T4"))
+
 
 class TestCreateKot(FrappeTestCase):
     """Tests for create_kot() function."""
@@ -444,6 +459,30 @@ class TestProcessInvoice(FrappeTestCase):
 
         self.assertEqual(create_kot.call_count, 2)
         log_error.assert_called_once()
+
+    def test_a_ticket_that_cannot_be_made_is_told_to_the_till(self):
+        posInvoice = frappe._dict(
+            name="INV-1", pos_profile="Front Till", branch="Old Town", restaurant_table="T4", waiter="w",
+            company="C",
+        )
+        profile = frappe._dict(name="Front Till", custom_kot_naming_series="KOT-.#")
+        with patch(f"{MODULE}.frappe.get_doc", side_effect=[posInvoice, profile]), \
+                patch(f"{MODULE}.needs_fallback_kot", return_value=True), \
+                patch(f"{MODULE}.get_items_by_production", return_value={"Square Central Kitchen": []}), \
+                patch(f"{MODULE}.create_kot", side_effect=Exception("no")), \
+                patch(f"{MODULE}.frappe.db"), patch(f"{MODULE}.frappe.log_error"), \
+                patch(f"{MODULE}.publish_to_branch") as publish:
+            process_invoice(frappe._dict(name="INV-1"))
+
+        publish.assert_called_once_with(
+            "Old Town",
+            "kot_error_Old Town_Square Central Kitchen",
+            {
+                "failed": 1, "invoice": "INV-1", "production": "Square Central Kitchen",
+                "pos_profile": "Front Till", "restaurant_table": "T4",
+            },
+            after_commit=True,
+        )
 
     def test_a_profile_without_a_kot_series_is_skipped(self):
         create_kot = MagicMock()

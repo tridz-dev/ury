@@ -73,7 +73,12 @@
   "alerts": {
     "title": "Alerts",
     "title_count": "Alerts: {{count}}",
-    "clear": "Clear all"
+    "clear": "Clear all",
+    "table": "table {{table}}",
+    "bill": "bill {{invoice}}",
+    "ticket_late": "The kitchen had no ticket for {{target}} ({{production}}). One was made just now. Check with the kitchen that they have it.",
+    "ticket_failed": "No kitchen ticket could be made for {{target}} ({{production}}). Tell the kitchen the order yourself, then ask a manager to check.",
+    "ticket_unknown": "A kitchen ticket has a problem. Check with the kitchen that they have the order."
   },
   "roles": {
     "owner": "Owner",

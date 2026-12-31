@@ -59,7 +59,12 @@
   "alerts": {
     "title": "Avisos",
     "title_count": "Avisos: {{count}}",
-    "clear": "Borrar todo"
+    "clear": "Borrar todo",
+    "table": "mesa {{table}}",
+    "bill": "cuenta {{invoice}}",
+    "ticket_late": "La cocina no tenía comanda para {{target}} ({{production}}). Se acaba de crear una. Compruebe con la cocina que la tienen.",
+    "ticket_failed": "No se pudo crear la comanda de cocina para {{target}} ({{production}}). Diga usted el pedido a la cocina y pida a un gerente que lo revise.",
+    "ticket_unknown": "Hay un problema con una comanda. Compruebe con la cocina que tienen el pedido."
   },
   "roles": {
     "owner": "Propietario",
