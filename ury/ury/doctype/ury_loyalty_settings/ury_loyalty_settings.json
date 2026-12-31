@@ -26,6 +26,7 @@
   "shared_program_name",
   "program_companies",
   "section_tender",
+  "discount_booking",
   "redemption_account",
   "column_break_tender",
   "redemption_cost_center"
@@ -163,15 +164,24 @@
   {
    "fieldname": "section_tender",
    "fieldtype": "Section Break",
-   "label": "Points Paid at Other Providers",
+   "label": "Points in the Ledger",
    "collapsible": 1,
-   "description": "For providers other than ERPNext that redeem points as a payment line: the account and cost center the redeemed amount is booked to."
+   "description": "ERPNext loyalty books redeemed points to the Loyalty Program's own expense account and cost center. These settings are for other providers. A provider that redeems as a payment line always books to the account below."
+  },
+  {
+   "fieldname": "discount_booking",
+   "fieldtype": "Select",
+   "label": "Points Taken as a Discount",
+   "options": "As a discount\nTo the loyalty account",
+   "default": "As a discount",
+   "description": "As a discount: income is lowered. To the loyalty account: the guest's total and the tax are the same, and the points get their own line when the shift is closed."
   },
   {
    "fieldname": "redemption_account",
    "fieldtype": "Link",
-   "label": "Redemption Account",
-   "options": "Account"
+   "label": "Loyalty Account",
+   "options": "Account",
+   "mandatory_depends_on": "eval:doc.discount_booking=='To the loyalty account'"
   },
   {
    "fieldname": "column_break_tender",
@@ -180,7 +190,7 @@
   {
    "fieldname": "redemption_cost_center",
    "fieldtype": "Link",
-   "label": "Redemption Cost Center",
+   "label": "Loyalty Cost Center",
    "options": "Cost Center"
   }
  ],

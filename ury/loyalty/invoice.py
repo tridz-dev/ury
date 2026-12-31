@@ -15,7 +15,7 @@ import frappe
 from frappe import _
 from frappe.utils import flt
 
-from ury.loyalty import modes, registry
+from ury.loyalty import booking, modes, registry
 from ury.loyalty.provider import PROVIDER_DOWN, LoyaltyError
 
 PAYLOAD_KEY = "pos_loyalty"
@@ -128,6 +128,7 @@ def on_submit(doc, method=None):
 	if doc.get("is_return"):
 		_on_return(doc, cancelled=False)
 		return
+	booking.record(doc)
 	provider = _provider()
 	if provider:
 		provider.on_invoice_submit(doc)

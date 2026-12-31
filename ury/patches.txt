@@ -85,3 +85,4 @@ ury.patches.v16_0.remove_cashier_self_ordering_profile_access
 ury.patches.v16_0.add_till_handled_by_fields
 ury.patches.v16_0.set_merged_at
 ury.patches.v16_0.add_loyalty_till_switch
+ury.patches.v16_0.add_loyalty_booking_fields

@@ -3,7 +3,7 @@ from frappe import _
 from frappe.model.document import Document
 from frappe.utils import flt
 
-from ury.loyalty import guard, registry, status
+from ury.loyalty import booking, guard, registry, status
 
 
 class URYLoyaltySettings(Document):
@@ -23,10 +23,20 @@ class URYLoyaltySettings(Document):
 		if self.redeem_step is not None and self.redeem_step < 1:
 			self.redeem_step = 1
 		self.validate_program_companies()
+		self.validate_discount_booking()
 		if self.enabled:
 			provider = registry.get_provider(self, self.provider)
 			guard.check(provider, {row.company for row in self.program_companies} or None)
 		status.check_change(self)
+
+	def validate_discount_booking(self):
+		if self.discount_booking != booking.TO_ACCOUNT:
+			return
+		account = self.redemption_account and frappe.db.get_value(
+			"Account", self.redemption_account, ["is_group", "report_type"], as_dict=True
+		)
+		if not account or account.is_group or account.report_type != "Profit and Loss":
+			frappe.throw(_("Choose a Loyalty Account: an expense account that is not a group."))
 
 	def validate_program_companies(self):
 		rows = self.program_companies or []

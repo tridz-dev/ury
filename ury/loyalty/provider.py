@@ -293,6 +293,10 @@ class LoyaltyProvider(ABC):
 		"""True when the provider awards points from its own hooks even while another one is chosen."""
 		return False
 
+	def discounted_points(self, invoice) -> float:
+		"""The money points took off this bill's discount. 0 for a provider that redeems as a payment."""
+		return 0.0
+
 	def bill_points(self, bills: list) -> dict:
 		"""{bill: {used, value, earned, state?}} for those of the POS Invoices this provider has points on. `value` is
 		the money the used points paid; `state` only when the provider knows better than the bill's own."""

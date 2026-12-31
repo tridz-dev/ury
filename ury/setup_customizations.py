@@ -7,6 +7,7 @@ from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
 
 def after_install():
     create_custom_fields(get_custom_fields())
+    create_custom_fields(get_loyalty_booking_fields())
     add_roles_to_administrator()
     hide_setup_sidebar_options()
     setup_pos_invoice_print_fields()
@@ -90,7 +91,24 @@ def add_roles_to_administrator():
         
 def before_uninstall():
 	delete_custom_fields(get_custom_fields())
+	delete_custom_fields(get_loyalty_booking_fields())
  
+def get_loyalty_booking_fields():
+	"""Where points taken as a discount are booked (ury.loyalty.booking)."""
+	hidden = {"hidden": 1, "read_only": 1, "no_copy": 1, "print_hide": 1}
+	return {
+		"POS Invoice": [
+			{"fieldname": "ury_loyalty_discount", "fieldtype": "Currency", "label": "Paid by Points as Discount",
+				"insert_after": "discount_amount", **hidden},
+		],
+		"Sales Invoice": [
+			{"fieldname": "ury_loyalty_discount_account", "fieldtype": "Link", "options": "Account",
+				"label": "Loyalty Discount Account", "insert_after": "additional_discount_account", **hidden},
+			{"fieldname": "ury_loyalty_discount_cost_center", "fieldtype": "Link", "options": "Cost Center",
+				"label": "Loyalty Discount Cost Center", "insert_after": "ury_loyalty_discount_account", **hidden},
+		],
+	}
+
 def get_custom_fields():
 	"""URY specific custom fields that need to be added to the masters in ERPNext"""
 	return {
