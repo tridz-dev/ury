@@ -12,6 +12,7 @@ something that is not a number for a reference, leaves the amount unknown: that 
 """
 
 import math
+import re
 from decimal import Decimal
 
 import frappe
@@ -200,3 +201,42 @@ def paid_online_by_invoice(names):
 		name: None if unknown.intersection(_by_reference(own)) else flt(sum(_cap(own, reported).values()), 6)
 		for name, own in bills.items()
 	}
+
+
+def paid_by_payment_request(invoice_name):
+	"""Money taken for the bill through URY's own Pay Online, which adds no payment row."""
+	requests = frappe.get_all(
+		"Payment Request",
+		filters={
+			"reference_doctype": "POS Invoice", "reference_name": invoice_name, "docstatus": 1,
+			"status": ["in", ["Paid", "Partially Paid"]],
+		},
+		fields=["grand_total", "outstanding_amount"],
+	)
+	return flt(sum(flt(row.grand_total) - flt(row.outstanding_amount) for row in requests), 6)
+
+
+def has_online_money(invoice_name):
+	"""Any online payment recorded for the bill, refunded or not. Asks no app, so it cannot fail or log."""
+	return bool(
+		frappe.db.exists("Sales Invoice Payment", {
+			"parenttype": "POS Invoice", "parent": invoice_name, "reference_no": ["is", "set"], "amount": [">", 0],
+		})
+	) or paid_by_payment_request(invoice_name) > 0
+
+
+def can_make_refund_task():
+	"""Only an app that takes online payments as rows on the bill can ask staff to refund them."""
+	return bool(frappe.get_hooks(HELD_HOOK))
+
+
+def refund_task_made(invoice_name, since):
+	"""True when a ToDo naming the bill was opened, or added to, since `since`. The app that holds the money does that
+	while the bill is cancelled, in the same transaction."""
+	named = re.compile(rf"(?<![\w-]){re.escape(invoice_name)}(?![\w-])")
+	tasks = frappe.get_all(
+		"ToDo",
+		filters={"status": "Open", "modified": [">=", since], "description": ["like", f"%{invoice_name}%"]},
+		pluck="description",
+	)
+	return any(named.search(task) for task in tasks)

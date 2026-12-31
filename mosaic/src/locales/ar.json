@@ -90,5 +90,11 @@
   "More orders: {0}": "طلبات أخرى: {0}",
   "Late: {0}": "متأخر: {0}",
   "Not served. You are not allowed to serve.": "لم يُقدَّم. غير مسموح لك بالتقديم.",
-  "Not saved. You are not allowed to do this.": "لم يُحفظ. غير مسموح لك بذلك."
+  "Not saved. You are not allowed to do this.": "لم يُحفظ. غير مسموح لك بذلك.",
+  "Not served.": "لم يُقدَّم.",
+  "Not saved.": "لم يُحفظ.",
+  "Not served. Your role may not serve orders from this screen.": "لم يُقدَّم. دورك لا يسمح بتقديم الطلبات من هذه الشاشة.",
+  "A chef, a production manager or a URY manager can.": "يمكن للطاهي أو مدير الإنتاج أو مدير URY ذلك.",
+  "The server is busy.": "الخادم مشغول.",
+  "Tell a manager.": "أبلغ المدير."
 }

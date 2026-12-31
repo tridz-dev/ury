@@ -11,6 +11,7 @@ records track the real production lifecycle.
 from __future__ import annotations
 
 import json
+from functools import wraps
 
 import frappe
 from frappe import _
@@ -50,12 +51,35 @@ class ItemExecutionError(frappe.ValidationError):
 		super().__init__(message or reason_code)
 
 
+def tell_the_caller(endpoint):
+	"""Put a refusal's reason in the HTTP reply, which otherwise carries only the exception's class.
+
+	What is refused, and the status, are unchanged.
+	"""
+
+	@wraps(endpoint)
+	def wrapper(*args, **kwargs):
+		try:
+			return endpoint(*args, **kwargs)
+		except frappe.ValidationError as error:
+			if getattr(error, "reason_code", None):
+				frappe.msgprint(str(error))
+				frappe.local.response["reason_code"] = error.reason_code
+				if getattr(error, "role_refused", False):
+					frappe.local.response["role_refused"] = True
+			raise
+
+	return wrapper
+
+
 def _require_execution_actor(user, branch, company):
 	"""Authorize mutations against server-derived role and scope."""
 	if user == "Administrator":
 		return
 	if not set(frappe.get_roles(user)) & EXECUTION_ROLES:
-		raise ItemExecutionError(NOT_PERMITTED, _("User is not permitted to execute KOT items"))
+		error = ItemExecutionError(NOT_PERMITTED, _("User is not permitted to execute KOT items"))
+		error.role_refused = True
+		raise error
 	from ury.ury.api.ury_kot_execution_service import _require_kot_branch_scope
 	_require_kot_branch_scope(branch, user)
 	if not company:
@@ -486,11 +510,13 @@ def _transition(
 
 
 @frappe.whitelist()
+@tell_the_caller
 def start_item_execution(kot_item, idempotency_key):
 	return _transition(kot_item, IN_PREPARATION, idempotency_key, "started_by", "started_at", "start")
 
 
 @frappe.whitelist()
+@tell_the_caller
 def mark_item_ready(kot_item, idempotency_key):
 	return _mark_item_ready(kot_item, idempotency_key)
 
@@ -523,6 +549,7 @@ def _mark_item_ready(kot_item, idempotency_key, trusted=False):
 
 
 @frappe.whitelist()
+@tell_the_caller
 def serve_item_execution(kot_item, idempotency_key):
 	kot = _kot_for_item(kot_item)
 	if kot:

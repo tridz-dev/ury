@@ -213,6 +213,57 @@ describe("serving a ticket", () => {
     expect(find(wrapper, "action-error").text()).not.toContain("Try again");
   });
 
+  // Bodies as a real server sent them (developer mode off), with the status the SDK adds.
+  const CASHIER = { httpStatus: 417, ...{"reason_code": "NOT_PERMITTED", "role_refused": true, "exc_type": "ItemExecutionError", "_server_messages": "[\"{\\\"message\\\":\\\"User is not permitted to execute KOT items\\\",\\\"as_table\\\":false,\\\"title\\\":\\\"Message\\\"}\"]"} };
+  const CANCELLED = { httpStatus: 417, ...{"reason_code": "INVALID_EXECUTION_TRANSITION", "exc_type": "ItemExecutionError", "_server_messages": "[\"{\\\"message\\\":\\\"KOT has been cancelled and cannot be served\\\",\\\"as_table\\\":false,\\\"title\\\":\\\"Message\\\"}\"]"} };
+
+  it("tells a cashier who can serve, and does not ask to try again", async () => {
+    api.post.mockRejectedValue(CASHIER);
+    const wrapper = await mountKot([order()]);
+    await serve(wrapper);
+
+    const text = find(wrapper, "action-error").text();
+    expect(text).toContain("Not served. Your role may not serve orders from this screen.");
+    expect(text).toContain("A chef, a production manager or a URY manager can.");
+    expect(text).not.toContain("Try again");
+  });
+
+  it("shows the server's reason when another tap cannot help", async () => {
+    api.post.mockRejectedValue(CANCELLED);
+    const wrapper = await mountKot([order()]);
+    await serve(wrapper);
+
+    const text = find(wrapper, "action-error").text();
+    expect(text).toContain("KOT has been cancelled and cannot be served");
+    expect(text).not.toContain("Try again");
+  });
+
+  it.each([
+    [{ httpStatus: 503 }],
+    [{ httpStatus: 429 }],
+    [{ httpStatus: 500, exc_type: "QueryDeadlockError" }],
+  ])("asks to try again when the server is busy: %o", async (error) => {
+    api.post.mockRejectedValue(error);
+    const wrapper = await mountKot([order()]);
+    await serve(wrapper);
+
+    expect(find(wrapper, "action-error").text()).toContain("Not served. Try again.");
+    expect(find(wrapper, "action-error").text()).toContain("The server is busy.");
+  });
+
+  it.each([[{ httpStatus: 417, exc_type: "ItemExecutionError" }], [{ httpStatus: 500 }]])(
+    "does not promise that trying again helps when no reason came: %o",
+    async (error) => {
+      api.post.mockRejectedValue(error);
+      const wrapper = await mountKot([order()]);
+      await serve(wrapper);
+
+      expect(find(wrapper, "action-error").text()).toContain("Not served.");
+      expect(find(wrapper, "action-error").text()).toContain("Tell a manager.");
+      expect(find(wrapper, "action-error").text()).not.toContain("Try again");
+    }
+  );
+
   it.each([null, "", undefined])("reads Takeaway for a ticket whose table is %o", async (restaurant_table) => {
     const wrapper = await mountKot([order({ restaurant_table })]);
 

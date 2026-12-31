@@ -23,9 +23,11 @@ def make_user(email, *roles):
 
 def make_branch(name, users=()):
 	if not frappe.db.exists("Branch", name):
-		frappe.get_doc({"doctype": "Branch", "branch": name}).insert(ignore_permissions=True)
+		# `user` is mandatory on a new site, and some tests want a branch with nobody on it.
+		frappe.get_doc({"doctype": "Branch", "branch": name}).insert(ignore_permissions=True, ignore_mandatory=True)
 	doc = frappe.get_doc("Branch", name)
 	doc.set("user", [{"user": user} for user in users])
+	doc.flags.ignore_mandatory = True
 	doc.save(ignore_permissions=True)
 
 

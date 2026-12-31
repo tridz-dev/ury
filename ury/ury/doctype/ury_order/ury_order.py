@@ -11,9 +11,17 @@ from contextlib import contextmanager
 import frappe
 from frappe import _
 from frappe.model.document import Document
-from frappe.utils import add_days, cint, flt, get_datetime, today
+from frappe.utils import add_days, cint, flt, fmt_money, get_datetime, today
 from erpnext.controllers.queries import item_query
-from ury.ury.utils.online_payments import keep_online_rows, online_rows, paid_online, take_off_refunds
+from ury.ury.utils.online_payments import (
+	can_make_refund_task,
+	keep_online_rows,
+	online_rows,
+	paid_by_payment_request,
+	paid_online,
+	refund_task_made,
+	take_off_refunds,
+)
 from ury.ury.utils.totals import amount_due, loyalty_amount, payable_total
 from ury.ury_pos.api import getBranch, getBranchRoom, getRoom, posOpening
 from ury.ury.utils.branch_settings import (
@@ -148,6 +156,13 @@ def merge_tables_batch(anchor_table, tables):
                 "Cannot merge tables with separate active orders."
             )
         )
+
+    # Printing clears `occupied`; the bill is open until it is settled.
+    for target in targets:
+        if _invoices_holding_table(target):
+            frappe.throw(
+                _("Table {0} has an open bill. Settle it before merging the table.").format(target)
+            )
 
     cluster = sorted(cluster)
 
@@ -460,6 +475,9 @@ def release_tables_without_open_order(tables, exclude_invoices=None, fields=None
     free that table. `fields` defaults to TABLE_RELEASE_FIELDS (also clears merge links).
     """
     fields = fields or TABLE_RELEASE_FIELDS
+    # A printed bill no longer occupies its table, but merged tables stay together until it is settled.
+    if "merged_with" in fields and any(_invoices_holding_table(t, exclude=exclude_invoices) for t in tables or []):
+        fields = {key: value for key, value in fields.items() if key != "merged_with"}
     released = []
     for table in dict.fromkeys(t for t in (tables or []) if t):
         if _invoices_holding_table(table, exclude=exclude_invoices, unprinted_only=True):
@@ -514,9 +532,7 @@ def unmerge_tables(table):
             _("Table is not merged.")
         )
 
-    if _has_open_pos_invoices_for_cluster(
-        cluster
-    ):
+    if any(_invoices_holding_table(member) for member in cluster):
         frappe.throw(
             _("Cannot unmerge active tables.")
         )
@@ -563,6 +579,11 @@ def _free_tables_if_no_open_invoices(
     )
 
     if _has_open_pos_invoices_for_cluster(tables):
+        return
+
+    if any(_invoices_holding_table(table) for table in tables):
+        # Only printed bills are left: free the tables and keep them merged.
+        release_tables_without_open_order(tables)
         return
 
     release_merge_cluster_tables(tables)
@@ -2960,6 +2981,12 @@ def table_transfer(table, newTable, invoice):
     if new_table.occupied == 1:
         frappe.throw(f"Table {new_table.name} is already occupied")
 
+    # Printing clears `occupied`; the bill is open until it is settled.
+    if _invoices_holding_table(new_table.name, exclude=[pos_invoice.name]):
+        frappe.throw(
+            _("Table {0} has an open bill. Settle it before moving an order there.").format(new_table.name)
+        )
+
     from ury.ury.api.table_reservation import check_table_reservation, parse_to_datetime
     active_res = check_table_reservation(new_table.name)
     if active_res and active_res.get("is_lock_window_active") and active_res.get("status") == "Confirmed":
@@ -3201,6 +3228,16 @@ def cancel_order(invoice_id, reason):
     if pos_invoice.docstatus == 2:
         frappe.throw(_("Invoice {0} is already cancelled.").format(invoice_id))
 
+    # Money taken online is not handed back here: a bill that holds some is cancelled only together with a task to
+    # refund it. paid_online() throws when it cannot check, which also refuses the cancel.
+    refund_due = 0
+    no_refund_task = _("This bill was paid online and no refund task can be created for it, so it cannot be cancelled.")
+    if pos_invoice.docstatus == 0:
+        refund_due = paid_online(pos_invoice)
+        if paid_by_payment_request(invoice_id) > 0 or (refund_due > 0 and not can_make_refund_task()):
+            frappe.throw(no_refund_task)
+    started = get_datetime()
+
     # Release the full merge cluster, not only the primary table and CSV partners.
     # commit=False: the release must roll back with the rest of the cancellation
     # if a later step (KOT cancel, submit, cancel) throws; otherwise the table
@@ -3214,7 +3251,11 @@ def cancel_order(invoice_id, reason):
             for table in tables
         )
         if not held:
-            release_merge_cluster_tables(tables, commit=False)
+            if any(_invoices_holding_table(table, exclude=[pos_invoice.name]) for table in tables):
+                # A printed bill stays open: free the tables and keep them merged.
+                release_tables_without_open_order(tables, exclude_invoices=[pos_invoice.name])
+            else:
+                release_merge_cluster_tables(tables, commit=False)
 
     # KOT cancellation is part of the order-cancellation transaction. If it
     # fails, stop immediately so the invoice is not cancelled while the KOT
@@ -3273,6 +3314,16 @@ def cancel_order(invoice_id, reason):
     # Cancel through standard document workflow so on_cancel hooks run and docstatus=2 is set
     pos_invoice.cancel()
     pos_invoice.db_set("cancel_reason", reason)
+
+    if refund_due > 0:
+        # Throwing here undoes the whole cancel.
+        if not refund_task_made(invoice_id, started):
+            frappe.throw(no_refund_task)
+        message = _("A refund of {0} is due for this bill. A task to refund it was created.").format(
+            fmt_money(refund_due, currency=pos_invoice.currency)
+        )
+        frappe.msgprint(message)
+        return {"refund_due": refund_due, "message": message}
 
 def _detach_merged_bill(invoice):
     """Unlink a merged pair so cancelling one bill leaves the other on its own."""
