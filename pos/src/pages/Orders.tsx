@@ -163,7 +163,8 @@ function SummaryRow({ label, amount, deducted }: { label: string; amount: number
   return (
     <div className="flex items-center justify-between gap-2">
       <span className="text-muted-foreground">{label}</span>
-      <span className="font-medium text-foreground tabular-nums">{deducted && '-'}{formatCurrency(amount)}</span>
+      {/* Isolated, or Arabic moves the minus to the other end. */}
+      <bdi className="font-medium text-foreground tabular-nums">{deducted ? `-${formatCurrency(amount)}` : formatCurrency(amount)}</bdi>
     </div>
   );
 }
