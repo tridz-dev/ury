@@ -1,17 +1,18 @@
 import { call } from '@ury/core';
 
-interface PaymentMode {
+export interface PaymentMode {
   mode_of_payment: string;
-  opening_amount: number;
+  /** The type of the Mode of Payment. The name says nothing: cash can be called "Cash AED" or have an Arabic name. */
+  type?: string | null;
 }
 
 interface PaymentModeResponse {
   message: PaymentMode[];
 }
 
-export const getPaymentModes = async (): Promise<string[]> => {
+export const getPaymentModes = async (): Promise<PaymentMode[]> => {
   // Check session storage first
-  const cached = sessionStorage.getItem('payment_modes');
+  const cached = sessionStorage.getItem('payment_methods');
   if (cached) {
     return JSON.parse(cached);
   }
@@ -19,10 +20,10 @@ export const getPaymentModes = async (): Promise<string[]> => {
   try {
     const response = await call.get<PaymentModeResponse>("ury.ury_pos.api.getModeOfPayment");
 
-    const paymentModes = response.message.map((mode:PaymentMode) => mode.mode_of_payment);
+    const paymentModes = response.message.map(({ mode_of_payment, type }) => ({ mode_of_payment, type }));
     
     // Cache in session storage
-    sessionStorage.setItem('payment_modes', JSON.stringify(paymentModes));
+    sessionStorage.setItem('payment_methods', JSON.stringify(paymentModes));
     
     return paymentModes;
   } catch (error) {

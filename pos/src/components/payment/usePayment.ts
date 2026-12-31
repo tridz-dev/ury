@@ -2,7 +2,6 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { call, formatCurrency, parseFrappeError, isServerAnswer } from '@ury/core';
 import { usePOSStore } from '../../store/pos-store';
 import { useRootStore } from '../../store/root-store';
-import { DEFAULT_PAYMENT_MODE } from '../../data/order-types';
 import { t } from '../../i18n';
 import { resolvePrintFormat } from '../../lib/invoice-api';
 import type { PaymentTotals } from '../../lib/payment-api';
@@ -86,7 +85,7 @@ const toNumber = (value: string | undefined) => {
 /** Everything the payment page knows and does: totals, what the cashier entered, printing and the payment itself. */
 export function usePayment({ bill, openedByTap, refreshBill, onPaid }: Options) {
   const user = useRootStore((state) => state.user);
-  const { paymentModes, fetchPaymentModes, posProfile, currency } = usePOSStore();
+  const { paymentModes, cashModes, fetchPaymentModes, posProfile, currency } = usePOSStore();
   const profileName = posProfile?.name || '';
   const cashier = posProfile?.cashier || '';
   const table = bill.restaurant_table || null;
@@ -251,10 +250,8 @@ export function usePayment({ bill, openedByTap, refreshBill, onPaid }: Options) 
   const mode =
     chosenMode && paymentModes.includes(chosenMode)
       ? chosenMode
-      : paymentModes.includes(DEFAULT_PAYMENT_MODE)
-        ? DEFAULT_PAYMENT_MODE
-        : paymentModes[0];
-  const isCash = mode === DEFAULT_PAYMENT_MODE;
+      : (paymentModes.find((id) => cashModes.includes(id)) ?? paymentModes[0]);
+  const isCash = cashModes.includes(mode);
 
   const entries = split
     ? paymentModes.map((id) => ({ mode_of_payment: id, amount: toNumber(splitAmounts[id]) }))
@@ -272,7 +269,7 @@ export function usePayment({ bill, openedByTap, refreshBill, onPaid }: Options) 
   const entered = roundMoney(rows.reduce((sum, row) => sum + row.amount, 0));
   const remaining = Math.max(0, roundMoney(due - entered));
   // Change is given from cash only: the other methods together cannot take more than what is due.
-  const notCash = rows.reduce((sum, row) => (row.mode_of_payment === DEFAULT_PAYMENT_MODE ? sum : sum + row.amount), 0);
+  const notCash = rows.reduce((sum, row) => (cashModes.includes(row.mode_of_payment) ? sum : sum + row.amount), 0);
   const overWithoutCash = Math.max(0, roundMoney(notCash - due));
   const change = overWithoutCash > 0 ? 0 : Math.max(0, roundMoney(entered - due));
 
@@ -517,6 +514,7 @@ export function usePayment({ bill, openedByTap, refreshBill, onPaid }: Options) 
   return {
     currency,
     paymentModes,
+    cashModes,
     maxDiscountPercentage: Number(posProfile?.max_discount_percentage) || 0,
     totals,
     totalsFailed: totals === null && !loadingTotals,

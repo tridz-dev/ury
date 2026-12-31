@@ -19,13 +19,14 @@ const server = vi.hoisted(() => ({
 const env = vi.hoisted(() => ({
   profile: {} as Record<string, any>,
   modes: ['Cash', 'Credit Card', 'Bank'],
+  cashModes: ['Cash'],
   user: null as null | { name: string; roles: string[] },
   selectedOrder: null as any,
 }));
 
 vi.mock('../store/pos-store', () => {
   const fetchPaymentModes = () => {};
-  return { usePOSStore: () => ({ paymentModes: env.modes, fetchPaymentModes, posProfile: env.profile, currency: 'AED' }) };
+  return { usePOSStore: () => ({ paymentModes: env.modes, cashModes: env.cashModes, fetchPaymentModes, posProfile: env.profile, currency: 'AED' }) };
 });
 vi.mock('../store/root-store', () => {
   const useRootStore = (select: (s: any) => unknown) => select({ user: env.user });
@@ -62,6 +63,7 @@ beforeEach(() => {
     enable_payment_without_printing: 1, role_allowed_for_billing: [{ role: 'URY Cashier' }],
   };
   env.modes = ['Cash', 'Credit Card', 'Bank'];
+  env.cashModes = ['Cash'];
   env.user = { name: 'cashier@x', roles: ['URY Cashier'] };
   env.selectedOrder = null;
   (window as any).frappe = undefined;
@@ -246,6 +248,32 @@ describe('sends the recorded requests', () => {
       expect(server.posts).toEqual((recorded as Record<string, unknown>)[title]);
     }
   );
+});
+
+describe('cash goes by the type of the method, not by its name (UB-235)', () => {
+  it.each(['Cash AED', 'نقدا'])('%s takes more than the bill and gives change', async (name) => {
+    env.modes = ['Credit Card', name];
+    env.cashModes = [name];
+    await openPage();
+    await ready(/^Pay /);
+    expect(screen.getByRole('radio', { name })).toBeChecked();
+    type(screen.getByLabelText('Cash received'), '200');
+    expect(screen.getByTestId('payment-change')).toHaveTextContent('75');
+    noPrint();
+    await press(/^Pay /);
+    expect(await screen.findByTestId('payment-change-due')).toHaveTextContent('75');
+    expect(makeInvoice()[0].payments).toEqual([{ mode_of_payment: name, amount: 200 }]);
+  });
+
+  it('a method only named Cash, of another type, takes the exact amount', async () => {
+    env.cashModes = [];
+    await openPage();
+    await ready(/^Pay /);
+    expect(screen.queryByLabelText('Cash received')).toBeNull();
+    fireEvent.click(await ready('Split payment'));
+    type(screen.getByLabelText('Cash'), '200');
+    expect(button(/^Pay /)).toBeDisabled();
+  });
 });
 
 describe('discounts', () => {

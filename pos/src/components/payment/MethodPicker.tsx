@@ -7,12 +7,11 @@ import ExtraRow, { RowAction } from './ExtraRow';
 import type { Payment } from './usePayment';
 
 const ICONS: Array<[RegExp, LucideIcon]> = [
-  [/cash/i, Banknote],
   [/card|credit|debit|visa|master/i, CreditCard],
   [/bank|transfer|wire|cheque/i, Landmark],
   [/upi|qr|phone|mobile|pay/i, Smartphone],
 ];
-const iconFor = (mode: string) => ICONS.find(([pattern]) => pattern.test(mode))?.[1] ?? Wallet;
+const iconFor = (mode: string, cash: boolean) => cash ? Banknote : ICONS.find(([pattern]) => pattern.test(mode))?.[1] ?? Wallet;
 
 /** Stays selected under the pointer: the outline button changes colour on hover. */
 const SELECTED = `${selectedClass} hover:border-primary hover:bg-primary-tint hover:text-primary`;
@@ -26,7 +25,7 @@ const Outcome = ({ label, amount, testId, short }: { label: string; amount: numb
 
 /** One tile per method: a tap puts the whole amount on it. Cash also takes the amount received. */
 const MethodPicker = ({ payment }: { payment: Payment }) => {
-  const { paymentModes, mode, split, due } = payment;
+  const { paymentModes, cashModes, mode, split, due } = payment;
   const disabled = !payment.totals || payment.working !== null;
 
   return (
@@ -69,7 +68,7 @@ const MethodPicker = ({ payment }: { payment: Payment }) => {
           className="grid grid-cols-2 gap-2 lg:grid-cols-3"
         >
           {paymentModes.map((id) => {
-            const Icon = iconFor(id);
+            const Icon = iconFor(id, cashModes.includes(id));
             const selected = id === mode;
             return (
               <Button
