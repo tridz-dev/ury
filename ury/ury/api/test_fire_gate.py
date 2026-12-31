@@ -193,6 +193,19 @@ class TestFireGateRegistry(IntegrationTestCase):
 		for invoice in (not_due, not_due_long, submitted, paid):
 			self.assertNotIn(invoice, stale)
 
+	def test_a_bill_with_nothing_left_to_pay_is_not_held(self):
+		profile = self._profile(unpaid_order_cancel_minutes=10)
+		free, owing = self._held_order(profile, 11), self._held_order(profile, 11)
+		for invoice, total in ((free, 0), (owing, 12)):
+			frappe.get_doc(doctype="POS Invoice Item", name="FG-ROW-" + frappe.generate_hash(length=8), parent=invoice,
+				parenttype="POS Invoice", parentfield="items", item_code="X", qty=1).db_insert()
+			frappe.db.set_value("POS Invoice", invoice, {"grand_total": total, "rounded_total": total}, update_modified=False)
+
+		self.assertTrue(fg.is_paid(free))  # so it is sent to the kitchen and never cancelled as unpaid
+		self.assertFalse(fg.is_paid(owing))
+		stale = fg.stale_unpaid_invoices()
+		self.assertEqual((free in stale, owing in stale), (False, True))
+
 	def test_zero_minutes_never_cancels(self):
 		never = self._held_order(self._profile(unpaid_order_cancel_minutes=0), 60 * 24 * 30)
 		self.assertNotIn(never, fg.stale_unpaid_invoices())
