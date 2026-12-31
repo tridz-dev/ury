@@ -238,8 +238,14 @@ def _cancel_minutes_by_profile():
 	))
 
 
+def food_sent(invoice):
+	"""True when a round of this bill reached the kitchen: cancelling it would throw cooked food away."""
+	return bool(frappe.db.exists("URY KOT", {"invoice": invoice, "docstatus": 1, "type": ("in", list(FIRING_TYPES)),
+		"order_status": ("!=", HELD_STATUS)}))
+
+
 def stale_unpaid_invoices():
-	"""Unpaid draft invoices with a ticket held longer than their profile allows."""
+	"""Unpaid draft invoices with a ticket held longer than their profile allows, and no food in the kitchen."""
 	minutes = _cancel_minutes_by_profile()
 	if not minutes:
 		return []
@@ -261,7 +267,8 @@ def stale_unpaid_invoices():
 		limit = minutes.get(_field("URY Ordering Session", _session_of(invoice), "ordering_profile"))
 		if not limit or since >= add_to_date(now, minutes=-limit):
 			continue
-		if frappe.db.get_value("POS Invoice", invoice, "docstatus") == 0 and not is_paid(invoice):
+		if (frappe.db.get_value("POS Invoice", invoice, "docstatus") == 0 and not is_paid(invoice)
+				and not food_sent(invoice)):
 			stale.append(invoice)
 	return stale
 
@@ -277,7 +284,7 @@ def auto_cancel_unpaid():
 			# transaction starts with the row lock, so these reads are current.
 			frappe.db.commit()
 			docstatus = frappe.db.get_value("POS Invoice", invoice, "docstatus", for_update=True)
-			if docstatus != 0 or is_paid(invoice) or not held_kots(invoice):
+			if docstatus != 0 or is_paid(invoice) or not held_kots(invoice) or food_sent(invoice):
 				continue
 			cancel_order(invoice, AUTO_CANCEL_REASON)
 			frappe.db.commit()
