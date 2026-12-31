@@ -151,6 +151,28 @@ class TestEarningSystem(unittest.TestCase):
 		self.assertEqual(self.ask(external(), enabled=0), "off")
 		self.assertEqual(self.ask(external(), profile_on=0), "off")
 
+	def test_a_system_preset_on_a_draft_is_not_believed(self):
+		self.assertEqual(self.ask(erpnext(), bill(docstatus=0, ury_loyalty_system="external")), "erpnext")
+
+	def test_submit_writes_over_a_preset_system(self):
+		from ury.loyalty import invoice
+
+		doc = bill(docstatus=1, ury_loyalty_system="external")
+		prov = erpnext()
+		with site(prov), patch.object(modes.registry, "get_provider", return_value=prov):
+			invoice._write_system(doc)
+		self.assertEqual(doc.get("ury_loyalty_system"), "erpnext")
+
+	def test_a_preset_system_does_not_stay_when_the_settings_cannot_be_read(self):
+		from ury.loyalty import invoice
+
+		doc = bill(docstatus=1, ury_loyalty_system="external")
+		with site(erpnext()), patch.object(modes.registry, "get_settings", side_effect=RuntimeError), patch.object(
+			invoice.frappe, "log_error"
+		):
+			invoice._write_system(doc)
+		self.assertFalse(doc.get("ury_loyalty_system"))
+
 	def test_a_bill_holding_erpnext_points_stays_erpnexts(self):
 		doc = bill(docstatus=1, redeem_loyalty_points=1, loyalty_program="LP")
 		self.assertEqual(self.ask(external(), doc), "erpnext")
