@@ -52,6 +52,7 @@ function TabletScreens({ session }: { session: ReturnType<typeof useOrderingSess
     goToMenu,
     goToDetail,
     goToCheckout,
+    refreshOrder,
     goToStatus,
   } = session
 
@@ -141,6 +142,8 @@ function TabletScreens({ session }: { session: ReturnType<typeof useOrderingSess
         </header>
         <div className="flex-1 overflow-y-auto pb-4">
           <CheckoutScreen
+            order={order}
+            onRefreshOrder={refreshOrder}
             currency={context?.currency}
             capabilities={{
               customer_payment_enabled: context?.capabilities.customer_payment_enabled ?? false,

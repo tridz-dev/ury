@@ -56,6 +56,7 @@ function LandscapeKioskScreens({ session }: { session: ReturnType<typeof useOrde
     goToDetail,
     goToCart,
     goToCheckout,
+    refreshOrder,
     goToStatus,
     cartItems,
     cartCount,
@@ -190,6 +191,8 @@ function LandscapeKioskScreens({ session }: { session: ReturnType<typeof useOrde
         </header>
         <div className="flex-1 overflow-y-auto">
           <CheckoutScreen
+            order={order}
+            onRefreshOrder={refreshOrder}
             currency={context?.currency}
             capabilities={
               context?.capabilities || {

@@ -50,7 +50,7 @@ describe("CartPanel", () => {
         amount: 350,
       },
     ],
-    grand_total: 350,
+    grand_total: 350, amount_due: 350,
     billed: false,
     pickup_code: null,
   }
@@ -126,6 +126,30 @@ describe("CartPanel", () => {
 
     expect(screen.getByText("350 AED")).toBeInTheDocument()
     expect(screen.getByText("360 AED")).toBeInTheDocument()
+  })
+
+  it("shows no empty cart total above Pay Online once the order is placed", () => {
+    render(
+      <CartPanel
+        context={{ ...baseContext, currency: "AED", capabilities: { ...baseContext.capabilities, customer_payment_enabled: true } }}
+        order={{ ...sampleOrder, amount_due: null }}
+        cartItems={[]}
+        cartCount={0}
+        cartTotal={0}
+        submitting={false}
+        billRequested={false}
+        payingOnline={false}
+        onIncrement={vi.fn()}
+        onDecrement={vi.fn()}
+        onSubmit={vi.fn()}
+        onRequestBill={vi.fn()}
+        onPayOnline={vi.fn()}
+      />
+    )
+
+    expect(screen.queryByText("0 AED")).toBeNull()
+    expect(screen.getByText("The amount due is not known yet.")).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Pay Online" })).toBeDisabled()
   })
 
   it("renders cart items with increment/decrement controls", () => {

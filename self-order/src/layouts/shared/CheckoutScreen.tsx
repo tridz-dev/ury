@@ -1,7 +1,9 @@
 import { useState } from 'react'
 import type { CartEntry } from '../../hooks/useOrderingSession'
 import { formatMoney } from '../../lib/cartLine'
-import type { OrderingCapabilities, PaymentRequestResult } from '../../lib/api'
+import { canPayOnline } from '../../lib/amountDue'
+import { dirFor, pageLocale, translate } from '../../i18n'
+import type { CustomerOrder, OrderingCapabilities, PaymentRequestResult } from '../../lib/api'
 
 // Local, UI-only concept — `pay_at_counter_enabled` has no backend action of
 // its own (see useOrderingSession's payOnline/handleRequestBill: neither
@@ -22,6 +24,10 @@ export interface CheckoutScreenProps {
   cartCount: number
   /** Cart total, matching useOrderingSession's cartTotal. */
   cartTotal: number
+  /** The order the kitchen already has: it is paid too, and after sending it is all there is. */
+  order?: CustomerOrder | null
+  /** Asks the server for the order and its amount again. */
+  onRefreshOrder?: () => void
   /** Currency shown next to amounts. */
   currency?: string | null
   /** True while an order submission is in flight (from useOrderingSession's submitting). */
@@ -57,6 +63,8 @@ function CheckoutScreen({
   cartItems,
   cartCount,
   cartTotal,
+  order,
+  onRefreshOrder,
   currency,
   submitting,
   payingOnline,
@@ -79,8 +87,46 @@ function CheckoutScreen({
     showPayAtCounter ? 'counter' : null,
   )
 
+  const locale = pageLocale()
+  const placed = order?.invoice ? order : null
+  const canPay = canPayOnline(order, cartTotal)
+
   return (
     <div className="mx-4 mt-4">
+      {placed && (
+        <section className="mb-4 rounded-lg border p-3" dir={dirFor(locale)}>
+          <h2 className="mb-2 text-sm font-medium text-muted-foreground">{translate(locale, 'checkout.placed.title')}</h2>
+          <ul className="space-y-1 text-sm">
+            {placed.items.map((row, idx) => (
+              <li key={`${row.item_code}-${idx}`} className="flex justify-between">
+                <span>
+                  {row.item_name} × {row.qty}
+                </span>
+                <bdi>{formatMoney(row.amount, currency)}</bdi>
+              </li>
+            ))}
+          </ul>
+          <div className="mt-2 border-t pt-2 text-sm font-semibold">
+            {placed.amount_due == null ? (
+              <div role="status" className="flex items-center justify-between gap-2">
+                <span>{translate(locale, 'checkout.placed.unknown')}</span>
+                {onRefreshOrder && (
+                  <button type="button" onClick={onRefreshOrder} className="rounded-md border px-3 py-2 font-medium">
+                    {translate(locale, 'ordering.error.retry')}
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="flex justify-between">
+                <span>{translate(locale, 'checkout.placed.due')}</span>
+                <bdi>{formatMoney(placed.amount_due, currency)}</bdi>
+              </div>
+            )}
+          </div>
+        </section>
+      )}
+
+      {(cartItems.length > 0 || !placed) && (
       <section className="rounded-lg border p-3">
         <h2 className="mb-2 text-sm font-medium text-muted-foreground">Order Summary</h2>
         <ul className="space-y-1 text-sm">
@@ -100,6 +146,7 @@ function CheckoutScreen({
           <bdi>{formatMoney(cartTotal, currency)}</bdi>
         </div>
       </section>
+      )}
 
       {hasAnyPaymentOption && (
         <section className="mt-4 rounded-lg border p-3">
@@ -161,7 +208,7 @@ function CheckoutScreen({
           <button
             type="button"
             onClick={onPayOnline}
-            disabled={submitting || payingOnline}
+            disabled={submitting || payingOnline || !canPay}
             className="w-full rounded-md bg-primary py-3 font-medium text-primary-foreground disabled:opacity-50"
           >
             {payingOnline ? 'Starting payment…' : 'Pay Online'}
