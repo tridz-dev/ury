@@ -5,7 +5,8 @@ import ProductionDashboard from "./ProductionDashboard.vue";
 import { createProductionScope, productionScopeKey } from "../../composables/productionScope";
 
 const db = vi.hoisted(() => ({ getDocList: vi.fn(), getCount: vi.fn() }));
-vi.mock("frappe-js-sdk", () => ({ FrappeApp: class { db() { return db; } } }));
+const server = vi.hoisted(() => ({ get: vi.fn() }));
+vi.mock("frappe-js-sdk", () => ({ FrappeApp: class { db() { return db; } call() { return server; } } }));
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -21,6 +22,18 @@ function mountDashboard(scope) {
 }
 
 describe("Mosaic scope", () => {
+  it("offers a user who may not read Branch the branches they work in", async () => {
+    db.getDocList.mockResolvedValueOnce([{ name: "URY UAE" }]).mockRejectedValueOnce({ httpStatus: 403 });
+    server.get.mockResolvedValue({ message: { branches: ["URY JVC", "URY Barsha"], branch: "URY Barsha" } });
+    const { scope, initialize } = createProductionScope();
+    await initialize();
+    expect(server.get).toHaveBeenCalledWith("ury.ury_pos.api.get_working_branches");
+    expect(scope.branches).toEqual([{ name: "URY JVC" }, { name: "URY Barsha" }]);
+    expect(scope.branch).toBe("URY Barsha");
+    expect(scope.error).toBe("");
+    expect(scope.ready).toBe(true);
+  });
+
   it("restores dashboard choices and replaces a branch outside the selected company", async () => {
     sessionStorage.setItem("ury_active_company_id", "URY UAE");
     sessionStorage.setItem("ury_active_branch_id", "URY");

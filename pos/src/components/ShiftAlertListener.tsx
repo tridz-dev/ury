@@ -3,10 +3,12 @@ import { call, getRealtimeSocket } from '@ury/core';
 import type { Socket } from 'socket.io-client';
 import { useRootStore } from '../store/root-store';
 import { useTillAlerts } from '../store/till-alerts';
+import { fetchServerTimeOffsetMs } from '../lib/table-attention';
 
 const CLOSING = 'POS Closing Entry';
-// The socket says when a notification comes; this is for the ones it missed.
-const ASK_AGAIN_MS = 5 * 60 * 1000;
+// The socket says when a notification comes. Nothing says when a closing is settled, so ask again.
+const ASK_AGAIN_MS = 60 * 1000;
+const NOTICE = 'notice:';
 
 interface Notice {
   name: string;
@@ -41,7 +43,8 @@ async function settled(names: string[]): Promise<Set<string>> {
   }
 }
 
-async function tellUnread(user: string) {
+/** What the bell should show of the closings now. */
+async function unsettled(user: string) {
   const notices = await list<Notice>({
     doctype: 'Notification Log',
     fields: JSON.stringify(['name', 'subject', 'creation', 'document_name']),
@@ -53,16 +56,22 @@ async function tellUnread(user: string) {
     order_by: 'creation desc',
     limit_page_length: 20,
   });
-  if (!notices.length) return;
+  if (!notices.length) return [];
   const done = await settled([...new Set(notices.map((n) => n.document_name))]);
+  // `creation` is the site's wall time: take off how far that is from this device's.
+  const offset = await fetchServerTimeOffsetMs();
   // Oldest first, as each one goes on top.
-  [...notices]
-    .reverse()
+  return notices
     .filter((n) => !done.has(n.document_name))
-    .forEach((n) => useTillAlerts.getState().add(n.subject, `notice:${n.name}`, new Date(n.creation.replace(' ', 'T'))));
+    .reverse()
+    .map((n) => ({
+      key: NOTICE + n.name,
+      subject: n.subject,
+      at: new Date(new Date(n.creation.split('.')[0].replace(' ', 'T')).getTime() - offset),
+    }));
 }
 
-/** Headless: a manager's unread alerts about a stuck or held shift closing, put in the header bell. */
+/** Headless: a manager's unread alerts about a stuck or held shift closing, shown in the header bell while they wait. */
 const ShiftAlertListener: React.FC = () => {
   const user = useRootStore((state) => state.user);
   const manager = user?.roles?.includes('URY Manager') ? user.name : null;
@@ -71,8 +80,19 @@ const ShiftAlertListener: React.FC = () => {
     if (!manager) return;
     let socket: Socket | null = null;
     let cancelled = false;
-    const ask = () => {
-      tellUnread(manager).catch((error) => console.error('Failed to read shift alerts:', error));
+    let latest = 0;
+    const ask = async () => {
+      const mine = ++latest;
+      try {
+        const rows = await unsettled(manager);
+        // A slower, older answer must not undo a newer one.
+        if (cancelled || mine !== latest) return;
+        const bell = useTillAlerts.getState();
+        bell.keepOnly(NOTICE, new Set(rows.map((r) => r.key)));
+        rows.forEach((r) => bell.add(r.subject, r.key, r.at));
+      } catch (error) {
+        console.error('Failed to read shift alerts:', error);
+      }
     };
     ask();
     const timer = window.setInterval(ask, ASK_AGAIN_MS);

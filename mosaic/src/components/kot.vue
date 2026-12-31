@@ -50,6 +50,20 @@
         </button>
       </div>
 
+      <!-- Stays until closed: the server cannot make the ticket, so someone has to ask. -->
+      <div
+        v-for="notice in noTicket"
+        :key="notice.key"
+        role="alert"
+        data-testid="no-ticket"
+        class="flex items-center justify-between gap-4 border-b-4 border-[var(--rd)] bg-[var(--rd-t)] px-4 py-3 text-[var(--rd)]"
+      >
+        <p class="min-w-0 text-kds-note font-bold">{{ notice.text }}</p>
+        <button type="button" class="min-h-touch shrink-0 rounded-lg border-2 border-[var(--rd)] px-6 text-kds-note font-bold" @click="closeNoTicket(notice.key)">
+          {{ __("Close") }}
+        </button>
+      </div>
+
       <div
         v-if="delayed"
         class="flex items-center justify-between gap-4 border-b-4 border-[var(--rd)] bg-[var(--rd-t)] px-4 py-3 text-[var(--rd)]"
@@ -343,6 +357,7 @@ export default {
       boardHeight: 600,
       socketDown: false,
       kotErrorAlert: null,
+      noTicket: [],
       actionError: null,
       now: Date.now(),
       // Kept beside the tickets, not on them: every fetch replaces the tickets.
@@ -415,6 +430,8 @@ export default {
     },
     production() {
       this.kot = [];
+      this.noTicket = [];
+      this.toldNoTicket.clear();
       this.lastOkAt = null;
       this.lostSince = null;
       this.fetchKOT();
@@ -564,9 +581,25 @@ export default {
       localStorage.setItem("kot_time", doc.kot.time);
     },
     onKotDelayed(doc) {
+      if (doc.failed) return this.onNoTicket(doc);
       this.kotErrorAlert = { kot: doc.kot, invoice: doc.invoice };
       clearTimeout(this.delayTimer);
       this.delayTimer = setTimeout(this.hideKotErrorAlert, 8000);
+    },
+    // Sent again on every run while it keeps failing: once for a bill and unit.
+    onNoTicket({ invoice, production, restaurant_table: table }) {
+      const key = `${invoice}:${production}`;
+      if (this.toldNoTicket.has(key)) return;
+      this.toldNoTicket.add(key);
+      // Isolated, or Arabic moves the name's digits and dashes about.
+      const name = (value) => (isRTL ? `\u2068${value}\u2069` : value);
+      const text = table
+        ? t("No kitchen ticket could be made for table {0}. Ask the till for the order.", name(table))
+        : t("No kitchen ticket could be made for bill {0}. Ask the till for the order.", name(invoice));
+      this.noTicket.push({ key, production, text });
+    },
+    closeNoTicket(key) {
+      this.noTicket = this.noTicket.filter((notice) => notice.key !== key);
     },
     itemStatusLabel(state) {
       return t((ITEM_STATUS[state] || ITEM_STATUS.QUEUED).label);
@@ -925,6 +958,7 @@ export default {
     // Not reactive: bookkeeping the screen never shows.
     this.fetchSeq = 0;
     this.notified = new Set();
+    this.toldNoTicket = new Set();
   },
   mounted() {
     window.addEventListener("online", this.fetchKOT);

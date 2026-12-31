@@ -101,6 +101,19 @@ describe("KotAlertListener", () => {
     expect(bell()).toEqual([said]);
   });
 
+  it("joins the Arabic preposition to the table and to the bill", async () => {
+    await initI18n("ar");
+    const handler = await listening();
+    handler(late);
+    handler({ ...late, kot: "KOT-8", restaurant_table: null });
+    handler({ invoice: "INV-13", production: "المطبخ", failed: 1 });
+    expect(bell()).toEqual([
+      "تعذر إنشاء تذكرة مطبخ للفاتورة INV-13 (المطبخ). أبلغ المطبخ بالطلب بنفسك، ثم اطلب من أحد المديرين التحقق.",
+      "لم تكن لدى المطبخ تذكرة للفاتورة INV-12 (Square Central Kitchen). أُنشئت تذكرة الآن. تأكد من المطبخ أنها وصلتهم.",
+      "لم تكن لدى المطبخ تذكرة للطاولة T4 (Square Central Kitchen). أُنشئت تذكرة الآن. تأكد من المطبخ أنها وصلتهم.",
+    ]);
+  });
+
   it("says to tell the kitchen when no ticket could be made", async () => {
     const handler = await listening();
     handler({ invoice: "INV-12", production: "المطبخ", pos_profile: "Front Till", failed: 1 });

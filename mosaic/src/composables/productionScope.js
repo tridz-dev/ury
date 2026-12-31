@@ -5,7 +5,8 @@ import { FrappeApp } from "frappe-js-sdk";
 export const productionScopeKey = Symbol("productionScope");
 
 export function createProductionScope() {
-  const db = new FrappeApp(window.location.origin).db();
+  const frappe = new FrappeApp(window.location.origin);
+  const db = frappe.db();
   const companyKey = "ury_active_company_id";
   const branchKey = "ury_active_branch_id";
   const scope = reactive({
@@ -26,12 +27,7 @@ export function createProductionScope() {
     scope.error = "";
     scope.branches = [];
     try {
-      const branches = await db.getDocList("Branch", {
-        fields: ["name", "branch"],
-        filters: scope.company === "all" ? [] : [["company", "=", scope.company]],
-        orderBy: { field: "name", order: "asc" },
-        limit: 0,
-      });
+      const branches = await readBranches();
       if (request !== branchRequest) return;
       scope.branches = branches;
       scope.branch = resolveSelection(branches, scope.branch);
@@ -41,6 +37,25 @@ export function createProductionScope() {
       if (request === branchRequest) scope.error = t("Unable to load branches. Please reload to retry.");
     } finally {
       if (request === branchRequest) scope.loading = false;
+    }
+  }
+
+  async function readBranches() {
+    try {
+      return await db.getDocList("Branch", {
+        fields: ["name", "branch"],
+        filters: scope.company === "all" ? [] : [["company", "=", scope.company]],
+        orderBy: { field: "name", order: "asc" },
+        limit: 0,
+      });
+    } catch (error) {
+      if (error?.httpStatus !== 403) throw error;
+      // Kitchen staff may not read Branch; the server says which ones they work in.
+      const reply = await frappe.call().get("ury.ury_pos.api.get_working_branches");
+      const names = reply?.message?.branches ?? [];
+      // With nothing chosen on this screen, the branch the sign-in is working in.
+      if (scope.branch !== "all" && !names.includes(scope.branch)) scope.branch = reply?.message?.branch ?? "";
+      return names.map((name) => ({ name }));
     }
   }
 

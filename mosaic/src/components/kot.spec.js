@@ -593,3 +593,48 @@ describe("changed notes on the kitchen screen", () => {
     expect(untouched.find('[data-testid="order-note-changed"]').exists()).toBe(false);
   });
 });
+
+describe("a ticket that could not be made", () => {
+  beforeEach(() => {
+    global.fetch = vi.fn().mockResolvedValue({ json: async () => ({ message: { site_name: "test" } }) });
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    api.get.mockReset();
+    api.listeners = {};
+  });
+
+  const failed = (invoice, table) => ({ failed: 1, invoice, production: "Kitchen", restaurant_table: table });
+  const notices = (wrapper) => wrapper.findAll('[data-testid="no-ticket"] p').map((p) => p.text());
+  const send = async (payload) => {
+    api.listeners.kot_error_URY_Kitchen(payload);
+    await flushPromises();
+  };
+
+  it("names the table, or the bill of a takeaway, and is not called late", async () => {
+    const wrapper = await mountKot([]);
+
+    await send(failed("INV-1", "SC-T2"));
+    await send(failed("INV-2", null));
+
+    expect(notices(wrapper)).toEqual([
+      "No kitchen ticket could be made for table SC-T2. Ask the till for the order.",
+      "No kitchen ticket could be made for bill INV-2. Ask the till for the order.",
+    ]);
+    expect(wrapper.text()).not.toContain("Late order");
+  });
+
+  it("is told once for a bill, stays until closed, and is not told again", async () => {
+    const wrapper = await mountKot([]);
+    vi.useFakeTimers();
+
+    await send(failed("INV-1", "SC-T2"));
+    await send(failed("INV-1", "SC-T2"));
+    vi.advanceTimersByTime(60000);
+    await flushPromises();
+    expect(notices(wrapper)).toHaveLength(1);
+
+    await wrapper.find('[data-testid="no-ticket"] button').trigger("click");
+    await send(failed("INV-1", "SC-T2"));
+    expect(notices(wrapper)).toEqual([]);
+    vi.useRealTimers();
+  });
+});

@@ -7,6 +7,8 @@ const { get, socket, me } = vi.hoisted(() => ({
   me: { user: null as null | { name: string; roles: string[] } },
 }));
 vi.mock('@ury/core', () => ({ call: { get }, getRealtimeSocket: () => Promise.resolve(socket) }));
+const offset = vi.hoisted(() => ({ ms: 0 }));
+vi.mock('../lib/table-attention', () => ({ fetchServerTimeOffsetMs: () => Promise.resolve(offset.ms) }));
 vi.mock('../store/root-store', () => ({ useRootStore: (pick: (s: unknown) => unknown) => pick(me) }));
 
 import ShiftAlertListener from './ShiftAlertListener';
@@ -28,6 +30,7 @@ describe('ShiftAlertListener', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     useTillAlerts.getState().reset();
+    offset.ms = 0;
     me.user = { name: 'manager@example.com', roles: ['URY Manager'] };
   });
 
@@ -70,6 +73,40 @@ describe('ShiftAlertListener', () => {
     server([row('n2', 'CLO-2', 'two'), row('n1', 'CLO-1', 'one')], []);
     socket.on.mock.calls[0][1]();
     await waitFor(() => expect(bell()).toEqual(['two', 'one']));
+  });
+
+  it("reads the server's time as the site's, not this device's", async () => {
+    // The site's clock is two and a half hours ahead of the till's.
+    offset.ms = 150 * 60 * 1000;
+    server([row('n1', 'CLO-1', 'one')], []);
+    render(<ShiftAlertListener />);
+    await waitFor(() => expect(bell()).toEqual(['one']));
+    expect(useTillAlerts.getState().alerts[0].at).toEqual(new Date(2026, 11, 30, 20, 40));
+  });
+
+  it('takes a settled closing out of the open bell, and leaves the other warnings', async () => {
+    useTillAlerts.getState().add('kitchen');
+    server([row('n2', 'CLO-2', 'two'), row('n1', 'CLO-1', 'one')], []);
+    render(<ShiftAlertListener />);
+    await waitFor(() => expect(bell()).toEqual(['two', 'one', 'kitchen']));
+    server([row('n2', 'CLO-2', 'two'), row('n1', 'CLO-1', 'one')], [{ name: 'CLO-1', docstatus: 1, status: 'Submitted' }]);
+    await waitFor(() => expect(socket.on).toHaveBeenCalled());
+    socket.on.mock.calls[0][1]();
+    await waitFor(() => expect(bell()).toEqual(['two', 'kitchen']));
+    expect(useTillAlerts.getState().unread).toBe(2);
+    // The notice itself has gone: read, or deleted.
+    server([], []);
+    socket.on.mock.calls[0][1]();
+    await waitFor(() => expect(bell()).toEqual(['kitchen']));
+    expect(useTillAlerts.getState().unread).toBe(1);
+  });
+
+  it('looks again within a minute, as settling a closing sends no notification', async () => {
+    const every = vi.spyOn(window, 'setInterval');
+    server([], []);
+    render(<ShiftAlertListener />);
+    expect(every.mock.calls.some(([, ms]) => ms === 60_000)).toBe(true);
+    every.mockRestore();
   });
 
   it('asks nothing for a cashier', async () => {
