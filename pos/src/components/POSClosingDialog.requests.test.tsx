@@ -349,8 +349,8 @@ describe('what others did on the shift', () => {
       taken: [omar(120)],
       given_back: [omar(20)],
       cancelled: [
-        { name: 'INV-7', amount: 60, full_name: 'Omar', after_payment: 1 },
-        { name: 'INV-8', amount: 15, full_name: 'Asha', after_payment: 0 },
+        { name: 'INV-7', amount: 60, full_name: 'Omar', after_payment: 1, methods: ['Cash', 'Card'] },
+        { name: 'INV-8', amount: 15, full_name: 'Asha', after_payment: 0, methods: [] },
       ],
     };
     await open();
@@ -358,15 +358,16 @@ describe('what others did on the shift', () => {
     expect(money).toHaveTextContent('pos_closing.taken_by OmarCash AED 120');
     expect(money).toHaveTextContent('pos_closing.given_back_by OmarCash AED 20');
     const [paid, unpaid] = screen.getAllByRole('listitem').map((row) => row.textContent);
-    expect(paid).toBe('INV-7, Omarpos_closing.cancelled_after_payment AED 60');
-    expect(unpaid).toBe('INV-8, Ashapos_closing.cancelled_unpaid AED 15');
+    expect(paid).toBe('INV-7, Omarpos_closing.cancelled_after_payment, Cash, Card AED 60');
+    expect(unpaid).toBe('INV-8, Ashapos_closing.cancelled_before_closing AED 15');
+    expect(screen.getByText('pos_closing.cancelled_not_included')).toBeInTheDocument();
     await closeShift('350');
     expect(writes[0][2]).toMatchObject(closing(100, 250, 350));
   });
 
   it('shows no amounts to a role that must not see them', async () => {
     session.masked = true;
-    server.people = { taken: [omar(120)], given_back: [], cancelled: [{ name: 'INV-7', amount: 60, full_name: 'Omar', after_payment: 1 }] };
+    server.people = { taken: [omar(120)], given_back: [], cancelled: [{ name: 'INV-7', amount: 60, full_name: 'Omar', after_payment: 1, methods: ['Cash', 'Card'] }] };
     await open();
     expect(screen.getByTestId('closing-taken-by')).toHaveTextContent('OmarCash');
     expect(document.body).not.toHaveTextContent('AED 120');

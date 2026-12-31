@@ -123,7 +123,7 @@ export interface PersonPayments {
 export interface ShiftPeople {
   taken: PersonPayments[];
   given_back: PersonPayments[];
-  cancelled: { name: string; amount: number; full_name: string; after_payment: 0 | 1 }[];
+  cancelled: { name: string; amount: number; full_name: string; after_payment: 0 | 1; methods: string[] }[];
 }
 
 export async function getShiftPeople(posOpeningEntry: string): Promise<ShiftPeople> {

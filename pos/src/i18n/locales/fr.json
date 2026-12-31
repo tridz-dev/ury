@@ -728,7 +728,8 @@
     "given_back_by": "Remboursements faits par {{name}}",
     "cancelled_bills": "Additions annulées",
     "cancelled_after_payment": "Annulée après paiement",
-    "cancelled_unpaid": "Non payée"
+    "cancelled_before_closing": "Annulée avant l'encaissement",
+    "cancelled_not_included": "Non comprises dans les montants ci-dessus."
   },
   "checklist": {
     "pass": "PASS",

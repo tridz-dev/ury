@@ -329,7 +329,8 @@
     "given_back_by": "مبالغ ردّها ⁨{{name}}⁩",
     "cancelled_bills": "الفواتير الملغاة",
     "cancelled_after_payment": "أُلغيت بعد الدفع",
-    "cancelled_unpaid": "غير مدفوعة"
+    "cancelled_before_closing": "أُلغيت قبل الإقفال",
+    "cancelled_not_included": "غير محسوبة في المبالغ أعلاه."
   },
   "checklist": {
     "title_opening": "قائمة التحقق عند الفتح",
