@@ -4030,6 +4030,27 @@ def get_payment_totals(pos_profile, invoice, additionalDiscount=None, table=None
     }
 
 
+@frappe.whitelist(methods=["POST"])
+@plain_when_busy
+def before_payment(invoice):
+    """The payment screen opens on a draft: apps on `ury_before_payment` may correct it before a total is shown.
+
+    Each hook is called as `hook(invoice_name)`, for this bill and the one merged with it, and returns a sentence for
+    the cashier or None.
+    """
+    hooks = frappe.get_hooks("ury_before_payment")
+    if not hooks:
+        return []
+    lock_tables(invoice=invoice)
+    doc = frappe.get_doc("POS Invoice", invoice)
+    if doc.docstatus != 0:
+        return []
+    _check_billing_access(doc, doc.pos_profile)
+    names = [name for name in (doc.name, doc.get("custom_merged_pos_invoice")) if name]
+    notices = [frappe.get_attr(path)(name) for name in names for path in hooks]
+    return [notice for notice in notices if notice]
+
+
 # Method for URY POS
 @frappe.whitelist()
 @plain_when_busy
