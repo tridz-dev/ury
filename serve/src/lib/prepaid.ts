@@ -27,18 +27,55 @@ export function billDue(payable: number, paidOnline: number | null | undefined):
   return { state: 'covered', paidOnline: paid, toCollect: 0, toRefund: 0 }
 }
 
-/**
- * What a bill asks for before online payments: `rounded_total` (0 when rounding is off, then
- * `grand_total`), less loyalty points used, plus the bill merged into it. Same as the server's `payable`.
- */
-export function billPayable(bill: {
+export interface BillAmounts {
   rounded_total?: number | null
   grand_total?: number | null
-  custom_merged_total?: number | null
   redeem_loyalty_points?: number | null
   loyalty_amount?: number | null
-}): number {
+  custom_merged_pos_invoice?: string | null
+  custom_merged_total?: number | null
+}
+
+/** `rounded_total` (0 when rounding is off, then `grand_total`), less the loyalty points used on this bill. */
+function ownAmount(bill: BillAmounts): number {
   const total = Number(bill.rounded_total) || Number(bill.grand_total) || 0
   const points = bill.redeem_loyalty_points ? Number(bill.loyalty_amount) || 0 : 0
-  return roundMoney(Math.max(total - points, 0) + (Number(bill.custom_merged_total) || 0))
+  return Math.max(total - points, 0)
+}
+
+/**
+ * What a bill asks for before online payments, with the bill merged into it. Same as the server's `payable`.
+ * `custom_merged_total` does not know the points used on the other bill, so pass that bill when it is at hand.
+ */
+export function billPayable(bill: BillAmounts, partner?: BillAmounts): number {
+  if (!bill.custom_merged_pos_invoice) return roundMoney(ownAmount(bill))
+  return roundMoney(ownAmount(bill) + (partner ? ownAmount(partner) : Number(bill.custom_merged_total) || 0))
+}
+
+/** One open bill. `paidOnline` is undefined while it is being checked and null when it could not be checked. */
+export interface OpenBill {
+  payable: number
+  paidOnline: number | null | undefined
+}
+
+export interface TableDue {
+  state: BillDue['state'] | 'checking'
+  /** Still to be paid over all bills. A bill that is not checked counts in full. */
+  toCollect: number
+  toRefund: number
+}
+
+/** All open bills of a table as one. It is paid only when every one of them is. */
+export function tableDue(bills: OpenBill[]): TableDue {
+  const dues = bills.map((bill) => billDue(bill.payable, bill.paidOnline))
+  const toCollect = roundMoney(dues.reduce((sum, due, i) => sum + (due.toCollect ?? bills[i].payable), 0))
+  const toRefund = roundMoney(dues.reduce((sum, due) => sum + due.toRefund, 0))
+  const paid = dues.some((due) => due.state !== 'none')
+  let state: TableDue['state'] = 'none'
+  if (bills.some((bill) => bill.paidOnline === undefined)) state = 'checking'
+  else if (dues.some((due) => due.state === 'unknown')) state = 'unknown'
+  else if (paid && toCollect > 0) state = 'part'
+  else if (toRefund > 0) state = 'over'
+  else if (paid) state = 'covered'
+  return { state, toCollect, toRefund }
 }

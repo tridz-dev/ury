@@ -3,9 +3,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const { get, getDocList } = vi.hoisted(() => ({ get: vi.fn(), getDocList: vi.fn() }))
 vi.mock('@ury/core', () => ({ call: { get }, db: { getDocList } }))
 
-import { billDue, billPayable } from './prepaid'
-import { getOpenBillsPaidOnline, getPaidOnline } from './prepaid-api'
-import { getActiveTableOrders } from './captain-table-api'
+import { billDue, billPayable, tableDue } from './prepaid'
+import { getBillTotals, getOpenBillsPaidOnline, getOtherOpenBills } from './prepaid-api'
+import { getActiveTableOrders, withPaidOnline } from './captain-table-api'
 
 beforeEach(() => {
   get.mockReset()
@@ -30,18 +30,54 @@ describe('billDue', () => {
 describe('billPayable', () => {
   it('uses the grand total without rounding, takes points off and adds the merged bill', () => {
     expect(billPayable({ rounded_total: 0, grand_total: 99.5 })).toBe(99.5)
-    expect(billPayable({ rounded_total: 100, grand_total: 99.5, custom_merged_total: 50.25 })).toBe(150.25)
+    expect(billPayable({ rounded_total: 100, grand_total: 99.5, custom_merged_pos_invoice: 'B', custom_merged_total: 50.25 })).toBe(150.25)
+    expect(billPayable({ rounded_total: 100, custom_merged_total: 50 })).toBe(100)
     expect(billPayable({ rounded_total: 100, redeem_loyalty_points: 1, loyalty_amount: 30 })).toBe(70)
     expect(billPayable({ rounded_total: 100, redeem_loyalty_points: 0, loyalty_amount: 30 })).toBe(100)
   })
 })
 
-describe('getPaidOnline', () => {
-  it('fails when the reply does not say what was paid online', async () => {
+describe('tableDue', () => {
+  const bill = (payable: number, paidOnline: number | null | undefined) => ({ payable, paidOnline })
+  it.each([
+    [[bill(60, 0), bill(40, 40)], { state: 'part', toCollect: 60 }],
+    [[bill(60, 60), bill(40, 40)], { state: 'covered', toCollect: 0 }],
+    [[bill(60, 0), bill(40, 50)], { state: 'part', toCollect: 60, toRefund: 10 }],
+    [[bill(60, 60), bill(40, 50)], { state: 'over', toCollect: 0, toRefund: 10 }],
+    [[bill(60, null), bill(40, 40)], { state: 'unknown', toCollect: 60 }],
+    [[bill(60, undefined), bill(40, null)], { state: 'checking', toCollect: 100 }],
+    [[bill(60, 0), bill(40, 0)], { state: 'none', toCollect: 100 }],
+  ])('%j', (bills, due) => {
+    expect(tableDue(bills)).toMatchObject(due)
+  })
+})
+
+describe('getBillTotals', () => {
+  it('fails when the reply does not say what is due or what was paid online', async () => {
     get.mockResolvedValue({ message: { payable: 204 } })
-    await expect(getPaidOnline('INV', 'POS')).rejects.toThrow()
+    await expect(getBillTotals('INV', 'POS')).rejects.toThrow()
+    get.mockResolvedValue({ message: { paid_online: 184 } })
+    await expect(getBillTotals('INV', 'POS')).rejects.toThrow()
     get.mockResolvedValue({ message: { payable: 204, paid_online: 184 } })
-    await expect(getPaidOnline('INV', 'POS')).resolves.toBe(184)
+    await expect(getBillTotals('INV', 'POS')).resolves.toEqual({ payable: 204, paidOnline: 184 })
+  })
+})
+
+describe('getOtherOpenBills', () => {
+  it('gives the other bills with their dishes, not this order or the bill merged with it', async () => {
+    getDocList.mockResolvedValue([
+      { name: 'A', grand_total: 10 },
+      { name: 'B', custom_merged_pos_invoice: 'A', grand_total: 10 },
+      { name: 'C', invoice_printed: 1, grand_total: 84, restaurant_table: 'T1' },
+    ])
+    get.mockImplementation(async (method: string) => {
+      if (method.endsWith('get_payment_totals')) throw new Error('not your bill')
+      if (method.endsWith('getPosInvoice')) return { message: { data: [{ name: 'C', paid_online: 14 }], next: false } }
+      return { message: [[{ name: '1', item_name: 'Soup', qty: 2, amount: 84 }], []] }
+    })
+    await expect(getOtherOpenBills(['T1'], 'A', 'POS')).resolves.toEqual([
+      { invoiceName: 'C', printed: true, payable: 84, paidOnline: 14, lines: [expect.objectContaining({ item_name: 'Soup' })] },
+    ])
   })
 })
 
@@ -60,17 +96,13 @@ describe('getOpenBillsPaidOnline', () => {
 describe('getActiveTableOrders', () => {
   const row = { name: 'A', restaurant_table: 'T1', custom_merged_tables: null, waiter: 'w', grand_total: 204, invoice_printed: 0 }
 
-  it('joins what was paid online to the table', async () => {
+  it('gives the orders without waiting for the online payments, which are filled in later', async () => {
     getDocList.mockResolvedValue([row, { ...row, name: 'B', restaurant_table: 'T2' }])
-    get.mockResolvedValue({ message: { data: [{ name: 'A', paid_online: 184 }, { name: 'B' }], next: false } })
     const orders = await getActiveTableOrders('Main')
-    expect(orders.get('T1')).toMatchObject({ payable: 204, paidOnline: 184 })
-    expect(orders.get('T2')).toMatchObject({ payable: 204, paidOnline: null })
-  })
-
-  it('keeps the tables, as unknown, when the online payments cannot be read', async () => {
-    getDocList.mockResolvedValue([row])
-    get.mockRejectedValue(new Error('offline'))
-    expect((await getActiveTableOrders('Main')).get('T1')).toMatchObject({ paidOnline: null })
+    expect(get).not.toHaveBeenCalled()
+    expect(orders.get('T1')).toMatchObject({ payable: 204, paidOnline: undefined })
+    const filled = withPaidOnline(orders, (invoice) => (invoice === 'A' ? 184 : null))
+    expect(filled.get('T1')).toMatchObject({ payable: 204, paidOnline: 184 })
+    expect(filled.get('T2')).toMatchObject({ payable: 204, paidOnline: null })
   })
 })

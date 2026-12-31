@@ -1,19 +1,130 @@
-import { call } from '@ury/core'
-import { isPaidAmount } from './prepaid'
+import { call, db } from '@ury/core'
+import { DOCTYPES } from '../data/doctypes'
+import { billPayable, isPaidAmount, type BillAmounts } from './prepaid'
+import { getPOSInvoiceItems } from './invoice-api'
+import { withTimeLimit } from './time-limit'
 
-/** What was paid online on an open bill, asked of the server now. Throws when it cannot say. */
-export async function getPaidOnline(
+/** After this a check counts as failed, so no screen waits for it without end. */
+export const CHECK_LIMIT_MS = 10_000
+
+export interface BillTotals {
+  /** What the bill asks for now, before online payments: discounts, points and the merged bill are in it. */
+  payable: number
+  paidOnline: number
+}
+
+/** The amounts of an open bill, both from one answer of the server. Throws when it cannot say. */
+export async function getBillTotals(
   invoice: string,
   posProfile: string,
   table: string | null = null
-): Promise<number> {
-  const res = await call.get<{ message?: { paid_online?: unknown } }>(
-    'ury.ury.doctype.ury_order.ury_order.get_payment_totals',
-    { invoice, pos_profile: posProfile, table, additionalDiscount: null }
+): Promise<BillTotals> {
+  const res = await withTimeLimit(
+    call.get<{ message?: { payable?: unknown; paid_online?: unknown } }>(
+      'ury.ury.doctype.ury_order.ury_order.get_payment_totals',
+      { invoice, pos_profile: posProfile, table, additionalDiscount: null }
+    ),
+    CHECK_LIMIT_MS
   )
-  const paid = res?.message?.paid_online
-  if (!isPaidAmount(paid)) throw new Error('paid_online missing')
-  return paid
+  const { payable, paid_online: paidOnline } = res?.message ?? {}
+  if (!isPaidAmount(payable) || !isPaidAmount(paidOnline)) throw new Error('payable or paid_online missing')
+  return { payable, paidOnline }
+}
+
+export interface OtherBillLine {
+  name: string
+  item_name: string
+  qty: number
+  amount: number
+}
+
+/** A bill that is still open on the table, besides the order on screen. */
+export interface OtherBill {
+  invoiceName: string
+  printed: boolean
+  payable: number
+  paidOnline: number | null
+  /** Null when the dishes could not be read. */
+  lines: OtherBillLine[] | null
+}
+
+interface OtherBillRow extends BillAmounts {
+  name: string
+  creation?: string
+  restaurant_table: string
+  invoice_printed: number
+}
+
+/**
+ * The bills open on these tables besides `invoice` and the one merged with it. The server opens a table with an
+ * order that is not printed, so a printed bill that is not paid yet is found only here.
+ */
+export async function getOtherOpenBills(
+  tables: string[],
+  invoice: string | null,
+  posProfile: string
+): Promise<OtherBill[]> {
+  const rows = (await withTimeLimit(
+    db.getDocList(DOCTYPES.POS_INVOICE, {
+      fields: [
+        'name',
+        'creation',
+        'restaurant_table',
+        'invoice_printed',
+        'grand_total',
+        'rounded_total',
+        'redeem_loyalty_points',
+        'loyalty_amount',
+        'custom_merged_pos_invoice',
+        'custom_merged_total',
+      ],
+      filters: [
+        ['docstatus', '=', 0],
+        ['restaurant_table', 'in', tables],
+      ],
+      limit: 20,
+      asDict: true,
+    } as unknown as Parameters<typeof db.getDocList>[1]),
+    CHECK_LIMIT_MS
+  )) as unknown as OtherBillRow[]
+
+  const others: OtherBillRow[] = []
+  for (const row of [...rows].sort((a, b) => (a.creation ?? '').localeCompare(b.creation ?? ''))) {
+    const partner = row.custom_merged_pos_invoice
+    // Each bill of a merged pair already counts the other one.
+    if (row.name === invoice || (partner && (partner === invoice || others.some((bill) => bill.name === partner)))) continue
+    others.push(row)
+  }
+
+  // The totals are refused on the bill of another captain. The order lists say at least what was paid online.
+  let listed: Promise<Map<string, number>> | undefined
+  const readTotals = async (row: OtherBillRow): Promise<{ payable: number; paidOnline: number | null }> => {
+    try {
+      // With no table, or the wrong one, the server answers with the zeros of a new bill.
+      return await getBillTotals(row.name, posProfile, row.restaurant_table)
+    } catch (error) {
+      console.error('Could not read the totals of the other bill', error)
+    }
+    const partner = rows.find((bill) => bill.name === row.custom_merged_pos_invoice)
+    const payable = billPayable(row, partner)
+    // The points used on a merged bill that is not here are not known, so neither is what is left.
+    if (row.custom_merged_pos_invoice && !partner) return { payable, paidOnline: null }
+    listed ??= getOpenBillsPaidOnline().catch(() => new Map<string, number>())
+    return { payable, paidOnline: (await listed).get(row.name) ?? null }
+  }
+
+  return Promise.all(
+    others.map(async (row) => {
+      const [totals, lines] = await Promise.all([
+        readTotals(row),
+        withTimeLimit(getPOSInvoiceItems(row.name), CHECK_LIMIT_MS).then(
+          ({ items }) => items,
+          () => null
+        ),
+      ])
+      return { invoiceName: row.name, printed: row.invoice_printed === 1, ...totals, lines }
+    })
+  )
 }
 
 const PAGE = 100
@@ -38,6 +149,9 @@ async function readOpenBills(status: 'Unbilled' | 'Draft', into: Map<string, num
  */
 export async function getOpenBillsPaidOnline(): Promise<Map<string, number>> {
   const paid = new Map<string, number>()
-  await Promise.all([readOpenBills('Unbilled', paid), readOpenBills('Draft', paid)])
+  await withTimeLimit(
+    Promise.all([readOpenBills('Unbilled', paid), readOpenBills('Draft', paid)]),
+    CHECK_LIMIT_MS
+  )
   return paid
 }

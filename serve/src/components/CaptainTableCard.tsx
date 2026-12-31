@@ -2,8 +2,8 @@ import { ArrowRightLeft, Link2, Unlink, UserRound } from 'lucide-react'
 import { Badge, cn } from '@ury/ui'
 import { formatCurrency } from '@ury/core'
 import type { Table } from '../lib/table-api'
-import type { ActiveTableOrder } from '../lib/captain-table-api'
-import { billDue } from '../lib/prepaid'
+import type { ActiveTableOrder, TableBill } from '../lib/captain-table-api'
+import { billDue, tableDue } from '../lib/prepaid'
 import { t } from '../i18n'
 import { formatElapsedMinutes, minutesSinceTableTime, resolveAttentionThresholdMinutes } from '../lib/table-attention'
 import { ActionMenu, type ActionMenuItem } from './ActionMenu'
@@ -64,7 +64,9 @@ export default function CaptainTableCard({
     : null
   const threshold = resolveAttentionThresholdMinutes(attentionThresholdMinutes)
   const needsAttention = isOccupied && threshold !== null && minutesOpen !== null && minutesOpen >= threshold
-  const due = isOccupied && order ? billDue(order.payable, order.paidOnline) : null
+  // A printed bill can still be open on a table that is free again: its amount shows as well.
+  const bills: TableBill[] = order ? [order, ...(order.otherBills ?? [])] : []
+  const due = bills.length > 0 ? tableDue(bills) : null
   const owner = ownership === 'mine' ? t('serve.you') : ownerName
   const facts = isOccupied ? [formatElapsedMinutes(minutesOpen), owner].filter(Boolean).join(' · ') || t('serve.occupied') : ''
   const seats = typeof table.no_of_seats === 'number' ? t('serve.seats', { n: table.no_of_seats }) : t('serve.free')
@@ -90,7 +92,7 @@ export default function CaptainTableCard({
       canUnmerge &&
       onUnmerge && { key: 'unmerge', label: t('serve.unmerge_tables'), icon: Unlink, onSelect: onUnmerge },
   ]
-  const status = isBilled ? t('serve.bill_printed') : isOccupied ? t('serve.occupied') : t('serve.free')
+  const status = isBilled ? t('serve.bill_printed') : isOccupied || order ? t('serve.occupied') : t('serve.free')
 
   return (
     <div
@@ -107,7 +109,7 @@ export default function CaptainTableCard({
       className={cn(
         'relative flex min-h-[4.5rem] w-full cursor-pointer flex-col gap-1 rounded-lg border border-border p-3 text-start text-foreground',
         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:brightness-95',
-        isBilled ? 'bg-primary-tint' : isOccupied ? 'bg-warning-tint' : 'bg-card',
+        isBilled ? 'bg-primary-tint' : isOccupied || order ? 'bg-warning-tint' : 'bg-card',
         menuOpen ? 'z-20' : 'z-0'
       )}
     >
@@ -119,7 +121,7 @@ export default function CaptainTableCard({
           {mergePartners.length > 0 ? (
             <p className="break-words text-13">{t('serve.with_tables', { tables: mergePartners.join(', ') })}</p>
           ) : (
-            !isOccupied && <p className="text-13 text-muted-foreground">{seats}</p>
+            !isOccupied && !order && <p className="text-13 text-muted-foreground">{seats}</p>
           )}
         </div>
         {onMenuOpenChange && (
@@ -134,15 +136,24 @@ export default function CaptainTableCard({
         )}
       </div>
 
-      {order && due && (
+      {due && (
         <p className="text-lg font-semibold tabular-nums">
-          {formatCurrency(due.state === 'over' ? due.toRefund : (due.toCollect ?? order.payable))}
+          {formatCurrency(due.state === 'over' ? due.toRefund : due.toCollect)}
           {(due.state === 'part' || due.state === 'over') && (
             <span className="ms-1.5 text-13 font-normal">
               {due.state === 'over' ? t('serve.to_refund_short') : t('serve.left_to_pay_short')}
             </span>
           )}
         </p>
+      )}
+      {bills.length > 1 && (
+        <ul className="text-13" aria-label={t('serve.open_bills', { n: bills.length })}>
+          {bills.map((bill) => (
+            <li key={bill.invoiceName} className="flex flex-wrap items-baseline justify-between gap-x-2">
+              <BillLine bill={bill} />
+            </li>
+          ))}
+        </ul>
       )}
       {facts && <p className="break-words text-13">{facts}</p>}
 
@@ -154,6 +165,7 @@ export default function CaptainTableCard({
           {(due?.state === 'covered' || due?.state === 'over') && (
             <CardBadge variant="tagSuccess">{t('paid_online.badge')}</CardBadge>
           )}
+          {due?.state === 'checking' && <CardBadge variant="tagWarning">{t('paid_online.checking')}</CardBadge>}
           {due?.state === 'unknown' && (
             <CardBadge variant="tagWarning">{t('paid_online.not_checked')}</CardBadge>
           )}
@@ -163,6 +175,26 @@ export default function CaptainTableCard({
         <p className="text-sm font-medium text-destructive">{t('serve.bill_not_printed', { reason: printError })}</p>
       )}
     </div>
+  )
+}
+
+/** One of several open bills: what is left on it, and why. */
+function BillLine({ bill }: { bill: TableBill }) {
+  const due = billDue(bill.payable, bill.paidOnline)
+  const words = {
+    over: t('serve.to_refund_short'),
+    covered: t('paid_online.badge'),
+    part: t('serve.left_to_pay_short'),
+    none: t('serve.not_paid'),
+    unknown: bill.paidOnline === undefined ? t('paid_online.checking') : t('paid_online.not_checked'),
+  }
+  return (
+    <>
+      <span className="font-semibold tabular-nums">
+        {formatCurrency(due.state === 'over' ? due.toRefund : (due.toCollect ?? bill.payable))}
+      </span>
+      <span>{words[due.state]}</span>
+    </>
   )
 }
 

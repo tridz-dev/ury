@@ -64,7 +64,13 @@ vi.mock('@ury/core', async () => ({
 }))
 vi.mock('../hooks/useCaptainContext', () => ({ useCaptainContext: () => captain }))
 vi.mock('../hooks/useTableOrderContext', () => ({ useTableOrderContext: () => order }))
-vi.mock('../lib/prepaid-api', () => ({ getPaidOnline: vi.fn().mockRejectedValue(new Error('offline')) }))
+vi.mock('../lib/prepaid-api', () => ({
+  getBillTotals: vi.fn().mockRejectedValue(new Error('offline')),
+  getOtherOpenBills: vi.fn().mockResolvedValue([
+    { invoiceName: '١٣', printed: true, payable: 9, paidOnline: 3, lines: [{ name: '١', item_name: 'شاي', qty: 1, amount: 9 }] },
+  ]),
+  getOpenBillsPaidOnline: vi.fn().mockResolvedValue(new Map([['١٠', 10], ['١٢', 30], ['١٣', 0]])),
+}))
 vi.mock('../lib/cancel-api', () => ({ canCancelOrder: vi.fn().mockResolvedValue(true), cancelOrder: vi.fn() }))
 vi.mock('../lib/table-api', async () => ({
   ...(await vi.importActual<typeof import('../lib/table-api')>('../lib/table-api')),
@@ -76,12 +82,14 @@ vi.mock('../lib/table-api', async () => ({
     }))
   ),
 }))
-vi.mock('../lib/captain-table-api', () => ({
+vi.mock('../lib/captain-table-api', async () => ({
+  ...(await vi.importActual<typeof import('../lib/captain-table-api')>('../lib/captain-table-api')),
   getActiveTableOrders: vi.fn().mockResolvedValue(
     new Map([
       ['٢', { invoiceName: '١٠', waiter: 'سالم', payable: 24, paidOnline: 10, invoicePrinted: false }],
       ['٣', { invoiceName: '١١', waiter: 'نورة', payable: 24, paidOnline: null, invoicePrinted: true }],
-      ['٤', { invoiceName: '١٢', waiter: 'نورة', payable: 24, paidOnline: 30, invoicePrinted: false }],
+      ['٤', { invoiceName: '١٢', waiter: 'نورة', payable: 24, paidOnline: 30, invoicePrinted: false,
+        otherBills: [{ invoiceName: '١٣', waiter: 'نورة', payable: 9, paidOnline: 0, invoicePrinted: true }] }],
     ])
   ),
   getUserFullNames: vi.fn().mockResolvedValue(new Map([['نورة', 'نورة']])),

@@ -37,7 +37,7 @@ describe('disabled tables (floor visibility + new-selection rule)', () => {
 
   it('drops free disabled tables from the floor list', () => {
     const tables = [freeTable('T1'), freeTable('T2', { disabled: 1 }), freeTable('T3')]
-    expect(filterFloorTables(tables).map((t) => t.name)).toEqual(['T1', 'T3'])
+    expect(filterFloorTables(tables, () => false).map((t) => t.name)).toEqual(['T1', 'T3'])
   })
 
   it('keeps occupied disabled tables so their active orders stay reachable', () => {
@@ -45,7 +45,7 @@ describe('disabled tables (floor visibility + new-selection rule)', () => {
       freeTable('T1'),
       freeTable('T9', { disabled: 1, occupied: 1, latest_invoice_time: '2026-11-30 10:00:00' }),
     ]
-    expect(filterFloorTables(tables).map((t) => t.name)).toEqual(['T1', 'T9'])
+    expect(filterFloorTables(tables, () => false).map((t) => t.name)).toEqual(['T1', 'T9'])
   })
 
   it('keeps free enabled tables alongside occupied disabled ones', () => {
@@ -53,7 +53,7 @@ describe('disabled tables (floor visibility + new-selection rule)', () => {
       freeTable('T9', { disabled: 1, occupied: 1, latest_invoice_time: '2026-11-30 10:00:00' }),
       freeTable('T1'),
     ]
-    expect(filterFloorTables(tables).map((t) => t.name)).toEqual(['T9', 'T1'])
+    expect(filterFloorTables(tables, () => false).map((t) => t.name)).toEqual(['T9', 'T1'])
   })
 })
 

@@ -103,10 +103,20 @@ vi.mock('../lib/order-api', () => ({
   captainTransfer: (...args: unknown[]) => captainTransfer(...args),
 }))
 
-vi.mock('../lib/captain-table-api', () => ({
+vi.mock('../lib/captain-table-api', async () => ({
+  ...(await vi.importActual<typeof import('../lib/captain-table-api')>('../lib/captain-table-api')),
   getActiveTableOrders: (...args: unknown[]) => getActiveTableOrders(...args),
   getUserFullNames: (...args: unknown[]) => getUserFullNames(...args),
   getBranchCaptains: (...args: unknown[]) => getBranchCaptains(...args),
+}))
+
+// Answers with the `paidOnline` of the orders each test sets up.
+vi.mock('../lib/prepaid-api', () => ({
+  getOpenBillsPaidOnline: async () => {
+    const orders: Map<string, { invoiceName: string; paidOnline: number }> =
+      (await getActiveTableOrders.getMockImplementation()?.()) ?? new Map()
+    return new Map([...orders.values()].map((order) => [order.invoiceName, order.paidOnline]))
+  },
 }))
 
 vi.mock('../operations', () => ({
@@ -494,9 +504,8 @@ describe('TablesPage room selection + ownership', () => {
     const first = render(<TablesPage />)
 
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: 'Hall C' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Hall A' })).toHaveAttribute('data-selected', 'true')
     })
-    expect(screen.getByRole('button', { name: 'Hall A' })).toHaveAttribute('data-selected', 'true')
 
     await user.click(screen.getByRole('button', { name: 'Hall C' }))
     expect(screen.getByRole('button', { name: 'Hall C' })).toHaveAttribute('data-selected', 'true')

@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react'
 import { cn } from '@ury/ui'
 import { formatCurrency } from '@ury/core'
-import { billDue } from '../lib/prepaid'
+import { billDue, tableDue } from '../lib/prepaid'
+import type { BillTotals, OtherBill } from '../lib/prepaid-api'
 import { t } from '../i18n'
 import { Notice } from './Notice'
 
@@ -22,23 +23,41 @@ function Row({ label, amount, strong }: { label: ReactNode; amount: ReactNode; s
 export interface OrderTotalsProps {
   /** The order as it stands on this screen, with what was not sent yet. */
   cartTotal: number
-  /** The open bill on the server, or null for a new order. */
+  /** The open bill as this screen last read it, or null for a new order. */
   bill: { payable: number } | null
-  /** Paid online on that bill: undefined while it is being checked, null when it could not be checked. */
-  paidOnline: number | null | undefined
+  /** That bill on the server now: undefined while it is being checked, null when it could not be checked. */
+  totals: BillTotals | null | undefined
+  /** The other bills open on this table. */
+  otherBills?: OtherBill[] | null
   /** The screen holds changes that were not sent yet, so `payable` is not the final amount. */
   hasChanges: boolean
   onRetry: () => void
 }
 
 /** The amounts above the main action: the total and, for an open bill, what is still to be paid. */
-export function OrderTotals({ cartTotal, bill, paidOnline, hasChanges, onRetry }: OrderTotalsProps) {
+export function OrderTotals(props: OrderTotalsProps) {
+  const { bill, totals, otherBills, hasChanges } = props
+  if (!bill || !otherBills?.length || hasChanges) return <BillAmounts {...props} />
+  const table = tableDue([
+    { payable: totals?.payable ?? bill.payable, paidOnline: totals === undefined ? undefined : (totals?.paidOnline ?? null) },
+    ...otherBills,
+  ])
+  return (
+    <div className="space-y-1">
+      <BillAmounts {...props} />
+      <Row label={t('paid_online.table_left')} amount={formatCurrency(table.toCollect)} strong />
+    </div>
+  )
+}
+
+function BillAmounts({ cartTotal, bill, totals, hasChanges, onRetry }: OrderTotalsProps) {
   if (!bill) return <Row label={t('payment.total')} amount={formatCurrency(cartTotal)} strong />
 
-  const total = hasChanges ? cartTotal : bill.payable
+  const payable = totals?.payable ?? bill.payable
+  const total = hasChanges ? cartTotal : payable
   const totalLabel = hasChanges ? t('paid_online.total_with_changes') : t('payment.total')
 
-  if (paidOnline === undefined) {
+  if (totals === undefined) {
     return (
       <div className="space-y-1" data-testid="order-totals">
         <Row label={totalLabel} amount={formatCurrency(total)} strong />
@@ -49,7 +68,7 @@ export function OrderTotals({ cartTotal, bill, paidOnline, hasChanges, onRetry }
     )
   }
 
-  const due = billDue(bill.payable, paidOnline)
+  const due = billDue(payable, totals?.paidOnline)
   if (due.state === 'unknown') {
     return (
       <div className="space-y-2" data-testid="order-totals">

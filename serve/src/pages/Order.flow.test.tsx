@@ -405,7 +405,12 @@ vi.mock('../lib/captain-context-api', () => ({
 
 const getPaidOnline = vi.hoisted(() => vi.fn())
 vi.mock('../lib/prepaid-api', () => ({
-  getPaidOnline: (...args: unknown[]) => getPaidOnline(...args),
+  getBillTotals: async (...args: unknown[]) => {
+    const paidOnline = await getPaidOnline(...args)
+    const order = contextState.context?.order
+    return { payable: order?.rounded_total || order?.grand_total || 0, paidOnline }
+  },
+  getOtherOpenBills: async () => [],
 }))
 
 vi.mock('../lib/cancel-api', () => ({

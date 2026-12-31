@@ -42,8 +42,10 @@ import AttachLoyaltyMember from '../components/AttachLoyaltyMember'
 import type { LoyaltyMemberInfo } from '../lib/loyalty-member-api'
 import CaptainOrderLine from '../components/CaptainOrderLine'
 import { OrderTotals } from '../components/OrderTotals'
+import { OtherBills, OtherBillsNotice } from '../components/OtherBills'
 import { usePaidOnline } from '../hooks/usePaidOnline'
 import { billDue, billPayable } from '../lib/prepaid'
+import { withTimeLimit } from '../lib/time-limit'
 import { t } from '../i18n'
 import { Notice } from '../components/Notice'
 import { PageMessage } from '../components/PageMessage'
@@ -62,6 +64,9 @@ import { canSplitBill } from '../lib/split-eligibility'
 import { validateCartAgainstMenu } from '../lib/cart-validation'
 
 type Mode = 'menu' | 'order'
+
+/** How long the warning about online payments may wait for the check after Print bill. */
+const PRINT_WARNING_MS = 3_000
 
 function parseCustomer(row: { name: string; content?: string }) {
   return {
@@ -258,10 +263,29 @@ function OrderScreen({ onRetry }: { onRetry: () => void }) {
   const invoiceId = orderId ?? context?.order?.name ?? null
   const openBill = context?.order && context.order.name === invoiceId ? context.order : null
   const {
-    paidOnline,
-    check: checkPaidOnline,
+    totals: billTotals,
+    otherBills,
+    check: checkBill,
     retry: retryPaidOnline,
-  } = usePaidOnline(invoiceId, posProfile?.name, isTakeaway ? null : (table ?? null))
+  } = usePaidOnline(
+    invoiceId,
+    posProfile?.name,
+    isTakeaway || !table ? [] : [
+          ...new Set([
+            table,
+            ...parseMergedWith(context?.order?.custom_merged_tables),
+            ...parseMergedWith(context?.table?.merged_with as string | undefined),
+          ]),
+        ]
+  )
+
+  // A table can have a printed, unpaid bill and no order: show that bill first, not the menu.
+  const otherBillShownRef = useRef<string | null>(null)
+  useEffect(() => {
+    if (!table || !otherBills?.length || otherBillShownRef.current === table) return
+    otherBillShownRef.current = table
+    if (activeOrders.length === 0) setMode('order')
+  }, [table, otherBills, activeOrders.length])
 
   /**
    * Cancelling or splitting a bill the guest already paid online leaves money without a bill, so the
@@ -269,9 +293,9 @@ function OrderScreen({ onRetry }: { onRetry: () => void }) {
    */
   const isPaidOnlineClear = async (): Promise<boolean> => {
     setNotice(null)
-    const paid = await checkPaidOnline()
+    const paid = (await checkBill())?.paidOnline
     if (paid === 0) return true
-    setNotice(paid === null ? t('paid_online.not_checked_help') : t('paid_online.action_blocked'))
+    setNotice(paid === undefined ? t('paid_online.not_checked_help') : t('paid_online.action_blocked'))
     return false
   }
 
@@ -580,13 +604,15 @@ function OrderScreen({ onRetry }: { onRetry: () => void }) {
     </>
   )
 
-  const lineState = (key: string) => ({
+  const lineState = (key: string, itemCode: string) => ({
+    imageUrl: menuItems.find((item) => item.item === itemCode || item.id === itemCode)?.image,
     open: openLine === key,
     onToggle: () => setOpenLine((current) => (current === key ? null : key)),
     disabled: isInteractionDisabled,
   })
 
   const renderOrderItems = () => {
+    if (otherBills?.length && activeOrders.length === 0 && alreadyOrderedLines.length === 0) return null
     if (activeOrders.length === 0 && alreadyOrderedLines.length === 0 && reductionPendingLines.length === 0) {
       return (
         <div className="px-4 pt-4">
@@ -607,7 +633,7 @@ function OrderScreen({ onRetry }: { onRetry: () => void }) {
                 key={`c-${line.uniqueId}`}
                 line={line}
                 variant="confirmed"
-                {...lineState(`c-${line.uniqueId}`)}
+                {...lineState(`c-${line.uniqueId}`, line.id)}
                 onIncrement={canModify ? () => updateQuantity(line.uniqueId, line.curQty + 1) : undefined}
                 onDecrement={
                   canModify && canReduce && (canRemove || line.curQty > 1)
@@ -628,7 +654,7 @@ function OrderScreen({ onRetry }: { onRetry: () => void }) {
                 key={`n-${line.uniqueId}`}
                 line={line}
                 variant="delta"
-                {...lineState(`n-${line.uniqueId}`)}
+                {...lineState(`n-${line.uniqueId}`, line.id)}
                 onIncrement={() => updateQuantity(line.uniqueId, line.curQty + 1)}
                 onDecrement={() => {
                   if (line.curQty <= 1) removeFromOrder(line.uniqueId)
@@ -651,7 +677,7 @@ function OrderScreen({ onRetry }: { onRetry: () => void }) {
                 key={`r-${line.uniqueId}`}
                 line={line}
                 variant="reduction"
-                {...lineState(`r-${line.uniqueId}`)}
+                {...lineState(`r-${line.uniqueId}`, line.id)}
                 onRestore={() => updateQuantity(line.uniqueId, Math.min(line.curQty + 1, line.baseQty))}
               />
             ))}
@@ -756,7 +782,8 @@ function OrderScreen({ onRetry }: { onRetry: () => void }) {
         <OrderTotals
           cartTotal={total}
           bill={invoiceId ? { payable: openBill ? billPayable(openBill) : total } : null}
-          paidOnline={paidOnline}
+          totals={billTotals}
+          otherBills={otherBills}
           hasChanges={hasUnsentDraft()}
           onRetry={retryPaidOnline}
         />
@@ -801,6 +828,7 @@ function OrderScreen({ onRetry }: { onRetry: () => void }) {
         className="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-card pb-4"
         data-testid="order-items-scroll"
       >
+        {otherBills && <OtherBills bills={otherBills} />}
         {renderOrderItems()}
         {canModify && (
           <div className="p-4">
@@ -895,7 +923,8 @@ function OrderScreen({ onRetry }: { onRetry: () => void }) {
               setNotice(null)
                 setIsPrintingBill(true)
                 // The print format does not show online payments, so the captain is told what is left.
-                const paidCheck = checkPaidOnline()
+                // The paper is out by then, so this does not wait for a slow check.
+                const printedCheck = withTimeLimit(checkBill(), PRINT_WARNING_MS).catch(() => null)
                 clearBillPrintFailure(table, invoiceId)
                 try {
                   const transport = await printOrder({
@@ -905,9 +934,9 @@ function OrderScreen({ onRetry }: { onRetry: () => void }) {
                   })
                   // Network: CUPS only accepted the job; the table frees when it prints.
                   showToast.success(transport === 'network' ? t('serve.bill_sent') : t('serve.bill_printed'))
-                  void paidCheck.then((paid) => {
-                    if (paid === 0) return
-                    const due = billDue(openBill ? billPayable(openBill) : 0, openBill ? paid : null)
+                  void printedCheck.then((printed) => {
+                    if (printed?.paidOnline === 0) return
+                    const due = billDue(printed?.payable ?? 0, printed?.paidOnline)
                     showToast.warning(
                       due.state === 'unknown'
                         ? t('paid_online.print_unknown')
@@ -955,6 +984,11 @@ function OrderScreen({ onRetry }: { onRetry: () => void }) {
                 {key === 'menu' ? t('serve.menu') : t('serve.order')}
               </Button>
             ))}
+          </div>
+        )}
+        {(otherBills === null || Boolean(otherBills?.length)) && (
+          <div className="mt-2 px-2">
+            <OtherBillsNotice bills={otherBills} isNewOrder={!invoiceId} onRetry={retryPaidOnline} />
           </div>
         )}
       </div>

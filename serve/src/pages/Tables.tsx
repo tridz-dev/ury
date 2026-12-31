@@ -30,15 +30,19 @@ import {
   getMergeGroupMembers,
   getTableMergeActions,
   filterFloorTables,
+  isTableOccupied,
   sortTablesByMergeGroups,
 } from '../lib/table-utils'
 import {
   getActiveTableOrders,
+  withPaidOnline,
   getBranchCaptains,
   getUserFullNames,
   type ActiveTableOrder,
   type BranchCaptain,
 } from '../lib/captain-table-api'
+import { getOpenBillsPaidOnline } from '../lib/prepaid-api'
+import { useAutoRefresh } from '../hooks/useAutoRefresh'
 import {
   ATTENTION_CLOCK_MS,
   fetchServerTimeOffsetMs,
@@ -54,6 +58,9 @@ import { ServiceRequestsButton } from '../components/ServiceRequests'
 import { useToastsAbove } from '../hooks/useScreen'
 import { apiErrorMessage } from '../lib/api-error'
 import { OperationalTools } from '../operations'
+
+const isNotChecked = (order?: ActiveTableOrder) =>
+  Boolean(order && [order, ...(order.otherBills ?? [])].some((bill) => bill.paidOnline === null))
 
 export default function TablesPage() {
   const navigate = useNavigate()
@@ -97,8 +104,14 @@ export default function TablesPage() {
   const [roomsLoading, setRoomsLoading] = useState(false)
   const [roomsFailed, setRoomsFailed] = useState(false)
   const [roomsReloadKey, setRoomsReloadKey] = useState(0)
-  const [tables, setTables] = useState<Table[]>([])
+  const [roomTables, setRoomTables] = useState<Table[]>([])
   const [activeOrders, setActiveOrders] = useState<Map<string, ActiveTableOrder>>(new Map())
+  // `disabled=1` blocks NEW selection: free disabled tables leave the grid, the ones with an open order stay.
+  const tables = useMemo(
+    () => sortTablesByMergeGroups(filterFloorTables(roomTables, (name) => activeOrders.has(name))),
+    [roomTables, activeOrders]
+  )
+  const [ordersLoaded, setOrdersLoaded] = useState(false)
   const [ordersFailed, setOrdersFailed] = useState(false)
   const [ownerNames, setOwnerNames] = useState<Map<string, string>>(new Map())
   const [tablesLoading, setTablesLoading] = useState(false)
@@ -195,14 +208,12 @@ export default function TablesPage() {
     setTablesLoading(true)
     setTablesFailed(false)
     // Another room: nothing on screen is about it. The same room keeps its tables while it refreshes.
-    if (loadedRoomRef.current !== roomName) setTables([])
+    if (loadedRoomRef.current !== roomName) setRoomTables([])
     loadedRoomRef.current = roomName
     try {
       const fetched = await getTables(roomName)
       if (requestId !== tablesRequestIdRef.current) return
-      // `disabled=1` blocks NEW selection: free disabled tables leave the grid
-      // while occupied disabled tables stay reachable for active-order access.
-      setTables(sortTablesByMergeGroups(filterFloorTables(fetched)))
+      setRoomTables(fetched)
     } catch {
       if (requestId !== tablesRequestIdRef.current) return
       setTablesFailed(true)
@@ -213,27 +224,55 @@ export default function TablesPage() {
     }
   }, [])
 
+  /** What the last check said, by invoice, so a refresh does not blank the amounts while it asks again. */
+  const paidOnlineRef = useRef<Map<string, number> | null | undefined>(undefined)
+  const ownerNamesRef = useRef(new Map<string, string>())
+
+  const loadOwnerNames = useCallback(async (orders: Map<string, ActiveTableOrder>) => {
+    const missing = [...orders.values()].map((order) => order.waiter).filter((name) => !ownerNamesRef.current.has(name))
+    if (missing.length === 0) return
+    try {
+      const names = await getUserFullNames(missing)
+      // A user the server does not return is not asked for again.
+      const answered = missing.map((name) => [name, names.get(name) ?? name] as const)
+      ownerNamesRef.current = new Map([...ownerNamesRef.current, ...answered])
+      setOwnerNames(ownerNamesRef.current)
+    } catch (err) {
+      // The cards show the time alone.
+      console.error(err)
+    }
+  }, [])
+
   const loadActiveOrders = useCallback(async (branchName: string) => {
     const requestId = ++ordersRequestIdRef.current
+    // Both start now, but the tables do not wait for the online payments.
+    const paidCheck = getOpenBillsPaidOnline().catch((err) => {
+      console.error('Could not check the online payments', err)
+      return null
+    })
+    let orders: Map<string, ActiveTableOrder>
     try {
-      const orders = await getActiveTableOrders(branchName)
-      if (requestId !== ordersRequestIdRef.current) return
-      setActiveOrders(orders)
-      setOrdersFailed(false)
-      const waiters = Array.from(orders.values()).map((order) => order.waiter)
-      const names = await getUserFullNames(waiters)
-      if (requestId !== ordersRequestIdRef.current) return
-      setOwnerNames(names)
+      orders = await getActiveTableOrders(branchName)
     } catch (err) {
       if (requestId !== ordersRequestIdRef.current) return
       console.error(err)
       setOrdersFailed(true)
       // The amounts on screen may be old, and a guest may have paid online since.
-      setActiveOrders(
-        (current) => new Map([...current].map(([name, order]) => [name, { ...order, paidOnline: null }]))
-      )
+      setActiveOrders((current) => withPaidOnline(current, () => null))
+      return
     }
-  }, [])
+    if (requestId !== ordersRequestIdRef.current) return
+    const known = paidOnlineRef.current
+    setActiveOrders(withPaidOnline(orders, (invoice) => (known === null ? null : known?.get(invoice))))
+    setOrdersLoaded(true)
+    setOrdersFailed(false)
+    void loadOwnerNames(orders)
+
+    const paid = await paidCheck
+    if (requestId !== ordersRequestIdRef.current) return
+    paidOnlineRef.current = paid
+    setActiveOrders(withPaidOnline(orders, (invoice) => paid?.get(invoice) ?? null))
+  }, [loadOwnerNames])
 
   const refreshSelectedRoom = useCallback(() => {
     if (selectedRoom) void loadTables(selectedRoom)
@@ -251,11 +290,11 @@ export default function TablesPage() {
   const refreshSelectedRoomRef = useRef(refreshSelectedRoom)
 
   useEffect(() => {
-    tablesRef.current = tables
+    tablesRef.current = roomTables
     loadTablesRef.current = loadTables
     loadActiveOrdersRef.current = loadActiveOrders
     refreshSelectedRoomRef.current = refreshSelectedRoom
-  }, [tables, loadTables, loadActiveOrders, refreshSelectedRoom])
+  }, [roomTables, loadTables, loadActiveOrders, refreshSelectedRoom])
 
   useEffect(() => {
     if (!selectedRoom) return
@@ -270,26 +309,21 @@ export default function TablesPage() {
       }
       if (!result.changed) return
 
-      const nextTables = sortTablesByMergeGroups(filterFloorTables(result.tables))
-      tablesRef.current = nextTables
-      setTables(nextTables)
+      tablesRef.current = result.tables
+      setRoomTables(result.tables)
       if (branch) void loadActiveOrdersRef.current(branch)
     }
 
     const reconcile = () => refreshSelectedRoomRef.current()
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === 'visible') reconcile()
-    }
     const unsubscribe = subscribeTableOccupancy(handleOccupancyUpdate, reconcile)
-    window.addEventListener('online', reconcile)
-    document.addEventListener('visibilitychange', handleVisibilityChange)
-
-    return () => {
-      unsubscribe()
-      window.removeEventListener('online', reconcile)
-      document.removeEventListener('visibilitychange', handleVisibilityChange)
-    }
+    return unsubscribe
   }, [selectedRoom, branch])
+
+  // A guest can pay online at any moment, and no event says so.
+  useAutoRefresh((cameBack) => {
+    if (cameBack) refreshSelectedRoom()
+    else if (branch) void loadActiveOrders(branch)
+  }, Boolean(selectedRoom))
 
   // A bill print finished: reload so the table shows its new (billed) state.
   useEffect(() => {
@@ -414,7 +448,9 @@ export default function TablesPage() {
     const ownership = resolveOwnership(table, order)
     // Elevated access only when backend-derived capabilities say so
     // (`canCaptainTransfer` / billing → canAccessOtherCaptainsTables).
-    if (ownership === 'free' || ownership === 'mine' || canAccessOther) {
+    // While the orders are not known, the order page asks the server who may open the table.
+    const isUnknown = ownership === 'occupied-unknown' && !ordersLoaded
+    if (ownership === 'free' || ownership === 'mine' || canAccessOther || isUnknown) {
       openTable(table.name)
       return
     }
@@ -491,18 +527,23 @@ export default function TablesPage() {
     }
   }
 
-  const tableGroups = useMemo(() => sortTablesByMergeGroups(tables), [tables])
   const mergeOptions = useMemo(() => {
     if (!mergeSource) return []
     const cluster = new Set(getMergeGroupMembers(mergeSource, tables))
     return tables
-      .filter((table) => table.name !== mergeSource.name && !cluster.has(table.name))
-      .map((table) => ({ name: table.name, occupied: table.occupied }))
-  }, [mergeSource, tables])
+      .filter(
+        (table) =>
+          !cluster.has(table.name) &&
+          // The server refuses an occupied table. It does not refuse one with a printed bill, so this does.
+          !isTableOccupied(table) &&
+          !activeOrders.has(table.name)
+      )
+      .map((table) => ({ name: table.name }))
+  }, [mergeSource, tables, activeOrders])
 
   const paidOnlineUnchecked =
     ordersFailed ||
-    tables.some((table) => table.occupied === 1 && activeOrders.get(table.name)?.paidOnline === null)
+    tables.some((table) => isNotChecked(activeOrders.get(table.name)))
 
   const isLoading = contextLoading || (roomsLoading && selectableRooms.length === 0 && !roomsFailed)
 
@@ -623,11 +664,11 @@ export default function TablesPage() {
           <div className="min-h-64">
             <Spinner message={t('serve.loading_tables')} />
           </div>
-        ) : tableGroups.length === 0 ? (
+        ) : tables.length === 0 ? (
           <EmptyState icon={Square} title={t('serve.no_tables')} />
         ) : (
           <div className="grid grid-cols-2 items-start gap-3 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-6">
-            {tableGroups.map((table) => {
+            {tables.map((table) => {
               const order = activeOrders.get(table.name)
               const ownership = resolveOwnership(table, order)
               const mergePartners = getMergeGroupMembers(table, tables).filter((n) => n !== table.name)
@@ -655,7 +696,7 @@ export default function TablesPage() {
                   onTap={() => handleTableTap(table, order)}
                   menuOpen={menuOpenForTable === table.name}
                   onMenuOpenChange={(open) => setMenuOpenForTable(open ? table.name : null)}
-                  onMerge={showMerge ? () => setMergeSource(table) : undefined}
+                  onMerge={showMerge && ordersLoaded ? () => setMergeSource(table) : undefined}
                   onUnmerge={showUnmerge ? () => setUnmergeSource(table) : undefined}
                   canUnmerge={showUnmerge}
                   onTransferTable={
