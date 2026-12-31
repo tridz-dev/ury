@@ -171,11 +171,11 @@ ury_demo_transaction_doctypes = [
 # Jinja
 # ----------
 
-# add methods and filters to jinja environment
-# jinja = {
-# 	"methods": "ury.utils.jinja_methods",
-# 	"filters": "ury.utils.jinja_filters"
-# }
+# "Paid online" and "Left to pay" on every printed bill
+pdf_body_html = "ury.ury.printing.online_payment_lines.pdf_body_html"
+jinja = {
+	"methods": ["ury.ury.printing.online_payment_lines.ury_add_online_payment_lines"],
+}
 
 # Installation
 # ------------

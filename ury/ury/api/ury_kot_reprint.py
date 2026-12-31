@@ -225,6 +225,7 @@ def _build_reprint_doc(pos_invoice, items, production_unit=None):
     doc.order_no = pos_invoice.get("custom_ury_order_number") or ""
     # a service-mode change reprints with a CHANGED banner (URY KOT Reprint format).
     doc.kot_banner = pos_invoice.get("kot_banner") or ""
+    doc.ury_kitchen_ticket = True  # no payment lines (ury.ury.printing.online_payment_lines)
     return doc
 
 
