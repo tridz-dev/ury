@@ -13,6 +13,10 @@ vi.mock('@ury/core', async () => {
   }
 })
 
+/** The tables, then the open bills of the branch. */
+const serve = (tables: Table[], bills: Record<string, unknown>[] = []) =>
+  getDocListMock.mockImplementation(async (doctype: string) => (doctype === 'POS Invoice' ? bills : tables))
+
 import { getVacantTablesForBranch, type Table } from './table-api'
 
 const row = (name: string, room = 'Hall A', extra?: Partial<Table>): Table => ({
@@ -31,7 +35,7 @@ describe('getVacantTablesForBranch (transfer destinations)', () => {
   })
 
   it('sorts destination names naturally within a room (T1 < T2 < T10)', async () => {
-    getDocListMock.mockResolvedValue([row('T10'), row('T2'), row('T1')])
+    serve([row('T10'), row('T2'), row('T1')])
 
     const tables = await getVacantTablesForBranch('Branch 1')
 
@@ -39,7 +43,7 @@ describe('getVacantTablesForBranch (transfer destinations)', () => {
   })
 
   it('sorts takeaway destination names naturally (Takeaway1 < Takeaway2 < Takeaway10)', async () => {
-    getDocListMock.mockResolvedValue([
+    serve([
       row('Takeaway10'),
       row('Takeaway2'),
       row('Takeaway1'),
@@ -51,7 +55,7 @@ describe('getVacantTablesForBranch (transfer destinations)', () => {
   })
 
   it('compares every numeric section in destination names (A1B2 < A1B10 < A2B1 < A10B1)', async () => {
-    getDocListMock.mockResolvedValue([
+    serve([
       row('A1B10'),
       row('A10B1'),
       row('A1B2'),
@@ -64,7 +68,7 @@ describe('getVacantTablesForBranch (transfer destinations)', () => {
   })
 
   it('groups destinations by room before comparing names', async () => {
-    getDocListMock.mockResolvedValue([row('T1', 'Hall B'), row('T10', 'Hall A'), row('T2', 'Hall A')])
+    serve([row('T1', 'Hall B'), row('T10', 'Hall A'), row('T2', 'Hall A')])
 
     const tables = await getVacantTablesForBranch('Branch 1')
 
@@ -76,7 +80,7 @@ describe('getVacantTablesForBranch (transfer destinations)', () => {
   })
 
   it('excludes tables that are part of a merge cluster', async () => {
-    getDocListMock.mockResolvedValue([
+    serve([
       row('T1'),
       row('T2', 'Hall A', { merged_with: 'T3' }),
       row('T3', 'Hall A', { merged_with: 'T2' }),
@@ -87,8 +91,28 @@ describe('getVacantTablesForBranch (transfer destinations)', () => {
     expect(tables.map((t) => t.name)).toEqual(['T1'])
   })
 
+  it('excludes tables that still hold an open bill, also as a merged table', async () => {
+    serve(
+      [row('T1'), row('T2'), row('T3'), row('T4')],
+      [{ restaurant_table: 'T2', custom_merged_tables: 'T3' }]
+    )
+
+    const tables = await getVacantTablesForBranch('Branch 1')
+
+    expect(tables.map((t) => t.name)).toEqual(['T1', 'T4'])
+  })
+
+  it('offers no table when the open bills cannot be read', async () => {
+    getDocListMock.mockImplementation(async (doctype: string) => {
+      if (doctype === 'POS Invoice') throw new Error('offline')
+      return [row('T1')]
+    })
+
+    await expect(getVacantTablesForBranch('Branch 1')).rejects.toThrow('offline')
+  })
+
   it('excludes disabled tables from transfer destinations', async () => {
-    getDocListMock.mockResolvedValue([
+    serve([
       row('T1'),
       row('T2', 'Hall A', { disabled: 1 }),
       row('T3', 'Hall A', { disabled: 0 }),
@@ -100,7 +124,7 @@ describe('getVacantTablesForBranch (transfer destinations)', () => {
   })
 
   it('requests the disabled field for table lists', async () => {
-    getDocListMock.mockResolvedValue([])
+    serve([])
 
     await getVacantTablesForBranch('Branch 1')
 
@@ -113,7 +137,7 @@ describe('getVacantTablesForBranch (transfer destinations)', () => {
   })
 
   it('excludes the source table when excludeTable is given', async () => {
-    getDocListMock.mockResolvedValue([row('T10'), row('T2'), row('T1')])
+    serve([row('T10'), row('T2'), row('T1')])
 
     const tables = await getVacantTablesForBranch('Branch 1', 'T2')
 
