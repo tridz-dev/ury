@@ -1163,6 +1163,15 @@ describe('loyalty block', () => {
     expect(await screen.findByTestId('loyalty-error')).toHaveTextContent('more than one customer');
   });
 
+  it('does not check the bill of a delivery app (R22-10)', async () => {
+    withLoyalty();
+    Object.assign(server.bill, { order_type: 'Aggregators', customer: 'Delivery App', mobile_number: '0500000000' });
+    await openPage();
+    await ready(/^Pay /);
+    expect(await card('none')).toHaveTextContent('Find member');
+    expect(asked('lookup')).toHaveLength(0);
+  });
+
   it('says so when loyalty does not answer, takes the payment and can try again', async () => {
     const down = Promise.reject(Object.assign(new Error('down'), { code: 'PROVIDER_DOWN' }));
     down.catch(() => {}); // handled when the till asks

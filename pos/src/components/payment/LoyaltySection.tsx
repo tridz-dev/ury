@@ -29,13 +29,14 @@ const LoyaltySection = ({ payment, bill }: { payment: Payment; bill: Bill }) => 
   const [host] = useState(() => document.createElement('div'));
   const open = start !== null;
 
-  // The customer used when nobody is named has no phone of a guest.
-  const named = bill.customer !== posProfile?.default_customer?.customer;
+  // Neither the customer used when nobody is named nor a delivery app's bill has the phone of a guest to check.
+  const delivery = bill.order_type === 'Aggregators';
+  const named = !delivery && bill.customer !== posProfile?.default_customer?.customer;
   // A customer chosen on this page takes the place of the bill's, with their phone.
   const chosen = payment.picked;
   const billPhone = chosen ? usablePhone(chosen.phone) : named ? usablePhone(bill.mobile_number) : null;
   const waiting = memberPhone === undefined;
-  const phone = waiting ? null : chosen ? billPhone : (memberPhone ?? billPhone);
+  const phone = waiting || delivery ? null : chosen ? billPhone : (memberPhone ?? billPhone);
   const used = pointsPaid > 0 || applied !== null;
   const { again, ...asked } = useMemberCheck(used || member ? null : phone);
   const check = waiting && billPhone ? { state: 'checking' as const } : asked;
