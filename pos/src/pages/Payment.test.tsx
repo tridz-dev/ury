@@ -276,6 +276,46 @@ describe('cash goes by the type of the method, not by its name (UB-235)', () => 
   });
 });
 
+describe('a part of the bill (UB-236)', () => {
+  const pay60 = async () => {
+    await openPage();
+    await ready(/^Pay /);
+    type(screen.getByLabelText('Cash received'), '60');
+  };
+
+  it('is refused unless the POS Profile allows it', async () => {
+    await pay60();
+    expect(button(/^Pay /)).toBeDisabled();
+    expect(screen.queryByTestId('payment-part')).toBeNull();
+    expect(screen.getByText(/65 still to pay/)).toBeInTheDocument();
+  });
+
+  it('is taken when the POS Profile allows it, and says what stays open before and after', async () => {
+    env.profile.allow_partial_payment = 1;
+    await pay60();
+    expect(screen.getByTestId('payment-part')).toHaveTextContent(/65.* stays open/);
+    noPrint();
+    await press(/^Take part payment .*60/);
+    expect(await screen.findByRole('heading', { name: /^Paid .*60/ })).toBeInTheDocument();
+    expect(screen.getByTestId('payment-left-open')).toHaveTextContent(/65.* stays open/);
+    expect(makeInvoice()[0].payments).toEqual([{ mode_of_payment: 'Cash', amount: 60 }]);
+  });
+
+  it('still needs an amount, and all of a bill that was partly paid online', async () => {
+    env.profile.allow_partial_payment = 1;
+    const view = await openPage();
+    await ready(/^Pay /);
+    type(screen.getByLabelText('Cash received'), '');
+    expect(button(/^Pay /)).toBeDisabled();
+    view.unmount();
+    server.paid_online = 50;
+    await openPage();
+    await ready(/^Pay .*75/);
+    type(screen.getByLabelText('Cash received'), '60');
+    expect(button(/^Pay /)).toBeDisabled();
+  });
+});
+
 describe('discounts', () => {
   it('offers none on a profile without discounts', async () => {
     env.profile.enable_discount = 0;

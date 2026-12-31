@@ -225,6 +225,14 @@ const Payment = () => {
       <Button variant={variant} size="xl" className="min-w-72" onClick={() => navigate('/register', { replace: true })}>{t('payment.new_order')}</Button>
     </div>
   );
+  const leftOpen = result !== null && result.leftOpen > 0 && (
+    <p
+      className="rounded-md border border-warning-tint-border bg-warning-tint px-panelX py-panelY text-lg font-medium text-warning-700"
+      data-testid="payment-left-open"
+    >
+      {t('payment.part_open', { amount: `\u2068${formatCurrency(result.leftOpen)}\u2069` })}
+    </p>
+  );
   // It may have been this till or another: say which bill, and what to do in both cases.
   if (result?.unconfirmed) {
     const where = bill && (billTableLabel(bill) ?? bill.customer_name ?? bill.customer);
@@ -250,6 +258,7 @@ const Payment = () => {
               : t('payment.check_other_till')}
           </p>
         )}
+        {leftOpen}
         {/* Neither button is solid: the advice above is read first. */}
         {nextOrder('outline')}
       </Outcome>
@@ -272,6 +281,7 @@ const Payment = () => {
             {t('payment.change_due_label')} <span dir="ltr" className="tabular-nums">{formatCurrency(result.change)}</span>
           </p>
         )}
+        {leftOpen}
         {nextOrder('default')}
       </Outcome>
     );

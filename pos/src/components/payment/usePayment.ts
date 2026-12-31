@@ -20,9 +20,11 @@ const SLOW_MS = 8000;
 const ORDER_API = 'ury.ury.doctype.ury_order.ury_order';
 
 export interface PaymentResult {
-  /** What the bill asked the cashier to collect. */
+  /** What was collected: what the bill asked for, or less when a part may stay open. */
   paid: number;
   change: number;
+  /** What the guest still owes on the closed bill. */
+  leftOpen: number;
   closedOnline: boolean;
   /**
    * The answer was lost or refused and the bill is closed with the rows this till sent. Another till can send the
@@ -273,6 +275,9 @@ export function usePayment({ bill, openedByTap, refreshBill, onPaid }: Options) 
   const overWithoutCash = Math.max(0, roundMoney(notCash - due));
   const change = overWithoutCash > 0 ? 0 : Math.max(0, roundMoney(entered - due));
 
+  /** The POS Profile lets a bill close with a part unpaid. Not with money received online: that must fit the total. */
+  const partPayment = remaining > 0 && entered > 0 && !isPrepaid && Number(posProfile?.allow_partial_payment) === 1;
+
   const loyaltyOpen = loyaltyActive && !isPrepaid;
   const settled = totals !== null && !loadingTotals && !reloadingBill && working === null;
   const canPay =
@@ -281,7 +286,7 @@ export function usePayment({ bill, openedByTap, refreshBill, onPaid }: Options) 
     !mustPrintFirst &&
     prepaid?.state !== 'over' &&
     !loyaltyOpen &&
-    (nothingToCollect || (rows.length > 0 && remaining === 0 && overWithoutCash === 0));
+    (nothingToCollect || (rows.length > 0 && (remaining === 0 || partPayment) && overWithoutCash === 0));
 
   const restHere = (id: string) =>
     setSplitAmounts((amounts) => {
@@ -462,7 +467,7 @@ export function usePayment({ bill, openedByTap, refreshBill, onPaid }: Options) 
         ...(Object.keys(panelPayload).length > 0 ? { extension_payload: panelPayload } : {}),
       };
 
-      const result = { paid: due, change, closedOnline: nothingToCollect };
+      const result = { paid: partPayment ? entered : due, change, leftOpen: remaining, closedOnline: nothingToCollect };
       let onPaper = false;
       try {
         await call.post(`${ORDER_API}.make_invoice`, request);
@@ -530,6 +535,7 @@ export function usePayment({ bill, openedByTap, refreshBill, onPaid }: Options) 
     due,
     entered,
     remaining,
+    partPayment,
     overWithoutCash,
     change,
     // methods

@@ -17,6 +17,7 @@ const statusOf = (payment: Payment): string | null => {
   if (payment.overWithoutCash > 0) {
     return t('payment.only_cash_over', { amount: formatCurrency(payment.overWithoutCash) });
   }
+  if (payment.partPayment) return null; // said with the amounts
   if (payment.remaining > 0) return t('payment.still_to_pay', { amount: formatCurrency(payment.remaining) });
   return null;
 };
@@ -31,6 +32,8 @@ const PaymentBar = ({ payment, narrow }: { payment: Payment; narrow: boolean }) 
   const mainLabel =
     payment.nothingToCollect || payment.nothingDue || over
       ? t('paid_online.close_bill')
+      : payment.partPayment
+        ? t('payment.part_pay_button', { amount: formatCurrency(payment.entered) })
       : payment.due > 0
         ? t('payment.pay_button', { amount: formatCurrency(payment.due) })
         : t('orders.pay');

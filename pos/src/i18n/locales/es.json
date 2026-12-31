@@ -215,7 +215,10 @@
     "prints_when_paying": "El total ha cambiado. La nueva cuenta se imprime al cobrar.",
     "paid_unconfirmed": "Esta cuenta ya está pagada",
     "check_other_till_change": "Si usted recibió este efectivo, dé {{amount}} de cambio. Si lo cobró otra caja, devuelva el dinero al cliente.",
-    "check_other_till": "Si usted cobró este pago, ya está. Si lo cobró otra caja, no se quede con un segundo pago."
+    "check_other_till": "Si usted cobró este pago, ya está. Si lo cobró otra caja, no se quede con un segundo pago.",
+    "part_pay_button": "Cobrar una parte: {{amount}}",
+    "part_left_open": "Quedan {{amount}} pendientes. La cuenta se cierra y la caja no podrá cobrar el resto después.",
+    "part_open": "Quedan {{amount}} pendientes en esta cuenta"
   },
   "pos": {
     "not_opened_title": "POS no abierto",

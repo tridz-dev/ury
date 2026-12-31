@@ -1,4 +1,4 @@
-import { Banknote, Check, CreditCard, Landmark, Smartphone, Wallet, type LucideIcon } from 'lucide-react';
+import { AlertTriangle, Banknote, Check, CreditCard, Landmark, Smartphone, Wallet, type LucideIcon } from 'lucide-react';
 import { formatCurrency } from '@ury/core';
 import { Button, cn, Input, selectedClass } from '@ury/ui';
 import { t } from '../../i18n';
@@ -153,6 +153,17 @@ const MethodPicker = ({ payment }: { payment: Payment }) => {
             )
           )}
         </div>
+      )}
+
+      {payment.partPayment && (
+        <p
+          role="status"
+          className="flex items-center gap-2 rounded-md border border-warning-tint-border bg-warning-tint px-3 py-2 text-sm font-medium text-warning-700"
+          data-testid="payment-part"
+        >
+          <AlertTriangle className="h-5 w-5 shrink-0" aria-hidden="true" />
+          {t('payment.part_left_open', { amount: `\u2068${formatCurrency(payment.remaining)}\u2069` })}
+        </p>
       )}
 
       {paymentModes.length > 1 && (

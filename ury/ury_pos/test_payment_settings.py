@@ -21,3 +21,17 @@ class TestPaymentMethods(unittest.TestCase):
 			self.assertEqual(
 				[(row["mode_of_payment"], row["type"]) for row in api.getModeOfPayment()], list(types.items())
 			)
+
+
+class TestPartPayment(unittest.TestCase):
+	def test_the_till_knows_whether_a_part_may_stay_open(self):
+		"""UB-236"""
+		for saved, sent in ((1, 1), (None, 0)):
+			profile = MagicMock(branch="Marina")
+			profile.get.side_effect = {"allow_partial_payment": saved}.get
+			with (
+				patch.object(api, "getBranch", return_value="Marina"),
+				patch.object(api, "get_default_customer_config", return_value={}),
+				patch.object(frappe, "get_doc", return_value=profile),
+			):
+				self.assertEqual(api.getPosProfileFull("Main")["allow_partial_payment"], sent)

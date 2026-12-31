@@ -930,6 +930,7 @@ def getPosProfileFull(pos_profile):
         "enable_payment_without_printing": profile.get("custom_enable_payment_without_printing") or 0,
         "custom_enable_payment_without_printing": profile.get("custom_enable_payment_without_printing") or 0,
         "show_image": profile.get("show_image") or 0,
+        "allow_partial_payment": profile.get("allow_partial_payment") or 0,
         **get_default_customer_config(profile),
     }
 

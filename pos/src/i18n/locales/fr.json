@@ -217,7 +217,10 @@
     "prints_when_paying": "Le total a changé. La nouvelle addition s'imprime à l'encaissement.",
     "paid_unconfirmed": "Cette addition est déjà payée",
     "check_other_till_change": "Si c'est vous qui avez pris ces espèces, rendez {{amount}}. Si une autre caisse a encaissé, rendez son argent au client.",
-    "check_other_till": "Si c'est vous qui avez encaissé, c'est terminé. Si une autre caisse a encaissé, ne gardez pas un second paiement."
+    "check_other_till": "Si c'est vous qui avez encaissé, c'est terminé. Si une autre caisse a encaissé, ne gardez pas un second paiement.",
+    "part_pay_button": "Encaisser une partie : {{amount}}",
+    "part_left_open": "{{amount}} restent dus. L’addition sera clôturée et la caisse ne pourra pas encaisser le reste plus tard.",
+    "part_open": "{{amount}} restent dus sur cette addition"
   },
   "pos": {
     "not_opened_title": "PDV non ouvert",

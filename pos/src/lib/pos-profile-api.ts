@@ -88,6 +88,8 @@ export interface PosProfileFull {
   default_customer?: DefaultCustomerEntry | null;
   enable_payment_without_printing?: number;
   custom_enable_payment_without_printing?: number;
+  /** ERPNext closes a bill of which only a part is paid. */
+  allow_partial_payment?: number;
   show_image?: number;
 }
 
