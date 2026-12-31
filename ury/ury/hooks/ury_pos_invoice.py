@@ -8,6 +8,7 @@ from ury.ury.utils.online_payments import (
     online_rows,
     take_off_refunds,
 )
+from ury.ury.utils.pay_online import check_answered
 from ury.ury.utils.totals import amount_due, payable_total
 from ury.ury.utils.branch_settings import (
     get_branch_order_type_menu,
@@ -37,6 +38,7 @@ def before_insert(doc, method):
 
 def before_validate(doc, method):
     if doc.docstatus == 1 and is_settling(doc):
+        check_answered(doc)
         take_off_refunds(doc)
 
 

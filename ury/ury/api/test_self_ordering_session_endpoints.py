@@ -2307,9 +2307,7 @@ def _held_for_test(references):
 	"""Stands in for a payment app's `ury_online_payments_held` hook."""
 
 
-class TestPayOnline(HookFixtures):
-	"""Pay Online asks for all that is left to pay, whatever ERPNext reads."""
-
+class PayOnlineFixtures(HookFixtures):
 	MODE = "SelfOrd Online"
 
 	@classmethod
@@ -2368,6 +2366,10 @@ class TestPayOnline(HookFixtures):
 			"reference_name": invoice, "docstatus": 1, "status": "Requested", **filters,
 		}, pluck="grand_total")
 
+
+class TestPayOnline(PayOnlineFixtures):
+	"""Pay Online asks for all that is left to pay, whatever ERPNext reads."""
+
 	def test_asks_for_the_whole_bill_on_the_first_order_and_after_another_round(self):
 		raw = self.web_session("Delivery")
 		with self.hook(lambda *a: {"charges": [{"account_head": self.fee_account, "amount": 10, "description": "Fee"}]}):
@@ -2402,7 +2404,7 @@ class TestPayOnline(HookFixtures):
 		self.order(raw)
 		self.assertEqual(self.pay(raw)["amount"], 120)
 		# the same with a payment another app recorded on the bill
-		frappe.db.set_value("Payment Request", {"reference_name": out["invoice"]}, "docstatus", 2)
+		frappe.db.set_value("Payment Request", {"reference_name": out["invoice"]}, {"docstatus": 2, "status": "Cancelled"})
 		row = self.invoice(out).payments[0].name
 		frappe.db.set_value("Sales Invoice Payment", row, {"amount": 120, "reference_no": "gateway:1"})
 		invoice = self.invoice(out)
@@ -2423,7 +2425,7 @@ class TestPayOnline(HookFixtures):
 		self.order(raw)
 		self.assertFalse(paid(), "the next round is still to be paid")
 		# the same with a payment another app recorded on the bill
-		frappe.db.set_value("Payment Request", request, "docstatus", 2)
+		frappe.db.set_value("Payment Request", request, {"docstatus": 2, "status": "Cancelled"})
 		row = self.invoice(out).payments[0].name
 		frappe.db.set_value("Sales Invoice Payment", row, {"amount": 120, "reference_no": "gateway:1"})
 		self.assertFalse(paid(), "only half of it")

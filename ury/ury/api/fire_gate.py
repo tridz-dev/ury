@@ -26,7 +26,9 @@ from frappe import _
 from frappe.utils import add_to_date, get_datetime, now_datetime
 
 from ury.ury.doctype.ury_kot.ury_kot import URYKOT
+from ury.ury.api.ury_kot_remaining_quantity import get_fully_cancelled_kots, get_reduced_quantities
 from ury.ury.utils.isolated import run_isolated, self_ordering_in_use
+from ury.ury.utils.online_payments import has_online_money
 from ury.ury.utils.totals import amount_due
 
 HELD_STATUS = "Awaiting Payment"
@@ -147,6 +149,10 @@ def _release_kot(name):
 	from ury.ury.printing.kot_print_jobs import queue_kot_print
 
 	frappe.db.set_value("URY KOT", name, "order_status", RELEASED_STATUS)
+	# Staff took every line off the bill while it was held: it stops waiting for payment, and nothing is printed.
+	invoice = frappe.db.get_value("URY KOT", name, "invoice")
+	if get_fully_cancelled_kots([name], get_reduced_quantities([invoice])):
+		return
 	# The live update only saves the kitchen screen a refresh: its failure must not hold the food back.
 	run_isolated("Fire gate: kitchen screen not notified", _notify_display, name)
 	# Last, so that a ticket that failed above and stays held is not printed.
@@ -267,8 +273,9 @@ def stale_unpaid_invoices():
 		limit = minutes.get(_field("URY Ordering Session", _session_of(invoice), "ordering_profile"))
 		if not limit or since >= add_to_date(now, minutes=-limit):
 			continue
-		if (frappe.db.get_value("POS Invoice", invoice, "docstatus") == 0 and not is_paid(invoice)
-				and not food_sent(invoice)):
+		# A bill with online money is left for staff, who have to refund it.
+		if (frappe.db.get_value("POS Invoice", invoice, "docstatus") == 0 and not has_online_money(invoice)
+				and not is_paid(invoice) and not food_sent(invoice)):
 			stale.append(invoice)
 	return stale
 
@@ -284,7 +291,8 @@ def auto_cancel_unpaid():
 			# transaction starts with the row lock, so these reads are current.
 			frappe.db.commit()
 			docstatus = frappe.db.get_value("POS Invoice", invoice, "docstatus", for_update=True)
-			if docstatus != 0 or is_paid(invoice) or not held_kots(invoice) or food_sent(invoice):
+			if (docstatus != 0 or has_online_money(invoice) or is_paid(invoice) or not held_kots(invoice)
+					or food_sent(invoice)):
 				continue
 			cancel_order(invoice, AUTO_CANCEL_REASON)
 			frappe.db.commit()

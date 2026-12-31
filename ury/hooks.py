@@ -242,6 +242,10 @@ override_doctype_class = {
 	"URY KOT": "ury.ury.api.fire_gate.FireGateKOT",
 }
 
+extend_doctype_class = {
+	"Payment Request": ["ury.ury.utils.pay_online.BillPaymentRequest"],
+}
+
 # HUF-optional: seeds/self-heals the "URY Dashboard Assistant" Agent record
 # on every migrate. Safe to define even when huf is not installed — the
 # function itself no-ops when "huf" isn't in the installed apps list.
@@ -967,3 +971,7 @@ ury_make_invoice_extension = ["ury.loyalty.invoice.on_make_invoice"]
 # ury_loyalty_providers: "name:dotted.path.Class" entries of ury.loyalty.provider.LoyaltyProvider subclasses. The
 #   built-in "erpnext" provider is always available; URY Loyalty Settings picks the active one.
 # ury_loyalty_providers = ["myengine:myapp.loyalty.MyEngineProvider"]
+
+# A till's or captain's send that got no answer is repeated with the same request id. The id must survive a cache clear
+# (saving a role or a print setting is enough to cause one), or the repeat becomes a second order.
+persistent_cache_keys = ["ury_sync_order_request*"]

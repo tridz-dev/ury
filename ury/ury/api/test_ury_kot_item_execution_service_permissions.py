@@ -66,3 +66,35 @@ class TestRequireExecutionActor(FrappeTestCase):
 		with patch(f"{MODULE}.frappe.get_roles", return_value=["URY Manager"]), \
 			patch("ury.ury.api.ury_kot_execution_service._require_kot_branch_scope"):
 			svc._require_execution_actor("manager@ury.test", "Branch A", "Company A")  # must not raise
+
+
+class TestRefusalReachesTheCaller(FrappeTestCase):
+	"""The HTTP reply is built from `message_log` and `response`; the exception's text alone is not sent."""
+
+	def setUp(self):
+		self.addCleanup(frappe.set_user, "Administrator")
+		frappe.local.message_log = []
+		frappe.local.response = frappe._dict()
+
+	def test_role_refusal_says_so(self):
+		with patch(f"{MODULE}._require_item_execution_doctype"), \
+			patch(f"{MODULE}._require_kot_item"), \
+			patch(f"{MODULE}._kot_for_item", return_value="KOT-X"), \
+			patch(f"{MODULE}._kot_scope", return_value=("Branch A", "Company A", None)), \
+			patch(f"{MODULE}.frappe.get_roles", return_value=["URY Cashier"]):
+			frappe.session.user = "cashier@ury.test"
+			with self.assertRaises(svc.ItemExecutionError):
+				svc.mark_item_ready("row", "key")
+
+		self.assertEqual(frappe.local.response["reason_code"], svc.NOT_PERMITTED)
+		self.assertTrue(frappe.local.response["role_refused"])
+		self.assertIn("not permitted", str(frappe.local.message_log))
+
+	def test_other_refusals_carry_their_reason_only(self):
+		with patch(f"{MODULE}._require_item_execution_doctype"):
+			with self.assertRaises(svc.ItemExecutionError):
+				svc.mark_item_ready("", "key")
+
+		self.assertEqual(frappe.local.response["reason_code"], svc.KOT_ITEM_NOT_FOUND)
+		self.assertNotIn("role_refused", frappe.local.response)
+		self.assertIn("not found", str(frappe.local.message_log))

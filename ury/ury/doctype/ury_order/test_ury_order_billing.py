@@ -375,9 +375,9 @@ class TestUnmergeTables(FrappeTestCase):
         self.assertIn("Cannot unmerge active tables", str(ctx.exception))
         self.assertEqual(fake.tables["T1"]["merged_with"], "T2")
 
-    def test_allows_unmerging_once_the_open_bill_has_been_printed(self):
-        """`invoice_printed = 1` is the state `release_tables_after_print`
-        acts on; a still-draft but printed invoice no longer blocks unmerge."""
+    def test_rejects_unmerging_while_a_printed_bill_is_open_on_the_cluster(self):
+        """Printing frees the table for the screen, but the bill is still
+        unpaid and keeps the cluster together."""
         fake = _FakeTableDB(
             tables={
                 "T1": {"restaurant_room": "Hall", "merged_with": "T2", "occupied": 1},
@@ -393,11 +393,13 @@ class TestUnmergeTables(FrappeTestCase):
                 }
             ],
         )
-        self.assertTrue(self._run(fake, "T1"))
-        self.assertIsNone(fake.tables["T1"]["merged_with"])
+        with self.assertRaises(frappe.ValidationError) as ctx:
+            self._run(fake, "T1")
+        self.assertIn("Cannot unmerge active tables", str(ctx.exception))
+        self.assertEqual(fake.tables["T1"]["merged_with"], "T2")
 
     def test_a_bill_that_only_names_the_table_as_a_merged_partner_also_blocks(self):
-        """`_has_open_pos_invoices_for_cluster` deliberately checks both
+        """Unmerge deliberately checks both
         `restaurant_table` and the `custom_merged_tables` CSV, so a secondary
         member of the cluster is protected by the primary's open bill."""
         fake = _FakeTableDB(

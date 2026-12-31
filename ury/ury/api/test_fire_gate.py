@@ -102,6 +102,7 @@ class TestFireGate(UnitTestCase):
 		with patch.object(fg, "stale_unpaid_invoices", return_value=["A"]), \
 			patch("ury.ury.doctype.ury_order.ury_order.cancel_order") as cancel, \
 			patch.object(fg, "is_paid", return_value=False), patch.object(fg, "held_kots", return_value=["K1"]), \
+			patch.object(fg, "has_online_money", return_value=False), \
 			patch.object(frappe.db, "get_value", return_value=0), patch.object(frappe.db, "commit"):
 			self.assertEqual(fg.auto_cancel_unpaid(), ["A"])
 		cancel.assert_called_once_with("A", fg.AUTO_CANCEL_REASON)
@@ -219,6 +220,23 @@ class TestFireGateRegistry(IntegrationTestCase):
 				"ury.ury.doctype.ury_order.ury_order.cancel_order") as cancel, patch.object(frappe.db, "commit"):
 			self.assertEqual(fg.auto_cancel_unpaid(), [])
 		cancel.assert_not_called()
+
+	def test_a_held_round_staff_removed_is_not_printed_when_the_bill_closes(self):
+		invoice = self._held_order(self._profile(), 1)
+		held = frappe.db.get_value("URY KOT", {"invoice": invoice}, "name")
+		cancel = frappe.get_doc(doctype="URY KOT", name="FG-KOT-" + frappe.generate_hash(length=8), docstatus=1,
+			invoice=invoice, type="Cancelled")
+		cancel.db_insert()
+		for parent, fields in ((held, {"quantity": 2}), (cancel.name, {"quantity": 0, "cancelled_qty": 2})):
+			frappe.get_doc(doctype="URY KOT Items", name="FG-ROW-" + frappe.generate_hash(length=8), parent=parent,
+				parenttype="URY KOT", parentfield="kot_items", item="ROUND-TWO", **fields).db_insert()
+		frappe.db.set_value("URY KOT", cancel.name, "creation", add_to_date(now_datetime(), seconds=5), update_modified=False)
+
+		with patch("ury.ury.printing.kot_print_jobs.queue_kot_print") as printed, patch.object(fg, "_notify_display"):
+			fg.release(invoice)
+
+		printed.assert_not_called()
+		self.assertNotEqual(frappe.db.get_value("URY KOT", held, "order_status"), fg.HELD_STATUS)  # nothing waits for payment
 
 	def test_zero_minutes_never_cancels(self):
 		never = self._held_order(self._profile(unpaid_order_cancel_minutes=0), 60 * 24 * 30)

@@ -1,3 +1,4 @@
+import { endPendingSendsOfThisLogin } from '../lib/pending-send-storage'
 import React, { useState, FormEvent } from 'react';
 import { AlertTriangle, Loader2, Eye, EyeOff } from 'lucide-react';
 import { Button, Input } from '@ury/ui';
@@ -27,6 +28,7 @@ const LoginScreen: React.FC = () => {
     setErrorMessage(null);
 
     try {
+      endPendingSendsOfThisLogin()
       await loginWithCredentials(trimmedUsername, password);
     } catch (err) {
       const message = (err as Error)?.message || t('login.error_empty');

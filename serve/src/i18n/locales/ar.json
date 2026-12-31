@@ -555,7 +555,11 @@
     "change_customer_removed": "حُذف العميل",
     "change_guests": "عدد الأشخاص {{guests}}",
     "change_order_note": "ملاحظة الطلب «{{note}}»",
-    "change_order_note_removed": "حُذفت ملاحظة الطلب"
+    "change_order_note_removed": "حُذفت ملاحظة الطلب",
+    "open_unclear": "فتح {{order}}",
+    "unclear_order": "{{order}}: تعذّر التأكد من إرسال الطلب.",
+    "logout_unsent": "لدى {{order}} أصناف لم تُرسل أو لم يُؤكد إرسالها. ستُحذف.",
+    "cancel_unclear": "تعذّر التأكد من إلغاء الطلب. اطلب من أمين الصندوق التحقق منه ومن أي مبلغ يجب رده في نقطة البيع."
   },
   "ops": {
     "notifications": "الإشعارات",

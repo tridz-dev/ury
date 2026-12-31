@@ -736,7 +736,11 @@
     "change_customer_removed": "customer removed",
     "change_guests": "guests {{guests}}",
     "change_order_note": "order note “{{note}}”",
-    "change_order_note_removed": "order note removed"
+    "change_order_note_removed": "order note removed",
+    "open_unclear": "Open {{order}}",
+    "unclear_order": "{{order}}: we could not confirm that the order was sent.",
+    "logout_unsent": "{{order}} has dishes that were not sent or not confirmed. They are removed.",
+    "cancel_unclear": "We could not confirm that the order was cancelled. Ask a cashier to check it, and any refund, in the POS."
   },
   "ops": {
     "notifications": "Notifications",

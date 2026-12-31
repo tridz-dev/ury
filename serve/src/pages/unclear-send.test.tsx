@@ -15,7 +15,7 @@ const h = vi.hoisted(() => {
     seen: new Map<string, string>(),
     sends: [] as Send[],
     /** What happens to the next sends: the answer is lost, the request is lost, or it is refused. */
-    next: [] as Array<'answer lost' | 'request lost' | 'running' | Record<string, unknown>>,
+    next: [] as Array<'no answer' | 'answer lost' | 'request lost' | 'running' | Record<string, unknown>>,
     mayView: true,
   }
   return { server, params: { table: 'T1' as string | undefined }, path: '/table/T1', navigate: vi.fn(), success: vi.fn(), user: 'me' }
@@ -31,6 +31,7 @@ function reply(order: (typeof server.orders)[number]) {
 function syncOrder(send: Send) {
   server.sends.push(send)
   const fate = server.next.shift()
+  if (fate === 'no answer') return new Promise<never>(() => undefined)
   if (fate === 'request lost') throw { httpStatus: 0, message: 'Network Error' }
   if (fate === 'running') throw { httpStatus: 417, message: 'Another update for this order is still in progress.' }
   if (fate && typeof fate === 'object') throw fate
@@ -95,7 +96,10 @@ vi.mock('../hooks/usePaidOnline', () => ({
 vi.mock('../lib/cancel-api', () => ({ canCancelOrder: vi.fn().mockResolvedValue(false), cancelOrder: vi.fn() }))
 vi.mock('../components/ServeMenu', () => ({ default: () => null }))
 vi.mock('../components/AttachLoyaltyMember', () => ({ default: () => null }))
-vi.mock('../operations', () => ({ OperationalTools: () => null, ServiceRequestsButton: () => null }))
+vi.mock('../operations', () => ({
+  OperationalTools: (props: { extraItems: Array<{ key: string; label: string; onSelect: () => void }> }) =>
+    props.extraItems.map((item) => <button key={item.key} onClick={item.onSelect}>{item.label}</button>),
+}))
 vi.mock('../hooks/useCaptainContext', () => {
   const value = {
     context: { user: 'me', pos_profile: { name: 'POS', remove_items: true } },
@@ -117,6 +121,7 @@ import OrderPage from './Order'
 import TablesPage from './Tables'
 import { useServeStore } from '../store/serve-store'
 import { useRootStore } from '../store/root-store'
+import { endPendingSendsOfThisLogin, startPendingSendStorage } from '../lib/pending-send-storage'
 
 const dish = (name: string, quantity: number) => ({
   id: name, item: name, item_name: name, name, price: 5, quantity, image: null, course: '',
@@ -140,6 +145,28 @@ async function open(...dishes: Array<ReturnType<typeof dish>>) {
 }
 const send = async () => user.click(await button(/^(Send to kitchen|Update order)$/))
 
+/** Like the browser's: the saved names are its own keys. */
+const memoryStorage = () => {
+  const saved: Record<string, unknown> = {}
+  const define = (name: string, value: unknown) => Object.defineProperty(saved, name, { value })
+  define('getItem', (key: string) => saved[key] ?? null)
+  define('setItem', (key: string, value: string) => void (saved[key] = value))
+  define('removeItem', (key: string) => void delete saved[key])
+  return saved
+}
+let stopStorage: () => void
+const signIn = (name: string) => act(() => useRootStore.setState({ user: { name, roles: [] } }))
+/** Forgets all that is in memory, as a browser reload does, and starts again. */
+const reload = (name: string) => {
+  stopStorage()
+  useRootStore.setState({ user: null })
+  store().discardDraft()
+  useServeStore.setState({ submitting: false })
+  stopStorage = startPendingSendStorage()
+  signIn(name)
+}
+const minutes = (n: number) => act(async () => void (await vi.advanceTimersByTimeAsync(n * 60_000)))
+
 beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: true })
   vi.spyOn(console, 'error').mockImplementation(() => undefined)
@@ -148,8 +175,10 @@ beforeEach(() => {
   Object.assign(h, { params: { table: 'T1' }, path: '/table/T1' })
   h.navigate.mockReset()
   h.success.mockReset()
+  vi.stubGlobal('localStorage', memoryStorage())
+  useRootStore.setState({ user: { name: 'me', roles: [] } })
   store().discardDraft()
-  useRootStore.setState({ user: { name: 'me' } } as never)
+  stopStorage = startPendingSendStorage()
   useServeStore.setState({
     posProfile: { name: 'POS', branch: 'Main' },
     submitting: false,
@@ -157,7 +186,11 @@ beforeEach(() => {
     fetchMenuItems: vi.fn(),
   } as never)
 })
-afterEach(() => vi.useRealTimers())
+afterEach(() => {
+  stopStorage()
+  vi.unstubAllGlobals()
+  vi.useRealTimers()
+})
 
 describe('an unclear send', () => {
   it('R1: is settled by the same request, not by a dish of a colleague that looks the same', async () => {
@@ -240,16 +273,6 @@ describe('an unclear send', () => {
     expect(server.orders).toHaveLength(1)
   })
 
-  it('is not repeated after another login', async () => {
-    await open(dish('Soup', 2))
-    server.next = ['answer lost']
-    await send()
-    await button('Check again')
-    act(() => useRootStore.setState({ user: { name: 'other' } } as never))
-    expect(screen.queryByRole('button', { name: 'Check again' })).not.toBeInTheDocument()
-    expect(await button('Reload order')).toBeInTheDocument()
-  })
-
   it('for takeaway is checked at once, and later only left', async () => {
     Object.assign(h, { params: {}, path: '/takeaway' })
     await open(dish('Soup', 1))
@@ -264,6 +287,155 @@ describe('an unclear send', () => {
     expect(server.orders).toHaveLength(1)
     expect(store().pendingSend).toBeNull()
   })
+})
+
+describe('a send that is never answered', () => {
+  it('counts as unclear after 45 seconds, the first time and again', async () => {
+    await open(dish('Soup', 2))
+    server.next = ['no answer', 'no answer']
+    await send()
+    await minutes(0.7)
+    expect(screen.queryByRole('button', { name: 'Check again' })).not.toBeInTheDocument()
+    await minutes(0.1)
+    await user.click(await button('Check again'))
+    await minutes(0.8)
+    await user.click(await button('Check again'))
+    await waitFor(() => expect(h.navigate).toHaveBeenCalledWith('/'))
+    expect(new Set(server.sends.map((sent) => sent.request_id)).size).toBe(1)
+    expect(server.orders).toHaveLength(1)
+  })
+
+  it('holds the other tables while it is running', async () => {
+    const page = await open(dish('Soup', 2))
+    server.next = ['no answer']
+    await send()
+    await waitFor(() => expect(server.sends).toHaveLength(1))
+    page.unmount()
+    render(<TablesPage />)
+    await user.click(await button(/^T2,/))
+    expect(await screen.findByText(/Open Table T1 first/)).toBeInTheDocument()
+    expect(h.navigate).not.toHaveBeenCalled()
+  })
+})
+
+describe('after a browser reload', () => {
+  const unclearTakeaway = async () => {
+    Object.assign(h, { params: {}, path: '/takeaway' })
+    const page = await open(dish('Soup', 1))
+    act(() => store().setSelectedCustomer({ id: 'C1', name: 'Ada', phone: '555' }))
+    server.next = ['answer lost']
+    await send()
+    await button('Check again')
+    page.unmount()
+  }
+
+  it('an unclear takeaway is shown on Tables and on its own page, and is not made twice', async () => {
+    await unclearTakeaway()
+    expect(JSON.stringify(localStorage)).not.toContain('555')
+    reload('me')
+    const tables = render(<TablesPage />)
+    expect(await screen.findByText(/Takeaway: we could not confirm/)).toBeInTheDocument()
+    await user.click(await button('Open Takeaway'))
+    expect(h.navigate).toHaveBeenCalledWith('/takeaway')
+    tables.unmount()
+    h.navigate.mockReset()
+    render(<OrderPage />)
+    expect(cart()).toEqual([['Soup', 1]])
+    await user.click(await button('Check again'))
+    await waitFor(() => expect(h.navigate).toHaveBeenCalledWith('/'))
+    expect(server.sends[1]).toEqual(server.sends[0])
+    expect(server.orders).toHaveLength(1)
+    reload('me')
+    expect(store().pendingSend).toBeNull()
+  })
+
+  it('a send that was still running is kept too', async () => {
+    const page = await open(dish('Soup', 2))
+    server.next = ['no answer']
+    await send()
+    await waitFor(() => expect(server.sends).toHaveLength(1))
+    page.unmount()
+    reload('me')
+    render(<OrderPage />)
+    expect(await button('Check again')).toBeEnabled()
+    expect(cart()).toEqual([['Soup', 2]])
+  })
+
+  it('is not shown to another user, and waits for its own', async () => {
+    await unclearTakeaway()
+    reload('other')
+    expect(store().pendingSend).toBeNull()
+    expect(cart()).toEqual([])
+    signIn('me')
+    expect(store().pendingSend).not.toBeNull()
+    // Also without a reload in between.
+    signIn('other')
+    expect(store().pendingSend).toBeNull()
+    expect(cart()).toEqual([])
+  })
+
+  it('is not repeated after a new login of the same person', async () => {
+    await unclearTakeaway()
+    reload('nobody')
+    act(() => endPendingSendsOfThisLogin())
+    signIn('me')
+    render(<OrderPage />)
+    expect(await button('Leave without sending')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Check again' })).not.toBeInTheDocument()
+  })
+
+  it('leaves the cart alone when another page is opened by its address', async () => {
+    await unclearTakeaway()
+    reload('me')
+    Object.assign(h, { params: { table: 'T2' }, path: '/table/T2' })
+    render(<OrderPage />)
+    expect(await screen.findByText(/Open Takeaway first/)).toBeInTheDocument()
+    expect(cart()).toEqual([['Soup', 1]])
+  })
+})
+
+it('sign-out warns about unsent dishes, and removes them and the unclear send', async () => {
+  const page = await open(dish('Soup', 2))
+  server.next = ['answer lost']
+  await send()
+  await button('Check again')
+  page.unmount()
+  render(<TablesPage />)
+  const logoutUser = vi.fn().mockResolvedValue(undefined)
+  act(() => useRootStore.setState({ logoutUser }))
+  await user.click(await button('Log out'))
+  const dialog = await screen.findByRole('dialog')
+  expect(dialog).toHaveTextContent('Table T1 has dishes that were not sent or not confirmed. They are removed.')
+  await user.click(within(dialog).getByRole('button', { name: 'Log out' }))
+  await waitFor(() => expect(logoutUser).toHaveBeenCalled())
+  expect(store().pendingSend).toBeNull()
+  expect(cart()).toEqual([])
+  expect(Object.keys(localStorage).filter((key) => key.includes('pending_send'))).toEqual([])
+})
+
+it('an answer that comes after a sign-out leaves the next cart alone', async () => {
+  await open(dish('Soup', 2))
+  server.next = ['no answer']
+  await send()
+  await waitFor(() => expect(server.sends).toHaveLength(1))
+  act(() => store().discardDraft())
+  signIn('other')
+  await minutes(0.8)
+  expect(store().pendingSend).toBeNull()
+})
+
+it('a reload of the order settles an older unclear send', async () => {
+  await open(dish('Soup', 2))
+  server.next = ['answer lost']
+  await send()
+  await button('Check again')
+  await minutes(5)
+  await user.click(await button('Check again'))
+  await user.click(await button('Reload order'))
+  await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Reload order' }))
+  await waitFor(() => expect(store().pendingSend).toBeNull())
+  expect(cart()).toEqual([['Soup', 2]])
+  expect(store().hasUnsentDraft()).toBe(false)
 })
 
 describe('a refused send', () => {

@@ -116,6 +116,7 @@ from ury.ury.api.ury_kot_execution_service import (
 from ury.ury.api import ury_reservation_service
 from ury.ury.api.ury_actor import resolve_actor
 from ury.ury.api.ury_kot_display import require_cancel_kot_access
+from ury.ury.api.ury_kot_item_execution_service import tell_the_caller
 from ury.ury.api.ury_kot_remaining_quantity import CANCEL_KOT_TYPES, is_cancellation_resolved
 
 
@@ -557,6 +558,7 @@ def _close_cancel_kot_if_resolved(kot_doc):
 
 
 @frappe.whitelist()
+@tell_the_caller
 def resolve_cancellation_disposition(kot, item_row_name, disposition, qty, actor=None, reason=None):
 	"""Resolve one cancelled `URY KOT Items` row to "return_to_stock" or "waste".
 

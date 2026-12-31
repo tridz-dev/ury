@@ -1,4 +1,5 @@
 import { call } from '@ury/core';
+import { READ_LIMIT_MS, withTimeLimit } from './time-limit';
 import type { POSInvoice } from './order-api';
 
 /**
@@ -47,9 +48,9 @@ export interface TableOrderContextResponse {
 }
 
 export const getTableOrderContext = async (table: string): Promise<TableOrderContext> => {
-  const res = await call.get<TableOrderContextResponse>(
-    'ury.ury.doctype.ury_order.ury_order.get_table_order_context',
-    { table }
+  const res = await withTimeLimit(
+    call.get<TableOrderContextResponse>('ury.ury.doctype.ury_order.ury_order.get_table_order_context', { table }),
+    READ_LIMIT_MS
   );
   return res.message;
 };

@@ -42,7 +42,7 @@ import { clearBillPrintFailure } from '../lib/bill-print-failures'
 import { BILL_PRINT_RESULT_EVENT, type BillPrintResultDetail } from '../lib/bill-print-events'
 import { resolvePrintFormat } from '../lib/invoice-api'
 import { getVacantTablesForBranch, type Table } from '../lib/table-api'
-import { DINE_IN, TAKEAWAY } from '../data/order-types'
+import { DELIVERY, DINE_IN, TAKEAWAY } from '../data/order-types'
 import { useTableOrderContext, type OrderDeltaLine } from '../hooks/useTableOrderContext'
 import ServeMenu from '../components/ServeMenu'
 import AttachLoyaltyMember from '../components/AttachLoyaltyMember'
@@ -67,9 +67,13 @@ import { useCaptainContext } from '../hooks/useCaptainContext'
 import { getCaptainContext } from '../lib/captain-context-api'
 import { SplitOrderDialog } from '../components/SplitOrderDialog'
 import { canSplitBill } from '../lib/split-eligibility'
+import { READ_LIMIT_MS, withTimeLimit } from '../lib/time-limit'
 import { validateCartAgainstMenu } from '../lib/cart-validation'
 
 type Mode = 'menu' | 'order'
+
+const sendDestination = (request: SyncOrderRequest) =>
+  request.table || (request.order_type === DELIVERY ? 'delivery' : 'takeaway')
 
 function parseCustomer(row: { name: string; content?: string }) {
   return {
@@ -82,6 +86,26 @@ function parseCustomer(row: { name: string; content?: string }) {
 /** Trying again starts the page afresh, so the table and its order are both read again. */
 export default function OrderPage() {
   const [attempt, setAttempt] = useState(0)
+  const { table } = useParams<{ table: string }>()
+  const isDelivery = useLocation().pathname === '/delivery'
+  const navigate = useNavigate()
+  const pendingSend = useServeStore((state) => state.pendingSend)
+  // Only the page it belongs to can settle an unclear send. Any other one would replace its cart.
+  const pending = pendingSend && sendDestination(pendingSend.request)
+  if (pending && pending !== (isDelivery ? 'delivery' : table || 'takeaway')) {
+    const isTable = Boolean(pendingSend.request.table)
+    const order = isTable ? t('serve.table', { table: pending }) : t(`serve.${pending}`)
+    return (
+      <PageMessage
+        title={t('serve.unclear_elsewhere', { order })}
+        action={{
+          label: t('serve.open_unclear', { order }),
+          onClick: () => navigate(isTable ? `/table/${encodeURIComponent(pending)}` : `/${pending}`),
+        }}
+        secondary={{ label: t('common.back'), onClick: () => navigate('/') }}
+      />
+    )
+  }
   return <OrderScreen key={attempt} onRetry={() => setAttempt((n) => n + 1)} />
 }
 
@@ -386,7 +410,10 @@ function OrderScreen({ onRetry }: { onRetry: () => void }) {
   const deliver = async (request: SyncOrderRequest, isRepeat: boolean) => {
     const pending = { request, user: user?.name ?? '', at: Date.now(), unclear: false }
     if (!isRepeat) setPendingSend(pending)
+    // After a sign-out the answer belongs to nobody on this screen.
+    const isGone = () => useServeStore.getState().pendingSend?.request !== request
     const settle = (kind: 'failure' | 'uncertain', detail: string) => {
+      if (isGone()) return
       setSendDetail(detail)
       setSavedItems(null)
       if (kind === 'failure') {
@@ -412,6 +439,7 @@ function OrderScreen({ onRetry }: { onRetry: () => void }) {
     }
 
     // Success only when backend returned invoice.as_dict() with name
+    if (isGone()) return
     clearTableOrder()
     const notSent = itemsNotSentToKitchen(result.message)
     if (notSent.length) {
@@ -496,7 +524,7 @@ function OrderScreen({ onRetry }: { onRetry: () => void }) {
 
       // Opening preflight + fresh modify permission (table only). Do not use
       // useCaptainContext().refetch — its isLoading unmounts Order via ServeRouteGuard.
-      const openingPreflight = getCaptainContext()
+      const openingPreflight = withTimeLimit(getCaptainContext(), READ_LIMIT_MS)
         .then((ctx) => ({ ok: true as const, ctx }))
         .catch(() => ({ ok: false as const }))
 
@@ -1231,7 +1259,9 @@ function OrderScreen({ onRetry }: { onRetry: () => void }) {
             leaveCancelledOrder()
           } catch (e) {
             setCancelOpen(false)
-            setNotice(apiErrorMessage(e, t('serve.cancel_failed')))
+            // Without an answer it may be cancelled, and money may have to go back to the guest.
+            const answered = Boolean((e as { httpStatus?: number } | null)?.httpStatus || apiErrorMessage({ ...(e as object), message: '' }, ''))
+            setNotice(answered ? apiErrorMessage(e, t('serve.cancel_failed')) : t('serve.cancel_unclear'))
           } finally {
             setSubmitting(false)
           }
