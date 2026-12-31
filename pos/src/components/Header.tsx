@@ -12,6 +12,7 @@ import {
   RefreshCw,
   Lock,
   LayoutGrid,
+  MapPin,
 } from 'lucide-react';
 import {
   Button,
@@ -30,6 +31,9 @@ import type { RootState } from '../store/root-store';
 import { logout, withReturnContext, DESK_RETURN_STORAGE_KEY, isPrintStatusDisabled } from '@ury/core';
 import { showToast } from '@ury/ui';
 import RegisterDisplayPanel from './RegisterDisplayPanel';
+import BranchList from './BranchList';
+import SideSheet from './common/SideSheet';
+import { useTill } from './till-context';
 import { PrinterStatusButton } from './PrinterWatch';
 
 const Header = () => {
@@ -48,7 +52,11 @@ const Header = () => {
   const searchInputRef = useRef<HTMLInputElement>(null);
   const location = useLocation();
   const onRegister = location.pathname === '/register';
-  const { searchQuery, setSearchQuery, setShowVoluntaryClosing, posProfile, pendingSend, setPendingSend } = usePOSStore();
+  const { searchQuery, setSearchQuery, setShowVoluntaryClosing, posProfile, pendingSend, setPendingSend, activeOrders } = usePOSStore();
+  const { branches, branch } = useTill();
+  const [showBranches, setShowBranches] = useState(false);
+  // Changing the branch starts the POS again, and an order belongs to the branch it was taken in.
+  const orderOpen = Boolean(pendingSend) || (activeOrders?.length ?? 0) > 0;
   const printStatusDisabled = isPrintStatusDisabled(posProfile);
   const { orderSearchQuery, setOrderSearchQuery } = useRootStore();
   const [orderSearchInput, setOrderSearchInput] = useState(orderSearchQuery);
@@ -245,6 +253,20 @@ const Header = () => {
                   <p className="text-sm text-muted-foreground">{user?.name || ''}</p>
                 </div>
                 <div className="py-2">
+                  {branches.length > 1 && !matchPath(PAYMENT_ROUTE, location.pathname) && (
+                    <Button
+                      variant="ghost"
+                      size="touch"
+                      className="flex h-auto min-h-12 justify-start items-center w-full whitespace-normal px-4 text-start text-foreground hover:bg-muted transition-colors"
+                      onClick={() => {
+                        setShowUserMenu(false);
+                        setShowBranches(true);
+                      }}
+                    >
+                      <MapPin className="w-4 h-4 me-3 shrink-0" />
+                      {t('branch.current', { branch: branch ?? '' })}
+                    </Button>
+                  )}
                   {onRegister && (
                     <Button
                       variant="ghost"
@@ -373,6 +395,10 @@ const Header = () => {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      <SideSheet open={showBranches} onClose={() => setShowBranches(false)} title={t('branch.choose_title')}>
+        {orderOpen && <p role="status" className="mb-3 text-sm font-medium text-warning-700">{t('branch.order_open')}</p>}
+        <BranchList current={branch} disabled={orderOpen} onChosen={() => setShowBranches(false)} />
+      </SideSheet>
     </header>
   );
 };

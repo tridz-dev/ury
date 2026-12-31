@@ -14,6 +14,7 @@ import LoyaltySection from '../components/payment/LoyaltySection';
 import MethodPicker from '../components/payment/MethodPicker';
 import PaymentBar from '../components/payment/PaymentBar';
 import PrintNotice from '../components/payment/PrintNotice';
+import DrawerNotice from '../components/payment/DrawerNotice';
 import PrepaidNotice from '../components/payment/PrepaidNotice';
 import { billTableLabel, fetchBill, fetchBillLines, type Bill, type BillLines } from '../components/payment/bill';
 import { usePayment, type PaymentResult } from '../components/payment/usePayment';
@@ -88,8 +89,11 @@ const OpenBill = ({ bill, openedByTap, notSent, onDismissNotSent, refreshBill, o
   const narrow = payment.nothingToCollect || payment.prepaid?.state === 'over';
   const where = billTableLabel(bill) ?? (bill.order_type ? orderTypeLabel(bill.order_type) : null);
 
-  const notice = payment.prepaid && (
-    <PrepaidNotice prepaid={payment.prepaid} justPaid={payment.justPaidOnline} className="mb-3" />
+  const notice = (
+    <>
+      {payment.prepaid && <PrepaidNotice prepaid={payment.prepaid} justPaid={payment.justPaidOnline} className="mb-3" />}
+      {payment.mayBill && !payment.nothingDue && !narrow && <DrawerNotice bill={bill} />}
+    </>
   );
   const billPane = linesFailed ? <ErrorState onRetry={loadLines} /> : <BillPane lines={lines} payment={payment} full={narrow} />;
 

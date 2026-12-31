@@ -4,6 +4,7 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { call } from '@ury/core';
 import { showToast } from '@ury/ui';
 import Payment from './Payment';
+import { TillContext } from '../components/till-context';
 import recorded from '../test/payment-bodies.json';
 import { printOrder } from '../lib/print';
 
@@ -1369,5 +1370,44 @@ describe('getting in and out', () => {
     noPrint();
     await press(/^Pay /);
     expect(await screen.findByRole('alert')).toHaveTextContent(message);
+  });
+});
+
+describe('whose drawer', () => {
+  const shift = (user: string, full_name: string) => ({ name: user, user, full_name, pos_profile: 'Main', period_start_date: '2026-12-31 09:00:00' });
+  const [asha, nur] = [shift('asha@x', 'Asha'), shift('nur@x', 'Nur')];
+  const openWith = async (sharedShifts: typeof asha[]) => {
+    render(
+      <TillContext.Provider value={{ sharedShifts, branches: [], branch: null, changeBranch: async () => {} }}>
+        <MemoryRouter initialEntries={['/orders/INV-1/pay']}>
+          <Routes><Route path="/orders/:invoice/pay" element={<Payment />} /></Routes>
+        </MemoryRouter>
+      </TillContext.Provider>
+    );
+    await screen.findByRole('region', { name: 'Bill' });
+  };
+
+  it('is that of the shift a manager works on, whatever cashier the bill has', async () => {
+    server.bill.cashier = 'nur@x';
+    await openWith([asha]);
+    expect(await screen.findByTestId('cash-drawer')).toHaveTextContent("Put cash in Asha's drawer.");
+  });
+
+  it('is that of the cashier of the bill when there are several', async () => {
+    Object.assign(env.profile, { multiple_cashier: 1, owner: 'asha@x' });
+    server.bill.cashier = 'nur@x';
+    await openWith([asha, nur]);
+    expect(await screen.findByTestId('cash-drawer')).toHaveTextContent("Nur's drawer");
+  });
+
+  it('is that of the main cashier for a bill without one', async () => {
+    Object.assign(env.profile, { multiple_cashier: 1, owner: 'asha@x' });
+    await openWith([nur, asha]);
+    expect(await screen.findByTestId('cash-drawer')).toHaveTextContent("Asha's drawer");
+  });
+
+  it('is not said on an own shift', async () => {
+    await openWith([]);
+    expect(screen.queryByTestId('cash-drawer')).toBeNull();
   });
 });

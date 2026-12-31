@@ -110,6 +110,28 @@ export interface OpenPosOpeningEntry {
   period_start_date: string;
   user: string;
   pos_profile: string;
+  company?: string;
+  full_name?: string;
+}
+
+export interface PersonPayments {
+  full_name: string;
+  payments: { mode_of_payment: string; amount: number }[];
+}
+
+/** What people other than the shift's cashier did on it, as returned by get_shift_people. */
+export interface ShiftPeople {
+  taken: PersonPayments[];
+  given_back: PersonPayments[];
+  cancelled: { name: string; amount: number; full_name: string; after_payment: 0 | 1 }[];
+}
+
+export async function getShiftPeople(posOpeningEntry: string): Promise<ShiftPeople> {
+  const { message } = await call.get<{ message: ShiftPeople }>(
+    'ury.ury.hooks.ury_pos_closing_entry.get_shift_people',
+    { pos_opening_entry: posOpeningEntry }
+  );
+  return message;
 }
 
 /**

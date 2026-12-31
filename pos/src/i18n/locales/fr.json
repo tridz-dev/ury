@@ -668,6 +668,19 @@
     "confirm_zero_balance": "Ouvrir avec zéro",
     "session_opened_success": "Service ouvert"
   },
+  "shift": {
+    "working_on_one": "Vous travaillez sur le service de {{name}}.",
+    "working_on_several": "Services ouverts : {{name}}.",
+    "cash_drawer": "Mettez les espèces dans le tiroir de {{name}}."
+  },
+  "branch": {
+    "current": "Établissement : {{branch}}",
+    "choose_title": "Choisissez votre établissement",
+    "choose_help": "Vous travaillez dans plusieurs établissements. Vous pourrez en changer dans le menu sous votre nom.",
+    "moved_elsewhere": "L'établissement a été changé dans une autre fenêtre. Choisissez aussi ici celui où vous travaillez.",
+    "order_open": "Envoyez ou videz d'abord la commande en cours.",
+    "change_failed": "Impossible de changer d'établissement. Réessayez."
+  },
   "pos_closing": {
     "title": "Clôturer le service",
     "description": "Vérifiez les ventes, puis saisissez les montants comptés.",
@@ -708,7 +721,14 @@
     "choose_shift": "Choisissez le service à clôturer",
     "shift_of": "Service de {{cashier}}",
     "uncounted_saved_zero": "{{mode}} : non compté, sera enregistré à 0",
-    "saved_as_zero": "Non compté (0)"
+    "saved_as_zero": "Non compté (0)",
+    "counted_by": "Compté par {{name}}",
+    "people_unknown": "Impossible de vérifier les encaissements des autres employés et les additions annulées.",
+    "taken_by": "Dont encaissé par {{name}}",
+    "given_back_by": "Remboursements faits par {{name}}",
+    "cancelled_bills": "Additions annulées",
+    "cancelled_after_payment": "Annulée après paiement",
+    "cancelled_unpaid": "Non payée"
   },
   "checklist": {
     "pass": "PASS",

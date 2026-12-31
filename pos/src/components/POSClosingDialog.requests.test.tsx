@@ -8,7 +8,7 @@ const { gets, writes, profile, session, server } = vi.hoisted(() => ({
   writes: [] as unknown[][],
   profile: { name: 'Till', company: 'Co', owner: 'main@x', multiple_cashier: 0, role_allowed_for_billing: [] },
   session: { masked: false, user: { name: 'cashier@x', full_name: 'Cash Ier', roles: ['URY Cashier'] } },
-  server: { entries: [] as unknown[], owner: 'main@x' },
+  server: { entries: [] as unknown[], owner: 'main@x', people: null as unknown },
 }));
 
 const entry = (name: string, user: string, start: string) => ({
@@ -33,6 +33,10 @@ vi.mock('@ury/core', () => ({
       if (method.endsWith('get_server_time')) return { message: '2026-12-31T21:30:15.5' };
       if (method.endsWith('getPosProfile')) return { message: { owner: server.owner, multiple_cashier: 1 } };
       if (method.endsWith('get_unpaid_bill_count')) return { message: 0 };
+      if (method.endsWith('get_shift_people')) {
+        if (!server.people) throw new Error('offline');
+        return { message: server.people };
+      }
       const amount = sales[args!.user];
       const invoice = {
         name: 'INV',
@@ -125,6 +129,7 @@ beforeEach(() => {
   session.user = { name: 'cashier@x', full_name: 'Cash Ier', roles: ['URY Cashier'] };
   server.entries = [own];
   server.owner = 'main@x';
+  server.people = { taken: [], given_back: [], cancelled: [] };
 });
 
 // The bodies below were recorded from the screen before the shift picker existed.
@@ -330,4 +335,61 @@ it("says since when, as a time for a shift that began today", async () => {
   } finally {
     vi.useRealTimers();
   }
+});
+
+describe('what others did on the shift', () => {
+  const omar = (amount: number) => ({ full_name: 'Omar', payments: [{ mode_of_payment: 'Cash', amount }] });
+  const open = async () => {
+    render(<POSClosingDialog open onOpenChange={vi.fn()} canViewOrders={false} />);
+    await screen.findByRole('spinbutton');
+  };
+
+  it('is named under the counts and changes no total', async () => {
+    server.people = {
+      taken: [omar(120)],
+      given_back: [omar(20)],
+      cancelled: [
+        { name: 'INV-7', amount: 60, full_name: 'Omar', after_payment: 1 },
+        { name: 'INV-8', amount: 15, full_name: 'Asha', after_payment: 0 },
+      ],
+    };
+    await open();
+    const money = screen.getByTestId('closing-taken-by');
+    expect(money).toHaveTextContent('pos_closing.taken_by OmarCash AED 120');
+    expect(money).toHaveTextContent('pos_closing.given_back_by OmarCash AED 20');
+    const [paid, unpaid] = screen.getAllByRole('listitem').map((row) => row.textContent);
+    expect(paid).toBe('INV-7, Omarpos_closing.cancelled_after_payment AED 60');
+    expect(unpaid).toBe('INV-8, Ashapos_closing.cancelled_unpaid AED 15');
+    await closeShift('350');
+    expect(writes[0][2]).toMatchObject(closing(100, 250, 350));
+  });
+
+  it('shows no amounts to a role that must not see them', async () => {
+    session.masked = true;
+    server.people = { taken: [omar(120)], given_back: [], cancelled: [{ name: 'INV-7', amount: 60, full_name: 'Omar', after_payment: 1 }] };
+    await open();
+    expect(screen.getByTestId('closing-taken-by')).toHaveTextContent('OmarCash');
+    expect(document.body).not.toHaveTextContent('AED 120');
+    expect(document.body).not.toHaveTextContent('AED 60');
+  });
+
+  it('does not hold up the closing when it cannot be read', async () => {
+    server.people = null;
+    await open();
+    expect(screen.getByText('pos_closing.people_unknown')).toBeInTheDocument();
+    await closeShift('350');
+  });
+
+  it('says who counts only on the shift of someone else', async () => {
+    await open();
+    expect(screen.queryByTestId('closing-counted-by')).toBeNull();
+  });
+
+  it('names a manager who counts, also in the last question', async () => {
+    session.user = { name: 'manager@x', full_name: 'Man Ager', roles: ['URY Manager'] };
+    await open();
+    expect(screen.getByTestId('closing-counted-by')).toHaveTextContent('Man Ager');
+    fireEvent.click(screen.getByRole('button', { name: 'pos_closing.submit' }));
+    expect(screen.getAllByText('pos_closing.counted_by Man Ager')).toHaveLength(2);
+  });
 });

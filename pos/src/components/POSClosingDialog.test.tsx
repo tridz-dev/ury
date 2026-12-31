@@ -34,6 +34,7 @@ vi.mock("../lib/pos-closing-api", () => ({
   getSubCashierPosInvoices: (...args: any[]) => getSubCashierPosInvoicesMock(...args),
   getMainCashierPosInvoices: (...args: any[]) => getMainCashierPosInvoicesMock(...args),
   getUnpaidBillCount: () => getUnpaidBillCountMock(),
+  getShiftPeople: async () => ({ taken: [], given_back: [], cancelled: [] }),
   createSubPosClosing: (...args: any[]) => createSubPosClosingMock(...args),
   submitSubPosClosing: (...args: any[]) => submitSubPosClosingMock(...args),
   createPosClosingEntry: (...args: any[]) => createPosClosingEntryMock(...args),

@@ -235,6 +235,19 @@
       "session_elsewhere_message": "Tienes un turno abierto en {{location}}. ¿Continuar allí?"
     }
   },
+  "shift": {
+    "working_on_one": "Trabaja en el turno de {{name}}.",
+    "working_on_several": "Turnos abiertos: {{name}}.",
+    "cash_drawer": "Ponga el efectivo en el cajón de {{name}}."
+  },
+  "branch": {
+    "current": "Sucursal: {{branch}}",
+    "choose_title": "Elija su sucursal",
+    "choose_help": "Trabaja en más de una sucursal. Puede cambiarla después en el menú de su nombre.",
+    "moved_elsewhere": "La sucursal se cambió en otra ventana. Elija también aquí la sucursal en la que va a trabajar.",
+    "order_open": "Primero envíe o vacíe el pedido actual.",
+    "change_failed": "No se pudo cambiar la sucursal. Inténtelo de nuevo."
+  },
   "pos_closing": {
     "title": "Cerrar POS",
     "description": "Revise las ventas y luego introduzca los importes contados.",
@@ -275,7 +288,14 @@
     "choose_shift": "Elija el turno que desea cerrar",
     "shift_of": "Turno de {{cashier}}",
     "uncounted_saved_zero": "{{mode}}: sin contar, se guardará como 0",
-    "saved_as_zero": "Sin contar (0)"
+    "saved_as_zero": "Sin contar (0)",
+    "counted_by": "Contado por {{name}}",
+    "people_unknown": "No se pudieron comprobar los cobros de otros empleados ni las cuentas canceladas.",
+    "taken_by": "De los cuales cobró {{name}}",
+    "given_back_by": "Reembolsos hechos por {{name}}",
+    "cancelled_bills": "Cuentas canceladas",
+    "cancelled_after_payment": "Cancelada después del pago",
+    "cancelled_unpaid": "Sin pagar"
   },
   "checklist": {
     "title_opening": "Lista de apertura",

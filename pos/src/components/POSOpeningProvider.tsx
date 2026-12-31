@@ -7,6 +7,9 @@ import {
   POSOpeningEntryRef,
 } from '../lib/pos-opening-api';
 import { getChecklist } from '../lib/checklist-api';
+import { getOpenPosOpeningEntries, type OpenPosOpeningEntry } from '../lib/pos-closing-api';
+import { getWorkingBranches, setWorkingBranch, type WorkingBranches } from '../lib/branch-api';
+import { canCloseOthersShifts } from '../lib/shift-access';
 import { usePOSStore } from '../store/pos-store';
 import { useRootStore } from '../store/root-store';
 import { User } from '../store/slices/auth-slice';
@@ -14,6 +17,8 @@ import POSOpeningDialog from './POSOpeningDialog';
 import POSOpeningScreen from './POSOpeningScreen';
 import ChecklistGateDialog from './ChecklistGateDialog';
 import POSClosingDialog from './POSClosingDialog';
+import BranchList from './BranchList';
+import { TillContext } from './till-context';
 import { t } from '../i18n';
 
 export const GATED_ROUTES = ['/register', '/tables', '/orders'];
@@ -67,7 +72,21 @@ function getHttpStatus(error: unknown): number | undefined {
   return undefined;
 }
 
-const POSOpeningProvider = ({ children }: POSOpeningProviderProps) => {
+interface ShiftGateProps extends POSOpeningProviderProps {
+  /** The open shifts of others a manager works on; none on an own shift. */
+  onSharedShifts: (shifts: OpenPosOpeningEntry[]) => void;
+}
+
+const CheckingStatus = () => (
+  <div className="fixed inset-0 bg-card flex items-center justify-center z-50">
+    <div className="text-center">
+      <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary mx-auto mb-4"></div>
+      <p className="text-muted-foreground">{t('common.checking_pos_status')}</p>
+    </div>
+  </div>
+);
+
+const ShiftGate = ({ children, onSharedShifts }: ShiftGateProps) => {
   const [isLoading, setIsLoading] = useState(true);
   const [blockingState, setBlockingState] = useState<OpeningBlockingState | null>(null);
   const [blockingMessage, setBlockingMessage] = useState<string>('');
@@ -110,10 +129,29 @@ const POSOpeningProvider = ({ children }: POSOpeningProviderProps) => {
     clearBlockingState();
     setExistingEntry(null);
     setNeedsOpeningChecklist(false);
+    onSharedShifts([]);
 
     try {
       const response = await checkPOSOpening(user?.name);
       const entries = normalizeOpenEntries(response.message);
+
+      // A manager without an own shift on this register works on the one that is open: one drawer, one count. Its
+      // cashier did the opening checklist. An own shift on another register does not matter here.
+      const ownShift = entries?.some((entry) => entry.pos_profile === posProfile.name && entry.company === posProfile.company);
+      // The main cashier of several has a drawer of their own to open.
+      const isMainCashier = posProfile.multiple_cashier === 1 && posProfile.owner === user?.name;
+      if (!ownShift && !isMainCashier && user && canCloseOthersShifts(user)) {
+        const open = await getOpenPosOpeningEntries(posProfile.name);
+        if (open.length > 0) {
+          onSharedShifts(open);
+          setExistingEntry({ ...open[0], company: posProfile.company ?? '' });
+          if (posProfile.custom_daily_pos_close === 1 && (await validatePOSClose(posProfile.name)).message === 'Failed') {
+            setBlockingState('dailyClosePending');
+          }
+          setIsLoading(false);
+          return;
+        }
+      }
 
       // No open entry for this user -> show the native opening screen.
       // ERPNext v16's check_opening_entry returns an empty list here; older
@@ -236,7 +274,8 @@ const POSOpeningProvider = ({ children }: POSOpeningProviderProps) => {
 
       setIsLoading(false);
     }
-  }, [posProfile, user?.name, clearBlockingState]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the user changes only with a new sign-in
+  }, [posProfile, user?.name, clearBlockingState, onSharedShifts]);
 
   const handleOpeningSuccess = useCallback(() => {
     clearBlockingState();
@@ -255,14 +294,7 @@ const POSOpeningProvider = ({ children }: POSOpeningProviderProps) => {
   }, [posProfile, checkPOSStatus]);
 
   if (isLoading) {
-    return (
-      <div className="fixed inset-0 bg-card flex items-center justify-center z-50">
-        <div className="text-center">
-          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary mx-auto mb-4"></div>
-          <p className="text-muted-foreground">{t('common.checking_pos_status')}</p>
-        </div>
-      </div>
-    );
+    return <CheckingStatus />;
   }
 
   if (showClosingDialog && posProfile) {
@@ -368,5 +400,81 @@ const POSOpeningProvider = ({ children }: POSOpeningProviderProps) => {
     </>
   );
 };
+
+/** What a branch leaves in this tab: its register, rooms and payment methods. */
+const startAgain = () => {
+  sessionStorage.clear();
+  window.location.reload();
+};
+
+/** The branch first, then the shift: both decide what the pages below show. */
+const POSOpeningProvider = ({ children }: POSOpeningProviderProps) => {
+  const [sharedShifts, setSharedShifts] = useState<OpenPosOpeningEntry[]>([]);
+  const [working, setWorking] = useState<WorkingBranches | null>(null);
+  /** Another window of this sign-in moved to another branch: ask again, over the page, so that nothing on it is lost. */
+  const [movedElsewhere, setMovedElsewhere] = useState(false);
+  const isGated = isOpeningGatedRoute(useLocation().pathname);
+  /** The branch this page was loaded for. */
+  const loadedFor = working?.branch ?? null;
+  const severalBranches = (working?.branches.length ?? 0) > 1;
+
+  useEffect(() => {
+    getWorkingBranches().then(
+      (result) => setWorking(result ?? NO_BRANCHES),
+      (error) => {
+        // The server goes on with the branch it has; only the choice is missing.
+        console.error('Failed to read the branches:', error);
+        setWorking(NO_BRANCHES);
+      }
+    );
+  }, []);
+
+  useEffect(() => {
+    if (!severalBranches) return;
+    const check = () => {
+      getWorkingBranches().then(
+        (now) => setMovedElsewhere(now.branch !== loadedFor),
+        () => {} // looked at again on the next focus
+      );
+    };
+    window.addEventListener('focus', check);
+    return () => window.removeEventListener('focus', check);
+  }, [severalBranches, loadedFor]);
+
+  const changeBranch = useCallback(
+    async (branch: string) => {
+      const result = await setWorkingBranch(branch);
+      if (branch !== loadedFor) return startAgain();
+      setWorking(result);
+      setMovedElsewhere(false);
+    },
+    [loadedFor]
+  );
+
+  const till = useMemo(
+    () => ({ sharedShifts, branches: working?.branches ?? [], branch: loadedFor, changeBranch }),
+    [sharedShifts, working, loadedFor, changeBranch]
+  );
+
+  if (!working) return <CheckingStatus />;
+  const notChosen = severalBranches && !working.chosen && isGated;
+
+  return (
+    <TillContext.Provider value={till}>
+      {!notChosen && <ShiftGate onSharedShifts={setSharedShifts}>{children}</ShiftGate>}
+      {(notChosen || movedElsewhere) && (
+        <div role="dialog" aria-modal="true" aria-labelledby="branch-title" className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
+          <div className="bg-card rounded-lg p-8 max-w-md w-full mx-4 max-h-[90vh] overflow-y-auto shadow-xl">
+            <h2 id="branch-title" className="mb-2 text-2xl font-bold text-foreground">{t('branch.choose_title')}</h2>
+            <p className="mb-6 text-muted-foreground">{t(movedElsewhere ? 'branch.moved_elsewhere' : 'branch.choose_help')}</p>
+            <BranchList current={movedElsewhere ? loadedFor : null} />
+          </div>
+        </div>
+      )}
+    </TillContext.Provider>
+  );
+};
+
+const NO_BRANCHES: WorkingBranches = { branches: [], branch: null, chosen: false };
 
 export default POSOpeningProvider;

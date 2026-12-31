@@ -266,6 +266,19 @@
     },
     "failed_to_load": "تعذر تحميل نقطة البيع"
   },
+  "shift": {
+    "working_on_one": "أنت تعمل على وردية ⁨{{name}}⁩.",
+    "working_on_several": "الورديات المفتوحة: {{name}}.",
+    "cash_drawer": "ضع النقد في درج ⁨{{name}}⁩."
+  },
+  "branch": {
+    "current": "الفرع: ⁨{{branch}}⁩",
+    "choose_title": "اختر فرعك",
+    "choose_help": "أنت تعمل في أكثر من فرع. يمكنك تغييره لاحقاً من القائمة تحت اسمك.",
+    "moved_elsewhere": "تم تغيير الفرع في نافذة أخرى. اختر الفرع الذي ستعمل فيه هنا أيضاً.",
+    "order_open": "أرسل الطلب الحالي أو امسحه أولاً.",
+    "change_failed": "تعذّر تغيير الفرع. حاول مرة أخرى."
+  },
   "pos_closing": {
     "title": "إغلاق الوردية",
     "description": "راجع المبيعات ثم أدخل المبالغ المعدودة.",
@@ -309,7 +322,14 @@
     "since": "⁨{{cashier}}⁩، منذ ⁨{{time}}⁩",
     "short": "عجز {{amount}}",
     "over": "زيادة {{amount}}",
-    "saved_as_zero": "لم يُعدّ (0)"
+    "saved_as_zero": "لم يُعدّ (0)",
+    "counted_by": "تم العد بواسطة ⁨{{name}}⁩",
+    "people_unknown": "تعذّر التحقق من المدفوعات التي استلمها موظفون آخرون ومن الفواتير الملغاة.",
+    "taken_by": "منها ما استلمه ⁨{{name}}⁩",
+    "given_back_by": "مبالغ ردّها ⁨{{name}}⁩",
+    "cancelled_bills": "الفواتير الملغاة",
+    "cancelled_after_payment": "أُلغيت بعد الدفع",
+    "cancelled_unpaid": "غير مدفوعة"
   },
   "checklist": {
     "title_opening": "قائمة التحقق عند الفتح",

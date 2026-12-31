@@ -259,6 +259,19 @@
     },
     "failed_to_load": "Failed to load POS"
   },
+  "shift": {
+    "working_on_one": "Working on {{name}}'s shift.",
+    "working_on_several": "Open shifts: {{name}}.",
+    "cash_drawer": "Put cash in {{name}}'s drawer."
+  },
+  "branch": {
+    "current": "Branch: {{branch}}",
+    "choose_title": "Choose your branch",
+    "choose_help": "You work in more than one branch. You can change this later in the menu under your name.",
+    "moved_elsewhere": "The branch was changed in another window. Choose the branch to work in here too.",
+    "order_open": "Send or clear the current order first.",
+    "change_failed": "The branch could not be changed. Try again."
+  },
   "pos_closing": {
     "title": "Close shift",
     "description": "Check the sales, then enter the amounts counted.",
@@ -302,7 +315,14 @@
     "since": "{{cashier}}, since {{time}}",
     "short": "Short {{amount}}",
     "over": "Over {{amount}}",
-    "saved_as_zero": "Not counted (0)"
+    "saved_as_zero": "Not counted (0)",
+    "counted_by": "Counted by {{name}}",
+    "people_unknown": "Payments by other staff and cancelled bills could not be checked.",
+    "taken_by": "Of which taken by {{name}}",
+    "given_back_by": "Refunds given by {{name}}",
+    "cancelled_bills": "Cancelled bills",
+    "cancelled_after_payment": "Cancelled after payment",
+    "cancelled_unpaid": "Not paid"
   },
   "checklist": {
     "title_opening": "Opening Checklist",

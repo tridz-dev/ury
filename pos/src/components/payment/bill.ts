@@ -15,6 +15,7 @@ export interface Bill {
   custom_merged_tables?: string | null;
   custom_merged_pos_invoice?: string | null;
   invoice_printed: number | string;
+  cashier?: string | null;
   additional_discount_percentage?: number | null;
   discount_amount?: number | null;
   /** The dishes added up, before discount and before any tax that is added on top. */

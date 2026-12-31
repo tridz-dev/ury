@@ -1,6 +1,7 @@
 import { render, screen, waitFor, fireEvent } from "@testing-library/react";
-import { describe, expect, it, vi, beforeEach } from "vitest";
+import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import POSOpeningProvider from "./POSOpeningProvider";
+import ShiftLine from "./ShiftLine";
 
 let mockPathname = "/register";
 
@@ -12,7 +13,11 @@ vi.mock("react-router-dom", async () => {
   };
 });
 
-const { mockCheckPOSOpening, mockValidatePOSClose, mockGetChecklist, mockPosProfile } = vi.hoisted(() => ({
+const { mockCheckPOSOpening, mockValidatePOSClose, mockGetChecklist, mockPosProfile, mockOpenShifts, mockBranches, mockSetBranch, mockUser } = vi.hoisted(() => ({
+  mockOpenShifts: vi.fn(),
+  mockBranches: vi.fn(),
+  mockSetBranch: vi.fn(),
+  mockUser: { name: "user1", roles: ["System Manager"] },
   mockCheckPOSOpening: vi.fn(),
   mockValidatePOSClose: vi.fn(),
   mockGetChecklist: vi.fn(),
@@ -31,6 +36,9 @@ vi.mock("../lib/pos-opening-api", () => ({
   },
   POSOpeningEntryRef: {},
 }));
+
+vi.mock("../lib/pos-closing-api", () => ({ getOpenPosOpeningEntries: mockOpenShifts }));
+vi.mock("../lib/branch-api", () => ({ getWorkingBranches: mockBranches, setWorkingBranch: mockSetBranch }));
 
 vi.mock("../lib/checklist-api", () => ({
   getChecklist: mockGetChecklist,
@@ -70,12 +78,14 @@ vi.mock("../store/pos-store", () => ({
 
 vi.mock("../store/root-store", () => ({
   useRootStore: () => ({
-    user: { name: "user1", roles: ["System Manager"] },
+    user: mockUser,
   }),
 }));
 
 vi.mock("../i18n", () => ({
-  t: (key: string) => key,
+  t: (key: string, params?: Record<string, string>) => (params ? `${key} ${Object.values(params).join(" ")}` : key),
+  getActiveDirection: () => "ltr",
+  getActiveLanguage: () => "en",
 }));
 
 describe("POSOpeningProvider", () => {
@@ -83,6 +93,9 @@ describe("POSOpeningProvider", () => {
     vi.clearAllMocks();
     mockPathname = "/register";
     mockGetChecklist.mockResolvedValue({ logStatus: "Complete" });
+    mockOpenShifts.mockResolvedValue([]);
+    mockBranches.mockResolvedValue({ branches: ["Creek"], branch: "Creek", chosen: false });
+    mockUser.roles = ["System Manager"];
   });
 
   it("renders loading state initially", () => {
@@ -296,5 +309,155 @@ describe("POSOpeningProvider", () => {
       expect(screen.getByTestId("opening-screen")).toBeInTheDocument();
     });
     expect(screen.queryByText("Orders Content")).not.toBeInTheDocument();
+  });
+});
+
+const show = () =>
+  render(
+    <POSOpeningProvider>
+      <ShiftLine />
+      <div>Test Content</div>
+    </POSOpeningProvider>
+  );
+const asha = { name: "OPEN-A", user: "asha@x", full_name: "Asha", pos_profile: "POS-001", period_start_date: "2026-12-31 09:00:00" };
+const nur = { ...asha, name: "OPEN-N", user: "nur@x", full_name: "Nur" };
+const ownShift = (over = {}) => ({ name: "OPEN-1", company: "Test", pos_profile: "POS-001", period_start_date: "2026-12-31", ...over });
+
+describe("a manager at the till", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockPathname = "/register";
+    mockUser.roles = ["URY Manager"];
+    mockValidatePOSClose.mockReset(); // answers the tests above did not use
+    mockCheckPOSOpening.mockResolvedValue({ message: [] });
+    mockValidatePOSClose.mockResolvedValue({ message: "Success" });
+    mockGetChecklist.mockResolvedValue({ logStatus: "Pending" });
+    mockBranches.mockResolvedValue({ branches: ["Creek"], branch: "Creek", chosen: false });
+    mockOpenShifts.mockResolvedValue([asha]);
+  });
+
+  it("works on the open shift of the cashier, without a shift or checklist of their own", async () => {
+    show();
+    expect(await screen.findByText("Test Content")).toBeInTheDocument();
+    expect(screen.getByTestId("shared-shift")).toHaveTextContent("shift.working_on_one Asha");
+    expect(mockOpenShifts).toHaveBeenCalledWith("POS-001");
+    expect(mockGetChecklist).not.toHaveBeenCalled();
+  });
+
+  it("names every open shift of several cashiers", async () => {
+    mockOpenShifts.mockResolvedValue([asha, nur]);
+    show();
+    expect(await screen.findByTestId("shared-shift")).toHaveTextContent("shift.working_on_several Asha, Nur");
+  });
+
+  it("is not held up by an own shift on another register", async () => {
+    mockCheckPOSOpening.mockResolvedValue({ message: [ownShift({ pos_profile: "POS-002" })] });
+    show();
+    expect(await screen.findByTestId("shared-shift")).toHaveTextContent("Asha");
+  });
+
+  it("opens their own shift when they are the main cashier of several", async () => {
+    Object.assign(mockPosProfile, { multiple_cashier: 1, owner: "user1" });
+    mockGetChecklist.mockResolvedValue({ logStatus: "Complete" });
+    show();
+    expect(await screen.findByTestId("opening-screen")).toBeInTheDocument();
+    Object.assign(mockPosProfile, { multiple_cashier: 0, owner: "" });
+  });
+
+  it("uses their own shift when they have one here", async () => {
+    mockGetChecklist.mockResolvedValue({ logStatus: "Complete" });
+    mockCheckPOSOpening.mockResolvedValue({ message: [ownShift()] });
+    show();
+    expect(await screen.findByText("Test Content")).toBeInTheDocument();
+    expect(screen.queryByTestId("shared-shift")).toBeNull();
+    expect(mockOpenShifts).not.toHaveBeenCalled();
+  });
+
+  it("still has to close a shift left open overnight", async () => {
+    mockPosProfile.custom_daily_pos_close = 1;
+    mockValidatePOSClose.mockResolvedValue({ message: "Failed" });
+    show();
+    expect(await screen.findByTestId("opening-dialog")).toHaveTextContent("dailyClosePending");
+    mockPosProfile.custom_daily_pos_close = 0;
+  });
+
+  it("changes nothing for a cashier or captain", async () => {
+    mockUser.roles = ["URY Cashier", "URY Captain"];
+    mockGetChecklist.mockResolvedValue({ logStatus: "Complete" });
+    show();
+    expect(await screen.findByTestId("opening-screen")).toBeInTheDocument();
+    expect(mockOpenShifts).not.toHaveBeenCalled();
+  });
+});
+
+describe("someone who works in two branches", () => {
+  const two = (branch: string, chosen: boolean) => ({ branches: ["Creek", "Marina"], branch, chosen });
+  const reload = vi.fn();
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockPathname = "/register";
+    mockUser.roles = ["URY Cashier"];
+    mockCheckPOSOpening.mockResolvedValue({ message: [ownShift()] });
+    mockBranches.mockResolvedValue(two("Creek", false));
+    mockSetBranch.mockImplementation(async (branch: string) => two(branch, true));
+    vi.stubGlobal("location", { ...window.location, reload });
+    sessionStorage.setItem("kept", "1");
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("is asked once, before any shift is looked for", async () => {
+    show();
+    expect(await screen.findByRole("dialog", { name: "branch.choose_title" })).toBeInTheDocument();
+    expect(mockCheckPOSOpening).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Creek" }));
+    expect(await screen.findByText("Test Content")).toBeInTheDocument();
+    expect(mockSetBranch).toHaveBeenCalledWith("Creek");
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it("starts again without the data of the first branch when choosing the other", async () => {
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Marina" }));
+    await waitFor(() => expect(reload).toHaveBeenCalledOnce());
+    expect(sessionStorage.getItem("kept")).toBeNull();
+  });
+
+  it("says so when the server refuses", async () => {
+    mockSetBranch.mockRejectedValue(new Error("no"));
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Marina" }));
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it("is not asked on the dashboard, nor after choosing", async () => {
+    mockPathname = "/dashboard";
+    const first = show();
+    expect(await screen.findByText("Test Content")).toBeInTheDocument();
+    first.unmount();
+    mockPathname = "/register";
+    mockBranches.mockResolvedValue(two("Marina", true));
+    show();
+    expect(await screen.findByText("Test Content")).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("is asked again when another window changed the branch, and keeps the page", async () => {
+    mockBranches.mockResolvedValue(two("Creek", true));
+    show();
+    await screen.findByText("Test Content");
+    mockBranches.mockResolvedValue(two("Marina", true));
+    fireEvent.focus(window);
+    expect(await screen.findByText("branch.moved_elsewhere")).toBeInTheDocument();
+    expect(screen.getByText("Test Content")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Creek" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it("goes on when the branches cannot be read", async () => {
+    mockBranches.mockRejectedValue(new Error("offline"));
+    show();
+    expect(await screen.findByText("Test Content")).toBeInTheDocument();
   });
 });

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi, beforeEach } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import Header from "./Header";
+import { TillContext } from "./till-context";
 import { logout } from "@ury/core";
 import { BrowserRouter } from "react-router-dom";
 
@@ -26,6 +27,7 @@ vi.mock("@ury/core", () => ({
   formatCurrency: (amount: number) => `Rs. ${amount}`,
   isPrintStatusDisabled: mockIsPrintStatusDisabled,
   DESK_RETURN_STORAGE_KEY: "ury:desk_return_to",
+  parseFrappeError: (_error: unknown, fallback: string) => fallback,
 }));
 
 vi.mock("./PrinterWatch", () => ({
@@ -342,5 +344,58 @@ describe("Header", () => {
     await userEvent.click(screen.getByRole("button", { name: "common.cancel" }));
     expect(screen.queryByText("header.clear_cache_title")).not.toBeInTheDocument();
     expect(localStorage.getItem("keep")).toBe("1");
+  });
+});
+
+describe("Header, branch", () => {
+  const changeBranch = vi.fn(async () => {});
+  const show = (branches: string[]) =>
+    render(
+      <TillContext.Provider value={{ sharedShifts: [], branches, branch: "Creek", changeBranch }}>
+        <BrowserRouter>
+          <Header />
+        </BrowserRouter>
+      </TillContext.Provider>
+    );
+  const openMenu = () => userEvent.click(screen.getByRole("button", { name: "Test User" }));
+  const entry = () => screen.queryByRole("button", { name: "branch.current" });
+
+  beforeEach(() => {
+    changeBranch.mockClear();
+    mockPath.current = "/register";
+    send.pendingSend = null;
+  });
+  afterEach(() => {
+    mockPath.current = "/register";
+    send.pendingSend = null;
+  });
+
+  it("offers the other branches in the user menu", async () => {
+    show(["Creek", "Marina"]);
+    await openMenu();
+    await userEvent.click(entry()!);
+    expect(screen.getByRole("button", { name: "Creek" })).toHaveAttribute("aria-pressed", "true");
+    await userEvent.click(screen.getByRole("button", { name: "Marina" }));
+    expect(changeBranch).toHaveBeenCalledWith("Marina");
+  });
+
+  it("has nothing to offer with one branch, or while taking a payment", async () => {
+    const one = show(["Creek"]);
+    await openMenu();
+    expect(entry()).toBeNull();
+    one.unmount();
+    mockPath.current = "/orders/INV-1/pay";
+    show(["Creek", "Marina"]);
+    await openMenu();
+    expect(entry()).toBeNull();
+  });
+
+  it("keeps the branch while an order is not finished", async () => {
+    send.pendingSend = {};
+    show(["Creek", "Marina"]);
+    await openMenu();
+    await userEvent.click(entry()!);
+    expect(screen.getByText("branch.order_open")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Marina" })).toBeDisabled();
   });
 });

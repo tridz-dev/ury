@@ -19,6 +19,7 @@ import { t } from '../i18n';
 import { usePOSStore } from '../store/pos-store';
 import { useRootStore } from '../store/root-store';
 import ClosingPaymentTable from './ClosingPaymentTable';
+import ClosingPeople from './ClosingPeople';
 import ClosingDifference from './ClosingDifference';
 import ErrorState from './common/ErrorState';
 import ChecklistGateDialog from './ChecklistGateDialog';
@@ -29,6 +30,7 @@ import {
   getSubCashierPosInvoices,
   getMainCashierPosInvoices,
   getUnpaidBillCount,
+  getShiftPeople,
   createSubPosClosing,
   submitSubPosClosing,
   createPosClosingEntry,
@@ -36,6 +38,7 @@ import {
   type OpenPosOpeningEntry,
   type POSClosingInvoice,
   type POSClosingPayment,
+  type ShiftPeople,
   type ClosingPaymentSummary,
 } from '../lib/pos-closing-api';
 
@@ -325,6 +328,8 @@ const POSClosingDialog = ({
   const [invoiceCount, setInvoiceCount] = useState(0);
   // null: the count could not be read, which is not the same as none.
   const [unpaidCount, setUnpaidCount] = useState<number | null>(0);
+  // null: could not be read; closing goes on without it.
+  const [people, setPeople] = useState<ShiftPeople | null>(null);
   const [totals, setTotals] = useState<AggregatedTotals>({ grandTotal: 0, netTotal: 0, totalQty: 0 });
   const [rows, setRows] = useState<ClosingPaymentSummary[]>([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -433,17 +438,19 @@ const POSClosingDialog = ({
       setPeriodEndDate(now);
       const end = formatDateTime(now);
 
-      const [invoiceResult, openingDoc] = await Promise.all([
+      const [invoiceResult, openingDoc, shiftPeople] = await Promise.all([
         subCashier
           ? getSubCashierPosInvoices(shift.period_start_date, end, posProfile.name, shift.user)
           : getMainCashierPosInvoices(shift.period_start_date, end, posProfile.name, shift.user),
         db.getDoc<OpeningEntryDoc>('POS Opening Entry', shift.name),
+        getShiftPeople(shift.name).catch(() => null),
       ]);
       if (isStale()) return;
 
       const invoices = Array.isArray(invoiceResult) ? invoiceResult : (invoiceResult?.invoices || []);
       const payments = Array.isArray(invoiceResult) ? undefined : invoiceResult?.payments;
       setInvoiceCount(invoices.length);
+      setPeople(shiftPeople ?? null);
       const { totals: aggregatedTotals, expectedByMode } = aggregateInvoices(invoices, payments);
       setTotals(aggregatedTotals);
       const fresh = buildRows(openingDoc?.balance_details ?? [], expectedByMode);
@@ -683,11 +690,16 @@ const POSClosingDialog = ({
 
   const hasRows = useMemo(() => rows.length > 0, [rows]);
   const cashierName = (entry: OpenPosOpeningEntry) =>
-    entry.user === user?.name ? user.full_name || entry.user : entry.user;
+    entry.user === user?.name ? user.full_name || entry.user : entry.full_name || entry.user;
   // Named before closing, which cannot be undone. Names only, so masked amounts stay hidden.
   const uncountedRows = rows.filter(
     (row) => !touchedModes.has(row.mode_of_payment) || emptiedModes.has(row.mode_of_payment)
   );
+  // The shift stays its cashier's; the closing keeps who counted it.
+  const countedBy =
+    openingEntry && user && openingEntry.user !== user.name
+      ? t('pos_closing.counted_by', { name: user.full_name || user.name })
+      : null;
   const showShiftPicker = shifts.length > 1;
 
   if (showClosingChecklist && posProfile?.name) {
@@ -741,6 +753,7 @@ const POSClosingDialog = ({
               })}
             </DialogDescription>
           )}
+          {countedBy && <p data-testid="closing-counted-by" className="text-sm text-muted-foreground">{countedBy}</p>}
         </DialogHeader>
 
         <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-4">
@@ -840,6 +853,7 @@ const POSClosingDialog = ({
                   </div>
                 ))}
               </dl>
+              <ClosingPeople people={people} hideAmounts={maskAmounts} />
             </>
           ) : null}
         </div>
@@ -884,6 +898,7 @@ const POSClosingDialog = ({
                   time: formatShiftStart(openingEntry.period_start_date),
                 })}
               </p>
+              {countedBy && <p className="text-sm text-muted-foreground">{countedBy}</p>}
               <table data-testid="closing-review" className="mt-3 w-full border-collapse text-sm tabular-nums">
                 <thead>
                   <tr className="border-b border-border text-muted-foreground">
