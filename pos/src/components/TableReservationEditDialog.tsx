@@ -231,7 +231,7 @@ const TableReservationEditDialog = ({
       <DialogContent
         variant="large"
         size="2xl"
-        className="p-0 flex flex-col w-full max-w-2xl h-[840px] overflow-hidden"
+        className="p-0 flex flex-col w-full max-w-2xl h-[840px] max-h-[calc(100dvh-2rem)] overflow-hidden"
       >
         {/* Header - Matches Reservation Dialog Header style: Table Name & Seat Count */}
         <DialogHeader className="px-8 pt-8 pb-5 shrink-0 border-b border-gray-100">
@@ -253,7 +253,7 @@ const TableReservationEditDialog = ({
         </DialogHeader>
 
         {/* Body */}
-        <div className="px-8 py-6 space-y-6 flex-1">
+        <div className="min-h-0 flex-1 space-y-6 overflow-y-auto px-8 py-6">
           {validationError && (
             <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-600">
               {validationError}
@@ -320,7 +320,7 @@ const TableReservationEditDialog = ({
                 <div className="relative">
                   <Phone className="absolute start-3 top-3 h-4 w-4 text-gray-400" />
                   <Input
-                    className="ps-10"
+                    className="h-11 ps-10"
                     type="tel"
                     value={customerPhone}
                     onChange={(e) => setCustomerPhone(e.target.value)}
@@ -337,7 +337,7 @@ const TableReservationEditDialog = ({
                 <div className="relative">
                   <Users className="absolute start-3 top-3 h-4 w-4 text-gray-400" />
                   <Input
-                    className="ps-10"
+                    className="h-11 ps-10"
                     type="number"
                     min={1}
                     value={noOfPax}
@@ -372,7 +372,7 @@ const TableReservationEditDialog = ({
                   <Input
                     type="time"
                     step="60"
-                    className="pe-10 bg-white border border-gray-200 text-gray-700 font-medium [&::-webkit-calendar-picker-indicator]:hidden [&::-webkit-calendar-picker-indicator]:appearance-none"
+                    className="h-11 pe-10 bg-white border border-gray-200 text-gray-700 font-medium [&::-webkit-calendar-picker-indicator]:hidden [&::-webkit-calendar-picker-indicator]:appearance-none"
                     value={reservationTime}
                     onChange={(e) => setReservationTime(e.target.value)}
                     disabled={loading}
@@ -403,6 +403,7 @@ const TableReservationEditDialog = ({
         <DialogFooter className="border-t bg-gray-50 px-8 py-5 shrink-0">
           <Button
             variant="outline"
+            size="lg"
             onClick={() => onOpenChange(false)}
             disabled={loading}
           >
@@ -410,6 +411,7 @@ const TableReservationEditDialog = ({
           </Button>
 
           <Button
+            size="lg"
             onClick={handleSubmit}
             disabled={loading || !customer || !customerPhone.trim() || !selectedTable}
           >
