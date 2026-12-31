@@ -69,6 +69,10 @@ class SubPOSClosing(Document):
         else:
             pass
     
+    def before_submit(self):
+        # The shift stays its cashier's; a manager may count it.
+        self.counted_by = frappe.session.user
+
     def on_submit(self):
         opening_entry = frappe.get_doc("POS Opening Entry", self.pos_opening_entry)
         opening_entry.custom_sub_pos_close_entry = self.name

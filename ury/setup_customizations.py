@@ -211,6 +211,44 @@ def get_custom_fields():
 					"read_only": 1,
 				},
 				{
+					"fieldname": "custom_till_handled_by",
+					"fieldtype": "Link",
+					"options": "User",
+					"label": "Handled at the Till by",
+					"insert_after": "custom_closing_employee",
+					"description": "Who took the payment, or made the return. Set on submit. Empty when a bill paid online closed by itself.",
+					"ignore_user_permissions": 1,
+					"read_only": 1,
+					"no_copy": 1,
+				},
+				{
+					"fieldname": "custom_cancelled_by",
+					"fieldtype": "Link",
+					"options": "User",
+					"label": "Cancelled by",
+					"insert_after": "cancel_reason",
+					"ignore_user_permissions": 1,
+					"read_only": 1,
+					"no_copy": 1,
+				},
+				{
+					"fieldname": "custom_cancelled_on",
+					"fieldtype": "Datetime",
+					"label": "Cancelled on",
+					"insert_after": "custom_cancelled_by",
+					"search_index": 1,
+					"read_only": 1,
+					"no_copy": 1,
+				},
+				{
+					"fieldname": "custom_cancelled_after_payment",
+					"fieldtype": "Check",
+					"label": "Cancelled after Payment",
+					"insert_after": "custom_cancelled_on",
+					"read_only": 1,
+					"no_copy": 1,
+				},
+				{
 					"fieldname": "custom_split_group",
 					"fieldtype": "Data",
 					"insert_after": "custom_split_from",
@@ -504,6 +542,17 @@ def get_custom_fields():
 		],
 
 		"POS Closing Entry": [
+			{
+				"fieldname": "custom_counted_by",
+				"fieldtype": "Link",
+				"options": "User",
+				"label": "Counted by",
+				"insert_after": "user",
+				"description": "Who counted the drawer and submitted the closing",
+				"ignore_user_permissions": 1,
+				"read_only": 1,
+				"no_copy": 1,
+			},
 			{
 				# Mirrors "POS Opening Entry-branch": stock_count_gate.py's
 				# validate_pos_closing_entry() needs doc.branch to resolve the

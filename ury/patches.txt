@@ -82,3 +82,4 @@ ury.patches.v16_0.grant_manager_cancel_kot
 ury.patches.v16_0.grant_kitchen_screen_permissions
 ury.patches.v16_0.add_pos_invoice_list_index
 ury.patches.v16_0.remove_cashier_self_ordering_profile_access
+ury.patches.v16_0.add_till_handled_by_fields

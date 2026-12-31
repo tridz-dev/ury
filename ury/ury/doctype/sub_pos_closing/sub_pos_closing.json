@@ -20,6 +20,7 @@
   "column_break_nahd",
   "pos_profile",
   "user",
+  "counted_by",
   "linked_invoices_section",
   "pos_transactions",
   "section_break_xcg0",
@@ -123,6 +124,15 @@
    "reqd": 1
   },
   {
+   "fieldname": "counted_by",
+   "fieldtype": "Link",
+   "ignore_user_permissions": 1,
+   "label": "Counted by",
+   "no_copy": 1,
+   "options": "User",
+   "read_only": 1
+  },
+  {
    "fieldname": "linked_invoices_section",
    "fieldtype": "Section Break",
    "label": "Linked Invoices"
@@ -185,7 +195,7 @@
  "index_web_pages_for_search": 1,
  "is_submittable": 1,
  "links": [],
- "modified": "2026-12-23 18:38:56.000000",
+ "modified": "2026-12-31 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "URY",
  "name": "Sub POS Closing",

@@ -1,9 +1,9 @@
 import frappe
-from frappe.utils import get_datetime, get_time, getdate
+from frappe.utils import cint, flt, get_datetime, get_time, getdate
 from frappe import _
 from datetime import datetime, timedelta
 
-from ury.ury.utils.branch_access import check_closing_access
+from ury.ury.utils.branch_access import check_closing_access, check_permitted_branches, is_administrator
 from ury.ury_pos.api import (
 	_validate_checklist_branch,
 	_goal_submitted_since,
@@ -21,6 +21,10 @@ def validate(doc, method):
     calculate_closing_amount(doc, method)
     validate_cashier(doc, method)
     validate_ported_checks(doc, method)
+
+def before_submit(doc, method):
+    # The shift stays its cashier's; a manager may count it.
+    doc.custom_counted_by = frappe.session.user
 
 def update_branch_avg_times(doc, method=None):
     try:
@@ -63,6 +67,109 @@ def get_unpaid_bill_count(pos_profile, period_start_date):
     frappe.has_permission("POS Invoice", "read", throw=True)
     _validate_checklist_branch(pos_profile)
     return count_unpaid_bills(pos_profile, period_start_date)
+
+
+def _change_row(rows, change_account):
+    """The payment line the change came out of, as ERPNext's closing finds it."""
+    cash = [row for row in rows if row.type == "Cash"]
+    on_account = [row for row in rows if row.account == change_account]
+    return next((row for row in on_account if row in cash), None) or next(iter(on_account + cash), None)
+
+
+@frappe.whitelist()
+def get_shift_people(pos_opening_entry):
+    """For the closing screen: money that others than the shift's cashier took or gave back, and cancelled bills."""
+    frappe.has_permission("POS Invoice", "read", throw=True)
+    shift = frappe.db.get_value(
+        "POS Opening Entry", pos_opening_entry, ["user", "pos_profile", "period_start_date"], as_dict=True
+    )
+    if not shift:
+        frappe.throw(_("POS Opening Entry {0} not found.").format(pos_opening_entry), frappe.DoesNotExistError)
+    profile = frappe.get_cached_doc("POS Profile", shift.pos_profile)
+    check_permitted_branches([profile.branch])
+    if shift.user != frappe.session.user and not is_administrator() and "URY Manager" not in frappe.get_roles():
+        frappe.throw(_("Only {0} or a manager can close this shift.").format(shift.user), frappe.PermissionError)
+
+    # With several cashiers the sales belong to the main one; the drawer is that of each bill's cashier.
+    main = next((row.user for row in profile.applicable_for_users if row.get("custom_main_cashier")), None)
+    sub_shift = profile.get("custom_enable_multiple_cashier") and shift.user != main
+    start = get_datetime(shift.period_start_date)
+
+    bills = frappe.get_all(
+        "POS Invoice",
+        filters={
+            "docstatus": 1,
+            "pos_profile": shift.pos_profile,
+            "cashier" if sub_shift else "owner": shift.user,
+            "posting_date": [">=", start.date()],
+            "custom_till_handled_by": ["not in", [shift.user, ""]],
+        },
+        fields=["name", "is_return", "posting_date", "posting_time", "change_amount", "account_for_change_amount",
+            "custom_till_handled_by", "consolidated_invoice"],
+    )
+    bills = [
+        bill for bill in bills
+        if not bill.consolidated_invoice and get_datetime(f"{bill.posting_date} {bill.posting_time or '00:00:00'}") >= start
+    ]
+    rows = {}
+    if bills:
+        for row in frappe.get_all(
+            "Sales Invoice Payment",
+            filters={"parenttype": "POS Invoice", "parent": ["in", [bill.name for bill in bills]]},
+            fields=["parent", "mode_of_payment", "account", "type", "amount", "reference_no"],
+            order_by="idx",
+        ):
+            if not row.reference_no:  # paid online: no till money
+                rows.setdefault(row.parent, []).append(row)
+
+    taken, given_back = {}, {}
+    for bill in bills:
+        lines = rows.get(bill.name, [])
+        # What was kept, not what was handed over.
+        if flt(bill.change_amount) and (change := _change_row(lines, bill.account_for_change_amount)):
+            change.amount = flt(change.amount) - flt(bill.change_amount)
+        person = (given_back if bill.is_return else taken).setdefault(bill.custom_till_handled_by, {})
+        for row in lines:
+            person[row.mode_of_payment] = person.get(row.mode_of_payment, 0) + abs(flt(row.amount))
+
+    cancelled = frappe.get_all(
+        "POS Invoice",
+        filters={
+            "docstatus": 2,
+            "pos_profile": shift.pos_profile,
+            "custom_cancelled_on": [">=", start],
+            **({"cashier": shift.user} if sub_shift else {}),
+        },
+        fields=["name", "grand_total", "rounded_total", "custom_cancelled_by", "custom_cancelled_after_payment"],
+        order_by="custom_cancelled_on",
+    )
+
+    def full_name(user):
+        return frappe.get_cached_value("User", user, "full_name") or user
+
+    def people(sums):
+        return [
+            {
+                "full_name": full_name(user),
+                "payments": [{"mode_of_payment": mode, "amount": flt(amount, 3)} for mode, amount in modes.items() if amount],
+            }
+            for user, modes in sums.items()
+            if any(modes.values())
+        ]
+
+    return {
+        "taken": people(taken),
+        "given_back": people(given_back),
+        "cancelled": [
+            {
+                "name": bill.name,
+                "amount": flt(bill.rounded_total) or flt(bill.grand_total),
+                "full_name": full_name(bill.custom_cancelled_by),
+                "after_payment": cint(bill.custom_cancelled_after_payment),
+            }
+            for bill in cancelled
+        ],
+    }
 
 
 def validate_ported_checks(doc, method):

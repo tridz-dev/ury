@@ -59,6 +59,27 @@ def before_submit(doc, method):
     ro_reload_submit(doc, method)
     set_commission_attribution(doc, method)
     apply_disposable_items(doc, method)
+    set_handled_by(doc)
+
+
+def before_cancel(doc, method):
+    """Cancelling a paid bill lowers the cash a shift must hold, so the closing screen names who did it."""
+    doc.custom_cancelled_by = frappe.session.user
+    doc.custom_cancelled_on = now_datetime()
+    # cancel_order submits an open bill only to cancel it.
+    doc.custom_cancelled_after_payment = 0 if doc.flags.ury_cancel_order else 1
+
+
+def set_handled_by(doc):
+    """Who took the money, or gave it back on a return. The sale itself belongs to the cashier of the shift.
+
+    Set here and not when the payment is entered: with "print first" someone else may close the bill. What a request
+    sent is overwritten.
+    """
+    online = online_rows(doc)
+    till_rows = [row for row in doc.get("payments") or [] if flt(row.get("amount")) and row not in online]
+    by_itself = frappe.session.user == "Administrator" and online and not till_rows
+    doc.custom_till_handled_by = None if doc.flags.ury_cancel_order or by_itself else frappe.session.user
 
 
 def on_trash(doc, method):
