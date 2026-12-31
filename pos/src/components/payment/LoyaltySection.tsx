@@ -9,6 +9,7 @@ import LoyaltyRedeemPanel, { type LoyaltyApplication, type LoyaltyStart } from '
 import SideSheet from '../common/SideSheet';
 import { Button } from '@ury/ui';
 import type { Bill } from './bill';
+import ExtraRow, { RowAction } from './ExtraRow';
 import LoyaltyCard from './LoyaltyCard';
 import type { Payment } from './usePayment';
 
@@ -30,18 +31,14 @@ const PointsOnBill = ({ payment, invoice }: { payment: Payment; invoice: string 
     }
   };
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
-      <span>{t('loyalty.points_used', { n: payment.totals?.loyalty_points ?? 0 })}</span>
-      <Button
-        variant="outline"
-        onClick={() => void remove()}
-        disabled={busy || payment.working !== null}
-        data-testid="points-on-bill-remove"
-      >
-        {t('loyalty.remove')}
-      </Button>
-      {failed && <p className="w-full text-destructive">{failed}</p>}
-    </div>
+    <>
+      <ExtraRow label={t('loyalty.points_used', { n: payment.totals?.loyalty_points ?? 0 })} icon={Gift}>
+        <RowAction onClick={() => void remove()} disabled={busy || payment.working !== null} testId="points-on-bill-remove">
+          {t('loyalty.remove')}
+        </RowAction>
+      </ExtraRow>
+      {failed && <p role="alert" className="text-sm text-destructive">{failed}</p>}
+    </>
   );
 };
 
