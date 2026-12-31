@@ -175,11 +175,11 @@ const Header = () => {
             }}
             className="flex items-center gap-3"
           >
-            <img
-              src="/assets/ury/pos/ury_pos.png"
-              alt="URY POS"
-              className="h-8 w-auto"
-            />
+            {/* The wordmark as it is; the name of the app is text beside it, as tall as its letters. */}
+            <span dir="ltr" className="flex items-center gap-2">
+              <img src="/assets/ury/pos/ury-logo.svg" alt="URY POS" className="h-5 w-auto" />
+              <span className="text-28 font-light leading-none tracking-tight text-muted-foreground" aria-hidden="true">POS</span>
+            </span>
           </a>
         </div>
 

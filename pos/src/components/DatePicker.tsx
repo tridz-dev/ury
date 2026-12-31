@@ -305,9 +305,9 @@ export function DatePicker({
               onClick={() => handleSelectDay(item.dateStr)}
               className={`text-xs py-1.5 rounded-lg font-medium transition-colors select-none ${
                 isSelected
-                  ? 'bg-blue-600 text-white font-bold'
+                  ? 'bg-primary text-white font-bold'
                   : isToday
-                  ? 'bg-blue-50 text-blue-600 font-semibold'
+                  ? 'bg-primary-tint text-primary font-semibold'
                   : isDisabled
                   ? 'text-gray-300 cursor-not-allowed'
                   : 'text-gray-700 hover:bg-gray-100'
@@ -324,7 +324,7 @@ export function DatePicker({
         <button
           type="button"
           onClick={handleTodayClick}
-          className="text-xs font-semibold text-blue-600 hover:text-blue-700 px-2 py-1 rounded hover:bg-blue-50 transition-colors"
+          className="text-xs font-semibold text-primary hover:text-primary-700 px-2 py-1 rounded hover:bg-primary-tint transition-colors"
         >
           {t('common.today')}
         </button>

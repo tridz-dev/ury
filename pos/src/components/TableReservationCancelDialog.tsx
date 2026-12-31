@@ -10,6 +10,7 @@ import {
 import { Button } from "@ury/ui";
 import { Badge } from "@ury/ui";
 import { CalendarClock, Phone, User, Users } from "lucide-react";
+import DangerButton from "./common/DangerButton";
 import type { TableReservation } from '../lib/table-api';
 import { t } from '../i18n';
 
@@ -149,13 +150,12 @@ const TableReservationCancelDialog = ({
                         {t('reservations.keep_reservation')}
                     </Button>
 
-                    <Button
-                        variant="destructive"
+                    <DangerButton
                         onClick={onConfirm}
                         disabled={loading}
                     >
                         {t('reservations.cancel_reservation')}
-                    </Button>
+                    </DangerButton>
                 </DialogFooter>
             </DialogContent>
         </Dialog>

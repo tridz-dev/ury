@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Spinner } from '@ury/ui';
+import { Trash2 } from 'lucide-react';
+import DangerButton from './common/DangerButton';
 import { t } from '../i18n';
 
 export interface SentItem {
@@ -76,9 +78,9 @@ export default function RemoveSentItemsDialog<T extends SentItem>({ open, onOpen
               <Button variant="outline" size="lg" onClick={() => setChosen(null)} disabled={busy}>
                 {t('orders.keep')}
               </Button>
-              <Button variant="danger" size="lg" onClick={remove} disabled={busy}>
+              <DangerButton icon={Trash2} size="lg" onClick={remove} disabled={busy}>
                 {busy ? <Spinner className="h-4 w-4" hideMessage message={t('common.loading')} /> : t('orders.remove')}
-              </Button>
+              </DangerButton>
             </>
           ) : (
             <Button variant="outline" size="lg" onClick={() => close(false)}>

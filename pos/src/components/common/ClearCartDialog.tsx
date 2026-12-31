@@ -1,5 +1,7 @@
 import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@ury/ui';
+import { Trash2 } from 'lucide-react';
 import { t } from '../../i18n';
+import DangerButton from './DangerButton';
 
 export interface ClearCartDialogProps {
   /** What the cashier is changing to, already translated; null keeps the dialog closed. */
@@ -26,9 +28,9 @@ export default function ClearCartDialog({ to, count, onKeep, onConfirm }: ClearC
           <Button variant="outline" size="lg" onClick={onKeep}>
             {t('order_change.keep')}
           </Button>
-          <Button variant="destructive" size="lg" onClick={onConfirm}>
+          <DangerButton icon={Trash2} size="lg" onClick={onConfirm}>
             {t('order_change.confirm')}
-          </Button>
+          </DangerButton>
         </DialogFooter>
       </DialogContent>
     </Dialog>

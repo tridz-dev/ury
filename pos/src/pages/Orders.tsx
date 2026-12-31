@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef } from 'react';
 import { Printer } from 'lucide-react';
+import DangerButton from '../components/common/DangerButton';
 import { Badge, Button, Card, CardContent, cn } from '@ury/ui';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@ury/ui';
 import { showToast, selectedClass } from '@ury/ui';
@@ -876,9 +877,9 @@ export default function Orders() {
                     <Button variant="outline" size="lg" onClick={() => setCancelDialogOpen(false)} disabled={cancelLoading}>
                       {t('orders.keep_order')}
                     </Button>
-                    <Button variant="danger" size="lg" onClick={handleCancelOrder} disabled={cancelLoading}>
+                    <DangerButton size="lg" onClick={handleCancelOrder} disabled={cancelLoading}>
                       {cancelLoading ? t('common.cancelling') : t('orders.cancel_order')}
-                    </Button>
+                    </DangerButton>
                   </DialogFooter>
                 </DialogContent>
               </Dialog>
@@ -903,7 +904,7 @@ export default function Orders() {
                         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
                           <p dir="auto" className="text-sm font-medium text-foreground">{item.item_name}</p>
                           {discountPercentage !== null && (
-                            <Badge variant="danger" className="shrink-0">
+                            <Badge variant="success" className="shrink-0">
                               -{discountPercentage}%
                             </Badge>
                           )}
