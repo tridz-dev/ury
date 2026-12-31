@@ -1796,3 +1796,17 @@ describe('whose drawer', () => {
     expect(screen.queryByTestId('cash-drawer')).toBeNull();
   });
 });
+
+describe('ERPNext points already on a bill', () => {
+  it('can be taken off where the loyalty panel is not shown', async () => {
+    server.points = 20;
+    vi.mocked(call.post).mockImplementation((async (method: string) => {
+      if (method === 'ury.loyalty.api.remove') server.points = 0;
+      return { message: { ok: true } };
+    }) as any);
+    await openPage();
+    fireEvent.click(await screen.findByTestId('points-on-bill-remove'));
+    await waitFor(() => expect(screen.queryByTestId('points-on-bill-remove')).toBeNull());
+    expect(vi.mocked(call.post)).toHaveBeenCalledWith('ury.loyalty.api.remove', { order: 'INV-1' });
+  });
+});

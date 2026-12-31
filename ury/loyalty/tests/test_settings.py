@@ -76,6 +76,21 @@ class TestModeChange(unittest.TestCase):
 			self.change((1, "erpnext"), (1, "engine"), provider("erpnext", True), provider("engine", earns=True))
 
 
+class TestStillAwarding(unittest.TestCase):
+	def test_the_advice_is_to_update_never_to_disable(self):
+		providers = {"erpnext": provider("erpnext", True), "engine": provider("engine", title="Engine", earns=True)}
+		with (
+			patch.object(status, "installed", return_value=providers),
+			patch.object(status, "till_profiles", return_value=[]),
+			patch.object(status, "open_bills", return_value=[]),
+			patch.object(status, "_", side_effect=str),
+		):
+			texts = [line["text"] for line in status.lines(frappe._dict(enabled=0))]
+		advice = next(text for text in texts if "Engine" in text)
+		self.assertIn("Do not disable it", advice)
+		self.assertNotIn("Switch it off", advice)
+
+
 class TestBlockers(unittest.TestCase):
 	def save(self, enabled, message):
 		prov = MagicMock()

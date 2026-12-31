@@ -181,6 +181,8 @@ def _set_return_redemption(doc):
 		return
 	# The same figures with a minus sign: ERPNext counts them as paid and books the reverse of the redemption, also on
 	# the consolidated credit note.
+	if not doc.get("payments"):
+		_add_zero_payment(doc)
 	doc.redeem_loyalty_points = 1
 	doc.loyalty_points = -cint(original.loyalty_points)
 	doc.loyalty_amount = -flt(original.loyalty_amount)
@@ -192,8 +194,30 @@ def _set_return_redemption(doc):
 	)
 
 
+def _add_zero_payment(doc):
+	"""A bill paid wholly with points has no payment row left (ERPNext drops the zero one), and ERPNext refuses a
+	return without one."""
+	modes_of_payment = frappe.get_all(
+		"POS Payment Method",
+		filters={"parenttype": "POS Profile", "parent": doc.get("pos_profile")},
+		pluck="mode_of_payment",
+		order_by="`default` desc, idx asc",
+		limit=1,
+	)
+	if modes_of_payment:
+		doc.append("payments", {"mode_of_payment": modes_of_payment[0], "amount": 0})
+
+
+def _write_system(doc):
+	try:
+		doc.set(modes.SYSTEM_FIELD, modes.earning_system(doc))
+	except Exception:
+		frappe.log_error(title="ury loyalty: system not written on the bill")
+
+
 def before_submit(doc, method=None):
 	if not doc.get("is_return"):
+		_write_system(doc)
 		return
 	original = _original(doc)
 	if not original:

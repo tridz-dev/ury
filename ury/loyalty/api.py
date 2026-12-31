@@ -90,6 +90,13 @@ def _provider(pos_profile=None):
 	return provider
 
 
+def _bill_provider(doc):
+	"""The system that holds the bill's points: ERPNext's for a bill that started there, whatever is chosen now."""
+	if modes.started_in_erpnext(doc):
+		return registry.get_provider(name="erpnext")
+	return _provider()
+
+
 def _limit(name, key, limit, window):
 	cache_key = frappe.cache.make_key(f"ury:loyalty:{name}:{frappe.safe_encode(str(key)).hex()[:48]}")
 	count = frappe.cache.incrby(cache_key, 1)
@@ -217,8 +224,8 @@ def apply(order, points, redeem_token=None, customer=None):
 @answers
 def remove(order):
 	user = require_staff()
-	provider = _provider()
 	doc = _order(order, user)
+	provider = _bill_provider(doc)
 	provider.remove(doc, context(user, doc))
 	return {"ok": True}
 
@@ -227,8 +234,8 @@ def remove(order):
 @answers
 def status(order):
 	user = require_staff()
-	provider = _provider()
 	doc = _order(order, user, draft=False)
+	provider = _bill_provider(doc)
 	return provider.status(doc, context(user, doc)).as_dict()
 
 
