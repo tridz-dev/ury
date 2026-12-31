@@ -1823,7 +1823,7 @@ class TestTableQRHardening(unittest.TestCase):
 
     def test_closed_session_refused_with_session_closed(self):
         from ury.ury.api.self_ordering import UryError, _resolve_session
-        with patch(f"{MOD}.frappe.db.get_value", side_effect=[None, "Closed"]):
+        with patch(f"{MOD}.frappe.db.get_value", side_effect=[None, ("Closed", None)]):
             with self.assertRaises(frappe.PermissionError) as refused:
                 _resolve_session("raw-token")
         self.assertIsInstance(refused.exception, UryError)

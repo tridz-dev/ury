@@ -8,6 +8,8 @@ const useDeviceBootstrapMock = vi.fn()
 
 vi.mock("./hooks/useDeviceBootstrap", async () => ({
   DeviceRestartContext: (await import("react")).createContext(() => {}),
+  DeviceReopenContext: (await import("react")).createContext(null),
+  openDeviceSession: vi.fn(),
   useDeviceBootstrap: () => useDeviceBootstrapMock(),
 }))
 

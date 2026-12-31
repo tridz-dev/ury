@@ -1,6 +1,6 @@
 import { sessionStorageKey } from '../lib/cartStorage'
 import { act, renderHook, waitFor } from '@testing-library/react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const api = vi.hoisted(() => ({
   bootstrap: vi.fn(),
@@ -438,6 +438,26 @@ describe('useOrderingSession portal mode', () => {
       expect(placed).toHaveLength(1)
     })
 
+    it.each([
+      ['New Order on a QR page', () => qr(), 'resetSession'],
+      ['Order again on the web', () => webContext(), 'startNewOrder'],
+    ] as const)('%s asks first: shows it when it arrived, else closes the session', async (_name, ctx, action) => {
+      for (const arrive of [true, false]) {
+        server({ arrive })
+        offline()
+        const { result, unmount } = await open(ctx())
+        act(() => result.current.addToCart(item('TEA')))
+        await submit(result)
+        api.clearStoredContext.mockClear()
+        await act(async () => { await result.current[action]() })
+        expect(api.findSentOrder.mock.lastCall?.[3]).toBe(true)
+        expect(api.clearStoredContext).toHaveBeenCalledTimes(arrive ? 0 : 1)
+        if (arrive) expect([result.current.screen, result.current.receivedNotice]).toEqual(['status', 'received'])
+        unmount()
+        clearPendingOrder(ctx().session)
+      }
+    })
+
     describe('and pickup was then changed to delivery', () => {
       async function switchMode(opts: { arrive: boolean }) {
         const { placed } = server(opts)
@@ -509,6 +529,165 @@ describe('useOrderingSession portal mode', () => {
       const ended = await open(qr('QR-2'))
       expect(ended.result.current.context?.session).toBe('QR-2')
       expect(ended.result.current.error).toBeNull()
+    })
+  })
+
+  describe('a session that runs out while the guest is still there', () => {
+    const MINUTE = 60_000
+    const qr = (session = 'QR-1') => ({ ...webContext(session), source: 'QR Table', table: 'T1', order_type: 'Dine In' })
+    const refusal = (error_code: string) => Object.assign(new Error('Please rescan the QR code.'), { httpStatus: 403, error_code })
+    const sources = [['QR', () => qr('QR-1'), () => qr('QR-2')], ['web', () => webContext('WEB-1'), () => webContext('WEB-2')]] as const
+
+    /** Sessions end `idle` minutes after the last call that used them, as `_resolve_session` does. */
+    function server(...contexts: OrderingContext[]) {
+      const ends: Record<string, number> = {}
+      const closed = new Set<string>()
+      const use = (s: string) => {
+        if (closed.has(s)) throw refusal('SESSION_CLOSED')
+        if (Date.now() > ends[s]) throw refusal('SESSION_EXPIRED')
+        ends[s] = Date.now() + 30 * MINUTE
+      }
+      const open = async () => {
+        const ctx = contexts.shift()!
+        ends[ctx.session] = Date.now() + 30 * MINUTE
+        return ctx
+      }
+      api.bootstrap.mockImplementation(open)
+      api.openWebSession.mockImplementation(open)
+      api.getMenu.mockImplementation(async (s: string) => { use(s); return { items: [item('TEA'), item('CAKE', 25)], modified_time: null, name: null } })
+      api.getStatus.mockImplementation(async (s: string) => { use(s); return { session_status: 'Active', invoice: null } })
+      api.addItems.mockImplementation(async (s: string) => { use(s); return { invoice: `INV-${s}`, items: [], grand_total: 10, billed: false } })
+      return { closed, expire: (s: string) => { ends[s] = 0 } }
+    }
+    async function page(source: string) {
+      setSearch(source === 'QR' ? '?t=abc' : '?mode=takeaway&branch=Main')
+      const view = renderHook(() => useOrderingSession())
+      await act(() => vi.advanceTimersByTimeAsync(1))
+      expect(view.result.current.loading).toBe(false)
+      act(() => view.result.current.addToCart(item('TEA')))
+      return view
+    }
+    const touch = () => act(async () => { window.dispatchEvent(new Event('pointerdown')) })
+    const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
+    const submit = async (result: { current: ReturnType<typeof useOrderingSession> }) => {
+      let ok = false
+      await act(async () => { ok = await result.current.submitCart() })
+      return ok
+    }
+
+    beforeEach(() => { vi.useFakeTimers() })
+    afterEach(() => { vi.useRealTimers() })
+
+    it.each(sources)('a %s guest who reads the menu for 50 minutes can still order', async (source, first) => {
+      server(first())
+      const { result } = await page(source)
+      for (let i = 0; i < 100; i++) {
+        await pass(MINUTE / 2)
+        await touch()
+      }
+      // At most one quiet request in five minutes, however often the guest taps.
+      expect(api.getStatus.mock.calls.length).toBeLessThanOrEqual(10)
+      expect(await submit(result)).toBe(true)
+    })
+
+    it('asks nothing while nobody touches the page', async () => {
+      server(qr())
+      await page('QR')
+      await pass(29 * MINUTE)
+      expect(api.getStatus).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      ['closed', { closed: true }],
+      ['paid', { status: { session_status: 'Active', invoice: 'INV', submitted: true } }],
+    ])('leaves a session that was %s alone', async (_n, how) => {
+      const state = server(qr())
+      const { result } = await page('QR')
+      if ('closed' in how) state.closed.add('QR-1')
+      else api.getStatus.mockResolvedValue(how.status)
+      for (let i = 0; i < 4; i++) {
+        await pass(6 * MINUTE)
+        await touch()
+      }
+      expect(api.getStatus).toHaveBeenCalledTimes(1)
+      expect(result.current.error).toBeNull()
+    })
+
+    it.each(sources)('an expired %s session keeps the cart, and one more tap sends it', async (source, first, second) => {
+      const state = server(first(), second())
+      const { result } = await page(source)
+      state.expire(first().session)
+      expect(await submit(result)).toBe(false)
+      expect(result.current.context?.session).toBe(second().session)
+      expect(result.current.cartCount).toBe(1)
+      expect(result.current.error).toMatch(/tap again to send/)
+      if (source === 'web') {
+        expect(result.current.orderError).toMatchObject({ kind: 'session-expired', retryable: true })
+        expect(localStorage.getItem(cartKey('WEB-1'))).toBeNull()
+        expect(JSON.parse(localStorage.getItem(cartKey('WEB-2'))!)).toHaveLength(1)
+      }
+      expect(await submit(result)).toBe(true)
+      expect(api.addItems.mock.calls.map((c) => c[0])).toEqual([first().session, second().session])
+      expect(result.current.cartCount).toBe(0)
+    })
+
+    it('a closed session is not replaced, and the cart stays', async () => {
+      const state = server(qr(), qr('QR-2'))
+      const { result } = await page('QR')
+      state.closed.add('QR-1')
+      expect(await submit(result)).toBe(false)
+      expect(api.bootstrap).toHaveBeenCalledTimes(1)
+      expect(result.current.context?.session).toBe('QR-1')
+      expect(result.current.cartCount).toBe(1)
+    })
+
+    it('keeps the cart when the new session cannot be opened', async () => {
+      const state = server(qr())
+      const { result } = await page('QR')
+      state.expire('QR-1')
+      api.bootstrap.mockRejectedValue(new TypeError('Failed to fetch'))
+      expect(await submit(result)).toBe(false)
+      expect([result.current.cartCount, result.current.error, result.current.submitting]).toEqual([1, 'Failed to fetch', false])
+    })
+
+    it('shows an order that arrived before the session expired instead of sending it again', async () => {
+      const state = server(qr(), qr('QR-2'))
+      const { result } = await page('QR')
+      api.addItems.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      api.findSentOrder.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      await submit(result)
+      state.expire('QR-1')
+      api.findSentOrder.mockResolvedValue({ invoice: 'INV-1', items: [], grand_total: 10, billed: false, received: 'same', session_expired: true })
+      expect(await submit(result)).toBe(false)
+      expect([result.current.screen, result.current.receivedNotice, result.current.cartCount]).toEqual(['status', 'received', 0])
+      expect(api.addItems).toHaveBeenCalledTimes(1)
+      expect(api.bootstrap).toHaveBeenCalledTimes(1)
+    })
+
+    it('a web page reloaded after its session expired opens a new one with the same cart', async () => {
+      const state = server(webContext('WEB-1'), webContext('WEB-2'))
+      const first = await page('web')
+      first.unmount()
+      state.expire('WEB-1')
+      api.getStoredWebContext.mockReturnValue(webContext('WEB-1'))
+      const { result } = renderHook(() => useOrderingSession())
+      await pass(1)
+      expect([result.current.context?.session, result.current.cartCount, result.current.error]).toEqual(['WEB-2', 1, null])
+    })
+
+    it('and shows an order that had arrived, instead of keeping it in the cart', async () => {
+      const state = server(webContext('WEB-1'), webContext('WEB-2'))
+      const first = await page('web')
+      api.addItems.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      api.findSentOrder.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      await submit(first.result)
+      first.unmount()
+      state.expire('WEB-1')
+      api.getStoredWebContext.mockReturnValue(webContext('WEB-1'))
+      api.findSentOrder.mockResolvedValue({ invoice: 'INV-1', items: [], grand_total: 10, billed: false, received: 'same', session_expired: true })
+      const { result } = renderHook(() => useOrderingSession())
+      await pass(1)
+      expect([result.current.screen, result.current.order?.invoice, result.current.cartCount]).toEqual(['status', 'INV-1', 0])
     })
   })
 

@@ -215,7 +215,7 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
   // Portal sessions (opened from a link) never reset on idle: the customer's
   // cart survives until they order or leave.
   useIdleReset(
-    resetSession,
+    () => resetSession({ idle: true }),
     isPortal ? null : (context?.session_idle_timeout_minutes ?? 30) * 60000,
   );
 
@@ -672,7 +672,7 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
           setSelectedCategory(null);
           setSearchQuery("");
         }}
-        onDone={resetSession}
+        onDone={() => resetSession()}
       />
       </I18nProvider>
     );

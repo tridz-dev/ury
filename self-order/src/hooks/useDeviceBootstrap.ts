@@ -14,9 +14,13 @@ const DEVICE_ID_KEY = 'ury_device_id'
 const DEVICE_CREDENTIAL_KEY = 'ury_device_credential'
 
 function credentials(): { id: string; credential: string } | null {
-  const id = localStorage.getItem(DEVICE_ID_KEY)
-  const credential = localStorage.getItem(DEVICE_CREDENTIAL_KEY)
-  return id && credential ? { id, credential } : null
+  try {
+    const id = localStorage.getItem(DEVICE_ID_KEY)
+    const credential = localStorage.getItem(DEVICE_CREDENTIAL_KEY)
+    return id && credential ? { id, credential } : null
+  } catch {
+    return null // storage blocked by the browser: not a device we set up
+  }
 }
 
 /**
@@ -25,6 +29,26 @@ function credentials(): { id: string; credential: string } | null {
  * the page is reloaded, which does the same.
  */
 export const DeviceRestartContext = createContext<() => void>(() => nav.load(window.location.href))
+
+/**
+ * Opens a session that takes over from an expired one, for the same guest. The
+ * page stays as it is, with its cart. Null: this page cannot open one itself.
+ */
+export const DeviceReopenContext = createContext<(() => Promise<OrderingContext>) | null>(null)
+
+/** A new session with this device's own credentials. */
+export async function openDeviceSession(): Promise<OrderingContext> {
+  const device = credentials()
+  if (!device) throw new Error('This device could not be started. Please contact staff.')
+  return bootstrapDevice(device.id, device.credential)
+}
+
+/**
+ * Replaces a session that ended while the device stood on its welcome screen.
+ * `prepare` gets the new session (the kiosk binds the guest's choice to it);
+ * only when it succeeds does the device go on, straight to the menu.
+ */
+export type RenewSession = (prepare: (session: string) => Promise<unknown>) => Promise<void>
 
 /**
  * The session of a device that was reloaded while an order had no answer: only
@@ -64,7 +88,7 @@ export function useDeviceBootstrap() {
   // frame would let that page look up, and use up, the unanswered order.
   const [isDevice] = useState(() => credentials() !== null)
   const [deviceContext, setDeviceContext] = useState<OrderingContext | null>(null)
-  /** The context is that of a reloaded page, with an order to show first. */
+  /** The welcome steps are behind the guest: a reloaded page with an order to show, or a renewed session. */
   const [resumed, setResumed] = useState(false)
   const [deviceLoading, setDeviceLoading] = useState(true)
   const [deviceError, setDeviceError] = useState<string | null>(null)
@@ -94,5 +118,12 @@ export function useDeviceBootstrap() {
 
   useEffect(open, [open])
 
-  return { isDevice, deviceContext, resumed, deviceLoading, deviceError, restart: open }
+  const renew = useCallback<RenewSession>(async (prepare) => {
+    const context = await openDeviceSession()
+    await prepare(context.session)
+    setResumed(true)
+    setDeviceContext(context)
+  }, [])
+
+  return { isDevice, deviceContext, resumed, deviceLoading, deviceError, restart: open, renew }
 }

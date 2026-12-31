@@ -193,6 +193,33 @@ class TestFireGateRegistry(IntegrationTestCase):
 		for invoice in (not_due, not_due_long, submitted, paid):
 			self.assertNotIn(invoice, stale)
 
+	def test_a_bill_with_nothing_left_to_pay_is_not_held(self):
+		profile = self._profile(unpaid_order_cancel_minutes=10)
+		free, owing = self._held_order(profile, 11), self._held_order(profile, 11)
+		for invoice, total in ((free, 0), (owing, 12)):
+			frappe.get_doc(doctype="POS Invoice Item", name="FG-ROW-" + frappe.generate_hash(length=8), parent=invoice,
+				parenttype="POS Invoice", parentfield="items", item_code="X", qty=1).db_insert()
+			frappe.db.set_value("POS Invoice", invoice, {"grand_total": total, "rounded_total": total}, update_modified=False)
+
+		self.assertTrue(fg.is_paid(free))  # so it is sent to the kitchen and never cancelled as unpaid
+		self.assertFalse(fg.is_paid(owing))
+		stale = fg.stale_unpaid_invoices()
+		self.assertEqual((free in stale, owing in stale), (False, True))
+
+	def test_a_bill_with_food_in_the_kitchen_is_never_cancelled_as_unpaid(self):
+		# a later round is held for payment, the first one is already cooked: staff settle it
+		profile = self._profile(unpaid_order_cancel_minutes=10)
+		later_round = self._held_order(profile, 11)
+		kot = frappe.get_doc(doctype="URY KOT", name="FG-KOT-" + frappe.generate_hash(length=8), docstatus=1,
+			invoice=later_round, type="Order Modified", order_status=fg.RELEASED_STATUS)
+		kot.db_insert()
+
+		self.assertNotIn(later_round, fg.stale_unpaid_invoices())
+		with patch.object(fg, "stale_unpaid_invoices", return_value=[later_round]), patch(
+				"ury.ury.doctype.ury_order.ury_order.cancel_order") as cancel, patch.object(frappe.db, "commit"):
+			self.assertEqual(fg.auto_cancel_unpaid(), [])
+		cancel.assert_not_called()
+
 	def test_zero_minutes_never_cancels(self):
 		never = self._held_order(self._profile(unpaid_order_cancel_minutes=0), 60 * 24 * 30)
 		self.assertNotIn(never, fg.stale_unpaid_invoices())

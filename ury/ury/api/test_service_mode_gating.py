@@ -126,14 +126,7 @@ class TestServiceModeGating(IntegrationTestCase):
 		self._disable(profile, "PICKUP")
 		doc = frappe._dict(ordering_profile=profile.name, source="Web", table=None, invoice=None,
 			service_mode="PICKUP")
-		real_get_doc = frappe.get_doc
-
-		def get_doc(*args, **kwargs):
-			if args and args[0] == "URY Ordering Session":
-				return doc
-			return real_get_doc(*args, **kwargs)
-
-		with patch.object(so, "_lock_session", return_value="S-1"), patch.object(frappe, "get_doc", side_effect=get_doc):
+		with patch.object(so, "_lock_session", return_value="S-1"), patch.object(so, "_resolve_session", return_value=doc):
 			self.assertEqual(self._code(modes.set_session_service_mode, "tok", "DELIVERY"), "SM_MODE_DISABLED")
 
 	# -- staff change_service_mode ------------------------------------------

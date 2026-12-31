@@ -172,6 +172,8 @@ export interface CustomerOrder {
   charges?: { description: string; amount: number }[]
   charges_total?: number
   min_total?: number | null
+  /** On a look-up by key: the session has expired and takes no more orders. */
+  session_expired?: boolean
 }
 
 export interface OrderStatus {

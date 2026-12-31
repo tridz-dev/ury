@@ -635,6 +635,18 @@ class TestSessionGate(SelfOrderingSessionFixtures):
 		# extended to the profile's configured idle timeout, not the old value
 		self.assertGreater(after, add_to_date(now_datetime(), minutes=25))
 
+	def test_a_refusal_says_whether_the_session_expired_or_was_closed(self):
+		"""The page opens a new session for the first and never for the second."""
+		for state, minutes, code in (
+			("Active", -5, "SESSION_EXPIRED"), ("Expired", -5, "SESSION_EXPIRED"), ("Closed", 10, "SESSION_CLOSED"),
+		):
+			with self.subTest(state=state):
+				raw, _doc = self.insert_session_at_state(status=state, expires_in_minutes=minutes)
+				frappe.local.response.pop("error_code", None)
+				with self.assertRaises(frappe.PermissionError):
+					get_order_status(raw)
+				self.assertEqual(frappe.local.response.get("error_code"), code)
+
 
 # ---------------------------------------------------------------------------
 # get_customer_menu
@@ -1610,6 +1622,45 @@ class TestStatusAfterTheBillIsClosed(SelfOrderPlacingFixtures):
 		with self.assertRaises(frappe.PermissionError):
 			get_order_status(raw)
 
+	def test_a_paid_order_is_never_extended_or_replaced(self):
+		raw, _ctx = self.open_real_session(table=False)
+		self.place(raw)
+		doc = self.session_doc(raw)
+		soon = add_to_date(now_datetime(), minutes=3, as_datetime=True).replace(microsecond=0)
+		frappe.db.set_value("POS Invoice", doc.invoice, "docstatus", 1)
+		frappe.db.set_value("URY Ordering Session", doc.name, {
+			"last_activity": add_to_date(now_datetime(), minutes=-20), "expires_at": soon,
+		})
+		get_order_status(raw)  # the job that closes the session has not run yet
+		self.assertEqual(frappe.db.get_value("URY Ordering Session", doc.name, "expires_at"), soon)
+
+		frappe.db.set_value("URY Ordering Session", doc.name, "expires_at", add_to_date(now_datetime(), minutes=-1))
+		frappe.local.response.pop("error_code", None)
+		with self.assertRaises(frappe.PermissionError):
+			self.place(raw)
+		self.assertEqual(frappe.local.response.get("error_code"), "SESSION_CLOSED")
+
+	def test_an_expired_session_still_says_whether_an_order_arrived(self):
+		"""Asked before the page sends the same cart in a new session."""
+		sent = [{"item": self.a["item"], "qty": 1}]
+		for status in ("Active", "Expired"):
+			with self.subTest(status=status):
+				raw, _ctx = self.open_real_session(table=False)
+				self.place(raw, key="tap-1")
+				frappe.db.set_value("URY Ordering Session", self.session_doc(raw).name, {
+					"status": status, "expires_at": add_to_date(now_datetime(), minutes=-1),
+				})
+				found = get_customer_order(raw, idempotency_key="tap-1", items=sent)
+				self.assertEqual((found["received"], found["session_expired"]), ("same", True))
+				self.assertTrue(found["items"])
+				# Any other key learns nothing about the order, and without one it stays refused.
+				other = get_customer_order(raw, idempotency_key="tap-2", items=sent)
+				self.assertEqual((other["received"], other["invoice"], other["items"]), (None, None, []))
+				with self.assertRaises(frappe.PermissionError):
+					get_customer_order(raw)
+				with self.assertRaises(frappe.PermissionError):
+					self.place(raw, key="tap-2")
+
 	def test_closed_session_without_an_order_is_refused(self):
 		raw, _ctx = self.open_real_session(table=False)
 		frappe.db.set_value("URY Ordering Session", self.session_doc(raw).name, "status", "Closed")
@@ -2147,6 +2198,17 @@ class TestModeFieldsStayOnTheOrder(HookFixtures):
 		self.assertEqual(self.fields(invoice), {"phone": "200", "name": "A", **self.STORED})
 		set_session_service_mode(raw, mode, mode_fields=json.dumps({"phone": "200"}))
 		self.assertEqual(self.fields(invoice), {"phone": "200", **self.STORED})
+
+	def test_an_expired_session_is_refused_before_the_hourly_job_marks_it(self):
+		"""A kiosk that stood quiet: were the mode still accepted, its menu would fail next."""
+		from ury.ury.api.self_ordering_modes import set_session_service_mode
+
+		raw = self.web_session("Take Away")
+		self.session_doc(raw).db_set("expires_at", add_to_date(now_datetime(), minutes=-1))
+		with self.assertRaises(frappe.PermissionError) as refused:
+			set_session_service_mode(raw, "PICKUP", mode_fields=json.dumps({"phone": "200", "name": "A"}))
+		self.assertEqual(refused.exception.code, "SESSION_EXPIRED")
+		self.assertEqual(self.session_doc(raw).status, "Expired")
 
 
 _BILL_WORKER = """

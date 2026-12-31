@@ -125,7 +125,7 @@ function TabletLayout({ initialContext }: LayoutProps) {
     idleResetTimerRef.current = setTimeout(() => {
       setShowIdleWarning(false)
       if (!submitting && !payingOnline) {
-        resetSession()
+        resetSession({ idle: true })
       }
     }, IDLE_RESET_GRACE_MS)
   }, idleWarnMs)
@@ -213,7 +213,7 @@ function TabletLayout({ initialContext }: LayoutProps) {
           setSelectedCategory(null)
           setSearchTerm('')
         }}
-        onDone={resetSession}
+        onDone={() => resetSession()}
       />
     )
   }

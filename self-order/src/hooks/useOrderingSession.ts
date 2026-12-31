@@ -33,9 +33,13 @@ import {
 } from '../lib/idempotency'
 import { nav } from '../lib/nav'
 import { findReceived, sessionWithReceivedOrder } from '../lib/receivedOrder'
-import { DeviceRestartContext } from './useDeviceBootstrap'
+import { DeviceReopenContext, DeviceRestartContext } from './useDeviceBootstrap'
+import { useKeepSessionOpen } from './useKeepSessionOpen'
+import { pageLocale, translate } from '../i18n'
+import { getVerified, setVerified } from '../lib/otpSession'
+import { repeatServiceMode } from '../lib/serviceModes'
 import { dishesOnly, lineKey, priceLine } from '../lib/cartLine'
-import { mapOrderError, statusOf, type OrderError } from '../lib/orderErrors'
+import { isSessionExpired, mapOrderError, statusOf, type OrderError } from '../lib/orderErrors'
 
 // `comment`/`variant`/`addons` extend the original `{item, qty}` shape so a
 // cart line can carry the per-item note the backend already accepts
@@ -70,6 +74,9 @@ export type Screen = 'menu' | 'detail' | 'cart' | 'checkout' | 'status'
 /** The status screen shows an order whose reply was lost; `cart-kept`: what was added since is still in the cart. */
 export type ReceivedNotice = 'received' | 'cart-kept'
 
+/** How long "New Order" waits for the look-up of an unanswered order before it goes on. */
+export const LOOKUP_TIMEOUT_MS = 5000
+
 /**
  * Owns all the stateful ordering logic shared across layouts: token
  * bootstrap, menu/order loading, cart management, order submission, and
@@ -94,6 +101,7 @@ export function useOrderingSession(initialContext?: OrderingContext) {
   const cartReady = useRef(false)
   const submitLock = useRef(false)
   const restartDevice = useContext(DeviceRestartContext)
+  const reopenDevice = useContext(DeviceReopenContext)
   const handedOver = useRef(false)
   const [orderError, setOrderError] = useState<OrderError | null>(null)
   const [context, setContext] = useState<OrderingContext | null>(null)
@@ -145,6 +153,33 @@ export function useOrderingSession(initialContext?: OrderingContext) {
       getStatus(ctx.session).then(setOrderStatus).catch(() => undefined)
     },
     [acceptOrder],
+  )
+
+  /**
+   * A new session for the same guest in place of one that expired, opened the
+   * way that one was. Null when this page cannot open one.
+   */
+  const openAgain = useCallback(
+    async (expired: OrderingContext): Promise<OrderingContext | null> => {
+      let next: OrderingContext
+      if (initialContext) {
+        if (!reopenDevice) return null
+        next = await reopenDevice()
+      } else if (token) {
+        next = await bootstrap(token)
+      } else {
+        const target = getStoredWebTarget() ?? entry.target
+        if (expired.source !== 'Web' || !target) return null
+        const delivery = MODE_TO_ORDER_TYPE.delivery
+        next = await openWebSession(target, expired.order_type === delivery ? delivery : MODE_TO_ORDER_TYPE.takeaway)
+      }
+      await repeatServiceMode(expired.session, next.session)
+      const verified = getVerified(expired.session)
+      if (verified) setVerified(next.session, verified)
+      clearPendingOrder(expired.session)
+      return next
+    },
+    [initialContext, reopenDevice, token, entry],
   )
 
   const init = useCallback(async (modeOverride?: PortalMode | null) => {
@@ -205,7 +240,20 @@ export function useOrderingSession(initialContext?: OrderingContext) {
         }
       }
       setContext(ctx)
-      const menuResponse = await getMenu(ctx.session)
+      let earlier: Awaited<ReturnType<typeof findReceived>> = null
+      const menuResponse = await getMenu(ctx.session).catch(async (err) => {
+        // A web page opened again after a while: go on with the same cart, less
+        // what an unanswered order already has. The status page stays with its order.
+        if (ctx.source !== 'Web' || entry.view === 'status' || !isSessionExpired(err)) throw err
+        earlier = await findReceived(ctx.session)
+        const next = await openAgain(ctx)
+        if (!next) throw err
+        saveCartLines(next.session, loadCartLines(ctx.session))
+        clearCartLines(ctx.session)
+        ctx = next
+        setContext(next)
+        return getMenu(next.session)
+      })
       const available = menuResponse.items.filter((item) => !item.disabled)
       setMenu(available)
       let restored: Cart = {}
@@ -213,6 +261,10 @@ export function useOrderingSession(initialContext?: OrderingContext) {
         restored = restoreCart(loadCartLines(ctx.session), available)
         setCart(restored)
         cartReady.current = true
+      }
+      if (earlier) {
+        showReceived(ctx, earlier, restored)
+        return
       }
       const pending = loadPendingOrder(ctx.session)
       if (pending) {
@@ -245,6 +297,8 @@ export function useOrderingSession(initialContext?: OrderingContext) {
     if (offlineMenu !== null) applyOrderServiceWorker(offlineMenu)
   }, [offlineMenu])
 
+  useKeepSessionOpen(context)
+
   const isPortal = context ? context.source === 'Web' : needsMode || (!token && !!entry.target)
 
   // Keep a portal cart across reloads (localStorage, per session).
@@ -270,7 +324,29 @@ export function useOrderingSession(initialContext?: OrderingContext) {
   }
 
   /**
-   * This guest is done (New Order, Done or the idle timeout): forget the
+   * Before a new session replaces this one: ask about an order that had no
+   * answer. When it did not arrive, the server closes the session, so it cannot
+   * be placed there later. When it did, true is returned and the order is shown,
+   * so the guest does not place it again; after the idle timeout it is not, the
+   * guest has left. Without an answer from the server the caller goes on.
+   */
+  const settleUnanswered = useCallback(
+    async (ctx: OrderingContext, idle: boolean): Promise<boolean> => {
+      setLoading(true)
+      const giveUp = new Promise<null>((resolve) => setTimeout(resolve, LOOKUP_TIMEOUT_MS, null))
+      const received = await Promise.race([findReceived(ctx.session, true).catch(() => null), giveUp])
+      if (!received || idle) return false
+      setError(null)
+      showReceived(ctx, received, {})
+      setLoading(false)
+      return true
+    },
+    [showReceived],
+  )
+
+  /**
+   * This guest is done (New Order, Done or the idle timeout, all through
+   * `resetSession`): forget the
    * session, its cart and its unanswered order, so nothing reaches the next one.
    *
    * On a device (`initialContext`) the next guest then gets a session of their
@@ -282,9 +358,7 @@ export function useOrderingSession(initialContext?: OrderingContext) {
    * For QR/link-based sessions there is no device credential: `init` opens a
    * session from the token in the URL, or asks for a branch.
    */
-  const resetSession = useCallback(() => {
-    // An idle timer of the guest before must not end the next guest's session.
-    if (handedOver.current) return
+  const startOver = useCallback(() => {
     if (context) clearPendingOrder(context.session)
     if (initialContext) {
       handedOver.current = true
@@ -311,6 +385,21 @@ export function useOrderingSession(initialContext?: OrderingContext) {
     setDetailItemCode(null)
     init()
   }, [init, context, initialContext, restartDevice])
+
+  const resetSession = useCallback(
+    ({ idle = false }: { idle?: boolean } = {}) => {
+      // An idle timer of the guest before must not end the next guest's session.
+      if (handedOver.current) return
+      const ctx = context ?? initialContext
+      if (!ctx || !loadPendingOrder(ctx.session)) return startOver()
+      handedOver.current = true
+      settleUnanswered(ctx, idle).then((shown) => {
+        handedOver.current = false
+        if (!shown) startOver()
+      })
+    },
+    [context, initialContext, settleUnanswered, startOver],
+  )
 
   /**
    * Add one of `item` with these options. Lines are keyed by item, variant and
@@ -440,7 +529,7 @@ export function useOrderingSession(initialContext?: OrderingContext) {
     }))
     /** True when the sent order is exactly this cart, so the tap has succeeded. */
     const settle = (received: { order: CustomerOrder; lines: KeyedLine[] }): boolean => {
-      if (cartSignature(received.lines) !== cartSignature(payload)) {
+      if (received.order.session_expired || cartSignature(received.lines) !== cartSignature(payload)) {
         showReceived(context, received, cart)
         return false
       }
@@ -489,7 +578,29 @@ export function useOrderingSession(initialContext?: OrderingContext) {
         if (received) return settle(received)
         throw err
       }
-    } catch (err) {
+    } catch (failure) {
+      let err = failure
+      if (isSessionExpired(failure)) {
+        // The order was refused, so it is nowhere yet. Take a new session and
+        // let the guest send the same cart again.
+        try {
+          const next = await openAgain(context)
+          if (next) {
+            if (portal) clearCartLines(context.session)
+            setContext(next)
+            setOrder(null)
+            setOrderStatus(null)
+            setBillRequested(false)
+            setPaymentRequest(null)
+            const message = translate(pageLocale(), 'ordering.error.sessionRenewed')
+            if (portal) setOrderError({ kind: 'session-expired', message, retryable: true })
+            setError(message)
+            return false
+          }
+        } catch (reopenFailure) {
+          err = reopenFailure
+        }
+      }
       if (portal) {
         const mapped = mapOrderError(err)
         setOrderError(mapped)
@@ -508,7 +619,8 @@ export function useOrderingSession(initialContext?: OrderingContext) {
    * "Order again" on the status page: forget the finished session so the page
    * opens a new one, with a full page load like the status page itself.
    */
-  function startNewOrder() {
+  async function startNewOrder() {
+    if (context && loadPendingOrder(context.session) && (await settleUnanswered(context, false))) return
     if (context) clearPendingOrder(context.session)
     if (context?.source === 'Web') clearCartLines(context.session)
     clearStoredContext()

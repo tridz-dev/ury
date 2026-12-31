@@ -16,8 +16,9 @@ nothing to the kitchen until the order is paid or staff "mark paid":
 - ``auto_cancel_unpaid`` (every minute) cancels orders still held and unpaid
   after the profile's ``unpaid_order_cancel_minutes`` (0 = never).
 
-"Paid" = POS Invoice submitted, a paid Payment Request, or a staff mark-paid
-marker comment on the invoice.
+"Paid" = POS Invoice submitted, a paid Payment Request, a staff mark-paid
+marker comment on the invoice, or a draft with nothing left to pay (points,
+a coupon or a discount cover it).
 """
 
 import frappe
@@ -26,6 +27,7 @@ from frappe.utils import add_to_date, get_datetime, now_datetime
 
 from ury.ury.doctype.ury_kot.ury_kot import URYKOT
 from ury.ury.utils.isolated import run_isolated, self_ordering_in_use
+from ury.ury.utils.totals import amount_due
 
 HELD_STATUS = "Awaiting Payment"
 RELEASED_STATUS = "Ready For Prepare"
@@ -87,6 +89,14 @@ def fire_before_paid(invoice):
 	return True if state is None else bool(state["fire_before_paid"])
 
 
+def nothing_due(invoice):
+	"""True when the bill has items and no money is left to collect. Read from the bill each time, not marked: a later
+	round that costs money is held again."""
+	row = frappe.db.get_value("POS Invoice", invoice,
+		["grand_total", "rounded_total", "redeem_loyalty_points", "loyalty_amount"], as_dict=True)
+	return bool(row) and amount_due(row) <= 0 and bool(frappe.db.exists("POS Invoice Item", {"parent": invoice}))
+
+
 def is_paid(invoice):
 	if frappe.db.get_value("POS Invoice", invoice, "docstatus") == 1:
 		return True
@@ -95,7 +105,7 @@ def is_paid(invoice):
 	return bool(frappe.db.exists(
 		"Comment",
 		{"reference_doctype": "POS Invoice", "reference_name": invoice, "comment_type": "Info", "content": MARK_PAID_MARKER},
-	))
+	)) or nothing_due(invoice)
 
 
 def should_hold(invoice):
@@ -228,8 +238,14 @@ def _cancel_minutes_by_profile():
 	))
 
 
+def food_sent(invoice):
+	"""True when a round of this bill reached the kitchen: cancelling it would throw cooked food away."""
+	return bool(frappe.db.exists("URY KOT", {"invoice": invoice, "docstatus": 1, "type": ("in", list(FIRING_TYPES)),
+		"order_status": ("!=", HELD_STATUS)}))
+
+
 def stale_unpaid_invoices():
-	"""Unpaid draft invoices with a ticket held longer than their profile allows."""
+	"""Unpaid draft invoices with a ticket held longer than their profile allows, and no food in the kitchen."""
 	minutes = _cancel_minutes_by_profile()
 	if not minutes:
 		return []
@@ -251,7 +267,8 @@ def stale_unpaid_invoices():
 		limit = minutes.get(_field("URY Ordering Session", _session_of(invoice), "ordering_profile"))
 		if not limit or since >= add_to_date(now, minutes=-limit):
 			continue
-		if frappe.db.get_value("POS Invoice", invoice, "docstatus") == 0 and not is_paid(invoice):
+		if (frappe.db.get_value("POS Invoice", invoice, "docstatus") == 0 and not is_paid(invoice)
+				and not food_sent(invoice)):
 			stale.append(invoice)
 	return stale
 
@@ -267,7 +284,7 @@ def auto_cancel_unpaid():
 			# transaction starts with the row lock, so these reads are current.
 			frappe.db.commit()
 			docstatus = frappe.db.get_value("POS Invoice", invoice, "docstatus", for_update=True)
-			if docstatus != 0 or is_paid(invoice) or not held_kots(invoice):
+			if docstatus != 0 or is_paid(invoice) or not held_kots(invoice) or food_sent(invoice):
 				continue
 			cancel_order(invoice, AUTO_CANCEL_REASON)
 			frappe.db.commit()

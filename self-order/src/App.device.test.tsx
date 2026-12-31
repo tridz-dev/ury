@@ -32,17 +32,18 @@ function Screen({ initialContext }: { initialContext?: OrderingContext }) {
       <p data-testid="error">{s.error}</p>
       <button onClick={() => s.addToCart(s.menu[0])}>Add</button>
       <button onClick={() => s.submitCart()}>Send</button>
-      <button onClick={s.resetSession}>New Order</button>
+      <button onClick={() => s.resetSession()}>New Order</button>
+      <button onClick={() => s.resetSession({ idle: true })}>Idle</button>
     </div>
   )
 }
 
 import App from './App'
-import { useOrderingSession } from './hooks/useOrderingSession'
+import { LOOKUP_TIMEOUT_MS, useOrderingSession } from './hooks/useOrderingSession'
 
 /** The server: one order per session. `lost`: the order arrives, its reply does not. `cut`: neither. */
 function server(source: string, layout: string) {
-  const state = { opened: 0, offline: false, lost: false, cut: false, closed: [] as string[], orders: {} as Record<string, { key: string; items: string[] }> }
+  const state = { opened: 0, offline: false, lost: false, cut: false, silent: false, closed: [] as string[], expired: [] as string[], orders: {} as Record<string, { key: string; items: string[] }> }
   const reply = (session: string) => {
     const order = state.orders[session]
     return {
@@ -59,9 +60,13 @@ function server(source: string, layout: string) {
     if (name === 'get_ordering_context') {
       return { session: `S${++state.opened}`, source, layout, branch: 'B', company: 'C', table: null, capabilities: {} }
     }
+    if (state.expired.includes(args.session)) {
+      if (!args.idempotency_key || name === 'add_customer_items') throw Object.assign(new Error('expired'), { httpStatus: 403, error_code: 'SESSION_EXPIRED' })
+    }
     if (name === 'get_customer_menu') return { items: [{ item: 'TEA', item_name: 'TEA', rate: 1, disabled: 0 }] }
     if (name === 'get_order_status') return { session_status: 'Active', invoice: null }
     if (name === 'get_customer_order') {
+      if (state.silent && args.close_if_missing) return new Promise<never>(() => {})
       if (state.closed.includes(args.session)) throw Object.assign(new Error('closed'), { httpStatus: 403 })
       const found = args.idempotency_key && state.orders[args.session]?.key === args.idempotency_key
       if (args.close_if_missing && !found) state.closed.push(args.session)
@@ -148,6 +153,80 @@ describe.each([
     await press('New Order')
     await welcome()
     expect([text('session'), text('order'), text('screen')]).toEqual(['S2', '', 'menu'])
+  })
+
+  /** A send with no reply, after which the connection is back. */
+  const sendUnanswered = async (state: ReturnType<typeof server>, how: 'lost' | 'cut') => {
+    render(<App />)
+    await welcome()
+    await press('Add')
+    state[how] = true
+    await press('Send')
+    await waitFor(() => expect(text('error')).toBeTruthy())
+    state.offline = state.lost = state.cut = false
+  }
+
+  it('New Order closes the session of an order that never arrived, so it cannot arrive later', async () => {
+    const state = server(source, layout)
+    await sendUnanswered(state, 'cut')
+    await press('New Order')
+    await welcome()
+    expect(text('session')).toBe('S2')
+    expect(state.closed).toEqual(['S1'])
+  })
+
+  it('New Order shows an order that did arrive, instead of letting it be placed again', async () => {
+    const state = server(source, layout)
+    await sendUnanswered(state, 'lost')
+    await press('New Order')
+    await waitFor(() => expect(text('screen')).toBe('status'))
+    expect([text('session'), text('order'), text('cart')]).toEqual(['S1', 'TEA', '0'])
+    expect(state.opened).toBe(1)
+
+    await press('New Order')
+    await welcome()
+    expect([text('session'), text('order')]).toEqual(['S2', ''])
+  })
+
+  it('a session that expired under an active guest is replaced without losing the cart', async () => {
+    const state = server(source, layout)
+    render(<App />)
+    await welcome()
+    await press('Add')
+    state.expired.push('S1')
+    await press('Send')
+    await waitFor(() => expect(text('error')).toMatch(/tap again to send/))
+    expect([text('session'), text('cart')]).toEqual(['S2', '1'])
+    await press('Send')
+    await waitFor(() => expect(text('order')).toBe('TEA'))
+    expect(Object.keys(state.orders)).toEqual(['S2'])
+
+    await press('New Order')
+    await welcome()
+    expect([text('session'), text('order'), text('cart')]).toEqual(['S3', '', '0'])
+  })
+
+  it('the idle timeout never shows it: the guest has left', async () => {
+    const state = server(source, layout)
+    await sendUnanswered(state, 'lost')
+    await press('Idle')
+    await welcome()
+    expect([text('session'), text('order'), text('screen')]).toEqual(['S2', '', 'menu'])
+  })
+
+  it('New Order goes on when the look-up gets no answer at all', async () => {
+    const state = server(source, layout)
+    await sendUnanswered(state, 'cut')
+    state.silent = true
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(screen.getByRole('button', { name: 'New Order' }))
+      await act(() => vi.advanceTimersByTimeAsync(LOOKUP_TIMEOUT_MS))
+    } finally {
+      vi.useRealTimers()
+    }
+    await welcome()
+    expect(text('session')).toBe('S2')
   })
 
   it('New Order without an answer to the last order does not show it to the next guest', async () => {

@@ -988,9 +988,20 @@ def purge_ordering_sessions():
     frappe.db.commit()
 
 
+def _settled(invoice):
+    return bool(invoice and cint(frappe.db.get_value("POS Invoice", invoice, "docstatus")))
+
+
 def _refuse_dead_session(token_hash):
-    status = frappe.db.get_value("URY Ordering Session", {"token_hash": token_hash}, "status")
-    if status == "Closed":
+    """`error_code` in the response tells the page the two apart: it may open a
+    new session for a guest whose session expired, never for a closed one or
+    one whose order is settled."""
+    status, invoice = frappe.db.get_value(
+        "URY Ordering Session", {"token_hash": token_hash}, ["status", "invoice"],
+    ) or (None, None)
+    closed = status == "Closed" or _settled(invoice)
+    frappe.local.response["error_code"] = "SESSION_CLOSED" if closed else "SESSION_EXPIRED"
+    if closed:
         _throw("SESSION_CLOSED", _("This order is closed. Please rescan the QR code."), frappe.PermissionError)
     _throw(
         "SESSION_EXPIRED",
@@ -1064,7 +1075,7 @@ def _resolve_session(session_token, read_only=False):
             # Commit before throwing: frappe.throw() rolls the request back,
             # which would undo the flip and leave the session Active.
             session.db_set("status", "Expired", commit=True)
-            _throw("SESSION_EXPIRED", _("Ordering session expired. Please rescan the QR code."), frappe.PermissionError)
+            _refuse_dead_session(token_hash)
 
         timeout_minutes = frappe.db.get_value(
             "URY Self Ordering Profile", session.ordering_profile, "session_idle_timeout_minutes"
@@ -1073,7 +1084,9 @@ def _resolve_session(session_token, read_only=False):
         # time is wasted work. Slide the window at most once per
         # LAST_ACTIVITY_WRITE_INTERVAL_SECONDS (less for very short timeouts).
         write_interval = min(LAST_ACTIVITY_WRITE_INTERVAL_SECONDS, timeout_minutes * 30)
-        if not session.last_activity or time_diff_in_seconds(now, session.last_activity) >= write_interval:
+        due = not session.last_activity or time_diff_in_seconds(now, session.last_activity) >= write_interval
+        # A settled order's session is about to be closed by a job: not extended.
+        if due and not _settled(session.invoice):
             session.last_activity = now
             session.expires_at = add_to_date(now, minutes=timeout_minutes)
             session.save(ignore_permissions=True)
@@ -1563,6 +1576,18 @@ def _received_with(session, idempotency_key, items):
     return "different" if last.split(":")[0] == fingerprint.split(":")[0] else None
 
 
+def _expired_session(session_token):
+    """The session of this token when it has expired, marked so or not yet."""
+    session = isinstance(session_token, str) and frappe.db.get_value(
+        "URY Ordering Session", {"token_hash": hashlib.sha256(session_token.encode()).hexdigest()},
+        ["status", "expires_at", "invoice", "last_idempotency_key"], as_dict=True,
+    )
+    if not session:
+        return None
+    lapsed = session.status == "Active" and session.expires_at and session.expires_at < now_datetime()
+    return session if lapsed or session.status == "Expired" else None
+
+
 def _close_abandoned_session(session, close):
     if cint(close) and _close_sessions({"name": session.name}):
         frappe.db.commit()  # before the row lock is released
@@ -1577,12 +1602,26 @@ def get_customer_order(session, idempotency_key=None, items=None, close_if_missi
 
     With `close_if_missing` the client is about to go on in a new session: when
     the key placed no order, this one is closed under the same row lock, so
-    that call cannot still place its order here when it arrives late."""
+    that call cannot still place its order here when it arrives late.
+
+    An expired session takes no more orders, but still answers for the key of
+    its last one (`session_expired`): the client asks before it sends the same
+    cart in a new session."""
+    no_order = {"invoice": None, "pickup_code": None, "items": [], "grand_total": 0, "billed": False}
     if idempotency_key:
         _wait_for_order_in_progress(session)
+        expired = _expired_session(session)
+        if expired:
+            order = no_order
+            received = _received_with(expired, idempotency_key, items) if expired.invoice else None
+            if received:
+                with _elevated():
+                    invoice = frappe.get_doc("POS Invoice", expired.invoice)
+                order = _sanitize_invoice_for_customer(invoice, with_charges=True)
+            return {**order, "received": received, "session_expired": True}
     session = _resolve_session(session, read_only=True)
     if not session.invoice:
-        order = {"invoice": None, "pickup_code": None, "items": [], "grand_total": 0, "billed": False}
+        order = no_order
         if idempotency_key:
             order["received"] = None
             _close_abandoned_session(session, close_if_missing)
