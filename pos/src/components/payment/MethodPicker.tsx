@@ -191,7 +191,12 @@ const MethodPicker = ({ payment }: { payment: Payment }) => {
             <Button
               variant="outline"
               size="touch"
-              className="shrink-0 text-foreground"
+              className={cn(
+                'shrink-0',
+                payment.partNeedsCustomer
+                  ? 'border-primary bg-card font-semibold text-primary hover:border-primary hover:bg-primary-tint hover:text-primary'
+                  : 'text-foreground'
+              )}
               onClick={() => setChoosing(true)}
               disabled={disabled}
               data-testid="payment-customer"

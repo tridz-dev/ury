@@ -343,6 +343,7 @@ describe('no part payment for the unnamed customer (R22-3)', () => {
     expect(screen.getByTestId('payment-part')).toHaveTextContent(/needs a named customer.*65.* would stay open/);
     expect(screen.getByTestId('payment-part').textContent).toContain('AED\u00a065'); // never broken over two lines
     expect(button(/^Pay /)).toBeDisabled();
+    expect(screen.getByTestId('payment-customer')).toHaveClass('border-primary', 'text-primary'); // the next step
     await chooseSara();
     expect(screen.getByTestId('payment-part')).toHaveTextContent(/65.* stays open.*Sara.* owes it/);
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Sara');
