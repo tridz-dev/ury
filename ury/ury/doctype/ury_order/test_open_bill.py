@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 import frappe
 
+from ury.ury.api.self_ordering import close_invoice_sessions, get_order_status
 from ury.ury.api.test_self_ordering_session_endpoints import SelfOrderPlacingFixtures, resolve_hooks
 from ury.ury.doctype.ury_order.ury_order import (
 	cancel_order,
@@ -164,3 +165,28 @@ class TestOpenBill(SelfOrderPlacingFixtures):
 			cancel_order(invoice, "guest left")
 
 		self.assertEqual(frappe.db.get_value("POS Invoice", invoice, "docstatus"), 2)
+
+	def test_settling_closes_an_expired_session_that_never_ordered(self):
+		"""A guest browsed, left and their session expired. Were it left so, the
+		page would open a new one from its link and order onto the next bill."""
+		gone = self.open_real_session(table=True)[0]
+		session = self.session_doc(gone).name
+		frappe.db.set_value("URY Ordering Session", session, "status", "Expired")
+		frappe.db.commit()
+
+		close_invoice_sessions("ANOTHER-BILL", self.table, frappe.utils.now_datetime())
+
+		self.assertEqual(frappe.db.get_value("URY Ordering Session", session, "status"), "Closed")
+		with self.assertRaisesRegex(frappe.PermissionError, "closed"):
+			get_order_status(gone)
+		self.assertEqual(frappe.local.response.get("error_code"), "SESSION_CLOSED")
+
+	def test_settling_leaves_expired_sessions_of_other_tables(self):
+		raw = self.open_real_session(table=True)[0]
+		session = self.session_doc(raw).name
+		frappe.db.set_value("URY Ordering Session", session, "status", "Expired")
+		frappe.db.commit()
+
+		close_invoice_sessions("ANOTHER-BILL", self.other, frappe.utils.now_datetime())
+
+		self.assertEqual(frappe.db.get_value("URY Ordering Session", session, "status"), "Expired")
