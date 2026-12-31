@@ -62,3 +62,9 @@ export async function getPaymentTotals(params: {
   const res = await call.get('ury.ury.doctype.ury_order.ury_order.get_payment_totals', params);
   return res.message;
 }
+
+/** The payment page opens on a draft. Returns what to tell the cashier about changes made to it just now. */
+export async function checkBillBeforePayment(invoice: string): Promise<string[]> {
+  const res = await call.post('ury.ury.doctype.ury_order.ury_order.before_payment', { invoice });
+  return Array.isArray(res?.message) ? res.message : [];
+}

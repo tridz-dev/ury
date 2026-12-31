@@ -4,7 +4,7 @@ import { type Customer, usePOSStore } from '../../store/pos-store';
 import { useRootStore } from '../../store/root-store';
 import { t } from '../../i18n';
 import { resolvePrintFormat } from '../../lib/invoice-api';
-import type { PaymentTotals } from '../../lib/payment-api';
+import { checkBillBeforePayment, type PaymentTotals } from '../../lib/payment-api';
 import { getRegisteredPaymentPanels } from '../../lib/payment-panels';
 import { loyaltyConfig } from '../../lib/pos-loyalty-api';
 import { mayTakePayment } from '../../lib/may-take-payment';
@@ -166,6 +166,25 @@ export function usePayment({ bill, openedByTap, refreshBill, onPaid }: Options) 
     fetchPaymentModes();
   }, [fetchPaymentModes]);
 
+  // As the page opens: apps may correct the draft (an offer that ran out comes off now, not after Pay) and say why.
+  // Pay waits for the answer.
+  const [billChecked, setBillChecked] = useState(false);
+  const asked = useRef(false);
+  useEffect(() => {
+    if (asked.current) return;
+    asked.current = true;
+    checkBillBeforePayment(invoice)
+      .then(async (notices) => {
+        if (!notices.length) return;
+        notices.forEach(say);
+        await refreshBill();
+        reloadTotals();
+      })
+      .catch((err) => console.error('Bill check failed:', err)) // Pay still refuses what is wrong with the bill
+      .finally(() => setBillChecked(true));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [invoice]);
+
   const saved = savedDiscount(bill);
   const discount = chosenDiscount ?? saved;
   /** A discount entered here, as opposed to one taken off. */
@@ -295,6 +314,7 @@ export function usePayment({ bill, openedByTap, refreshBill, onPaid }: Options) 
   const settled = totals !== null && !loadingTotals && !reloadingBill && working === null;
   const canPay =
     settled &&
+    billChecked &&
     mayBill &&
     !mustPrintFirst &&
     prepaid?.state !== 'over' &&

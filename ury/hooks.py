@@ -969,6 +969,8 @@ fixtures = [
 #   (or None). The POS loads the script lazily, only when a panel is registered, and calls its `mount(el, ctx)` export.
 # ury_make_invoice_extension: dotted paths called as fn(invoice_doc, payload) from make_invoice, before the invoice is
 #   saved, with the opaque `extension_payload` the panel handed to the payment dialog.
+# ury_before_payment: dotted paths called as fn(invoice_name) when the payment screen opens on a draft. One may
+#   correct the draft and return a sentence for the cashier.
 # ury_payment_panels = ["myapp.pos.payment_panel"]
 # ury_make_invoice_extension = ["myapp.pos.on_make_invoice"]
 

@@ -7,6 +7,7 @@ import Payment from './Payment';
 import { TillContext } from '../components/till-context';
 import recorded from '../test/payment-bodies.json';
 import { printOrder } from '../lib/print';
+import { checkBillBeforePayment } from '../lib/payment-api';
 import { forgetMembers } from '../lib/member-check';
 import { searchCustomers } from '../lib/customer-api';
 
@@ -37,6 +38,11 @@ vi.mock('../store/root-store', () => {
   return { useRootStore };
 });
 vi.mock('../lib/print', () => ({ printOrder: vi.fn() }));
+// Asked as the page opens and takes no money: kept apart from the posts the tests make fail or hang.
+vi.mock('../lib/payment-api', async (original) => ({
+  ...(await original<object>()),
+  checkBillBeforePayment: vi.fn(async () => []),
+}));
 vi.mock('../lib/customer-api', () => ({
   searchCustomers: vi.fn(async () => [{ name: 'CUST-1', content: 'Customer Name : Sara | Mobile Number : 0550000000' }]),
   addCustomer: vi.fn(),
@@ -480,6 +486,28 @@ describe('discounts', () => {
     await openPage();
     await ready(/^Pay /);
     expect(screen.queryByTestId('payment-discount-row')).toBeNull();
+  });
+
+  it('asks the server about the bill before showing a total, and tells the cashier what changed', async () => {
+    vi.mocked(checkBillBeforePayment).mockImplementationOnce(async () => {
+      server.bill.discount_amount = 0; // the offer on the draft came off just now
+      return ['The discount came off. New total 125.'];
+    });
+    server.bill.discount_amount = 8;
+    await openPage();
+    await ready(/^Pay .*125/);
+    expect(screen.getByText(/The discount came off/)).toBeInTheDocument();
+    expect(vi.mocked(checkBillBeforePayment)).toHaveBeenCalledWith('INV-1');
+  });
+
+  it('does not take payment until the server has looked at the bill', async () => {
+    let answer: (notices: string[]) => void = () => {};
+    vi.mocked(checkBillBeforePayment).mockImplementationOnce(() => new Promise<string[]>((resolve) => (answer = resolve)));
+    await openPage();
+    await waitFor(() => expect(screen.getByTestId('payment-due')).toHaveTextContent('125'));
+    expect(button(/^Pay /)).toBeDisabled();
+    answer([]);
+    await ready(/^Pay .*125/);
   });
 
   it('refuses an amount above the bill', async () => {
