@@ -1,0 +1,207 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "autoname": "format:LOY-ADJ-{#####}",
+ "creation": "2026-12-31 12:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "action",
+  "customer",
+  "company",
+  "points",
+  "reason",
+  "column_break_result",
+  "status",
+  "requested_by",
+  "approved_by",
+  "posted_by",
+  "posted_on",
+  "undo_of",
+  "section_result",
+  "points_moved",
+  "not_collected",
+  "refund_note",
+  "open_bills",
+  "entries"
+ ],
+ "fields": [
+  {
+   "fieldname": "action",
+   "fieldtype": "Select",
+   "label": "Change",
+   "options": "Give\nTake Back",
+   "reqd": 1,
+   "in_list_view": 1,
+   "set_only_once": 1,
+   "default": "Give"
+  },
+  {
+   "fieldname": "customer",
+   "fieldtype": "Link",
+   "label": "Customer",
+   "options": "Customer",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "set_only_once": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "company",
+   "fieldtype": "Link",
+   "label": "Company",
+   "options": "Company",
+   "reqd": 1,
+   "set_only_once": 1
+  },
+  {
+   "fieldname": "points",
+   "fieldtype": "Int",
+   "label": "Points",
+   "reqd": 1,
+   "in_list_view": 1,
+   "non_negative": 1,
+   "set_only_once": 1
+  },
+  {
+   "fieldname": "reason",
+   "fieldtype": "Small Text",
+   "label": "Reason",
+   "reqd": 1,
+   "set_only_once": 1
+  },
+  {
+   "fieldname": "column_break_result",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "label": "Status",
+   "options": "Requested\nPosted\nRejected",
+   "default": "Requested",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "requested_by",
+   "fieldtype": "Link",
+   "label": "Requested By",
+   "options": "User",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "approved_by",
+   "fieldtype": "Link",
+   "label": "Approved By",
+   "options": "User",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "posted_by",
+   "fieldtype": "Link",
+   "label": "Posted By",
+   "options": "User",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "posted_on",
+   "fieldtype": "Datetime",
+   "label": "Posted On",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "undo_of",
+   "fieldtype": "Link",
+   "label": "Undo Of",
+   "options": "URY Loyalty Adjustment",
+   "search_index": 1,
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "section_result",
+   "fieldtype": "Section Break",
+   "label": "What was written"
+  },
+  {
+   "fieldname": "points_moved",
+   "fieldtype": "Int",
+   "label": "Points Moved",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "not_collected",
+   "fieldtype": "Int",
+   "label": "Points a Refund Had Already Removed",
+   "read_only": 1,
+   "no_copy": 1,
+   "depends_on": "not_collected"
+  },
+  {
+   "fieldname": "refund_note",
+   "fieldtype": "Small Text",
+   "label": "Refunds",
+   "read_only": 1,
+   "no_copy": 1,
+   "depends_on": "refund_note"
+  },
+  {
+   "fieldname": "open_bills",
+   "fieldtype": "Small Text",
+   "label": "Open Bills With Points",
+   "depends_on": "open_bills",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "entries",
+   "fieldtype": "Code",
+   "label": "Point Entries",
+   "options": "JSON",
+   "read_only": 1,
+   "no_copy": 1
+  }
+ ],
+ "links": [],
+ "modified": "2026-12-31 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "URY",
+ "name": "URY Loyalty Adjustment",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "create": 1
+  },
+  {
+   "role": "URY Admin",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "create": 1
+  },
+  {
+   "role": "URY Manager",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "create": 1
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 1
+}

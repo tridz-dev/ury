@@ -252,6 +252,8 @@ def _transfer(invoice, source, points, company, program, on_date):
 			"customer": invoice.customer,
 			"loyalty_points": points,
 			"purchase_amount": 0,
+			# a bill spends only rows of its own type, and ERPNext 16 requires one
+			"invoice_type": invoice.doctype,
 			"expiry_date": source["expiry_date"],
 			"posting_date": on_date,
 			"discretionary_reason": f"{TRANSFER_TAG}: from {source['company']} for {ref}"[:140],

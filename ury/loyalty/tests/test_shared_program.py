@@ -125,6 +125,7 @@ class TestEarnAtFranchiseRedeemAtBranch(unittest.TestCase):
 			company=BRAND,
 			branch="Branch 2",
 			posting_date="2026-12-30",
+			doctype="POS Invoice",
 			redeem_loyalty_points=1,
 			loyalty_points=points,
 		)
@@ -220,6 +221,7 @@ class TestEarnAtFranchiseRedeemAtBranch(unittest.TestCase):
 		self.assertEqual(credit["purchase_amount"] + debit["purchase_amount"], 0)  # no spend: the tier stays
 		self.assertEqual(credit["expiry_date"], debit["expiry_date"])
 		self.assertNotIn("invoice", credit)  # ERPNext skips entries of the redeeming invoice itself
+		self.assertEqual(credit.get("invoice_type"), "POS Invoice")  # else no bill can draw from it
 
 
 if __name__ == "__main__":

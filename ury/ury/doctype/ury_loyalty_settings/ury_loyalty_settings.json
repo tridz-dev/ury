@@ -29,7 +29,9 @@
   "company_accounting",
   "redemption_account",
   "column_break_tender",
-  "redemption_cost_center"
+  "redemption_cost_center",
+  "section_staff_points",
+  "manager_give_limit"
  ],
  "fields": [
   {
@@ -207,11 +209,25 @@
    "label": "Loyalty Cost Center",
    "options": "Cost Center",
    "permlevel": 2
+  },
+  {
+   "fieldname": "section_staff_points",
+   "fieldtype": "Section Break",
+   "label": "Points changes by staff"
+  },
+  {
+   "fieldname": "manager_give_limit",
+   "fieldtype": "Int",
+   "label": "A URY Manager can give up to (points)",
+   "default": "500",
+   "non_negative": 1,
+   "permlevel": 1,
+   "description": "Per change. More than this, and any take back, waits for a URY Admin or System Manager. 0: a manager can only ask."
   }
  ],
  "issingle": 1,
  "links": [],
- "modified": "2026-12-31 00:00:00.000000",
+ "modified": "2026-12-31 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "URY",
  "name": "URY Loyalty Settings",
