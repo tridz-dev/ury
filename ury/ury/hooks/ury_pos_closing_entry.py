@@ -57,8 +57,15 @@ def populate_draft_stock_correction(doc):
         else:
             frappe.msgprint("No draft stock correction found for this shift.", title="Stock Correction Missing", indicator="orange")
 
-def count_unpaid_bills(pos_profile, since):
-    return frappe.db.count("POS Invoice", {"pos_profile": pos_profile, "docstatus": 0, "creation": (">=", since)})
+def count_unpaid_bills(pos_profile, since, until=None):
+    """Draft bills of this till since `since`. With `until` (a shift that has ended), only those of that shift:
+    made before its end and not posted after it, as a bill saved again in the next shift is."""
+    if not until:
+        return frappe.db.count("POS Invoice", {"pos_profile": pos_profile, "docstatus": 0, "creation": (">=", since)})
+    bills = frappe.get_all("POS Invoice", filters=[["pos_profile", "=", pos_profile], ["docstatus", "=", 0],
+        ["creation", ">=", since], ["creation", "<=", until]], fields=["posting_date", "posting_time"])
+    until = get_datetime(until)
+    return sum(1 for bill in bills if get_datetime(bill.posting_date) + bill.posting_time <= until)
 
 
 @frappe.whitelist()
@@ -234,7 +241,9 @@ def validate_ported_checks(doc, method):
             errors.append("Wastage: No recording for today")
 
     if pos_profile.get("custom_block_closing_with_unpaid_bills"):
-        unpaid = count_unpaid_bills(doc.pos_profile, start_date)
+        # an open shift is still taking bills; a closed one (held for a person) leaves later ones to the next shift
+        ended = frappe.db.get_value("POS Opening Entry", doc.get("pos_opening_entry"), "status") == "Closed"
+        unpaid = count_unpaid_bills(doc.pos_profile, start_date, end_date if ended else None)
         if unpaid:
             errors.append(_("Unpaid bills: {0}. Settle or cancel them before closing.").format(unpaid))
 
