@@ -58,6 +58,7 @@ from ury.ury.api.ury_kot_notification import create_system_notification, get_use
 from frappe import cache
 from ury.ury.api.realtime import publish_to_branch
 from ury.ury.utils.branch_access import check_permitted_branches, is_administrator
+from ury.ury.utils.refund_access import check_refund_access
 
 
 class URYOrder(Document):
@@ -3313,8 +3314,12 @@ def cancel_order(invoice_id, reason):
     # refund it. paid_online() throws when it cannot check, which also refuses the cancel.
     refund_due = 0
     no_refund_task = _("This bill was paid online and no refund task can be created for it, so it cannot be cancelled.")
+    if pos_invoice.docstatus == 1:
+        check_refund_access(pos_invoice)
     if pos_invoice.docstatus == 0:
         refund_due = paid_online(pos_invoice)
+        if refund_due > 0:
+            check_refund_access(pos_invoice)
         if paid_by_payment_request(invoice_id) > 0:
             frappe.throw(
                 _("Money was paid online for bill {0}, so it cannot be cancelled. Settle it, collecting anything "

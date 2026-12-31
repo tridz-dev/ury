@@ -9,6 +9,7 @@ from ury.ury.utils.online_payments import (
     take_off_refunds,
 )
 from ury.ury.utils.pay_online import check_answered
+from ury.ury.utils.refund_access import check_refund_access
 from ury.ury.utils.totals import amount_due, payable_total
 from ury.ury.utils.branch_settings import (
     get_branch_order_type_menu,
@@ -68,6 +69,8 @@ def validate(doc, method):
 
 
 def before_submit(doc, method):
+    if doc.get("is_return"):
+        check_refund_access(doc)
     calculate_and_set_times(doc, method)
     validate_invoice_print(doc, method)
     check_payment(doc)
@@ -91,6 +94,9 @@ def _open_shift_user(doc):
 
 def before_cancel(doc, method):
     """Cancelling a paid bill lowers the cash a shift must hold, so the closing screen names who did it."""
+    if not doc.flags.ury_cancel_order:
+        # Also from Desk. cancel_order has checked an open bill with online money itself.
+        check_refund_access(doc)
     doc.custom_cancelled_by = frappe.session.user
     doc.custom_cancelled_on = now_datetime()
     # cancel_order submits an open bill only to cancel it.

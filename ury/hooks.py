@@ -765,6 +765,7 @@ fixtures = [
                     "POS Profile-transfer_role_permissions",
                     "POS Profile-role_allowed_for_table_transfer",
                     "POS Profile-role_allowed_for_billing",
+                    "POS Profile-role_allowed_to_refund",
                     "POS Profile-column_break_bvzw2",
                     "POS Profile-role_restricted_for_table_order",
                     "POS Profile-role_masked_for_amounts",

@@ -17,7 +17,7 @@ from ury.ury.hooks import ury_pos_invoice as hooks
 ASHA, NUR, OMAR = "asha@x", "nur@x", "omar@x"  # main cashier, second cashier, manager
 MORNING, EVENING = datetime(2026, 12, 31, 9), datetime(2026, 12, 31, 17)
 BESIDES = ("pos_invoice_naming", "order_type_update", "calculate_and_set_times", "ro_reload_submit",
-	"set_commission_attribution", "check_final_total", "release_merged_tables")
+	"set_commission_attribution", "check_final_total", "release_merged_tables", "check_refund_access")
 
 
 class Case(unittest.TestCase):
