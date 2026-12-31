@@ -3095,3 +3095,5 @@ The shift of this bill is closed. Make a return instead.,أُغلقت وردية
 Enter a reason for cancelling the bill.,أدخل سبب إلغاء الفاتورة.,
 POS Profile {0} does not belong to branch {1}.,ملف نقطة البيع ⁨{0}⁩ لا يتبع الفرع ⁨{1}⁩.,
 The customer can only be changed when the bill is paid in full. The rest is owed by {0}.,لا يمكن تغيير العميل إلا عند دفع الفاتورة كاملة. المتبقي على ⁨{0}⁩.,
+This bill is in a cashier closing already. Make a return instead.,هذه الفاتورة ضمن إقفال كاشير بالفعل. أنشئ مرتجعاً بدلاً من ذلك.,
+"This bill has a return, so it cannot be cancelled.",لهذه الفاتورة مرتجع، لذلك لا يمكن إلغاؤها.,

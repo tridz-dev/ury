@@ -3371,6 +3371,13 @@ def _closed_shift_refusal(pos_invoice):
         {"pos_invoice": pos_invoice.name, "parenttype": "POS Closing Entry", "docstatus": 1},
     ):
         return _("The shift of this bill is closed. Make a return instead.")
+    # Frappe refuses these two as well, but late and with a technical text.
+    if frappe.db.exists(
+        "Sub POS Invoices", {"pos_invoice": pos_invoice.name, "parenttype": "Sub POS Closing", "docstatus": 1}
+    ):
+        return _("This bill is in a cashier closing already. Make a return instead.")
+    if frappe.db.exists("POS Invoice", {"return_against": pos_invoice.name, "docstatus": 1}):
+        return _("This bill has a return, so it cannot be cancelled.")
 
 
 def guard_paid_cancel(invoice):
@@ -3399,7 +3406,13 @@ def can_cancel_order(invoice_id):
     pos_invoice = frappe.get_doc("POS Invoice", invoice_id)
     if pos_invoice.docstatus == 2 or not frappe.has_permission("URY KOT", "cancel"):
         return False
-    return not _cancel_refusal(pos_invoice, _held_online(pos_invoice))
+    try:
+        held_online = _held_online(pos_invoice)
+    except frappe.ValidationError:
+        # Not known, so cancel_order() would refuse. The screen only hides the button.
+        frappe.clear_last_message()
+        return False
+    return not _cancel_refusal(pos_invoice, held_online)
 
 
 def _held_online(pos_invoice):

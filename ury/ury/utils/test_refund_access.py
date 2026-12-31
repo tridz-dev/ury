@@ -174,7 +174,8 @@ class TestRefundAccess(unittest.TestCase):
 		for text in ("You don't have access to this branch",
 			"You are not allowed to refund or cancel a paid order. Ask someone with one of these roles: {0}.",
 			"Open this bill and use its Cancel button, so the reason is recorded and its kitchen tickets are cancelled.",
-			"Bill not cancelled", "The shift of this bill is closed. Make a return instead.", "Enter a reason for cancelling the bill.",
+			"Bill not cancelled", "This bill is in a cashier closing already. Make a return instead.",
+			"This bill has a return, so it cannot be cancelled.", "The shift of this bill is closed. Make a return instead.", "Enter a reason for cancelling the bill.",
 			"POS Profile {0} does not belong to branch {1}.",
 			"The customer can only be changed when the bill is paid in full. The rest is owed by {0}.",
 			"Money was paid online for this order, so it cannot be discarded. Use Cancel Order in the POS, which also asks for the refund."):

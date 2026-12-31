@@ -71,7 +71,7 @@ class TestCancelPaidBill(FrappeTestCase):
 	def cancel(self, bill, roles, reason="wrong bill", in_closing=False):
 		with patch(f"{ORDER}.frappe.session", frappe._dict(user="staff@example.com")), patch(f"{ORDER}.frappe.get_doc", return_value=bill), patch(
 			f"{ORDER}.frappe.get_roles", return_value=roles
-		), patch(f"{ORDER}.frappe.db.exists", return_value=in_closing):
+		), patch(f"{ORDER}.frappe.db.exists", side_effect=lambda doctype, *a: doctype == in_closing):
 			cancel_order(bill.name, reason)
 
 	def assert_refused(self, bill, roles, error=frappe.PermissionError, **kwargs):
@@ -110,7 +110,12 @@ class TestCancelPaidBill(FrappeTestCase):
 		self.assert_refused(_bill(consolidated_invoice="SINV-1"), ["URY Manager"])
 
 	def test_bill_in_a_closed_shift_cannot_be_cancelled(self, *_):
-		self.assert_refused(_bill(), ["URY Manager"], in_closing=True)
+		self.assert_refused(_bill(), ["URY Manager"], in_closing="POS Invoice Reference")
+
+	def test_a_bill_in_a_cashier_closing_or_with_a_return_says_why(self, *_):
+		for doctype, text in (("Sub POS Invoices", "cashier closing"), ("POS Invoice", "has a return")):
+			with self.assertRaisesRegex(frappe.PermissionError, text):
+				self.cancel(_bill(), ["URY Manager"], in_closing=doctype)
 
 	def offered(self, bill, role):
 		with patch(f"{ORDER}.frappe.get_doc", return_value=bill), patch(
@@ -146,6 +151,12 @@ class TestCancelPaidBill(FrappeTestCase):
 		paid_online.return_value = 40
 		self.assertIs(self.offered(_bill(docstatus=0), "URY Cashier"), False)
 		self.assertIs(self.offered(_bill(docstatus=0), "URY Manager"), True)
+
+	def test_cancel_is_not_offered_when_the_online_money_is_unknown(self, _perm, _branch, _access, _tills, _roles, paid_online, *_):
+		paid_online.side_effect = lambda bill: frappe.throw("Could not check the online payment")
+		with patch(f"{ORDER}.frappe.clear_last_message") as clear:
+			self.assertIs(self.offered(_bill(docstatus=0), "URY Manager"), False)
+		clear.assert_called_once()
 
 
 class TestCancelTickets(FrappeTestCase):
