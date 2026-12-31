@@ -370,7 +370,8 @@ export default function TableReservationTimeline({
                     className={`flex items-center justify-between text-[10px] pt-0.5 ${isCancelled ? 'text-red-700/80' : 'text-gray-500'
                       }`}
                   >
-                    <span className={`text-[10px] ${isCancelled ? 'text-red-800' : 'text-gray-600'}`}>
+                    {/* Left to right and unbroken: in Arabic it read end first, over two lines that hid the name. */}
+                    <span dir="ltr" className={`shrink-0 whitespace-nowrap text-[10px] ${isCancelled ? 'text-red-800' : 'text-gray-600'}`}>
                       {item.timeStr} - {item.endTimeStr}
                     </span>
                     {res.customer_phone && (
