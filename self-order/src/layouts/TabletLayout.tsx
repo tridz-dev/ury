@@ -33,6 +33,7 @@ function TabletLayout({ initialContext }: LayoutProps) {
     menu,
     order,
     orderStatus,
+    receivedNotice,
     cart,
     loading,
     submitting,
@@ -124,7 +125,7 @@ function TabletLayout({ initialContext }: LayoutProps) {
     idleResetTimerRef.current = setTimeout(() => {
       setShowIdleWarning(false)
       if (!submitting && !payingOnline) {
-        resetSession()
+        resetSession({ idle: true })
       }
     }, IDLE_RESET_GRACE_MS)
   }, idleWarnMs)
@@ -203,6 +204,7 @@ function TabletLayout({ initialContext }: LayoutProps) {
     return (
       <OrderStatusScreen
         status={orderStatus}
+        receivedNotice={receivedNotice}
         isPickup={isPickup}
         pickupCode={isPickup ? order?.pickup_code : undefined}
         canAddMore={canAddMore && !isPickup}
@@ -211,7 +213,7 @@ function TabletLayout({ initialContext }: LayoutProps) {
           setSelectedCategory(null)
           setSearchTerm('')
         }}
-        onDone={resetSession}
+        onDone={() => resetSession()}
       />
     )
   }

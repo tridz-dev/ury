@@ -372,7 +372,7 @@ def update_branch_avg_table_times(branch):
     return last_day_val, last_week_val
 
 
-def get_branch_reservation_duration(branch, default_duration=90):
+def get_branch_reservation_duration(branch, default_duration=90, update_branch=True):
     """
     Centralized authority to determine the expected reservation duration (in minutes) for a branch.
     Selection logic:
@@ -383,11 +383,11 @@ def get_branch_reservation_duration(branch, default_duration=90):
     if not branch:
         return default_duration
 
-    last_day_avg = get_branch_last_day_avg_time(branch)
+    last_day_avg = get_branch_last_day_avg_time(branch, update_branch=update_branch)
     if last_day_avg and last_day_avg >= 15: # minimum sensible table time
         return int(round(last_day_avg))
 
-    last_week_avg = get_branch_last_week_avg_time(branch)
+    last_week_avg = get_branch_last_week_avg_time(branch, update_branch=update_branch)
     if last_week_avg and last_week_avg >= 15:
         return int(round(last_week_avg))
 

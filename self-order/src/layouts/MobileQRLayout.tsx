@@ -28,7 +28,8 @@ import LinkOrderScreen from "./shared/LinkOrderScreen";
 import SavedAddressesScreen from "./shared/SavedAddressesScreen";
 import { buildReorder } from "../lib/reorder";
 import { formatMoney } from "../lib/cartLine";
-import { I18nProvider, useI18n, type Locale } from "../i18n";
+import { loadOrderExtras, saveOrderExtras } from "../lib/cartStorage";
+import { I18nProvider, pageLocale, translate, useI18n } from "../i18n";
 import MenuHome from "../menu/MenuHome";
 import { useMenuFacts } from "../menu/useMenuFacts";
 
@@ -37,11 +38,11 @@ interface LayoutProps {
 }
 
 const ACCOUNT_TITLES = {
-  orders: "My orders",
-  addresses: "Saved addresses",
-  points: "My points",
-  card: "My card",
-  voucher: "My voucher",
+  orders: "checkout.my_orders",
+  addresses: "checkout.saved_addresses",
+  points: "account.points",
+  card: "account.card",
+  voucher: "account.voucher",
 } as const;
 
 function MobileQRLayout({ initialContext }: LayoutProps) {
@@ -51,6 +52,7 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
     fullMenu,
     order,
     orderStatus,
+    receivedNotice,
     cart,
     loading,
     submitting,
@@ -110,6 +112,9 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
     if (orderError?.kind === "verification") verification.expire();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [orderError]);
+
+  // Set again when an order is paid on this page, to read the note of it.
+  const [, setPaidAt] = useState(0);
 
   // Account screens (portal only, and only when the server named the endpoints).
   const [accountView, setAccountView] = useState<
@@ -210,7 +215,7 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
   // Portal sessions (opened from a link) never reset on idle: the customer's
   // cart survives until they order or leave.
   useIdleReset(
-    resetSession,
+    () => resetSession({ idle: true }),
     isPortal ? null : (context?.session_idle_timeout_minutes ?? 30) * 60000,
   );
 
@@ -243,7 +248,11 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
   }
 
   if (linkPreview && (needsBranch || needsMode)) {
-    return <LinkOrderScreen orderRef={linkPreview} onDone={endLinkPreview} />;
+    return (
+      <I18nProvider locale={pageLocale()}>
+        <LinkOrderScreen orderRef={linkPreview} onDone={endLinkPreview} />
+      </I18nProvider>
+    );
   }
 
   if (needsBranch) {
@@ -272,8 +281,9 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
 
   if (accountView && accountOtp) {
     return (
+      <I18nProvider locale={pageLocale()}>
       <AccountGate
-        title={ACCOUNT_TITLES[accountView]}
+        title={translate(pageLocale(), ACCOUNT_TITLES[accountView])}
         onBack={() => setAccountView(null)}
         verification={verification}
         defaultDialCode={context?.portal?.default_dial_code}
@@ -314,6 +324,7 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
           )
         }
       </AccountGate>
+      </I18nProvider>
     );
   }
 
@@ -500,6 +511,7 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
   // Cart screen
   if (screen === "cart") {
     return (
+      <I18nProvider locale={pageLocale()}>
       <CartPage
         cartItems={cartItems}
         cartCount={cartCount}
@@ -512,6 +524,7 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
         onCheckout={goToCheckout}
         className="flex h-screen flex-col"
       />
+      </I18nProvider>
     );
   }
 
@@ -593,12 +606,23 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
     const canAddMore =
       context?.capabilities.add_to_running_table_enabled ?? false;
     if (isPortal) {
+      const session = context?.session;
+      const invoice = order?.invoice;
+      const extras = session && invoice ? loadOrderExtras(session, invoice) : null;
+      // The server knows about further rounds and refunds. The browser's own
+      // note only covers the time until it has answered after the payment.
+      const paidOnline =
+        !!invoice &&
+        (tracking.status?.fully_paid_online === true ||
+          (extras?.paid_total === order?.grand_total && !(tracking.statusAt > (extras?.paid_at ?? 0))));
       return (
+        <I18nProvider locale={pageLocale()}>
         <OrderStatusScreen
           status={tracking.status ?? orderStatus}
+          receivedNotice={receivedNotice}
           isPickup={context?.order_type !== "Delivery"}
           pickupCode={order?.pickup_code}
-          canAddMore={canAddMore && tracking.stage !== "paid"}
+          canAddMore={canAddMore && tracking.stage !== "paid" && !paidOnline}
           onAddMore={() => {
             goToMenu();
             setSelectedCategory(null);
@@ -621,15 +645,25 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
                 config={context.portal.payment}
                 session={context.session}
                 invoice={order.invoice}
+                paid={paidOnline}
+                onPaid={() => {
+                  if (!session || !invoice) return;
+                  const now = Date.now();
+                  saveOrderExtras(session, { ...extras, invoice, paid_total: order.grand_total, paid_at: now });
+                  setPaidAt(now);
+                }}
               />
             ) : undefined
           }
         />
+        </I18nProvider>
       );
     }
     return (
+      <I18nProvider locale={pageLocale()}>
       <OrderStatusScreen
         status={orderStatus}
+        receivedNotice={receivedNotice}
         isPickup={isPickup}
         pickupCode={isPickup ? order?.pickup_code : undefined}
         canAddMore={canAddMore && !isPickup}
@@ -638,8 +672,9 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
           setSelectedCategory(null);
           setSearchQuery("");
         }}
-        onDone={resetSession}
+        onDone={() => resetSession()}
       />
+      </I18nProvider>
     );
   }
 
@@ -704,15 +739,6 @@ function OrderSoFar({
       </div>
     </section>
   );
-}
-
-/** Page language from the document or the browser; Arabic turns the page RTL. */
-function pageLocale(): Locale {
-  const lang =
-    (typeof document !== "undefined" && document.documentElement.lang) ||
-    (typeof navigator !== "undefined" && navigator.language) ||
-    "en";
-  return lang.toLowerCase().startsWith("ar") ? "ar" : "en";
 }
 
 function CheckoutFrame({

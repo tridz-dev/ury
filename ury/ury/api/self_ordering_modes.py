@@ -384,8 +384,8 @@ def set_session_service_mode(session, service_mode, mode_fields=None, timing=Non
 	order is repriced when the new order type has its own menu."""
 	from ury.ury.api import self_ordering as so
 
-	name = so._lock_session(session)
-	doc = frappe.get_doc("URY Ordering Session", name)
+	so._lock_session(session)
+	doc = so._resolve_session(session)  # refuses one past its end, also before the hourly job marked it
 	profile = frappe.get_doc("URY Self Ordering Profile", doc.ordering_profile)
 	if not registry_active():
 		_throw("SM_MODE_UNKNOWN", _("Unknown service mode {0}").format(service_mode))

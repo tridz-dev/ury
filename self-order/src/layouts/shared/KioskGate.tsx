@@ -1,13 +1,17 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { KioskFlow, type KioskStart } from '../../kiosk'
 import type { KioskMemberApi, KioskModeRow } from '../../kiosk'
+import type { RenewSession } from '../../hooks/useDeviceBootstrap'
 import type { OrderingContext } from '../../lib/api'
 import { kioskMemberApi } from '../../lib/kioskMember'
+import { statusOf } from '../../lib/orderErrors'
 import { getServiceModes, modeRows, setSessionServiceMode } from '../../lib/serviceModes'
 
 interface KioskGateProps {
   context: OrderingContext
   children: ReactNode
+  /** Opens a new session when this one ended while nobody was at the kiosk. */
+  renew?: RenewSession
   api?: KioskMemberApi | null
   loadModes?: typeof getServiceModes
   bindMode?: typeof setSessionServiceMode
@@ -22,6 +26,7 @@ interface KioskGateProps {
 function KioskGate({
   context,
   children,
+  renew,
   api,
   loadModes = getServiceModes,
   bindMode = setSessionServiceMode,
@@ -49,8 +54,14 @@ function KioskGate({
 
   async function start(next: KioskStart) {
     setError(null)
+    const bind = (session: string) => bindMode(session, next.service_mode, next.mode_fields as Record<string, unknown>)
     try {
-      await bindMode(context.session, next.service_mode, next.mode_fields as Record<string, unknown>)
+      try {
+        await bind(context.session)
+      } catch (err) {
+        if (!renew || statusOf(err) !== 403) throw err
+        await renew(bind)
+      }
       onStart?.(next)
       setStarted(true)
     } catch (err) {

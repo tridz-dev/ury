@@ -61,7 +61,7 @@ class TestRequireExecutionActor(FrappeTestCase):
 			self.assertEqual(ctx.exception.reason_code, svc.NOT_PERMITTED)
 
 	def test_manager_roles_are_also_execution_roles(self):
-		"""EXECUTION_ROLES = MANAGER_ROLES | {Chef, URY Chef, Production
+		"""EXECUTION_ROLES = MANAGER_ROLES | {Chef, Production
 		Manager} -- a manager can execute items directly, not just chefs."""
 		with patch(f"{MODULE}.frappe.get_roles", return_value=["URY Manager"]), \
 			patch("ury.ury.api.ury_kot_execution_service._require_kot_branch_scope"):

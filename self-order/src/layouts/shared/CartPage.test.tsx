@@ -204,7 +204,7 @@ describe("CartPage", () => {
       />
     )
 
-    fireEvent.click(screen.getByText("← Back to menu"))
+    fireEvent.click(screen.getByRole("button", { name: "Back to menu" }))
     expect(onBack).toHaveBeenCalledOnce()
   })
 

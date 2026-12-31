@@ -15,6 +15,7 @@ vi.mock('../lib/api', () => ({
   bootstrap: (...args: any[]) => bootstrapMock(...args),
   getMenu: (...args: any[]) => getMenuMock(...args),
   getCurrentOrder: (...args: any[]) => getCurrentOrderMock(...args),
+  findSentOrder: async () => ({ invoice: null, items: [], grand_total: 0, billed: false, received: null }),
   getStatus: (...args: any[]) => getStatusMock(...args),
   addItems: (...args: any[]) => addItemsMock(...args),
   requestBill: (...args: any[]) => requestBillMock(...args),
@@ -36,7 +37,10 @@ vi.mock('../lib/availability', () => ({
   getAvailabilityMessage: (...args: any[]) => getAvailabilityMessageMock(...args),
 }))
 
+import { createElement } from 'react'
+import { DeviceRestartContext } from './useDeviceBootstrap'
 import { useOrderingSession } from './useOrderingSession'
+import { clearPendingOrder } from '../lib/idempotency'
 import type { CustomerOrder, MenuItem, OrderingContext } from '../lib/api'
 
 const buildContext = (overrides: Partial<OrderingContext> = {}): OrderingContext => ({
@@ -116,6 +120,7 @@ describe('useOrderingSession', () => {
     getItemAvailabilityMock.mockReset()
     getAvailabilityMessageMock.mockClear()
     sessionStorage.clear()
+    clearPendingOrder('SESSION-1')
     vi.stubGlobal('location', { ...window.location, search: '' })
   })
 
@@ -315,7 +320,7 @@ describe('useOrderingSession', () => {
       expect(addItemsMock).toHaveBeenCalledWith('SESSION-1', [
         { item: 'COFFEE', qty: 1, comment: undefined },
         { item: 'TEA', qty: 1, comment: undefined },
-      ])
+      ], { idempotencyKey: expect.any(String) })
     })
 
     it('blocks submission and surfaces a message when live availability says not sellable, without calling addItems', async () => {
@@ -395,26 +400,26 @@ describe('useOrderingSession', () => {
   })
 
   describe('resetSession', () => {
-    it('clears cart/order/session state and sessionStorage, then re-runs init', async () => {
+    it('on a device forgets the session and asks for a new one, once', async () => {
       const context = buildContext()
       sessionStorage.setItem('ury_order_session', context.session)
       sessionStorage.setItem('ury_order_context', JSON.stringify(context))
-      const view = await renderReady({ context })
-      act(() => view.result.current.addToCart(buildMenuItem()))
-      expect(view.result.current.cartCount).toBe(1)
-
-      // resetSession re-runs init(); for a device-bootstrapped session this
-      // re-resolves the same initialContext (no re-scan needed).
-      getMenuMock.mockResolvedValueOnce({ items: [], modified_time: null, name: null })
-      getCurrentOrderMock.mockResolvedValueOnce(buildOrder())
+      getMenuMock.mockResolvedValue({ items: [buildMenuItem()], modified_time: null, name: null })
+      getCurrentOrderMock.mockResolvedValue(buildOrder())
+      const restart = vi.fn()
+      const view = renderHook(() => useOrderingSession(context), {
+        wrapper: ({ children }) => createElement(DeviceRestartContext.Provider, { value: restart }, children),
+      })
+      await waitFor(() => expect(view.result.current.loading).toBe(false))
+      getMenuMock.mockClear()
 
       act(() => view.result.current.resetSession())
-      await waitFor(() => expect(view.result.current.loading).toBe(false))
+      act(() => view.result.current.resetSession())
 
+      expect(restart).toHaveBeenCalledTimes(1)
+      expect(getMenuMock).not.toHaveBeenCalled()
       expect(sessionStorage.getItem('ury_order_session')).toBeNull()
       expect(sessionStorage.getItem('ury_order_context')).toBeNull()
-      expect(view.result.current.cart).toEqual({})
-      expect(view.result.current.screen).toBe('menu')
     })
   })
 

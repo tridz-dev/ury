@@ -2,12 +2,19 @@ import { renderHook, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const bootstrapDeviceMock = vi.fn()
+const getMenuMock = vi.fn()
+const findSentOrderMock = vi.fn()
+const getStoredContextMock = vi.fn()
 
 vi.mock('../lib/api', () => ({
+  getMenu: () => getMenuMock(),
+  findSentOrder: () => findSentOrderMock(),
+  getStoredContext: () => getStoredContextMock(),
   bootstrapDevice: (...args: Parameters<typeof import('../lib/api').bootstrapDevice>) => bootstrapDeviceMock(...args),
 }))
 
 import { useDeviceBootstrap } from './useDeviceBootstrap'
+import { clearPendingOrder, savePendingOrder } from '../lib/idempotency'
 import type { OrderingContext } from '../lib/api'
 
 const DEVICE_ID_KEY = 'ury_device_id'
@@ -39,6 +46,10 @@ describe('useDeviceBootstrap', () => {
   beforeEach(() => {
     localStorage.clear()
     bootstrapDeviceMock.mockReset()
+    getMenuMock.mockReset().mockResolvedValue({ items: [] })
+    findSentOrderMock.mockReset().mockResolvedValue({ received: null })
+    getStoredContextMock.mockReset().mockReturnValue(null)
+    clearPendingOrder('OLD')
   })
 
   afterEach(() => {
@@ -54,6 +65,20 @@ describe('useDeviceBootstrap', () => {
     expect(result.current.deviceContext).toBeNull()
     expect(result.current.deviceError).toBeNull()
     expect(bootstrapDeviceMock).not.toHaveBeenCalled()
+  })
+
+  it('starts as a phone page, without a crash, when the browser blocks storage', async () => {
+    const blocked = vi.spyOn(window, 'localStorage', 'get').mockImplementation(() => {
+      throw new DOMException('The operation is insecure.', 'SecurityError')
+    })
+    try {
+      const { result } = renderHook(() => useDeviceBootstrap())
+      await waitFor(() => expect(result.current.deviceLoading).toBe(false))
+      expect(result.current.isDevice).toBe(false)
+      expect(bootstrapDeviceMock).not.toHaveBeenCalled()
+    } finally {
+      blocked.mockRestore()
+    }
   })
 
   it('does not bootstrap when only one of the two credential keys is present', async () => {
@@ -109,5 +134,51 @@ describe('useDeviceBootstrap', () => {
     await waitFor(() => expect(result.current.deviceLoading).toBe(false))
 
     expect(result.current.deviceError).toBe('Unable to bootstrap this device.')
+  })
+
+  it.each([
+    ['Table Tablet', true, 'OLD'],
+    ['Table Tablet', false, 'NEW'],
+    ['Kiosk', true, 'NEW'],
+  ])('after a reload a %s with an unanswered order: %s uses session %s', async (source, unanswered, session) => {
+    localStorage.setItem(DEVICE_ID_KEY, 'D1')
+    localStorage.setItem(DEVICE_CREDENTIAL_KEY, 'C1')
+    getStoredContextMock.mockReturnValue(buildContext({ session: 'OLD', source }))
+    bootstrapDeviceMock.mockResolvedValue(buildContext({ session: 'NEW', source }))
+    if (unanswered) savePendingOrder('OLD', [{ item: 'TEA', qty: 1 }])
+    const { result } = renderHook(() => useDeviceBootstrap())
+    await waitFor(() => expect(result.current.deviceLoading).toBe(false))
+    expect(result.current.deviceContext?.session).toBe(session)
+  })
+
+  it('a reloaded kiosk shows the order that arrived, and asks before it opens a session', async () => {
+    localStorage.setItem(DEVICE_ID_KEY, 'D1')
+    localStorage.setItem(DEVICE_CREDENTIAL_KEY, 'C1')
+    getStoredContextMock.mockReturnValue(buildContext({ session: 'OLD', source: 'Kiosk' }))
+    savePendingOrder('OLD', [{ item: 'TEA', qty: 1 }])
+    findSentOrderMock.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    const offline = renderHook(() => useDeviceBootstrap())
+    await waitFor(() => expect(offline.result.current.deviceError).toBeTruthy())
+    expect(bootstrapDeviceMock).not.toHaveBeenCalled()
+    offline.unmount()
+
+    findSentOrderMock.mockResolvedValue({ invoice: 'INV-1', received: 'same' })
+    const { result } = renderHook(() => useDeviceBootstrap())
+    await waitFor(() => expect(result.current.deviceLoading).toBe(false))
+    expect(result.current.deviceContext?.session).toBe('OLD')
+    expect(result.current.resumed).toBe(true)
+    expect(bootstrapDeviceMock).not.toHaveBeenCalled()
+  })
+
+  it('opens a new session when the unanswered one has ended', async () => {
+    localStorage.setItem(DEVICE_ID_KEY, 'D1')
+    localStorage.setItem(DEVICE_CREDENTIAL_KEY, 'C1')
+    getStoredContextMock.mockReturnValue(buildContext({ session: 'OLD', source: 'Table Tablet' }))
+    bootstrapDeviceMock.mockResolvedValue(buildContext({ session: 'NEW' }))
+    getMenuMock.mockRejectedValue(Object.assign(new Error('Ordering session expired.'), { httpStatus: 403 }))
+    savePendingOrder('OLD', [{ item: 'TEA', qty: 1 }])
+    const { result } = renderHook(() => useDeviceBootstrap())
+    await waitFor(() => expect(result.current.deviceLoading).toBe(false))
+    expect(result.current.deviceContext?.session).toBe('NEW')
   })
 })

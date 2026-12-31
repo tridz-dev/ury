@@ -1,5 +1,5 @@
-import { useRef, useState } from 'react'
-import type { PortalPayment } from '../../lib/api'
+import { useEffect, useRef, useState } from 'react'
+import { getStatus, type PortalPayment } from '../../lib/api'
 import {
   PaymentApiError,
   createPayment,
@@ -11,12 +11,16 @@ import {
   type MockOutcome,
   type OnlinePayment,
 } from '../../lib/onlinePayment'
+import { useI18n } from '../../i18n'
 import MockPaymentSheet from './MockPaymentSheet'
 
 export interface OnlinePaymentStepProps {
   config: PortalPayment
   session: string
   invoice: string
+  /** Whether the whole order is paid, here or on another device. False also ends the paid view of this page. */
+  paid?: boolean
+  onPaid?: () => void
   /** Poll spacing and count while the provider confirms (delayed webhook). */
   pollMs?: number
   maxPolls?: number
@@ -32,23 +36,35 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
  * until the provider confirms. Paid, failed (retry), pending (check again)
  * and unavailable (pay at the counter) all have a visible state.
  */
-function OnlinePaymentStep({ config, session, invoice, pollMs = 1500, maxPolls = 8 }: OnlinePaymentStepProps) {
-  const [phase, setPhase] = useState<Phase>('idle')
+function OnlinePaymentStep({ config, session, invoice, paid, onPaid, pollMs = 1500, maxPolls = 8 }: OnlinePaymentStepProps) {
+  const { t, locale } = useI18n()
+  // The server's own texts are English only.
+  const serverText = (err: Error) => (locale === 'en' ? err.message : null)
+  const [ownPhase, setPhase] = useState<Phase>('idle')
+  const phase: Phase = paid && ownPhase !== 'working' && ownPhase !== 'sheet' ? 'paid' : ownPhase
   const [payment, setPayment] = useState<OnlinePayment | null>(null)
   const [challenge, setChallenge] = useState(false)
   const [message, setMessage] = useState<string | null>(null)
   const keyRef = useRef<string | null>(null)
+
+  // Another round or a refund after the payment: there is something to pay again.
+  useEffect(() => {
+    if (paid !== false || ownPhase !== 'paid') return
+    setPhase('idle')
+    setPayment(null)
+  }, [paid, ownPhase])
 
   function settle(p: OnlinePayment) {
     setPayment(p)
     if (isPaid(p)) {
       keyRef.current = null
       setPhase('paid')
+      onPaid?.()
     } else if (isOpen(p)) {
       setPhase('pending')
     } else {
       keyRef.current = null
-      setMessage(p.failure_reason === 'card_declined' ? 'The card was declined.' : null)
+      setMessage(p.failure_reason === 'card_declined' ? t('status.pay.declined') : null)
       setPhase('failed')
     }
   }
@@ -71,14 +87,14 @@ function OnlinePaymentStep({ config, session, invoice, pollMs = 1500, maxPolls =
       setPayment(p)
       if (!isOpen(p)) return settle(p)
       if (p.provider !== 'mock' || !config.endpoints.mock_checkout) {
-        setMessage('This payment method is not supported on this page yet. Please pay at the counter.')
+        setMessage(t('status.pay.unsupported'))
         setPhase('unavailable')
         return
       }
       setChallenge(p.state === 'REQUIRES_ACTION')
       setPhase('sheet')
     } catch (err) {
-      fail(err)
+      await fail(err)
     }
   }
 
@@ -100,7 +116,7 @@ function OnlinePaymentStep({ config, session, invoice, pollMs = 1500, maxPolls =
       }
       await poll(p)
     } catch (err) {
-      fail(err)
+      await fail(err)
     }
   }
 
@@ -110,52 +126,71 @@ function OnlinePaymentStep({ config, session, invoice, pollMs = 1500, maxPolls =
     try {
       settle(await getPayment(config, session, payment.payment, true))
     } catch (err) {
-      fail(err)
+      await fail(err)
     }
   }
 
-  function fail(err: unknown) {
+  /**
+   * The payment service refuses a second payment of an order, also when a later
+   * round or a refund left something to pay. Only the bill knows which it is.
+   */
+  async function alreadyPaid() {
+    try {
+      const status = await getStatus(session)
+      if (status.fully_paid_online || status.submitted) {
+        setPhase('paid')
+        onPaid?.()
+      } else {
+        setMessage(t('status.pay.earlier'))
+        setPhase('unavailable')
+      }
+    } catch {
+      setMessage(null)
+      setPhase('failed')
+    }
+  }
+
+  async function fail(err: unknown) {
     if (err instanceof PaymentApiError && err.code === 'PAYMENT_NOT_AVAILABLE') {
-      setMessage(err.message)
+      setMessage(serverText(err))
       setPhase('unavailable')
       return
     }
     if (err instanceof PaymentApiError && err.code === 'ALREADY_PAID') {
-      setPhase('paid')
-      return
+      return alreadyPaid()
     }
     keyRef.current = null
-    setMessage(err instanceof Error ? err.message : null)
+    setMessage(err instanceof Error ? serverText(err) : null)
     setPhase('failed')
   }
 
   const amount = payment ? `${payment.amount.currency} ${payment.amount.amount}` : ''
 
   return (
-    <section className="mt-6 w-full max-w-xs" aria-label="Payment" data-testid="online-payment">
+    <section className="mt-6 w-full max-w-xs" aria-label={t('checkout.payment.title')} data-testid="online-payment">
       {phase === 'paid' && (
         <div className="rounded-lg border border-green-600/40 bg-green-50 p-3 text-sm font-medium text-green-800" data-testid="payment-paid">
-          Paid {amount}. Thank you!
+          {amount ? t('status.pay.paidAmount', { amount }) : t('status.pay.paid')}
         </div>
       )}
       {phase === 'pending' && (
         <div data-testid="payment-pending">
-          <p className="text-sm">Waiting for the payment provider to confirm.</p>
+          <p className="text-sm">{t('status.pay.waiting')}</p>
           <button type="button" className="mt-2 w-full rounded-lg border px-4 py-2" data-testid="payment-check" onClick={checkAgain}>
-            Check again
+            {t('status.pay.check')}
           </button>
         </div>
       )}
       {phase === 'unavailable' && (
         <p className="text-sm text-muted-foreground" data-testid="payment-unavailable">
-          {message ?? 'Online payment is not available. Please pay at the counter.'}
+          {message ?? t('status.pay.unavailable')}
         </p>
       )}
       {(phase === 'idle' || phase === 'failed' || phase === 'working' || phase === 'sheet') && (
         <>
           {phase === 'failed' && (
             <p className="mb-2 text-sm text-destructive" data-testid="payment-failed">
-              {message ?? 'Payment failed.'} Try again or pay at the counter.
+              {message ?? t('status.pay.failed')} {t('status.pay.retryHint')}
             </p>
           )}
           <button
@@ -165,9 +200,9 @@ function OnlinePaymentStep({ config, session, invoice, pollMs = 1500, maxPolls =
             disabled={phase === 'working' || phase === 'sheet'}
             onClick={start}
           >
-            {phase === 'working' ? 'Processing…' : phase === 'failed' ? 'Try again' : 'Pay online'}
+            {t(phase === 'working' ? 'status.pay.processing' : phase === 'failed' ? 'ordering.error.retry' : 'checkout.payment.online')}
           </button>
-          <p className="mt-1 text-xs text-muted-foreground">Or pay at the counter.</p>
+          <p className="mt-1 text-xs text-muted-foreground">{t('status.pay.orCounter')}</p>
         </>
       )}
       {phase === 'sheet' && <MockPaymentSheet amount={amount} challenge={challenge} onChoose={choose} />}

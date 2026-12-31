@@ -1,16 +1,17 @@
 /**
- * Idempotency key per checkout attempt. The key is reused while the cart is
- * unchanged (retry after a timeout, double tap) and replaced when the cart
- * changes or after the order went through. It is kept in sessionStorage so a
- * page reload during a slow request retries with the same key.
+ * The order a page has sent and not yet had an answer for: its idempotency key
+ * and what was sent. Both are kept (sessionStorage, so a reload keeps them
+ * too) until the server says the order arrived.
  *
- * The signature covers exactly what the server fingerprints with the key
- * (item, qty, comment), so a reused key never meets different items.
+ * A changed cart is sent with the SAME key. The server accepts a key once, so
+ * a slow first request that arrives after all cannot become a second order.
  */
 export interface KeyedLine {
   item: string
   qty: number
   comment?: string | null
+  variant?: string | null
+  addons?: string[] | null
 }
 
 import { sha256Hex } from './sha256'
@@ -19,9 +20,9 @@ const PREFIX = 'ury_order_idem:'
 
 export function cartSignature(lines: KeyedLine[]): string {
   return JSON.stringify(
-    [...lines]
-      .map((l) => [l.item, l.qty, l.comment ?? ''])
-      .sort((a, b) => String(a[0]).localeCompare(String(b[0])) || String(a[2]).localeCompare(String(b[2]))),
+    lines
+      .map((l) => JSON.stringify([l.item, l.qty, l.comment ?? '', l.variant ?? '', l.addons ?? []]))
+      .sort(),
   )
 }
 
@@ -39,25 +40,46 @@ function store(): Storage | null {
   }
 }
 
-const memory = new Map<string, { sig: string; key: string }>()
+export interface PendingOrder {
+  key: string
+  /** Every different cart sent with the key, newest last. */
+  sends: KeyedLine[][]
+  /** Hash of the QR link the session was opened from. */
+  link?: string
+}
 
-export function getIdempotencyKey(session: string, lines: KeyedLine[]): string {
+const memory = new Map<string, PendingOrder>()
+
+const storeKey = (session: string) => PREFIX + sha256Hex(session)
+
+export function loadPendingOrder(session: string): PendingOrder | null {
+  const id = storeKey(session)
+  const kept = memory.get(id)
+  if (kept) return kept
+  try {
+    const raw = store()?.getItem(id)
+    const parsed = raw ? (JSON.parse(raw) as PendingOrder) : null
+    return parsed && typeof parsed.key === 'string' && Array.isArray(parsed.sends) && parsed.sends.length > 0 ? parsed : null
+  } catch {
+    return null
+  }
+}
+
+/** True when the session has an unanswered order and was opened from this link. */
+export function isPendingFromLink(session: string, link: string): boolean {
+  return loadPendingOrder(session)?.link === sha256Hex(link)
+}
+
+/** Record that `lines` are about to be sent; returns the key to send them with. */
+export function savePendingOrder(session: string, lines: KeyedLine[], link?: string | null): string {
+  const id = storeKey(session)
+  const current = loadPendingOrder(session)
   const sig = cartSignature(lines)
-  const id = PREFIX + sha256Hex(session)
-  let current = memory.get(id)
-  if (!current) {
-    try {
-      const raw = store()?.getItem(id)
-      if (raw) current = JSON.parse(raw)
-    } catch {
-      current = undefined
-    }
+  const next: PendingOrder = {
+    key: current?.key ?? newKey(),
+    sends: [...(current?.sends ?? []).filter((sent) => cartSignature(sent) !== sig), lines],
+    ...(link ? { link: sha256Hex(link) } : {}),
   }
-  if (current && current.sig === sig && typeof current.key === 'string') {
-    memory.set(id, current)
-    return current.key
-  }
-  const next = { sig, key: newKey() }
   memory.set(id, next)
   try {
     store()?.setItem(id, JSON.stringify(next))
@@ -67,8 +89,8 @@ export function getIdempotencyKey(session: string, lines: KeyedLine[]): string {
   return next.key
 }
 
-export function clearIdempotencyKey(session: string) {
-  const id = PREFIX + sha256Hex(session)
+export function clearPendingOrder(session: string) {
+  const id = storeKey(session)
   memory.delete(id)
   try {
     store()?.removeItem(id)

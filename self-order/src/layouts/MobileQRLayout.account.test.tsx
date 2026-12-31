@@ -9,7 +9,8 @@ const reorderPayload = vi.fn()
 vi.mock('../hooks/useOrderingSession', () => ({ useOrderingSession: () => session() }))
 vi.mock('../hooks/useOtpVerification', () => ({ useOtpVerification: () => verification() }))
 vi.mock('../hooks/useIdleReset', () => ({ useIdleReset: vi.fn() }))
-vi.mock('../hooks/useOrderTracking', () => ({ useOrderTracking: () => ({ status: null, stage: 'received', error: null }) }))
+const orderStatus = vi.fn()
+vi.mock('../hooks/useOrderTracking', () => ({ useOrderTracking: () => ({ status: orderStatus(), statusAt: orderStatus() ? Date.now() + 1 : 0, stage: 'received', error: null }) }))
 vi.mock('../lib/account', () => ({
   listMyOrders: (...a: unknown[]) => listMyOrders(...a),
   reorderPayload: (...a: unknown[]) => reorderPayload(...a),
@@ -56,6 +57,7 @@ function ctrl(over: Record<string, unknown> = {}) {
 describe('MobileQRLayout account screens (portal)', () => {
   beforeEach(() => {
     localStorage.clear()
+    orderStatus.mockReset().mockReturnValue(null)
     fillCart.mockReset()
     goToCart.mockReset()
     session.mockReturnValue(hook())
@@ -118,6 +120,66 @@ describe('MobileQRLayout account screens (portal)', () => {
     await user.click(screen.getByRole('button', { name: 'My orders' }))
     await user.click(await screen.findByRole('button', { name: 'Back' }))
     expect(screen.getByRole('button', { name: 'My orders' })).toBeInTheDocument()
+  })
+
+  it('a paid order stays paid after a reload and takes no more items, until more is due', async () => {
+    const reply = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    const payment = { payment: 'PAY-1', provider: 'mock', amount: { amount: '25.00', currency: 'AED' } }
+    vi.stubGlobal('fetch', vi.fn(async (url: string) =>
+      reply({ message: { ...payment, state: url.includes('mock_checkout') ? 'CAPTURED' : 'CREATED' } })))
+    const show = (grand_total: number) => {
+      const h = hook({ order: { invoice: 'INV-1', items: [], grand_total, billed: false } })
+      h.context.capabilities = { add_to_running_table_enabled: true } as never
+      Object.assign(h.context.portal, {
+        payment: { provider: 'mock', environment: 'test', order_types: [], endpoints: { create: 'p.create', status: 'p.status', mock_checkout: 'p.mock_checkout' } },
+      })
+      session.mockReturnValue(h)
+      return render(<MobileQRLayout />)
+    }
+    const user = userEvent.setup()
+    const first = show(25)
+    expect(screen.getByRole('button', { name: 'Add more items' })).toBeInTheDocument()
+    await user.click(screen.getByTestId('payment-start'))
+    await user.click(await screen.findByTestId('mockpay-pay'))
+    expect(await screen.findByTestId('payment-paid')).toHaveTextContent('Paid AED 25.00.')
+    expect(screen.queryByRole('button', { name: 'Add more items' })).toBeNull()
+    first.unmount()
+    const second = show(25)
+    expect(screen.getByTestId('payment-paid')).toHaveTextContent('Paid. Thank you!')
+    expect(screen.queryByRole('button', { name: 'Add more items' })).toBeNull()
+    second.unmount()
+    // Refunded since, or a round was added: the server's later answer counts.
+    orderStatus.mockReturnValue({ session_status: 'Active', invoice: 'INV-1', fully_paid_online: false })
+    const third = show(25)
+    expect(screen.getByTestId('payment-start')).toBeInTheDocument()
+    third.unmount()
+    orderStatus.mockReturnValue(null)
+    show(40)
+    expect(screen.getByTestId('payment-start')).toBeInTheDocument()
+    vi.unstubAllGlobals()
+  })
+
+  it('shows an order paid on another device as paid, once the server says so', () => {
+    const h = hook({ order: { invoice: 'INV-1', items: [], grand_total: 25, billed: false } })
+    h.context.capabilities = { add_to_running_table_enabled: true } as never
+    Object.assign(h.context.portal, { payment: { provider: 'mock', environment: 'test', order_types: [], endpoints: { create: 'p.create', status: 'p.status' } } })
+    session.mockReturnValue(h)
+    const { rerender } = render(<MobileQRLayout />)
+    expect(screen.getByTestId('payment-start')).toBeInTheDocument()
+    orderStatus.mockReturnValue({ session_status: 'Active', invoice: 'INV-1', fully_paid_online: true })
+    rerender(<MobileQRLayout />)
+    expect(screen.getByTestId('payment-paid')).toHaveTextContent('Paid. Thank you!')
+    expect(screen.queryByTestId('payment-start')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Add more items' })).toBeNull()
+  })
+
+  it.each([true, false])('the order page follows an Arabic browser (portal: %s)', (isPortal) => {
+    vi.stubGlobal('navigator', { ...navigator, language: 'ar-AE' })
+    session.mockReturnValue(hook({ isPortal }))
+    render(<MobileQRLayout />)
+    expect(screen.getByTestId('status-heading')).toHaveTextContent('تم تأكيد طلبك')
+    expect(screen.getByTestId('status-heading').closest('[dir]')).toHaveAttribute('dir', 'rtl')
+    vi.unstubAllGlobals()
   })
 
   it('does not offer the account screens outside portal mode', () => {

@@ -3,6 +3,7 @@ import type { PortalOtp } from '../../lib/api'
 import { deleteAddress, listAddresses, saveAddress } from '../../lib/account'
 import { mapAccountError } from '../../lib/accountErrors'
 import { isDefaultAddress, MAX_SAVED_ADDRESSES, type SavedAddress } from '../../lib/accountTypes'
+import { useI18n } from '../../i18n'
 import type { VerifiedAccount } from './AccountGate'
 
 interface Props {
@@ -18,6 +19,7 @@ interface ListResult {
 }
 
 function SavedAddressesScreen({ otp, verified, areas, onExpired }: Props) {
+  const { t, message } = useI18n()
   const [list, setList] = useState<SavedAddress[] | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
@@ -46,8 +48,10 @@ function SavedAddressesScreen({ otp, verified, areas, onExpired }: Props) {
         onExpired()
         return null
       }
-      return mapped.kind === 'refused' ? 'This address could not be saved. Please check it and try again.' : mapped.message
+      return mapped.kind === 'refused' ? t('addresses.refused') : (message(mapped.message) ?? t('error.generic'))
     },
+    // `t` and `message` only change with the page language, which is fixed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [onExpired],
   )
 
@@ -88,11 +92,11 @@ function SavedAddressesScreen({ otp, verified, areas, onExpired }: Props) {
     event.preventDefault()
     const text = address.trim()
     if (!text) {
-      setFormError('Enter the address.')
+      setFormError(t('addresses.enter'))
       return
     }
     if (hasAreas && !area) {
-      setFormError('Choose the area.')
+      setFormError(t('addresses.chooseArea'))
       return
     }
     setFormError(null)
@@ -142,12 +146,12 @@ function SavedAddressesScreen({ otp, verified, areas, onExpired }: Props) {
           {loadError}
         </p>
         <button className="rounded-md border px-3 py-2 font-medium" onClick={load}>
-          Try again
+          {t('ordering.error.retry')}
         </button>
       </div>
     )
   }
-  if (!list) return <p className="py-8 text-center text-sm text-muted-foreground">Loading your addresses…</p>
+  if (!list) return <p className="py-8 text-center text-sm text-muted-foreground">{t('addresses.loading')}</p>
 
   const full = list.length >= MAX_SAVED_ADDRESSES
   const inputClass = 'w-full rounded-md border bg-background px-3 py-3 text-base'
@@ -157,7 +161,7 @@ function SavedAddressesScreen({ otp, verified, areas, onExpired }: Props) {
     <div className="space-y-3">
       {list.length === 0 && !adding && (
         <p className="rounded-lg border p-4 text-center text-sm text-muted-foreground" data-testid="addresses-empty">
-          You have no saved addresses yet.
+          {t('addresses.empty')}
         </p>
       )}
 
@@ -166,29 +170,29 @@ function SavedAddressesScreen({ otp, verified, areas, onExpired }: Props) {
           <li key={a.name} className="space-y-2 rounded-lg border p-3 text-sm" data-testid="address-row">
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
-                <div className="font-semibold">{a.address_label || 'Address'}</div>
+                <div className="font-semibold">{a.address_label || t('addresses.address')}</div>
                 {a.area && <div className="text-xs text-muted-foreground">{a.area}</div>}
               </div>
               {isDefaultAddress(a) && (
                 <span className="shrink-0 rounded-full border px-2 py-0.5 text-xs font-medium" data-testid="address-default">
-                  Default
+                  {t('addresses.default')}
                 </span>
               )}
             </div>
             <p className="whitespace-pre-line break-words">{a.address}</p>
             {confirming === a.name ? (
-              <div className="space-y-2 rounded-md bg-muted p-2" role="group" aria-label="Confirm delete" data-testid="delete-confirm">
-                <p className="font-medium">Delete this address?</p>
+              <div className="space-y-2 rounded-md bg-muted p-2" role="group" aria-label={t('addresses.deleteConfirm')} data-testid="delete-confirm">
+                <p className="font-medium">{t('addresses.deleteQuestion')}</p>
                 <div className="flex flex-wrap gap-2">
                   <button
                     className="rounded-md bg-destructive px-3 py-2 font-medium text-destructive-foreground disabled:opacity-50"
                     disabled={busy}
                     onClick={() => remove(a)}
                   >
-                    Yes, delete
+                    {t('addresses.deleteYes')}
                   </button>
                   <button className="rounded-md border px-3 py-2 font-medium" disabled={busy} onClick={() => setConfirming(null)}>
-                    Keep address
+                    {t('addresses.keep')}
                   </button>
                 </div>
               </div>
@@ -196,7 +200,7 @@ function SavedAddressesScreen({ otp, verified, areas, onExpired }: Props) {
               <div className="flex flex-wrap gap-2">
                 {canSave && !isDefaultAddress(a) && (
                   <button className="rounded-md border px-3 py-2 font-medium disabled:opacity-50" disabled={busy} onClick={() => setDefault(a)}>
-                    Make default
+                    {t('addresses.makeDefault')}
                   </button>
                 )}
                 {otp.account?.delete_address && (
@@ -205,7 +209,7 @@ function SavedAddressesScreen({ otp, verified, areas, onExpired }: Props) {
                     disabled={busy}
                     onClick={() => setConfirming(a.name)}
                   >
-                    Delete
+                    {t('addresses.delete')}
                   </button>
                 )}
               </div>
@@ -222,21 +226,21 @@ function SavedAddressesScreen({ otp, verified, areas, onExpired }: Props) {
 
       {canSave &&
         (adding ? (
-          <form onSubmit={submitNew} noValidate className="space-y-3 rounded-lg border p-3" aria-label="New address">
-            <h2 className="text-sm font-medium text-muted-foreground">New address</h2>
+          <form onSubmit={submitNew} noValidate className="space-y-3 rounded-lg border p-3" aria-label={t('addresses.new')}>
+            <h2 className="text-sm font-medium text-muted-foreground">{t('addresses.new')}</h2>
             <div>
               <label htmlFor="addr-label" className="mb-1 block text-sm font-medium">
-                Label (optional)
+                {t('addresses.label')}
               </label>
-              <input id="addr-label" className={inputClass} value={label} onChange={(e) => setLabel(e.target.value)} placeholder="Home, Work" />
+              <input id="addr-label" className={inputClass} value={label} onChange={(e) => setLabel(e.target.value)} placeholder={t('addresses.labelHint')} />
             </div>
             {hasAreas && (
               <div>
                 <label htmlFor="addr-area" className="mb-1 block text-sm font-medium">
-                  Area
+                  {t('checkout.address.area')}
                 </label>
                 <select id="addr-area" className={inputClass} value={area} onChange={(e) => setArea(e.target.value)}>
-                  <option value="">Choose your area</option>
+                  <option value="">{t('checkout.address.area_choose')}</option>
                   {areas!.map((a) => (
                     <option key={a.name} value={a.name}>
                       {a.label || a.name}
@@ -247,13 +251,13 @@ function SavedAddressesScreen({ otp, verified, areas, onExpired }: Props) {
             )}
             <div>
               <label htmlFor="addr-text" className="mb-1 block text-sm font-medium">
-                Address
+                {t('addresses.address')}
               </label>
               <textarea id="addr-text" className={inputClass} rows={3} value={address} onChange={(e) => setAddress(e.target.value)} />
             </div>
             <label className="flex items-center gap-2 text-sm">
               <input type="checkbox" className="h-5 w-5" checked={makeDefault} onChange={(e) => setMakeDefault(e.target.checked)} />
-              Use as my default address
+              {t('addresses.useDefault')}
             </label>
             {formError && (
               <p role="alert" className="text-xs text-destructive">
@@ -262,20 +266,20 @@ function SavedAddressesScreen({ otp, verified, areas, onExpired }: Props) {
             )}
             <div className="flex flex-wrap gap-2">
               <button type="submit" disabled={busy} className="rounded-md bg-primary px-4 py-3 font-medium text-primary-foreground disabled:opacity-50">
-                {busy ? 'Saving…' : 'Save address'}
+                {busy ? t('addresses.saving') : t('addresses.save')}
               </button>
               <button type="button" className="rounded-md border px-4 py-3 font-medium" onClick={() => setAdding(false)}>
-                Cancel
+                {t('addresses.cancel')}
               </button>
             </div>
           </form>
         ) : full ? (
           <p className="text-center text-xs text-muted-foreground" data-testid="addresses-full">
-            You can save up to {MAX_SAVED_ADDRESSES} addresses. Delete one to add another.
+            {t('addresses.full', { n: MAX_SAVED_ADDRESSES })}
           </p>
         ) : (
           <button className="w-full rounded-md bg-primary py-3 font-medium text-primary-foreground" onClick={() => setAdding(true)}>
-            Add an address
+            {t('addresses.add')}
           </button>
         ))}
     </div>

@@ -171,11 +171,11 @@ ury_demo_transaction_doctypes = [
 # Jinja
 # ----------
 
-# add methods and filters to jinja environment
-# jinja = {
-# 	"methods": "ury.utils.jinja_methods",
-# 	"filters": "ury.utils.jinja_filters"
-# }
+# "Paid online" and "Left to pay" on every printed bill
+pdf_body_html = "ury.ury.printing.online_payment_lines.pdf_body_html"
+jinja = {
+	"methods": ["ury.ury.printing.online_payment_lines.ury_add_online_payment_lines"],
+}
 
 # Installation
 # ------------
@@ -217,9 +217,14 @@ permission_query_conditions = {
     "Quality Review": "ury.ury.hooks.checklist.permission_checklists",
     "Stock Correction": "ury.ury.utils.department_scope.department_stock_query_conditions",
     "URY Wastage": "ury.ury.utils.department_scope.department_stock_query_conditions",
+    # Branch limits for lists, reports and frappe.client, which skip URY's own endpoints.
+    "URY Table Reservation": "ury.ury.utils.branch_records.reservation_conditions",
+    "URY Service Request": "ury.ury.utils.branch_records.service_request_conditions",
 }
 
 has_permission = {
+    "URY Table Reservation": "ury.ury.utils.branch_records.has_reservation_permission",
+    "URY Service Request": "ury.ury.utils.branch_records.has_service_request_permission",
     "Stock Correction": "ury.ury.utils.department_scope.has_department_stock_permission",
     "URY Wastage": "ury.ury.utils.department_scope.has_department_stock_permission",
 }
@@ -253,6 +258,9 @@ after_migrate = [
 # BEFORE running after_migrate hooks, so seeding these in after_migrate would be
 # too late on a fresh site -- before_migrate runs first, ahead of fixture sync.
 before_migrate = ["ury.ury.workflow.ury_sales_plan.install.before_migrate"]
+
+# A new site skips patches; this runs once its fixtures (and custom fields) exist.
+after_sync = ["ury.patches.v16_0.add_pos_invoice_list_index.execute"]
 
 # Document Events
 # ---------------
@@ -303,8 +311,12 @@ doc_events = {
     },
     "POS Invoice": {
         "before_insert": "ury.ury.hooks.ury_pos_invoice.before_insert",
-        # Loyalty: the bill's program (shared program, earn) and shared points, before ERPNext validates them
-        "before_validate": "ury.loyalty.invoice.before_validate",
+        "before_validate": [
+            # A bill is closed with the online money still held, before ERPNext adds up its payments
+            "ury.ury.hooks.ury_pos_invoice.before_validate",
+            # Loyalty: the bill's program (shared program, earn) and shared points, before ERPNext validates them
+            "ury.loyalty.invoice.before_validate",
+        ],
         "validate": "ury.ury.hooks.ury_pos_invoice.validate",
         "after_insert":"ury.ury.api.ury_kot_order_number.set_order_number",
         "before_submit": [
@@ -500,7 +512,10 @@ before_tests = "ury.install.before_tests"
 # ------------------------------
 #
 override_whitelisted_methods = {
-	"erpnext.setup.demo.clear_demo_data": "ury.setup.demo.clear_demo_data"
+	"erpnext.setup.demo.clear_demo_data": "ury.setup.demo.clear_demo_data",
+	# Server code imports check_table_reservation and runs it for guest orders,
+	# so only the HTTP call goes through the staff check.
+	"ury.ury.api.table_reservation.check_table_reservation": "ury.ury.api.table_reservation.check_table_reservation_for_staff",
 }
 #
 # each overriding function accepts a `data` argument;

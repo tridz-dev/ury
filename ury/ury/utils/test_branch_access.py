@@ -37,7 +37,7 @@ class TestBranchAccess(FrappeTestCase):
 			return can_read
 
 		for target, mock in {
-			"is_administrator": lambda: "System Manager" in roles,
+			"is_administrator": lambda user=None: "System Manager" in roles,
 			"get_permitted_documents": lambda doctype: list(permitted),
 			"frappe.get_all": lambda *args, **kwargs: list(listed),
 			"frappe.has_permission": has_permission,

@@ -1,0 +1,3 @@
+{#- Frappe's own page for formats made in the Print Format Builder, unchanged. A bill also gets its online payment lines. -#}
+{%- set page -%}{% include "frappe/templates/print_format/print_format.html" %}{%- endset -%}
+{{ ury_add_online_payment_lines(page, doc) }}

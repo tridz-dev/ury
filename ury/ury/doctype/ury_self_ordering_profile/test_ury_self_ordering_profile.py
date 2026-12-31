@@ -75,3 +75,20 @@ class TestURYSelfOrderingProfile(FrappeTestCase):
 		readers = {perm.role for perm in frappe.get_meta("URY Self Ordering Profile").permissions if perm.read}
 		self.assertFalse(readers & {"URY Cashier", "URY Captain", "All", "Guest"})
 		self.assertLessEqual({"System Manager", "URY Manager", "Self Ordering Manager"}, readers)
+
+	def test_patch_removes_cashiers_from_a_sites_own_permission_rows(self):
+		from ury.patches.v16_0 import remove_cashier_self_ordering_profile_access as patch
+
+		doctype = "URY Self Ordering Profile"
+		self.addCleanup(frappe.clear_cache, doctype=doctype)
+		frappe.db.delete("Custom DocPerm", {"parent": doctype})
+		for role in ("URY Cashier", "URY Manager"):
+			frappe.get_doc({
+				"doctype": "Custom DocPerm", "parent": doctype, "role": role, "permlevel": 0, "read": 1,
+			}).insert(ignore_permissions=True)
+		patch.execute()
+		readers = {perm.role for perm in frappe.get_meta(doctype).permissions if perm.read}
+		self.assertEqual(readers, {"URY Manager"})
+		# migrate runs it once from the list
+		patches = frappe.get_file_items(frappe.get_app_path("ury", "patches.txt"))
+		self.assertIn(patch.__name__, patches)

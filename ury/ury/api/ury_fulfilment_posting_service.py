@@ -102,7 +102,6 @@ POSTING_ROLES = {
 	"Stock Manager",
 	"Production Manager",
 	"Chef",
-	"URY Chef",
 	"URY Captain",
 	"URY Manager",
 	"URY Admin",

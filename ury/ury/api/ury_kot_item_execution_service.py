@@ -35,7 +35,7 @@ KOT_ITEMS_DOCTYPE = "URY KOT Items"
 
 ITEM_EXECUTION_STATES = (QUEUED, IN_PREPARATION, READY, SERVED)
 MANAGER_ROLES = {"URY Manager", "URY Admin", "System Manager"}
-EXECUTION_ROLES = MANAGER_ROLES | {"Chef", "URY Chef", "Production Manager"}
+EXECUTION_ROLES = MANAGER_ROLES | {"Chef", "Production Manager"}
 
 NOT_PERMITTED = "NOT_PERMITTED"
 KOT_NOT_FOUND = "KOT_NOT_FOUND"
@@ -420,7 +420,10 @@ def seed_kot_item_executions_on_submit(doc, method=None):
 		raise
 
 
-def _transition(kot_item, target_state, idempotency_key, actor_field, timestamp_field, event):
+def _transition(
+	kot_item, target_state, idempotency_key, actor_field, timestamp_field, event, trusted=False
+):
+	"""`trusted` skips the role and branch check: the caller has made its own."""
 	_require_item_execution_doctype()
 	_require_kot_item(kot_item)
 	if not idempotency_key:
@@ -432,7 +435,8 @@ def _transition(kot_item, target_state, idempotency_key, actor_field, timestamp_
 	kot = _kot_for_item(kot_item)
 	if kot:
 		branch, company, _production_unit = _kot_scope(kot)
-		_require_execution_actor(actor, branch, company)
+		if not trusted:
+			_require_execution_actor(actor, branch, company)
 	prior = _find_prior_result(kot_item, target_state, idempotency_key)
 	if prior:
 		return _result_dict(prior, idempotent=True)
@@ -446,7 +450,8 @@ def _transition(kot_item, target_state, idempotency_key, actor_field, timestamp_
 	# can be stale relative to the row we just took `FOR UPDATE` on. The
 	# locked row's branch/company/production_unit are stamped once at seed
 	# time and are exactly what `_kot_scope(locked["kot"])` would resolve to.
-	_require_execution_actor(actor, locked["branch"], locked["company"])
+	if not trusted:
+		_require_execution_actor(actor, locked["branch"], locked["company"])
 	if locked["state"] == target_state:
 		return _result_dict(locked, idempotent=True)
 	
@@ -487,6 +492,20 @@ def start_item_execution(kot_item, idempotency_key):
 
 @frappe.whitelist()
 def mark_item_ready(kot_item, idempotency_key):
+	return _mark_item_ready(kot_item, idempotency_key)
+
+
+def mark_item_ready_for_serve(kot_item, idempotency_key):
+	"""READY for a ticket `serve_kot` has already let the caller serve.
+
+	Not an HTTP endpoint. A cashier or captain may serve but not run the
+	kitchen, so no kitchen role is asked for and the posting is authorised as
+	Administrator. `ready_by` stays the real user.
+	"""
+	return _mark_item_ready(kot_item, idempotency_key, trusted=True)
+
+
+def _mark_item_ready(kot_item, idempotency_key, trusted=False):
 	actor = frappe.session.user
 	# READY is not a valid durable state without a corresponding posting
 	# intent. Keep both writes inside one savepoint so missing reservations,
@@ -494,8 +513,10 @@ def mark_item_ready(kot_item, idempotency_key):
 	savepoint = "ury_ready_posting_intent"
 	frappe.db.savepoint(savepoint)
 	try:
-		result = _transition(kot_item, READY, idempotency_key, "ready_by", "ready_at", "mark_ready")
-		return _attach_ready_posting_intent(result, actor)
+		result = _transition(
+			kot_item, READY, idempotency_key, "ready_by", "ready_at", "mark_ready", trusted=trusted
+		)
+		return _attach_ready_posting_intent(result, "Administrator" if trusted else actor)
 	except Exception:
 		frappe.db.rollback(save_point=savepoint)
 		raise

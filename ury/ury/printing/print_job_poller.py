@@ -205,9 +205,8 @@ def poll_single_print_job(print_job_id):
         release_job_lock(print_job_id)
 
 
-@frappe.whitelist()
 def poll_active_print_jobs():
-    """Whitelisted entry point: poll every due print job once.
+    """Scheduler entry point: poll every due print job once.
 
     This function is safe to call from a scheduler event or background job.
     Each due job is polled independently; a failure in one job does not abort

@@ -1,3 +1,4 @@
+import type { KeyedLine } from './idempotency'
 import { call } from '@ury/core'
 import { clearVerified } from './otpSession'
 import type { ImageVariants } from './imageConfig'
@@ -171,6 +172,8 @@ export interface CustomerOrder {
   charges?: { description: string; amount: number }[]
   charges_total?: number
   min_total?: number | null
+  /** On a look-up by key: the session has expired and takes no more orders. */
+  session_expired?: boolean
 }
 
 export interface OrderStatus {
@@ -180,6 +183,8 @@ export interface OrderStatus {
   submitted?: boolean
   /** The order was cancelled (by the guest, a verified member or staff). */
   cancelled?: boolean
+  /** Online money covers the whole open bill. */
+  fully_paid_online?: boolean
   open_requests?: { name: string; request_type: string; status: string }[]
 }
 
@@ -245,6 +250,11 @@ function setStoredWebTarget(target: string, mode: string) {
   sessionStorage.setItem(WEB_TARGET_KEY, `${target}|${mode}`)
 }
 
+/** Branch or profile the stored web session was opened for. */
+export function getStoredWebTarget(): string | null {
+  return sessionStorage.getItem(WEB_TARGET_KEY)?.replace(/\|[^|]*$/, '') ?? null
+}
+
 /**
  * The stored web session, if it was opened for this branch/profile and order
  * type. A refresh keeps the same session (and so the same invoice); a changed
@@ -296,6 +306,25 @@ export async function assignDeviceTable(
 
 export async function getMenu(session: string): Promise<MenuResponse> {
   const response = await call.get<FrappeResponse<MenuResponse>>(`${M}.get_customer_menu`, { session })
+  return response.message
+}
+
+/**
+ * The running order, plus whether the order call sent with this key and these
+ * items got there: `same`, `different` (the key arrived with other items) or null.
+ * `closeIfMissing` ends the session on null, so the call cannot arrive there later.
+ */
+export async function findSentOrder(
+  session: string,
+  idempotencyKey: string,
+  items: KeyedLine[],
+  closeIfMissing = false,
+): Promise<CustomerOrder & { received?: 'same' | 'different' | null }> {
+  // POST: the items can be too long for a URL.
+  const response = await call.post<FrappeResponse<CustomerOrder & { received?: 'same' | 'different' | null }>>(
+    `${M}.get_customer_order`,
+    { session, idempotency_key: idempotencyKey, items: JSON.stringify(items), ...(closeIfMissing ? { close_if_missing: 1 } : {}) },
+  )
   return response.message
 }
 

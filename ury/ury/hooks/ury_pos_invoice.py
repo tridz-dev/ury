@@ -1,4 +1,13 @@
 import frappe
+from frappe import _
+from ury.ury.utils.online_payments import (
+    check_final_total,
+    check_online_rows_kept,
+    is_settling,
+    money_on,
+    online_rows,
+    take_off_refunds,
+)
 from ury.ury.utils.totals import amount_due, payable_total
 from ury.ury.utils.branch_settings import (
     get_branch_order_type_menu,
@@ -10,6 +19,8 @@ from datetime import datetime
 from frappe.utils import now_datetime, get_time, now, flt, getdate, get_first_day, get_last_day, get_datetime
 from ury.ury.doctype.ury_order.ury_order import (
     TABLE_OCCUPANCY_RELEASE_FIELDS,
+    _check_billing_access,
+    _check_left_to_collect,
     _get_table_group,
     _payable_total,
     release_tables_without_open_order,
@@ -24,7 +35,13 @@ def before_insert(doc, method):
     restrict_existing_order(doc, method)
 
 
+def before_validate(doc, method):
+    if doc.docstatus == 1 and is_settling(doc):
+        take_off_refunds(doc)
+
+
 def validate(doc, method):
+    check_online_rows_kept(doc)
     validate_invoice(doc, method)
     validate_customer(doc, method)
     validate_price_list(doc, method)
@@ -36,6 +53,7 @@ def validate(doc, method):
 def before_submit(doc, method):
     calculate_and_set_times(doc, method)
     validate_invoice_print(doc, method)
+    check_payment(doc)
     ro_reload_submit(doc, method)
     set_commission_attribution(doc, method)
     apply_disposable_items(doc, method)
@@ -636,6 +654,59 @@ def _mirror_payments(doc, target):
     target.paid_amount = due
 
 
+def check_payment(doc):
+    """The checks of make_invoice, for a bill submitted any other way (Desk, REST, ERPNext's own POS)."""
+    if not is_settling(doc) or getattr(frappe.flags, "in_bill_merge_sync", False):
+        # A merged bill submitted with the other one was checked together with it.
+        return
+    if doc.get("pos_profile") and frappe.get_cached_doc("POS Profile", doc.pos_profile).get("branch"):
+        _check_billing_access(doc, doc.pos_profile)
+    check_online_payment(doc)
+
+
+def check_online_payment(doc):
+    """Refuse to submit a bill when an online payment on it, or on the bill merged with it, does not fit the total.
+
+    Submitting one merged bill submits the other. That one is not paid by copying these payments, so it must have its
+    own; without this check it would stay behind as a draft while this bill is closed.
+    """
+    other = None
+    if doc.get("custom_merged_pos_invoice") and frappe.db.exists("POS Invoice", doc.custom_merged_pos_invoice):
+        other = frappe.get_doc("POS Invoice", doc.custom_merged_pos_invoice)
+        if other.docstatus != 0:
+            other = None
+
+    bills = [doc, other] if other else [doc]
+    if not (any(online_rows(bill) for bill in bills) or doc.flags.get("ury_refund_taken_off")):
+        return
+    if other:
+        take_off_refunds(other)
+    _check_left_to_collect(bills, [row for bill in bills for row in bill.payments if not row.get("reference_no")])
+
+    if not other or frappe.db.get_value("POS Profile", other.pos_profile, "allow_partial_payment"):
+        return
+    left = flt(amount_due(other) - money_on(other), other.precision("grand_total"))
+    if left > 0:
+        frappe.throw(
+            _("Bill {0} is merged with this one and still has {1} to pay. Take the payment at the till.").format(
+                other.name, left
+            ),
+            title=_("Merged Bill Not Paid"),
+        )
+
+
+def _must_close_together(doc, target, error):
+    """One bill of a merged pair closed and the other left open would be collected again.
+
+    So the submit fails as a whole when online money is involved, or when somebody else has just saved or is settling
+    the other bill: the cashier tries again and sees the current state.
+    """
+    busy = (frappe.TimestampMismatchError, frappe.QueryDeadlockError, frappe.QueryTimeoutError)
+    return isinstance(error, busy) or any(
+        online_rows(bill) or bill.flags.get("ury_refund_taken_off") for bill in (doc, target) if bill
+    )
+
+
 def sync_merged_invoice(doc):
     if getattr(frappe.flags, "in_bill_merge_sync", False):
         return
@@ -645,6 +716,7 @@ def sync_merged_invoice(doc):
         return
 
     frappe.flags.in_bill_merge_sync = True
+    target = None
 
     try:
         if not frappe.db.exists("POS Invoice", linked_invoice):
@@ -660,6 +732,8 @@ def sync_merged_invoice(doc):
             target.docstatus == 0
             and doc.paid_amount > 0
             and not getattr(doc.flags, "ignore_payment_sync", False)
+            # Money paid online belongs to the bill it was paid for: it neither pays the other bill nor is replaced.
+            and not (online_rows(doc) or online_rows(target))
             and not _keeps_saved_payments(doc, target)
         ):
             _mirror_payments(doc, target)
@@ -687,7 +761,9 @@ def sync_merged_invoice(doc):
             }
         )
 
-    except Exception:
+    except Exception as error:
+        if doc.docstatus == 1 and _must_close_together(doc, target, error):
+            raise
         frappe.log_error(
             frappe.get_traceback(),
             "Merged Invoice Sync Failed"
@@ -728,6 +804,7 @@ def on_update(doc, method):
 
 
 def on_submit(doc, method):
+    check_final_total(doc)
     sync_merged_invoice(doc)
     release_merged_tables(doc)
 

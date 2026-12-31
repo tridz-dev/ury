@@ -11,7 +11,7 @@ from frappe.utils import (
 )
 from datetime import datetime, timedelta
 import pytz
-from ury.ury.api.table_reservation import get_branch_reservation_settings
+from ury.ury.api.table_reservation import read_branch_reservation_settings
 
 
 def process_reservation_no_shows():
@@ -45,7 +45,7 @@ def process_reservation_no_shows():
             b = frappe.db.get_value("URY Table", res.reserved_table, "branch")
 
         if b not in branch_settings_cache:
-            branch_settings_cache[b] = get_branch_reservation_settings(b)
+            branch_settings_cache[b] = read_branch_reservation_settings(b)
 
         grace_mins = cint(branch_settings_cache[b].get("grace_period", 0))
         res_time = get_datetime(res.reserved_at)

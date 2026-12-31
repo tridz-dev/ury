@@ -67,25 +67,63 @@ export function translate(locale: Locale, key: MessageKey, params?: Record<strin
   return format(locale, text, params)
 }
 
+/** Page language from the document or the browser; Arabic turns the page RTL. */
+export function pageLocale(): Locale {
+  const lang =
+    (typeof document !== 'undefined' && document.documentElement.lang) ||
+    (typeof navigator !== 'undefined' && navigator.language) ||
+    'en'
+  return lang.toLowerCase().startsWith('ar') ? 'ar' : 'en'
+}
+
+/** Texts for the codes and names the server sends for an order. */
+const SERVER_VALUES: Record<string, MessageKey> = {
+  Delivery: 'status.type.delivery',
+  'Take Away': 'status.type.takeAway',
+  'Dine In': 'status.type.dineIn',
+  Bill: 'status.request.bill',
+  Assistance: 'status.request.assistance',
+  Open: 'status.request.open',
+  Acknowledged: 'status.request.acknowledged',
+  received: 'status.stage.received',
+  preparing: 'status.stage.preparing',
+  ready: 'status.stage.ready',
+  served: 'orders.served',
+  completed: 'orders.completed',
+  cancelled: 'status.cancelled',
+}
+
 interface I18nValue {
   locale: Locale
   dir: 'rtl' | 'ltr'
   t: (key: MessageKey, params?: Record<string, string | number>) => string
+  /** The text for a server value (order type, status); `other`, else the value itself, when there is none. */
+  value: (value: string, other?: string) => string
+  /**
+   * The translation of a fixed English message made outside a component (the
+   * error mappers), found by its text. Null when the message has none.
+   */
+  message: (english: string) => string | null
 }
 
-const I18nContext = createContext<I18nValue>({
-  locale: 'en',
-  dir: 'ltr',
-  t: (key, params) => translate('en', key, params),
-})
-
-export function I18nProvider({ locale, children }: { locale: Locale; children: ReactNode }) {
-  const value: I18nValue = {
+function localeValue(locale: Locale): I18nValue {
+  return {
     locale,
     dir: dirFor(locale),
     t: (key, params) => translate(locale, key, params),
+    value: (value, other) => (value in SERVER_VALUES ? translate(locale, SERVER_VALUES[value]) : (other ?? value)),
+    message: (english) => {
+      if (locale === 'en') return english
+      const key = (Object.keys(messages.en) as MessageKey[]).find((k) => messages.en[k] === english)
+      return key ? translate(locale, key) : null
+    },
   }
-  return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>
+}
+
+const I18nContext = createContext<I18nValue>(localeValue('en'))
+
+export function I18nProvider({ locale, children }: { locale: Locale; children: ReactNode }) {
+  return <I18nContext.Provider value={localeValue(locale)}>{children}</I18nContext.Provider>
 }
 
 export function useI18n(): I18nValue {

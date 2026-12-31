@@ -50,7 +50,8 @@
    "fieldtype": "Data",
    "in_list_view": 1,
    "label": "Invoice",
-   "read_only": 1
+   "read_only": 1,
+   "search_index": 1
   },
   {
    "allow_on_submit": 1,
@@ -277,7 +278,7 @@
  "index_web_pages_for_search": 1,
  "is_submittable": 1,
  "links": [],
- "modified": "2026-12-29 17:00:00.000000",
+ "modified": "2026-12-31 15:00:00.000000",
  "modified_by": "Administrator",
  "module": "URY",
  "name": "URY KOT",
@@ -311,6 +312,7 @@
    "write": 1
   },
   {
+   "cancel": 1,
    "create": 1,
    "delete": 1,
    "email": 1,
@@ -342,6 +344,12 @@
    "read": 1,
    "report": 1,
    "role": "URY Admin"
+  },
+  {
+   "read": 1,
+   "role": "Chef",
+   "select": 1,
+   "write": 1
   }
  ],
  "sort_field": "modified",
