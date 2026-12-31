@@ -932,7 +932,8 @@
     "error_cap": "C’est plus de points que cette addition n’en accepte.",
     "error_not_supported": "Ce n’est pas disponible avec la configuration actuelle de la fidélité.",
     "paid_as_payment": "Payé comme ligne de fidélité ; le reste est payé en espèces ou par carte.",
-    "member_on_bill_points": "Sur cette addition, a des points à utiliser"
+    "member_on_bill_points": "Sur cette addition, a des points à utiliser",
+    "error_phone_shared": "Ce numéro appartient à plusieurs clients. Demandez à un responsable de vérifier."
   },
   "order_change": {
     "title": "Passer à {{type}} ?",

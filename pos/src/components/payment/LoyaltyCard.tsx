@@ -102,6 +102,9 @@ const LoyaltyCard = ({
   } else if (check.state === 'unavailable') {
     text = t('loyalty.not_answering');
     actions = action(t('common.try_again'), onRetry, { quiet: true, name: `${t('common.try_again')}: ${label}` });
+  } else if (check.state === 'shared') {
+    text = t('loyalty.error_phone_shared');
+    actions = action(t('loyalty.find_member'), () => onOpen('find'), { testId: 'loyalty-open' });
   } else if (check.state === 'not_member') {
     title = t('loyalty.not_member');
     text = <span dir="ltr">{phone}</span>;

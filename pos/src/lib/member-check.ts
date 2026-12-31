@@ -12,6 +12,8 @@ export type MemberCheck =
   | { state: 'checking' }
   | { state: 'member'; member: LoyaltyMember }
   | { state: 'not_member' }
+  /** Several customers have the number, so nothing tells which one is meant. */
+  | { state: 'shared' }
   | { state: 'unavailable' };
 
 const KEEP_MS = 5 * 60_000;
@@ -46,6 +48,7 @@ async function ask(phone: string): Promise<MemberCheck> {
   } catch (err) {
     const code = err instanceof LoyaltyError ? err.code : undefined;
     if (code === 'NOT_A_MEMBER' || code === 'NOT_FOUND') return { state: 'not_member' };
+    if (code === 'PHONE_SHARED') return { state: 'shared' };
     // Not something to try again: the cashier can still look the guest up.
     return code === 'INVALID_PHONE' || code === 'OPTED_OUT' ? NONE : { state: 'unavailable' };
   }

@@ -107,6 +107,7 @@ const errorKey: Record<LoyaltyErrorCode, string> = {
   CONSENT_REQUIRED: 'loyalty.error_consent',
   OPTED_OUT: 'loyalty.error_opted_out',
   WRONG_BRANCH: 'loyalty.error_wrong_branch',
+  PHONE_SHARED: 'loyalty.error_phone_shared',
   UNKNOWN: 'loyalty.error_unknown',
 };
 

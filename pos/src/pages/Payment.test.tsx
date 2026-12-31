@@ -1148,6 +1148,21 @@ describe('loyalty block', () => {
     expect(makeInvoice()).toHaveLength(1);
   });
 
+  it('says that a number several customers have needs a manager, and does not hold Pay', async () => {
+    const shared = { message: { ok: false, error: { code: 'PHONE_SHARED', message: 'Several customers have this phone number.' } } };
+    answer({ lookup: shared });
+    server.bill.mobile_number = '0500000000';
+    await openPage();
+    const block = await card('shared');
+    expect(block).toHaveTextContent('more than one customer. Ask a manager to check it.');
+    expect(screen.queryByRole('button', { name: /Try again/ })).toBeNull();
+    await ready(/^Pay /);
+    fireEvent.click(screen.getByTestId('loyalty-open'));
+    type(screen.getByLabelText(/phone/i), '0500000000');
+    fireEvent.click(screen.getByRole('button', { name: 'Find' }));
+    expect(await screen.findByTestId('loyalty-error')).toHaveTextContent('more than one customer');
+  });
+
   it('says so when loyalty does not answer, takes the payment and can try again', async () => {
     const down = Promise.reject(Object.assign(new Error('down'), { code: 'PROVIDER_DOWN' }));
     down.catch(() => {}); // handled when the till asks

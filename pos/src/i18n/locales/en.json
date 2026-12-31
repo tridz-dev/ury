@@ -1131,7 +1131,8 @@
     "join": "Join",
     "not_answering": "Loyalty is not answering. Take the payment as usual.",
     "points_used": "{{n}} points used",
-    "member_on_bill_points": "On this bill, has points to use"
+    "member_on_bill_points": "On this bill, has points to use",
+    "error_phone_shared": "This number belongs to more than one customer. Ask a manager to check it."
   },
   "order_change": {
     "title": "Change to {{type}}?",

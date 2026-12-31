@@ -939,7 +939,8 @@
     "error_cap": "Son más puntos de los que admite esta cuenta.",
     "error_not_supported": "No está disponible con la configuración actual de fidelidad.",
     "paid_as_payment": "Pagado como línea de fidelidad; el resto se paga en efectivo o con tarjeta.",
-    "member_on_bill_points": "En esta cuenta, tiene puntos para usar"
+    "member_on_bill_points": "En esta cuenta, tiene puntos para usar",
+    "error_phone_shared": "Este número es de más de un cliente. Pide a un gerente que lo revise."
   },
   "order_change": {
     "title": "¿Cambiar a {{type}}?",
