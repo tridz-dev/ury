@@ -296,8 +296,8 @@ describe("Header", () => {
       expect(screen.getByText("unconfirmed_send.sign_out_unclear")).toBeInTheDocument();
       expect(logout).not.toHaveBeenCalled();
       const look = (key: string) => screen.getByText(key).className;
-      expect(look("unconfirmed_send.stay")).toContain("bg-foreground");
-      expect(look("unconfirmed_send.sign_out")).not.toContain("bg-foreground");
+      expect(look("unconfirmed_send.stay")).toContain("bg-action");
+      expect(look("unconfirmed_send.sign_out")).not.toContain("bg-action");
       await userEvent.click(screen.getByText("unconfirmed_send.stay"));
       expect(send.setPendingSend).not.toHaveBeenCalled();
 

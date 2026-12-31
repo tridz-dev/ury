@@ -27,6 +27,9 @@
     --primary-tint: 342 70% 96.5%;
     --primary-tint-border: 342 60% 87%;
     --ring: 341.5 75.3% 38.0%;
+    /* The one main action of a screen: every `default` Button. */
+    --action: var(--primary);
+    --action-foreground: var(--primary-foreground);
   }
 }
 

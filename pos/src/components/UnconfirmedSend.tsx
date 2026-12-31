@@ -10,6 +10,9 @@ import { isExpired, pendingSendStep, storePendingSend, type PendingSend } from '
 import { holdRefused, holdsDishes, putBack, sendOrder, type SendResult } from '../lib/send-order';
 import { useRootStore, type RootState } from '../store/root-store';
 
+/** Outlined: this strip stands above a page that has a solid main action of its own. */
+const MAIN = 'border-primary font-semibold text-primary hover:border-primary hover:bg-primary-tint hover:text-primary';
+
 /**
  * Stays on every page while a sent order has no clear answer: what was sent, and the one way to settle it.
  * Also after a page reload, which loses the register but not the request.
@@ -151,11 +154,11 @@ export default function UnconfirmedSend() {
         {pending.refused && (
           <>
             {tablePage && !onTablePage ? (
-              <Button size="touch" onClick={() => navigate(tablePage)}>
+              <Button size="touch" variant="outline" className={MAIN} onClick={() => navigate(tablePage)}>
                 {t('unconfirmed_send.open_table', { table: request.table! })}
               </Button>
             ) : (
-              <Button size="touch" onClick={putDishesBack} disabled={orderLoading || (Boolean(tablePage) && selectedTable !== request.table)}>
+              <Button size="touch" variant="outline" className={MAIN} onClick={putDishesBack} disabled={orderLoading || (Boolean(tablePage) && selectedTable !== request.table)}>
                 {t('unconfirmed_send.put_back')}
               </Button>
             )}
@@ -165,7 +168,7 @@ export default function UnconfirmedSend() {
           </>
         )}
         {!pending.refused && step === 'repeat' && (
-          <Button size="touch" onClick={sendAgain} disabled={busy}>
+          <Button size="touch" variant="outline" className={MAIN} onClick={sendAgain} disabled={busy}>
             {busy && <Loader2 className="h-4 w-4 animate-spin" />}
             {t('unconfirmed_send.check_again')}
           </Button>
@@ -176,7 +179,7 @@ export default function UnconfirmedSend() {
           </Button>
         )}
         {!pending.refused && step === 'look' && looked && (
-          <Button size="touch" onClick={sendAgain} disabled={busy}>
+          <Button size="touch" variant="outline" className={MAIN} onClick={sendAgain} disabled={busy}>
             {busy && <Loader2 className="h-4 w-4 animate-spin" />}
             {t('unconfirmed_send.send_again')}
           </Button>

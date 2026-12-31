@@ -129,7 +129,6 @@ const TableReservationCompleteDialog: React.FC<Props> = ({
           <Button
             onClick={onConfirm}
             disabled={loading}
-            className="bg-primary hover:bg-primary-600 text-white"
           >
             {t('reservations.complete_action')}
           </Button>
