@@ -2,8 +2,9 @@
 
 No bill is touched. One Journal Entry brings the liability account to the value of the points outstanding, times the
 expected use share: up charges the chosen sales or expense account, down (use, expiry, return, take back) gives it
-back. A change of liability account moves what was posted. A journal is never deleted or changed here: a correction is
-the next journal, and a cancelled one no longer counts. Nothing is posted before an accounts role posts the opening
+back. What is posted is read as the balance of the account itself, so a cancelled or reversed journal and a correction
+made by hand are all seen: the account is for loyalty points only. A change of account moves the balance. A journal is
+never deleted or changed here: a correction is the next journal. Nothing is posted before an accounts role posts the opening
 balance (again, if that journal is cancelled or reversed), nothing when the figure cannot be trusted, and a figure of
 zero or far below what was posted waits for an accounts role. Leaving the method or switching loyalty off moves nothing
 by itself: an accounts role posts the closing entry. Every run keeps its figures in URY Points Liability Run:
@@ -12,7 +13,8 @@ ERPNext deletes point entries on a cancel or return, so a past balance cannot be
 
 import frappe
 from frappe import _
-from frappe.utils import add_days, flt, get_last_day, getdate, today
+from frappe.utils import add_days, flt, getdate, today
+from frappe.utils.number_format import NumberFormat
 
 from ury.loyalty import accounting, registry, status
 from ury.loyalty.provider import LoyaltyError
@@ -35,8 +37,9 @@ def figures(company, as_of):
 	system = status.mode_of(settings)
 	if system == status.OFF:
 		raise Stop(_("Loyalty is off, so the points outstanding are not read. Nothing is posted for {0}.").format(company))
-	if accounting._crosses_companies(settings):
-		raise Stop(_("Points can be used across companies here, which this accounting does not support."))
+	shared = accounting.sharing(settings, row)
+	if shared:
+		raise Stop(shared)
 	try:
 		out = registry.get_provider(settings).outstanding_points(company, as_of)
 	except LoyaltyError as error:
@@ -46,7 +49,12 @@ def figures(company, as_of):
 		raise Stop(_("The points are valued in {0}, the books of {1} are in {2}.").format(out.get("currency"), company, currency))
 	share = flt(row.expected_use_share)
 	return {**out, "row": row, "system": system, "share": share,
-		"target": flt(flt(out["value"]) * share / 100, _precision())}
+		"target": flt(flt(out["value"]) * share / 100, _precision(currency))}
+
+
+def _future(as_of):
+	if as_of > getdate(today()):
+		return {"status": "stopped", "message": _("{0} is in the future. Post as of today or an earlier day.").format(as_of)}
 
 
 def plan_lines(target, posted, liability_account, earn_account, precision=2):
@@ -84,6 +92,8 @@ def run(company, as_of, start=False, opening_account=None, preview=False, confir
 	re-opening after a change of loyalty system); `preview` posts nothing. `confirmed` is the figure an accounts role
 	saw and accepts although it is zero or a sharp fall."""
 	as_of = getdate(as_of)
+	if _future(as_of):
+		return _future(as_of)
 	if not preview:
 		_lock(company)
 	try:
@@ -107,15 +117,18 @@ def run(company, as_of, start=False, opening_account=None, preview=False, confir
 			raise Stop(_("A journal for a later date than {0} exists.").format(as_of))
 	except Stop as stop:
 		return {"status": "stopped", "message": str(stop)}
-	posted = _posted(company)
-	lines = plan_lines(found["target"], posted, row.liability_account, opening_account or row.earn_account, _precision())
+	precision = _company_precision(company)
+	posted = _posted(company, row.liability_account)
+	lines = plan_lines(found["target"], posted, row.liability_account, opening_account or row.earn_account, precision)
 	posting_date = open_day(company, as_of)
-	total = flt(sum(posted.values()), _precision())
+	total = flt(sum(posted.values()), precision)
 	out = {**found, "posted": total, "lines": lines, "posting_date": posting_date, "opening": start,
-		"falls": _falls(row, total, found["target"])}
+		"falls": _falls(row, total, found["target"]),
+		# part of the balance this job did not post: a reversal, a correction by hand, or other use of the account
+		"other": flt(total - sum(_journalled(company).values()), precision)}
 	if preview:
 		return {**out, "status": "preview"}
-	if out["falls"] and (confirmed is None or flt(confirmed, _precision()) != found["target"]):
+	if out["falls"] and (confirmed is None or flt(confirmed, precision) != found["target"]):
 		return {"status": "stopped", "falls": True, "message": _(
 			"The points of {0} are worth {1} now, {2} is posted. So large a fall is posted only after an accounts role has "
 			"seen it and confirmed."
@@ -150,18 +163,24 @@ def kept(company):
 def to_close():
 	"""Companies with a balance these journals left that is no longer kept."""
 	return [company for company in _companies_posted()
-		if not kept(company) and any(flt(v, _precision()) for v in _posted(company).values())]
+		if not kept(company) and any(flt(v, 6) for v in _posted(company).values())]
 
 
 def close(company, as_of, account=None, preview=False):
 	"""The closing entry: what these journals left on the liability goes back to `account` (the row's charged account
 	when none is given). Only for a liability that is no longer kept."""
 	as_of = getdate(as_of)
+	if _future(as_of):
+		return _future(as_of)
 	if not preview:
 		_lock(company)
+	try:
+		precision = _company_precision(company)
+	except Stop as stop:
+		return {"status": "stopped", "message": str(stop)}
 	row = accounting.row_for(registry.get_settings(), company)
 	account = account or (row.get("earn_account") if row else None)
-	posted = {name: value for name, value in _posted(company).items() if flt(value, _precision())}
+	posted = {name: value for name, value in _posted(company).items() if flt(value, precision)}
 	if kept(company):
 		return {"status": "stopped", "message": _(
 			"{0} still keeps the liability. Switch loyalty off or change its accounting method first."
@@ -173,9 +192,9 @@ def close(company, as_of, account=None, preview=False):
 	if any(other > as_of for other in _journal_dates(company)):
 		return {"status": "stopped", "message": _("A journal for a later date than {0} exists.").format(as_of)}
 	liability = max(posted, key=lambda name: abs(posted[name]))
-	lines = plan_lines(0, posted, liability, account, _precision())
+	lines = plan_lines(0, posted, liability, account, precision)
 	posting_date = open_day(company, as_of)
-	out = {"lines": lines, "posting_date": posting_date, "posted": flt(sum(posted.values()), _precision()), "target": 0}
+	out = {"lines": lines, "posting_date": posting_date, "posted": flt(sum(posted.values()), precision), "target": 0}
 	if preview:
 		return {**out, "status": "preview"}
 	before = {"posted_before": out["posted"], "ledger_before": ledger_balance(company, liability, posting_date)}
@@ -282,13 +301,13 @@ def _start(company, system, journal=None):
 	frappe.db.set_default(f"{MARK}:{company}", f"{system}|{journal or ''}" if system else "")
 
 
-def ledger_balance(company, account, as_of):
-	"""The account's balance in the books, whoever posted it."""
-	return flt(frappe.db.sql(
-		"""select sum(credit - debit) from `tabGL Entry`
-		where company = %s and account = %s and is_cancelled = 0 and posting_date <= %s""",
-		(company, account, as_of),
-	)[0][0])
+def ledger_balance(company, account, as_of=None):
+	"""The account's balance in the books, whoever posted it; up to `as_of` when given."""
+	query = "select sum(credit - debit) from `tabGL Entry` where company = %s and account = %s and is_cancelled = 0"
+	values = (company, account)
+	if as_of:
+		query, values = query + " and posting_date <= %s", (*values, as_of)
+	return flt(frappe.db.sql(query, values)[0][0])
 
 
 def _snapshot(company, liability_account, as_of, posting_date, found, before, journal_entry, opening):
@@ -308,7 +327,7 @@ def _snapshot(company, liability_account, as_of, posting_date, found, before, jo
 		"value": found["value"],
 		"currency": found.get("currency"),
 		"share": found["share"],
-		"posted": flt(found["target"] - before["posted_before"], _precision()) if journal_entry else 0,
+		"posted": flt(found["target"] - before["posted_before"], _company_precision(company)) if journal_entry else 0,
 		"journal_entry": journal_entry,
 		"opening": int(bool(opening)),
 		"programs": frappe.as_json(found.get("programs") or {}),
@@ -316,24 +335,53 @@ def _snapshot(company, liability_account, as_of, posting_date, found, before, jo
 	}).insert(ignore_permissions=True)
 
 
-def _precision():
-	return frappe.get_precision("Journal Entry Account", "debit_in_account_currency") or 2
+def _precision(currency):
+	"""The decimals of the currency, when the journal keeps them: ERPNext rounds a journal by the site's settings."""
+	kept = frappe.get_precision("Journal Entry Account", "debit_in_account_currency", currency=currency)
+	number_format = frappe.db.get_value("Currency", currency, "number_format")
+	needed = NumberFormat.from_string(number_format).precision if number_format else kept
+	if kept < needed:
+		raise Stop(_(
+			"{0} has {1} decimals, but journals on this site are rounded to {2}. Set the currency precision in System "
+			"Settings first."
+		).format(currency, needed, kept))
+	return needed
+
+
+def _company_precision(company):
+	return _precision(frappe.get_cached_value("Company", company, "default_currency"))
 
 
 def _journal_dates(company):
+	"""The dates of this job's journals that still stand: submitted and not reversed."""
 	return [getdate(row[0]) for row in frappe.db.sql(
-		f"select {MARK} from `tabJournal Entry` where company = %s and docstatus = 1 and {MARK} is not null", (company,)
+		f"""select {MARK} from `tabJournal Entry` where company = %s and docstatus = 1 and {MARK} is not null
+		and name not in (select reversal_of from `tabJournal Entry` where docstatus = 1 and reversal_of is not null)""",
+		(company,),
 	)]
 
 
 def _companies_posted():
 	return sorted(row[0] for row in frappe.db.sql(
-		f"select distinct company from `tabJournal Entry` where docstatus = 1 and {MARK} is not null"
+		f"select distinct company from `tabJournal Entry` where {MARK} is not null and docstatus > 0"
 	))
 
 
-def _posted(company):
-	"""{liability account: what this job's submitted journals left on it}."""
+def _posted(company, account=None):
+	"""{liability account: its balance in the books} for every account this job has used, and `account`."""
+	used = {row[0] for row in frappe.db.sql(
+		f"""select distinct line.account from `tabJournal Entry Account` line
+		join `tabJournal Entry` entry on entry.name = line.parent join `tabAccount` account on account.name = line.account
+		where entry.company = %s and entry.docstatus > 0 and entry.{MARK} is not null and account.root_type = 'Liability'""",
+		(company,),
+	)}
+	if account:
+		used.add(account)
+	return {name: ledger_balance(company, name) for name in sorted(used)}
+
+
+def _journalled(company):
+	"""{liability account: what this job's submitted journals put on it}, to show what else is on the account."""
 	return dict(frappe.db.sql(
 		f"""select line.account, sum(line.credit - line.debit) from `tabJournal Entry Account` line
 		join `tabJournal Entry` entry on entry.name = line.parent join `tabAccount` account on account.name = line.account

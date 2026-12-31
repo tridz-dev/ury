@@ -11,7 +11,7 @@ import frappe
 from frappe import _
 from frappe.utils import flt
 
-from ury.loyalty import status
+from ury.loyalty import registry, status
 
 DISCOUNT = "Discount when used"
 OWN = "Own account when used"
@@ -88,14 +88,9 @@ def _check_liability(settings, row):
 		_refuse(row, _("The expected use share is between 0 and 100 percent."))
 	_check_cost_center(row)
 	_check_program_accounts(row)
-	if _crosses_companies(settings):
-		_refuse(
-			row,
-			_(
-				"Points earned in one company can be used in another here, which needs inter-company entries. Liability "
-				"accounting does not support that yet."
-			),
-		)
+	shared = sharing(settings, row)
+	if shared:
+		_refuse(row, shared)
 
 
 def _check_program_accounts(row):
@@ -104,10 +99,25 @@ def _check_program_accounts(row):
 		_refuse(row, _("A Loyalty Program books used points to {0}. Choose another liability account.").format(row.liability_account))
 
 
-def _crosses_companies(settings):
-	"""One balance of points usable in more than one company: a shared program, or a provider's own pool."""
-	if len({r.company for r in settings.get("program_companies") or []}) > 1:
-		return True
-	if (settings.get("provider") or "erpnext") == "erpnext":
-		return False
-	return len({till.company for till in status.till_profiles()}) > 1
+def sharing(settings, row):
+	"""Why points of the row's company can be earned in one company and used in another, or None. That needs
+	inter-company entries, so no liability is kept there."""
+	unsupported = " " + _("That needs inter-company entries, which liability accounting does not support.")
+	mapped = {r.company for r in settings.get("program_companies") or []}
+	if len(mapped) > 1:
+		return _("One loyalty program is shared by {0}.").format(", ".join(sorted(mapped))) + unsupported
+	name = settings.get("provider") or "erpnext"
+	if name == "erpnext":
+		return None
+	# an external provider keeps one pool of points, whatever the company
+	companies = {till.company for till in status.till_profiles()}
+	companies |= set(registry.get_provider(settings, name).earning_companies())
+	companies.add(row.company)
+	if len(companies) > 1:
+		return _("{0} earn or use the same points of the external provider.").format(", ".join(sorted(companies))) + unsupported
+	if not row.get("points_not_shared"):
+		return _(
+			"The external provider's points are one pool. Tick No One Else Earns or Uses the Points only if no other "
+			"company, shop, website or app does."
+		) + unsupported
+	return None

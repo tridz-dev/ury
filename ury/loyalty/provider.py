@@ -311,6 +311,11 @@ class LoyaltyProvider(ABC):
 		"""Names of draft bills that hold points of this provider."""
 		return []
 
+	def earning_companies(self) -> set:
+		"""Companies whose bills earn in this provider's points other than through URY's tills, as far as this site
+		knows. Used to refuse a points liability where points cross companies."""
+		return set()
+
 	def outstanding_points(self, company, as_of) -> dict:
 		"""{members, points, value, currency}: the points members of `company` still hold as of `as_of`, totals only.
 		Raises LoyaltyError when it cannot tell."""

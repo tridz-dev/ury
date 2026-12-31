@@ -53,6 +53,7 @@ class TestAccounting(unittest.TestCase):
 			patch.object(accounting.frappe, "get_all", return_value=list(programs)),
 			patch.object(accounting.frappe, "throw", side_effect=lambda m, *a, **k: (_ for _ in ()).throw(ValueError(m))),
 			patch.object(accounting, "_", side_effect=str),
+			patch.object(accounting.registry, "get_provider", return_value=MagicMock(earning_companies=lambda: set())),
 			patch.object(accounting.status, "till_profiles", return_value=[frappe._dict(company=c) for c in tills]),
 		):
 			accounting.validate(settings_doc)

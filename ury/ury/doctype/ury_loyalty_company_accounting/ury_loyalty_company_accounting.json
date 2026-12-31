@@ -14,6 +14,7 @@
   "expected_use_share",
   "posting",
   "confirm_fall_percent",
+  "points_not_shared",
   "cost_center"
  ],
  "fields": [
@@ -61,7 +62,7 @@
    "options": "Account",
    "depends_on": "eval:doc.method=='Liability when earned'",
    "mandatory_depends_on": "eval:doc.method=='Liability when earned'",
-   "description": "A liability account for points members have not used yet."
+   "description": "A liability account for points members have not used yet. Use an account for loyalty points only: its whole balance is taken as points."
   },
   {
    "fieldname": "earn_account",
@@ -96,6 +97,14 @@
    "default": "50",
    "depends_on": "eval:doc.method=='Liability when earned'",
    "description": "A posting that would lower the liability by more than this, or to zero, waits until an accounts role confirms it."
+  },
+  {
+   "fieldname": "points_not_shared",
+   "fieldtype": "Check",
+   "label": "No One Else Earns or Uses the Points",
+   "default": "0",
+   "depends_on": "eval:doc.method=='Liability when earned'",
+   "description": "External provider only: no other company, shop, website or app earns or uses these points."
   },
   {
    "fieldname": "cost_center",

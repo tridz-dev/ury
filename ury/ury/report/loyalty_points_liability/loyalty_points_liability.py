@@ -1,8 +1,8 @@
 """Loyalty Points Liability: per company, what the outstanding points say the books should owe, against what they do.
 
 Target is outstanding points at their value times the expected use share. Ledger is the balance of the liability
-account. Difference is what a journal still has to post; Other Entries is the part of the ledger these journals did not
-post. The history of runs is in URY Points Liability Run.
+account. Difference is what the next journal will post; Other Entries is the part of the ledger these journals did not
+post (a reversal, or a correction by hand). The history of runs is in URY Points Liability Run.
 """
 
 import frappe
@@ -74,4 +74,4 @@ def _line(company, account, as_of):
 	ledger = liability.ledger_balance(company, account, as_of)
 	return {"company": company, "account": account,
 		"currency": frappe.get_cached_value("Company", company, "default_currency"),
-		"ledger": ledger, "other": flt(ledger - liability._posted(company).get(account, 0), 6)}
+		"ledger": ledger, "other": flt(ledger - liability._journalled(company).get(account, 0), 6)}

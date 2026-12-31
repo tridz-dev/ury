@@ -21,7 +21,7 @@ class Ledger:
 	def __init__(self):
 		self.journals, self.started, self.runs = [], None, []
 
-	def posted(self, company):
+	def posted(self, company, account=None):
 		out = {}
 		for journal in self.journals:
 			for line in journal["lines"]:
@@ -68,14 +68,15 @@ class Case(unittest.TestCase):
 			(liability, "_started_with", lambda company: self.ledger.started),
 			(liability, "_start", lambda company, system, journal=None: setattr(self.ledger, "started", system)),
 			(liability, "_companies_posted", lambda: sorted({"A"} if self.ledger.journals else set())),
-			(liability, "_precision", lambda: 2),
+			(liability, "_precision", lambda currency: 2),
+			(liability, "_journalled", self.ledger.posted),
 			(liability, "ledger_balance", lambda company, account, as_of: -self.ledger.balance(account)),
 			(liability.frappe, "get_doc", lambda values: MagicMock(insert=lambda **k: self.ledger.runs.append(values))),
 			(liability.frappe, "as_json", str),
 			(liability, "_", str),
 			(liability.registry, "get_settings", lambda: self.settings),
 			(liability.registry, "get_provider", lambda *a, **k: self.provider),
-			(liability.accounting, "_crosses_companies", lambda s: False),
+			(liability.accounting, "sharing", lambda s, row: None),
 			(liability.frappe, "get_cached_value", lambda *a: "INR"),
 			(liability.frappe, "db", db),
 		):
@@ -157,16 +158,16 @@ class TestLiability(Case):
 			("loyalty off", lambda: self.settings.update(enabled=0)),
 			("another system", lambda: self.settings.update(provider="engine")),
 			("another method", lambda: self.row.update(method=accounting.DISCOUNT)),
-			("points cross companies", lambda: setattr(liability.accounting, "_crosses_companies", lambda s: True)),
+			("points cross companies", lambda: setattr(liability.accounting, "sharing", lambda s, row: "shared")),
 		):
 			with self.subTest(name):
 				self.provider.down = False
 				self.settings.update(enabled=1, provider="erpnext")
 				self.row.update(method=accounting.LIABILITY)
-				crosses = liability.accounting._crosses_companies
+				sharing = liability.accounting.sharing
 				change()
 				out = self.run_job(2)
-				liability.accounting._crosses_companies = crosses
+				liability.accounting.sharing = sharing
 				self.assertEqual((out["status"], len(self.ledger.journals)), ("stopped", 1))
 				self.assertTrue(out["message"])
 
@@ -185,6 +186,28 @@ class TestLiability(Case):
 			liability.run_due(date(2026, 3, 15))
 		self.assertEqual(calls, [("A", date(2026, 3, 14)), ("B", date(2026, 2, 28))])
 		log.assert_called_once()
+
+
+class TestOpeningAndDates(Case):
+	def test_the_job_says_the_opening_is_missing(self):
+		out = self.run_job(1)
+		self.assertEqual(out["status"], "stopped")
+		self.assertIn("opening balance", out["message"])
+
+	def test_no_opening_is_posted_while_loyalty_is_off(self):
+		self.settings.update(enabled=0)
+		for preview in (True, False):
+			out = self.run_job(1, start=True, preview=preview)
+			self.assertEqual(out["status"], "stopped")
+			self.assertIn("Loyalty is off", out["message"])
+		self.assertEqual((self.ledger.journals, self.ledger.started), ([], None))
+
+	def test_a_future_date_is_refused(self):
+		for call in (lambda: liability.run("A", date(2999, 1, 1), start=True), lambda: liability.close("A", date(2999, 1, 1))):
+			out = call()
+			self.assertEqual(out["status"], "stopped")
+			self.assertIn("future", out["message"])
+		self.assertEqual(self.ledger.journals, [])
 
 
 class TestFall(Case):

@@ -97,6 +97,9 @@ function post_liability(companies) {
 				let text = __("{0} points of {1} members, worth {2}. On the liability: {3}, posted before: {4}.", [
 					out.points, out.members, out.value, out.target, out.posted,
 				]);
+				if (Number(out.other)) {
+					text += "<p>" + __("Of the balance, {0} was not posted by this job. The whole balance of the account is taken as points.", [out.other]) + "</p>";
+				}
 				if (out.falls) {
 					text = `<p><b>${__("This lowers the liability sharply. Confirm only if the points are really gone.")}</b></p>` + text;
 				}
