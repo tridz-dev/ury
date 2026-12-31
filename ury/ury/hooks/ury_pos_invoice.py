@@ -28,6 +28,7 @@ from ury.ury.doctype.ury_order.ury_order import (
     _get_closing_user,
     _get_table_group,
     _payable_total,
+    check_profile_kept_in_branch,
     guard_paid_cancel,
     release_tables_without_open_order,
 )
@@ -62,6 +63,7 @@ def before_validate(doc, method):
 
 
 def validate(doc, method):
+    check_profile_kept_in_branch(doc)
     check_online_rows_kept(doc)
     validate_invoice(doc, method)
     validate_customer(doc, method)

@@ -3855,6 +3855,40 @@ def _check_payment_profile(pos_profile, invoice):
         )
 
 
+def check_profile_kept_in_branch(invoice):
+    """Validate: a save may not put a bill under a POS Profile of another branch, whose shift and rules it would get.
+
+    Only what this save changes is judged. A bill that already has another branch's profile (migrated data, a profile
+    moved to another branch) can be edited and closed as it is, moved back to its own branch, split and returned.
+    Server jobs, self-ordering among them, run as Administrator and are not checked.
+    """
+    if is_administrator() or not invoice.get("pos_profile"):
+        return
+    profile = invoice.pos_profile
+    before = invoice.get_doc_before_save()
+    if before:
+        if (profile, invoice.get("branch")) == (before.pos_profile, before.get("branch")):
+            return
+        own_branch = before.get("branch") or frappe.db.get_value("POS Profile", before.pos_profile, "branch")
+    else:
+        own_branch = None
+        for field in ("return_against", "custom_split_from", "amended_from"):
+            source = invoice.get(field) and frappe.db.get_value(
+                "POS Invoice", invoice.get(field), ["pos_profile", "branch"], as_dict=True
+            )
+            if source and (source.pos_profile, source.branch) == (profile, invoice.get("branch")):
+                return
+    profile_branch = frappe.db.get_value("POS Profile", profile, "branch")
+    if not before and not profile_branch:
+        return  # Not a URY till.
+    profile_changed = before and profile != before.pos_profile
+    for branch in (own_branch if profile_changed else None, invoice.get("branch")):
+        if branch and branch != profile_branch:
+            frappe.throw(
+                _("POS Profile {0} does not belong to branch {1}.").format(profile, branch), frappe.PermissionError
+            )
+
+
 def _refuse_debt_of_another_customer(invoice, own_customer):
     """What a part payment leaves is owed by the customer of the bill, so a payment that names another one must pay all."""
     if not own_customer or invoice.customer == own_customer:
