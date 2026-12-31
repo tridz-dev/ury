@@ -399,14 +399,13 @@ export function useOrderingSession(initialContext?: OrderingContext) {
     const ask = async () => {
       if (loadPendingOrder(ctx.session)) await findReceived(ctx.session, true)
       if (!paymentOpen.current) return true
-      const [bill, payment] = await Promise.all([getStatus(ctx.session), getPaymentStatus(ctx.session)])
-      return !!(
-        bill.submitted || bill.cancelled || bill.fully_paid_online ||
-        !payment.status || ['Paid', 'Failed', 'Cancelled'].includes(payment.status)
-      )
+      // This request does not extend the session, so an unfinished payment
+      // holds the page no longer than the session lasts on the server.
+      const payment = await getPaymentStatus(ctx.session)
+      return !payment.status || !!payment.settled || ['Paid', 'Failed', 'Cancelled'].includes(payment.status)
     }
     const giveUp = new Promise<boolean>((resolve) => setTimeout(resolve, LOOKUP_TIMEOUT_MS, false))
-    // 403: the session was closed, so the server takes nothing more on it.
+    // 403: the session was closed or has expired, so the server takes nothing more on it.
     return Promise.race([ask().catch((err) => statusOf(err) === 403), giveUp])
   }, [])
 

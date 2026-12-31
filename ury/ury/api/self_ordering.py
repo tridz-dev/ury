@@ -1043,10 +1043,11 @@ def _lock_session(session_token):
     return rows[0][0]
 
 
-def _resolve_session(session_token, read_only=False):
+def _resolve_session(session_token, read_only=False, extend=True):
     """The session of `session_token`. With `read_only`, a closed session whose
     order is billed or cancelled still resolves until it expires, so the guest
-    can keep following that order."""
+    can keep following that order. Without `extend` the call does not count as
+    activity of the guest."""
     if not session_token:
         _throw("SESSION_EXPIRED", _("Missing ordering session"), frappe.PermissionError)
 
@@ -1091,7 +1092,7 @@ def _resolve_session(session_token, read_only=False):
         write_interval = min(LAST_ACTIVITY_WRITE_INTERVAL_SECONDS, timeout_minutes * 30)
         due = not session.last_activity or time_diff_in_seconds(now, session.last_activity) >= write_interval
         # A settled order's session is about to be closed by a job: not extended.
-        if due and not _settled(session.invoice):
+        if extend and due and not _settled(session.invoice):
             session.last_activity = now
             session.expires_at = add_to_date(now, minutes=timeout_minutes)
             session.save(ignore_permissions=True)
@@ -2631,7 +2632,10 @@ def create_payment_request(session):
 
 @frappe.whitelist(allow_guest=True)
 def get_payment_status(session):
-    session = _resolve_session(session)
+    """The last online payment request. `settled`: nothing is left to pay online.
+    Does not extend the session: an abandoned kiosk asks this until the payment
+    is settled or the session has ended."""
+    session = _resolve_session(session, extend=False)
     if not session.invoice:
         return {"status": None}
 
@@ -2644,10 +2648,11 @@ def get_payment_status(session):
             as_dict=True,
             order_by="creation desc",
         )
+        settled = bool(pr) and (_settled(session.invoice) or _is_paid_online(session.invoice))
 
     if not pr:
         return {"status": None}
-    return {"payment_request": pr.name, "status": pr.status, "amount": pr.grand_total}
+    return {"payment_request": pr.name, "status": pr.status, "amount": pr.grand_total, "settled": settled}
 
 
 # ---------------------------------------------------------------------------

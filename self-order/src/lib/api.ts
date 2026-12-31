@@ -458,6 +458,8 @@ export interface PaymentStatusResult {
   status: string | null
   payment_request?: string
   amount?: number
+  /** Nothing is left to pay online, or the bill is closed. */
+  settled?: boolean
 }
 
 export async function createPaymentRequest(session: string): Promise<PaymentRequestResult> {

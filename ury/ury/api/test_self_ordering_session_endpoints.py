@@ -68,6 +68,7 @@ from ury.ury.api.self_ordering import (
 	get_customer_product,
 	get_order_status,
 	get_ordering_context,
+	get_payment_status,
 	open_web_session,
 )
 from ury.ury.api.ury_order_kot_status import get_customer_order_status, get_order_kot_status
@@ -2411,6 +2412,27 @@ class TestPayOnline(PayOnlineFixtures):
 		invoice.append("payments", {"mode_of_payment": self.mode_of_payment, "amount": 0})
 		invoice.save(ignore_permissions=True)
 		self.assertEqual(self.pay(raw)["amount"], 120)
+
+	def test_asking_for_the_payment_does_not_keep_the_session_open(self):
+		"""An abandoned kiosk asks until the payment is settled or its session ends."""
+		raw = self.web_session()
+		out, _kot = self.order(raw)
+		request = self.pay(raw)["payment_request"]
+		doc = self.session_doc(raw)
+		soon = add_to_date(now_datetime(), minutes=3, as_datetime=True).replace(microsecond=0)
+		frappe.db.set_value("URY Ordering Session", doc.name, {
+			"last_activity": add_to_date(now_datetime(), minutes=-20), "expires_at": soon,
+		})
+		asked = get_payment_status(raw)
+		self.assertEqual((asked["status"], asked["settled"]), ("Requested", False))
+		self.assertEqual(frappe.db.get_value("URY Ordering Session", doc.name, "expires_at"), soon)
+
+		frappe.db.set_value("Payment Request", request, {"status": "Paid", "outstanding_amount": 0})
+		self.assertTrue(get_payment_status(raw)["settled"])
+
+		frappe.db.set_value("URY Ordering Session", doc.name, "expires_at", add_to_date(now_datetime(), minutes=-1))
+		with self.assertRaises(frappe.PermissionError):
+			get_payment_status(raw)
 
 	def test_the_order_status_says_when_the_bill_is_paid_online(self):
 		def paid():

@@ -104,7 +104,7 @@
    "options": "URY Table"
   },
   {
-   "description": "Seconds without a touch before the device resets for the next guest. 0 = the profile's session idle timeout, or 90 for a Kiosk when that is not set either.",
+   "description": "Seconds without a touch before the device resets for the next guest. 0 = default (90 for a Kiosk, else the profile timeout).",
    "fieldname": "idle_timeout_seconds",
    "fieldtype": "Int",
    "label": "Idle Timeout (seconds)",
@@ -141,7 +141,7 @@
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-12-31 12:00:00.000000",
+ "modified": "2026-12-30 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "URY",
  "name": "URY Ordering Device",

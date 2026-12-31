@@ -5,14 +5,14 @@ import { pageLocale, translate } from '../../i18n'
 import type { OrderingContext } from '../../lib/api'
 
 const WARNING_MS = 15000
-/** A server that names no time: short, the next guest at a public screen must not find this one's cart. */
-const DEFAULT_IDLE_MS = 90000
+/** A kiosk the server names no time for: the next guest at a public screen must not find this one's cart. */
+const KIOSK_IDLE_MS = 90000
 const ACTIVITY = ['pointerdown', 'keydown', 'wheel'] as const
 
 function idleMs(context: OrderingContext | null): number {
   if (context?.idle_timeout_seconds) return context.idle_timeout_seconds * 1000
-  if (context?.session_idle_timeout_minutes) return context.session_idle_timeout_minutes * 60000
-  return DEFAULT_IDLE_MS
+  if (context?.source === 'Kiosk') return KIOSK_IDLE_MS
+  return (context?.session_idle_timeout_minutes || 30) * 60000
 }
 
 type Session = Pick<

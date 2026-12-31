@@ -100,7 +100,7 @@ class TestIdleTimeout(IntegrationTestCase):
 		with patch.object(frappe.db, "get_value", side_effect=get_value):
 			self.assertEqual(dev.device_idle_timeout_seconds(DEVICE), 90)
 
-	def test_the_device_then_the_profile_then_the_default(self):
+	def test_the_device_then_90_seconds_for_a_kiosk_and_the_profile_for_others(self):
 		def seconds(device, minutes, device_type="Kiosk"):
 			values = {"idle_timeout_seconds": device, "session_idle_timeout_minutes": minutes,
 				"device_type": device_type, "ordering_profile": "P"}
@@ -108,8 +108,9 @@ class TestIdleTimeout(IntegrationTestCase):
 				return dev.device_idle_timeout_seconds(DEVICE)
 
 		self.assertEqual(seconds(45, 30), 45)
-		self.assertEqual(seconds(0, 10), 600)
-		self.assertEqual(seconds(0, 0), 90)
+		self.assertEqual(seconds(0, 30), 90)
+		self.assertEqual(seconds(45, 30, "Table Tablet"), 45)
+		self.assertEqual(seconds(0, 10, "Table Tablet"), 600)
 		self.assertEqual(seconds(0, 0, "Table Tablet"), 1800)
 
 	def test_the_page_is_told_the_device_time(self):

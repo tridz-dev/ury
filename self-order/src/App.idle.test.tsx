@@ -159,14 +159,11 @@ describe('with the session hook on a kiosk', () => {
   })
   afterEach(() => vi.useRealTimers())
 
-  it('uses 90 seconds when the server names no time', async () => {
+  it('uses 90 seconds, not the time of the profile, when the server names none for the device', async () => {
     const state = server('Kiosk', 'Portrait Kiosk', undefined)
     call.get.mockImplementation(async (m: string, a: Record<string, string>) => {
       const reply = await call.post(m, a)
-      if (m.endsWith('get_ordering_context')) {
-        delete reply.message.idle_timeout_seconds
-        delete reply.message.session_idle_timeout_minutes
-      }
+      if (m.endsWith('get_ordering_context')) delete reply.message.idle_timeout_seconds
       return reply
     })
     render(<App />)

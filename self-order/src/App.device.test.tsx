@@ -66,7 +66,7 @@ function server(source: string, layout: string) {
     }
     if (name === 'get_customer_menu') return { items: [{ item: 'TEA', item_name: 'TEA', rate: 1, disabled: 0 }] }
     if (name === 'create_payment_request') return { payment_request: 'PR', payment_url: null }
-    if (name === 'get_payment_status') return { status: state.payment }
+    if (name === 'get_payment_status') return { status: state.payment, settled: state.payment === 'Paid' }
     if (name === 'get_order_status') return { session_status: 'Active', invoice: null }
     if (name === 'get_customer_order') {
       if (state.silent && args.close_if_missing) return new Promise<never>(() => {})
@@ -244,6 +244,25 @@ describe.each([
     await waitFor(() => expect(text('session')).toBe('S1'))
     expect(state.opened).toBe(1)
     state.payment = 'Paid'
+    await press('Idle')
+    await welcome()
+    expect(text('session')).toBe('S2')
+  })
+
+  it('the idle timeout clears an unfinished payment once the session has ended on the server', async () => {
+    const state = server(source, layout)
+    render(<App />)
+    await welcome()
+    await press('Add')
+    await press('Send')
+    await waitFor(() => expect(text('order')).toBe('TEA'))
+    await press('Pay')
+    call.get.mockClear()
+    await press('Idle')
+    await waitFor(() => expect(text('session')).toBe('S1'))
+    // Only the request that does not extend the session, or it would never end.
+    expect(call.get.mock.calls.map(([m]) => m.split('.').pop())).toEqual(['get_payment_status'])
+    state.expired.push('S1')
     await press('Idle')
     await welcome()
     expect(text('session')).toBe('S2')
