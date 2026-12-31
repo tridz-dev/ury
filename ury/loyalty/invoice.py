@@ -209,6 +209,7 @@ def _add_zero_payment(doc):
 
 
 def _write_system(doc):
+	doc.set(modes.SYSTEM_FIELD, None)  # whatever the draft carried is not the answer
 	try:
 		doc.set(modes.SYSTEM_FIELD, modes.earning_system(doc))
 	except Exception:

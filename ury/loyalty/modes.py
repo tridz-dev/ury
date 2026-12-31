@@ -65,7 +65,8 @@ def earning_system(doc):
 	answered with the settings of the bill's time. A bill outside URY's point of sale is URY's business only when
 	ERPNext loyalty awards it, so that nobody else does too.
 	"""
-	if doc.get(SYSTEM_FIELD):
+	# only on a submitted or cancelled bill: a draft made through the API can carry any value
+	if doc.get("docstatus") and doc.get(SYSTEM_FIELD):
 		return doc.get(SYSTEM_FIELD)
 	profile = ury_till(doc)
 	if not profile:
