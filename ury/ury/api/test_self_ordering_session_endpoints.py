@@ -1555,9 +1555,11 @@ class TestAskingForTheTablesBill(TableFixtures):
 				with self.assertRaisesRegex(frappe.ValidationError, text) as refusal:
 					ask(raw)
 				self.assertEqual(refusal.exception.code, code)
+				if code != "JOIN_APPROVAL_REQUIRED":
+					self.assertEqual(frappe.local.response.pop("error_code"), code)
 		self.assertEqual(self.requests(), [])
 		translations = frappe.translate.get_translations_from_csv("ar", "ury")
-		if code == "NO_ACTIVE_ORDER":
+		if code != "JOIN_APPROVAL_REQUIRED":
 			self.assertTrue(translations.get(str(refusal.exception)), "no Arabic text")
 
 	def test_a_guest_who_joined_again_and_one_who_has_not_ordered(self):
@@ -1595,7 +1597,7 @@ class TestAskingForTheTablesBill(TableFixtures):
 	def test_a_session_from_before_the_bill(self):
 		leftover = self.open_real_session()[0]
 		self.place(self.open_real_session()[0])
-		self.assert_refused(leftover, "scan the table code again")
+		self.assert_refused(leftover, "scan the table code again", "TABLE_SCAN_AGAIN")
 
 	def test_a_session_from_before_the_bill_was_moved_here(self):
 		bill = self.place(self.open_real_session()[0])["invoice"]
@@ -1607,7 +1609,7 @@ class TestAskingForTheTablesBill(TableFixtures):
 		self.assert_refused(leftover, "No active order for this table")  # the bill of another table
 		doc.restaurant_table = self.a["table"]
 		doc.save(ignore_permissions=True, ignore_version=False)
-		self.assert_refused(leftover, "scan the table code again")
+		self.assert_refused(leftover, "scan the table code again", "TABLE_SCAN_AGAIN")
 		self.assertEqual(request_bill(self.open_real_session()[0])["status"], "Requested")
 
 	def test_two_bills_on_the_table(self):
@@ -1618,14 +1620,14 @@ class TestAskingForTheTablesBill(TableFixtures):
 		second.invoice_printed = 0
 		second.insert(ignore_permissions=True)
 		self.assertEqual(len(self.open_invoices()), 2)
-		self.assert_refused(self.open_real_session()[0], "more than one open bill")
+		self.assert_refused(self.open_real_session()[0], "more than one open bill", "TABLE_SEVERAL_BILLS")
 		frappe.db.set_value("POS Invoice", first, "invoice_printed", 0)
-		self.assert_refused(self.open_real_session()[0], "more than one open bill")
+		self.assert_refused(self.open_real_session()[0], "more than one open bill", "TABLE_SEVERAL_BILLS")
 
 	def test_a_printed_bill(self):
 		bill = self.place(self.open_real_session()[0])["invoice"]
 		frappe.db.set_value("POS Invoice", bill, "invoice_printed", 1)
-		self.assert_refused(self.open_real_session()[0], "already printed")
+		self.assert_refused(self.open_real_session()[0], "already printed", "TABLE_BILL_PRINTED")
 
 	def test_only_a_session_opened_with_the_table_code(self):
 		self.place(self.open_real_session()[0])

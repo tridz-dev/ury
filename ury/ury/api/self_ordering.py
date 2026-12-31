@@ -2375,6 +2375,11 @@ def _on_table_since(bill, table):
     return moved[0] if moved else frappe.db.get_value("POS Invoice", bill, "creation")
 
 
+def _refuse_bill_request(code, message):
+    frappe.local.response["error_code"] = code  # the page words it in the guest's language
+    _throw(code, message)
+
+
 def bill_to_ask_about(session):
     """The bill a guest at a table may call staff about: the order of the
     session, or else the table's open bill, for a guest who joined the table
@@ -2394,14 +2399,14 @@ def bill_to_ask_about(session):
     if session.table and session.source == "QR Table":
         bills = _invoices_holding_table(session.table)
     if not bills:
-        _throw("NO_ACTIVE_ORDER", _("No active order for this table"))
+        _refuse_bill_request("NO_ACTIVE_ORDER", _("No active order for this table"))
     if len(bills) > 1:
-        _throw("NO_ACTIVE_ORDER", _("This table has more than one open bill. Please ask our staff."))
+        _refuse_bill_request("TABLE_SEVERAL_BILLS", _("This table has more than one open bill. Please ask our staff."))
     bill = bills[0]
     if bill.invoice_printed:
-        _throw("NO_ACTIVE_ORDER", _("The bill for this table is already printed. Please ask our staff."))
+        _refuse_bill_request("TABLE_BILL_PRINTED", _("The bill for this table is already printed. Please ask our staff."))
     if session.opened_at <= _on_table_since(bill.name, session.table):
-        _throw("NO_ACTIVE_ORDER", _("Please scan the table code again, then repeat your request."))
+        _refuse_bill_request("TABLE_SCAN_AGAIN", _("Please scan the table code again, then repeat your request."))
     _check_table_join(session, frappe.get_doc("URY Self Ordering Profile", session.ordering_profile), bill.name, None)
     return bill.name
 

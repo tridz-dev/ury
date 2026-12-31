@@ -40,7 +40,7 @@ import { pageLocale, translate } from '../i18n'
 import { getVerified, setVerified } from '../lib/otpSession'
 import { repeatServiceMode } from '../lib/serviceModes'
 import { dishesOnly, lineKey, priceLine } from '../lib/cartLine'
-import { isSessionClosed, isSessionExpired, mapOrderError, statusOf, type OrderError } from '../lib/orderErrors'
+import { billRefusal, isSessionClosed, isSessionExpired, mapOrderError, statusOf, type OrderError } from '../lib/orderErrors'
 
 // `comment`/`variant`/`addons` extend the original `{item, qty}` shape so a
 // cart line can carry the per-item note the backend already accepts
@@ -715,7 +715,7 @@ export function useOrderingSession(initialContext?: OrderingContext) {
       setBillRequested(true)
     } catch (err) {
       if (isSessionClosed(err)) return setClosed(true)
-      setError(err instanceof Error ? err.message : 'Could not request the bill. Please ask staff for help.')
+      setError(billRefusal(err))
     }
   }
 
