@@ -8,12 +8,17 @@ import unittest
 from unittest.mock import MagicMock, patch
 
 import frappe
+from erpnext.accounts.doctype.pos_invoice.pos_invoice import POSInvoice
+from erpnext.accounts.doctype.sales_invoice.sales_invoice import SalesInvoice
 
 from ury.loyalty import invoice as loyalty_invoice
 from ury.loyalty.tests.utils import FakeDoc
 from ury.ury.doctype.ury_order import ury_order
 from ury.ury.hooks import ury_pos_invoice
 from ury.ury.utils.totals import amount_due, loyalty_amount, payable_total
+
+
+BALANCE = "erpnext.accounts.doctype.loyalty_program.loyalty_program.get_loyalty_program_details_with_points"
 
 
 def bill(**values):
@@ -29,6 +34,22 @@ def bill(**values):
 	)
 	base.update(values)
 	return FakeDoc(base)
+
+
+class PaymentRowsSummed:
+	"""A bill whose `set_paid_amount` already ran: ERPNext's own step then adds the points."""
+
+	def __init__(self, doc):
+		object.__setattr__(self, "doc", doc)
+
+	def __getattr__(self, key):
+		return getattr(self.doc, key)
+
+	def __setattr__(self, key, value):
+		self.doc[key] = value
+
+	def set_paid_amount(self):
+		pass
 
 
 class TestTotalsHelpers(unittest.TestCase):
@@ -203,14 +224,77 @@ class TestReturns(unittest.TestCase):
 			payments=[frappe._dict(mode_of_payment="Cash", amount=-70)],
 		)
 
-	def test_return_carries_no_redemption_and_refunds_the_cash_part(self):
+	def test_a_full_return_hands_the_points_money_back_to_the_ledger(self):
 		ret = self.ret()
+		original = self.original(loyalty_redemption_account="Loyalty Exp", loyalty_redemption_cost_center="Main")
+		with patch.object(loyalty_invoice.frappe, "get_doc", return_value=original):
+			loyalty_invoice.before_validate(ret)
+		self.assertEqual((ret.redeem_loyalty_points, ret.loyalty_points, ret.loyalty_amount), (1, -60, -30))
+		self.assertEqual((ret.loyalty_redemption_account, ret.loyalty_redemption_cost_center), ("Loyalty Exp", "Main"))
+		self.assertIsNone(ret.loyalty_program)  # URY gives the points back, ERPNext must not work them out again
+		# cash 70 back plus 30 as points is the whole bill: nothing is left on the guest's account
+		# ERPNext's POS Invoice sums the payment rows first, then adds the points
+		ret.paid_amount = ret.base_paid_amount = -70
+		ret.conversion_rate = 1
+		POSInvoice.set_pos_paid_amount(PaymentRowsSummed(ret))
+		self.assertEqual(ret.paid_amount, -100)
+
+	def test_erpnext_books_the_reversal_from_those_fields(self):
+		ret = self.ret()
+		original = self.original(loyalty_redemption_account="Loyalty Exp", loyalty_redemption_cost_center="Main")
+		with patch.object(loyalty_invoice.frappe, "get_doc", return_value=original):
+			loyalty_invoice.before_validate(ret)
+		ret.debit_to, ret.customer, ret.cost_center = "Debtors", "Guest", None
+		ret.get_gl_dict = lambda row, *a, **k: row
+		entries = []
+		SalesInvoice.make_loyalty_point_redemption_gle(ret, entries)
+		self.assertEqual(
+			[(e["account"], e.get("credit"), e.get("debit"), e.get("against_voucher")) for e in entries],
+			[("Debtors", -30, None, "POS-ORIG"), ("Loyalty Exp", None, -30, None)],
+		)
+
+	def test_a_full_return_without_the_points_money_is_not_submitted(self):
+		ret = self.ret()
+		ret.loyalty_amount = 0
+		with (
+			patch.object(loyalty_invoice.frappe, "get_doc", return_value=self.original()),
+			patch.object(loyalty_invoice.frappe, "throw", side_effect=frappe.ValidationError),
+			patch.object(loyalty_invoice, "_", side_effect=str),
+			self.assertRaises(frappe.ValidationError),
+		):
+			loyalty_invoice.before_submit(ret)
+
+	def test_a_partial_return_draft_carries_nothing(self):
+		ret = self.ret(-40.0)
 		with patch.object(loyalty_invoice.frappe, "get_doc", return_value=self.original()):
 			loyalty_invoice.before_validate(ret)
 		self.assertEqual((ret.redeem_loyalty_points, ret.loyalty_points, ret.loyalty_amount), (0, 0, 0))
-		self.assertIsNone(ret.loyalty_program)
-		ret.set_paid_amount()
-		self.assertEqual(ret.paid_amount, -70)  # not -40: the points are given back, not refunded as cash
+
+	def cancel_return(self, balance):
+		original = self.original(customer="Guest", company="Brand Co")
+		original.make_loyalty_point_entry = MagicMock()
+		original.apply_loyalty_points = MagicMock()
+		with (
+			patch.object(loyalty_invoice.frappe, "get_doc", return_value=original),
+			patch.object(loyalty_invoice.frappe, "throw", side_effect=frappe.ValidationError),
+			patch.object(loyalty_invoice, "_", side_effect=str),
+			patch.object(loyalty_invoice, "_provider", return_value=None),
+			patch("ury.loyalty.shared_program.ensure_local_points"),
+			patch(BALANCE, return_value=frappe._dict(loyalty_points=balance)),
+		):
+			try:
+				loyalty_invoice.on_cancel(self.ret())
+			finally:
+				self.calls = (original.make_loyalty_point_entry.call_count, original.apply_loyalty_points.call_count)
+
+	def test_a_cancelled_return_takes_the_points_again(self):
+		self.cancel_return(balance=60)
+		self.assertEqual(self.calls, (1, 1))
+
+	def test_a_return_cannot_be_cancelled_once_the_points_are_spent(self):
+		with self.assertRaises(frappe.ValidationError):
+			self.cancel_return(balance=59)
+		self.assertEqual(self.calls, (0, 0))
 
 	def test_full_and_partial(self):
 		self.assertTrue(loyalty_invoice.is_full_return(self.ret(-100.0), self.original()))

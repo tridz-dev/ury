@@ -5,15 +5,16 @@
 - before_validate: the provider points the bill at the right program (shared program, earn) and moves shared points.
   With a provider that does not earn through ERPNext, the bill's `loyalty_program` is cleared so ERPNext cannot award
   points as well (the runtime half of the double-award guard).
-- Returns of a bill paid partly with points: the return carries no redemption of its own (ERPNext would refuse it
-  or count it as paid). A full return reverses the original's points like a cancel: the points it earned are taken
-  back and the points it redeemed are given back; the cash refund is what the guest paid in cash or card. A partial
-  return of such a bill is refused for now (phase 2: partial refunds of redeemed points).
+- Returns of a bill paid partly with points: only a full return. It takes back the points the bill earned and gives
+  back the points it redeemed, and for ERPNext points it carries the bill's redemption with a minus sign, so ERPNext's
+  own ledger entries reverse the loyalty expense and the guest is left with no credit: the cash refund is what the
+  guest paid in cash or card. A partial return of such a bill is refused for now (phase 2: partial refunds of redeemed
+  points).
 """
 
 import frappe
 from frappe import _
-from frappe.utils import flt
+from frappe.utils import cint, flt
 
 from ury.loyalty import booking, modes, registry
 from ury.loyalty.provider import PROVIDER_DOWN, LoyaltyError
@@ -64,7 +65,7 @@ def drop_redemption(invoice):
 
 def before_validate(doc, method=None):
 	if doc.get("is_return"):
-		_clear_return_redemption(doc)
+		_set_return_redemption(doc)
 		_return_keeps_system(doc)
 		return
 	if modes.off_for(doc):
@@ -161,29 +162,52 @@ def is_full_return(return_doc, original):
 	return flt(abs(flt(return_doc.get("grand_total"))) - flt(original.get("grand_total")), precision) >= 0
 
 
-def _clear_return_redemption(doc):
+def _set_return_redemption(doc):
 	original = _original(doc)
 	if not original:
 		return
-	doc.redeem_loyalty_points = 0
-	doc.loyalty_points = 0
-	doc.loyalty_amount = 0
-	# URY reverses the original's points itself (below): ERPNext's return path would recompute the earn on a bill
+	# URY gives the original's points back itself (below): ERPNext's return path would recompute the earn on a bill
 	# total that ignores the redemption.
 	doc.loyalty_program = None
 	doc.flags.ury_points_return = True
+	if not (original.get("loyalty_program") and is_full_return(doc, original)):
+		# another system's redemption, or a partial return (refused at submit)
+		doc.redeem_loyalty_points = 0
+		doc.loyalty_points = 0
+		doc.loyalty_amount = 0
+		return
+	# The same figures with a minus sign: ERPNext counts them as paid and books the reverse of the redemption, also on
+	# the consolidated credit note.
+	doc.redeem_loyalty_points = 1
+	doc.loyalty_points = -cint(original.loyalty_points)
+	doc.loyalty_amount = -flt(original.loyalty_amount)
+	doc.loyalty_redemption_account = original.get("loyalty_redemption_account")
+	doc.loyalty_redemption_cost_center = (
+		original.get("loyalty_redemption_cost_center")
+		or original.get("cost_center")
+		or frappe.get_cached_value("Company", original.company, "cost_center")
+	)
 
 
 def before_submit(doc, method=None):
 	if not doc.get("is_return"):
 		return
 	original = _original(doc)
-	if original and not is_full_return(doc, original):
+	if not original:
+		return
+	if not is_full_return(doc, original):
 		frappe.throw(
 			_(
 				"Bill {0} was paid partly with loyalty points. Return the whole bill; partial returns of such bills are "
 				"not supported yet."
 			).format(original.name),
+			title=_("Loyalty"),
+		)
+	if original.get("loyalty_program") and flt(doc.get("loyalty_amount")) != -flt(original.loyalty_amount):
+		frappe.throw(
+			_("Save this return again before submitting it: the points of bill {0} are not on it.").format(
+				original.name
+			),
 			title=_("Loyalty"),
 		)
 
@@ -199,6 +223,7 @@ def _on_return(doc, cancelled):
 
 		shared = sp.SharedProgram.from_settings(provider.settings) if provider else sp.SharedProgram()
 		sp.ensure_local_points(shared, original)
+		_refuse_if_points_spent(original)
 		original.make_loyalty_point_entry()
 		original.apply_loyalty_points()
 	else:
@@ -206,3 +231,21 @@ def _on_return(doc, cancelled):
 		original.delete_loyalty_point_entry()
 	if provider:
 		provider.on_invoice_cancel(original)
+
+
+def _refuse_if_points_spent(original):
+	"""Cancelling a return takes the bill's points from the guest again. ERPNext would take only what is left and say
+	nothing, leaving the discount given twice."""
+	from erpnext.accounts.doctype.loyalty_program.loyalty_program import get_loyalty_program_details_with_points
+
+	balance = get_loyalty_program_details_with_points(
+		original.customer, loyalty_program=original.loyalty_program, company=original.company
+	).loyalty_points
+	if cint(balance) < cint(original.loyalty_points):
+		frappe.throw(
+			_(
+				"This return cannot be cancelled: the {0} points it gave back on bill {1} have been used since. Make a "
+				"new bill instead."
+			).format(cint(original.loyalty_points), original.name),
+			title=_("Loyalty"),
+		)
