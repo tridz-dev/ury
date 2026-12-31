@@ -1,8 +1,8 @@
 import { FC, ReactNode, useEffect, useId, useRef, useState } from 'react';
-import { cn } from '@ury/ui';
+import { cn, surfaceClass } from '@ury/ui';
 import type { DishView } from '../lib/register-display';
 import { formatCurrency } from '@ury/core';
-import { t } from '../i18n';
+import { t, tData } from '../i18n';
 import {
   getAvailabilityMessage,
   getItemAvailability,
@@ -120,10 +120,13 @@ const MenuCard: FC<MenuCardProps> = ({
 
   const nameText = (
     <span
+      // A name in another script than the screen is cut at its own end.
+      dir="auto"
       className={cn(
+        'text-start rtl:text-right',
         inList
           ? 'me-auto truncate text-base font-medium'
-          : cn('min-h-10 text-sm font-semibold leading-5', view === 'no-pictures' ? 'line-clamp-3' : 'line-clamp-2'),
+          : cn('break-words text-sm font-semibold leading-5', view === 'no-pictures' ? 'line-clamp-3' : 'line-clamp-2'),
       )}
     >
       {name}
@@ -145,8 +148,8 @@ const MenuCard: FC<MenuCardProps> = ({
         'relative flex w-full touch-manipulation select-none overflow-hidden bg-card text-start text-card-foreground transition-colors active:bg-primary-tint [-webkit-touch-callout:none]',
         inList
           ? cn('items-center gap-2 border-b border-e border-border px-3 hover:bg-muted', compact ? 'h-11' : 'h-12')
-          : 'rounded-lg border border-border hover:border-hair2',
-        !inList && (large ? cn('flex-col', compact ? 'h-40' : 'h-48') : !compact && 'min-h-20'),
+          : cn(surfaceClass, 'transition-shadow hover:border-hair2 hover:shadow'),
+        !inList && (large ? cn('flex-col', compact ? 'h-44' : 'h-52') : compact ? 'min-h-20' : 'min-h-24'),
         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
         isUnavailable && 'bg-transparent text-muted-foreground',
       )}
@@ -192,7 +195,7 @@ const MenuCard: FC<MenuCardProps> = ({
           loading="lazy"
           className={cn(
             'flex-shrink-0 bg-muted object-cover',
-            large ? 'h-0 w-full flex-1' : 'h-auto w-14 self-stretch lg:w-16',
+            large ? 'h-0 w-full flex-1' : cn('ms-1.5 self-center rounded-md', compact ? 'h-16 w-16' : 'h-18 w-18'),
             isUnavailable && 'opacity-50 grayscale',
           )}
           onError={() => setImageFailed(true)}
@@ -206,7 +209,7 @@ const MenuCard: FC<MenuCardProps> = ({
           <span id={detailsId} className="flex flex-shrink-0 items-center gap-2 text-sm">
             {lowText}
             {count}
-            <span className="min-w-16 text-end text-base tabular-nums text-muted-foreground">{priceText}</span>
+            <span className="min-w-16 text-end text-base font-semibold tabular-nums text-foreground">{priceText}</span>
           </span>
         </>
       ) : (
@@ -214,13 +217,16 @@ const MenuCard: FC<MenuCardProps> = ({
           className={cn(
             'flex min-w-0 flex-col justify-between',
             compact ? 'py-1' : 'py-2',
-            view === 'no-pictures' ? 'px-2' : 'px-3',
+            'px-2.5',
             large ? 'w-full flex-shrink-0' : 'flex-1',
           )}
         >
-          {nameText}
-          <span id={detailsId} className="flex h-5 items-center gap-2 text-sm text-muted-foreground">
-            <span className="me-auto truncate tabular-nums">{priceText}</span>
+          <span className="block min-w-0">
+            {nameText}
+            {course && !compact && <span className="block truncate text-xs text-text-tertiary">{tData(course)}</span>}
+          </span>
+          <span id={detailsId} className="flex h-6 items-center gap-2 text-sm text-muted-foreground">
+            <span className={cn('me-auto truncate tabular-nums', !isUnavailable && 'font-semibold text-foreground')}>{priceText}</span>
             {lowText}
             {count}
           </span>

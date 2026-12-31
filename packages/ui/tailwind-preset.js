@@ -238,6 +238,8 @@ export default {
         // rendered with zero horizontal padding. 18px = the 0.25rem-scale
         // step between 4 (16px) and 5 (20px).
         '4.5': '1.125rem',
+        // The picture of a dish on its tile.
+        '18': '4.5rem',
       },
     },
   },

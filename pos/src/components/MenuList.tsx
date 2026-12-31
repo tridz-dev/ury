@@ -148,7 +148,7 @@ const MenuList: React.FC<MenuListProps> = ({ onItemClick, onItemOptions }) => {
 
   return (
     <div ref={scroller} className="flex-1 min-h-0 overflow-y-auto bg-muted">
-      <div className="p-3">
+      <div className="px-2 py-2 lg:px-3">
         {menuLoading ? (
           <div className="h-96">
             <Spinner message={t('common.loading_menu_items')} />

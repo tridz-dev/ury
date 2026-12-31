@@ -4,6 +4,7 @@ import { Loader2, TriangleAlert } from 'lucide-react';
 import { Button, showToast } from '@ury/ui';
 import { itemsNotSentToKitchen, parseFrappeError } from '@ury/core';
 import { t } from '../i18n';
+import { useTillAlerts } from '../store/till-alerts';
 import { usePOSStore } from '../store/pos-store';
 import { paymentPath, type PaymentRouteState } from '../lib/payment-route';
 import { isExpired, pendingSendStep, storePendingSend, type PendingSend } from '../lib/pending-send';
@@ -74,7 +75,9 @@ export default function UnconfirmedSend() {
       // The payment page names the dishes no kitchen received.
       navigate(paymentPath(bill), { state: { from: '/register', notSentToKitchen: notSent } satisfies PaymentRouteState });
     } else if (notSent.length) {
-      showToast.warning(t('success.not_sent_to_kitchen', { items: notSent.join(', ') }), { autoClose: false });
+      const warning = t('success.not_sent_to_kitchen', { items: notSent.join(', ') });
+      showToast.warning(warning, { autoClose: false });
+      useTillAlerts.getState().add(warning);
     } else {
       showToast.success(sent.request.invoice ? t('success.order_updated') : t('success.order_created'));
     }

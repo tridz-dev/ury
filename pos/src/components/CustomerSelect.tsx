@@ -43,7 +43,9 @@ export function CustomerSelect({ disabled }: CustomerSelectProps) {
   if (selectedCustomer) {
     return (
       <div className="flex min-h-11 items-center gap-3 text-sm">
-        <User className="h-4 w-6 flex-shrink-0 text-muted-foreground" aria-hidden />
+        <span aria-hidden className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground">
+          <User className="h-4 w-4" />
+        </span>
         {/* On two lines, so that the member mark does not cut the phone number. */}
         <p className="min-w-0 flex-1 leading-tight">
           <span className="block truncate font-medium text-foreground">{selectedCustomer.name}</span>

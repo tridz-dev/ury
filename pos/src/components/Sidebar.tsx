@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ChevronDown, ChevronUp } from 'lucide-react';
+import { ChevronDown, ChevronUp, LayoutGrid } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
-import { Button, cn, selectedClass } from '@ury/ui';
+import { cn, NavPanel, NavPanelItem } from '@ury/ui';
+import { CategoryIcon } from '../lib/category-icons';
 import { usePOSStore } from '../store/pos-store';
 import { useCompact } from '../lib/register-display';
 import { t, tData } from '../i18n';
@@ -10,7 +11,7 @@ interface SidebarProps {
   disabled?: boolean;
 }
 
-/** The one place that filters the menu: every dish, special dishes, or one category. Same at every width. */
+/** The categories of the menu, every dish first. Same at every width. Special dishes are a tab above the dishes. */
 const Sidebar = ({ disabled }: SidebarProps) => {
   const { selectedCategory, setSelectedCategory, quickFilter, setQuickFilter, menuItems, categories } = usePOSStore(
     useShallow((s) => ({
@@ -25,23 +26,30 @@ const Sidebar = ({ disabled }: SidebarProps) => {
   const compact = useCompact();
   const special = quickFilter === 'special';
 
-  const choose = (category: string, filter: 'all' | 'special' = 'all') => {
+  const choose = (category: string) => {
     setSelectedCategory(category);
-    setQuickFilter(filter);
+    setQuickFilter('all');
   };
 
+  const counts = new Map<string, number>();
+  for (const item of menuItems) counts.set(item.course, (counts.get(item.course) ?? 0) + 1);
   // A category without a dish leads nowhere.
-  const filled = new Set(menuItems.map((item) => item.course));
-  const shown = categories.filter((category) => filled.has(category.name) || selectedCategory === category.name);
+  const shown = categories.filter((category) => counts.has(category.name) || selectedCategory === category.name);
 
   const entries = [
-    { key: 'all', label: t('pos_sidebar.all_items'), active: !special && !selectedCategory, onClick: () => choose('') },
-    ...(special || menuItems.some((item) => item.special_dish === 1)
-      ? [{ key: 'special', label: t('menu.special_items'), active: special, onClick: () => choose('', 'special') }]
-      : []),
+    {
+      key: 'all',
+      label: t('pos_sidebar.all_items'),
+      icon: <LayoutGrid aria-hidden />,
+      count: menuItems.length,
+      active: !special && !selectedCategory,
+      onClick: () => choose(''),
+    },
     ...shown.map((category) => ({
       key: `category-${category.name}`,
       label: tData(category.label),
+      icon: <CategoryIcon name={category.icon} courseName={category.name} />,
+      count: counts.get(category.name) ?? 0,
       active: !special && selectedCategory === category.name,
       onClick: () => choose(category.name),
     })),
@@ -80,7 +88,7 @@ const Sidebar = ({ disabled }: SidebarProps) => {
         onClick={() => page(direction)}
         className={cn(
           'absolute inset-x-0 flex h-11 items-center justify-center bg-card text-foreground',
-          direction === 1 ? 'bottom-0 border-t border-border' : 'top-0 border-b border-border',
+          direction === 1 ? 'bottom-0 border-t border-hair' : 'top-0 border-b border-hair',
         )}
       >
         <Icon className="h-5 w-5" />
@@ -91,34 +99,23 @@ const Sidebar = ({ disabled }: SidebarProps) => {
   return (
     <nav
       aria-label={t('pos_sidebar.categories')}
-      className="relative h-full min-h-0 w-32 flex-shrink-0 border-e border-border bg-card lg:w-36 xl:w-44"
+      className="flex h-full min-h-0 w-36 flex-shrink-0 flex-col bg-muted py-2 ps-2 lg:w-40 xl:w-52"
     >
-      <div
-        ref={scroller}
-        onScroll={measure}
-        className="h-full overflow-y-auto p-2 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-      >
-        {entries.map((entry) => (
-          <Button
-            key={entry.key}
-            variant="ghost"
-            aria-pressed={entry.active}
-            onClick={entry.onClick}
-            disabled={disabled}
-            className={cn(
-              compact ? 'min-h-11 py-1' : 'min-h-12 py-2',
-              'h-auto w-full justify-start whitespace-normal rounded-lg border border-transparent px-3 text-start text-sm leading-tight focus-visible:ring-inset focus-visible:ring-offset-0',
-              entry.active
-                ? cn(selectedClass, 'font-semibold hover:bg-primary-tint hover:text-primary')
-                : 'text-muted-foreground',
-            )}
+      <NavPanel title={t('pos_sidebar.categories')} className="flex-1">
+        <div className="relative min-h-0 flex-1">
+          <div
+            ref={scroller}
+            onScroll={measure}
+            className="h-full space-y-0.5 overflow-y-auto px-1.5 pb-1.5 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
           >
-            {entry.label}
-          </Button>
-        ))}
-      </div>
-      {more.up && edge(-1)}
-      {more.down && edge(1)}
+            {entries.map(({ key, ...entry }) => (
+              <NavPanelItem key={key} {...entry} disabled={disabled} className={compact ? 'py-1' : 'min-h-12'} />
+            ))}
+          </div>
+          {more.up && edge(-1)}
+          {more.down && edge(1)}
+        </div>
+      </NavPanel>
     </nav>
   );
 };

@@ -22,17 +22,6 @@ vi.mock("../i18n", () => ({
   tData: (s: string) => s,
 }));
 
-vi.mock("@ury/ui", () => ({
-  SidebarContainer: ({ children, disabled }: any) => <div data-testid="sidebar" data-disabled={disabled}>{children}</div>,
-  SidebarCard: ({ children }: any) => <div>{children}</div>,
-  SidebarActiveIndicator: () => <div data-testid="active-indicator" />,
-  Button: ({ children, disabled, ...props }: any) => <button {...props} disabled={disabled}>{children}</button>,
-  Badge: ({ children }: any) => <div>{children}</div>,
-  selectedClass: "selected",
-  sidebarItemVariants: ({ active }: any) => active ? "active-sidebar-item" : "sidebar-item",
-  cn: (...args: any[]) => args.filter(Boolean).join(" "),
-}));
-
 describe("Sidebar", () => {
   beforeEach(() => {
     mockUsePOSStore.mockReturnValue({
@@ -104,5 +93,14 @@ describe("Sidebar", () => {
     // Check that both categories exist (may appear multiple times)
     expect(screen.getAllByText("Main Course").length).toBeGreaterThan(0);
     expect(screen.getAllByText("Desserts").length).toBeGreaterThan(0);
+  });
+
+  it("says how many dishes each category holds, every dish included", () => {
+    render(<Sidebar />);
+
+    const count = (name: RegExp) => screen.getByRole("button", { name }).querySelector("[data-count]")?.textContent;
+    expect(count(/pos_sidebar.all_items/)).toBe("3");
+    expect(count(/Main Course$/)).toBe("2");
+    expect(count(/Desserts$/)).toBe("1");
   });
 });

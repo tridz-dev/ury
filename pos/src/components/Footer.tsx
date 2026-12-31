@@ -9,7 +9,7 @@ import {
   BookLock,
   Settings,
 } from 'lucide-react';
-import { cn, selectedClass } from '@ury/ui';
+import { cn } from '@ury/ui';
 import { t } from '../i18n';
 import { usePOSStore } from '../store/pos-store';
 import { getBranchReservationSettings } from '../lib/table-api';
@@ -76,17 +76,19 @@ const Footer = () => {
               to={item.path}
               className={({ isActive }) =>
                 cn(
-                  'flex min-w-[4.5rem] flex-col items-center gap-1 rounded-md border px-3 py-0.5 text-13 font-medium transition-colors',
-                  isActive
-                    ? cn(selectedClass, 'font-semibold')
-                    : 'border-transparent text-gray-600 hover:bg-primary-50 hover:text-primary'
+                  'group flex min-w-[4.5rem] flex-col items-center gap-0.5 rounded-md px-3 py-0.5 text-13 font-medium transition-colors',
+                  isActive ? 'font-semibold text-primary' : 'text-gray-600 hover:bg-muted hover:text-foreground'
                 )
               }
             >
-              <span className="flex h-7 w-7 items-center justify-center">
-                <item.icon className="w-4 h-4 shrink-0" />
-              </span>
-              <span>{item.label}</span>
+              {({ isActive }) => (
+                <>
+                  <span className={cn('flex h-7 w-12 items-center justify-center rounded-full', isActive && 'bg-primary-tint')}>
+                    <item.icon className="w-4 h-4 shrink-0" />
+                  </span>
+                  <span>{item.label}</span>
+                </>
+              )}
             </NavLink>
           ))}
         </div>

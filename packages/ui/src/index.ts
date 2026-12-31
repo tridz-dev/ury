@@ -1,5 +1,6 @@
 export { cn } from './lib/cn';
 export { selectedClass } from './lib/selected';
+export { surfaceClass, accentBarClass, raisedSelectedClass } from './lib/surface';
 export { sanitizeMessageHtml, messageToPlainText } from './lib/sanitize-message';
 export * from './lib/phone-validation';
 

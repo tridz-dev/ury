@@ -4,6 +4,7 @@ import { matchPath, useLocation } from 'react-router-dom';
 import { PAYMENT_ROUTE } from '../lib/payment-route';
 import {
   Command,
+  Search,
   User,
   ChevronDown,
   Monitor,
@@ -24,7 +25,8 @@ import {
   DialogTitle,
   Input,
 } from '@ury/ui';
-import { isCashierOnly } from '../lib/roles';
+import { isCashierOnly, roleTitle } from '../lib/roles';
+import TillAlerts from './TillAlerts';
 import { useRootStore } from '../store/root-store';
 import { usePOSStore } from '../store/pos-store';
 import type { RootState } from '../store/root-store';
@@ -49,6 +51,7 @@ const Header = () => {
   const [confirmSignOut, setConfirmSignOut] = useState(false);
   const [confirmClearCache, setConfirmClearCache] = useState(false);
   const user = useRootStore((state: RootState) => state.user);
+  const role = roleTitle(user?.roles);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const location = useLocation();
   const onRegister = location.pathname === '/register';
@@ -154,7 +157,7 @@ const Header = () => {
   };
 
   return (
-    <header className="sticky top-0 z-40 bg-card border-b border-border">
+    <header className="sticky top-0 z-40 border-b border-hair2 bg-card shadow-sm">
       <div className="flex items-center justify-between h-14 px-4 md:px-6">
         {/* Logo */}
         <div className="flex items-center">
@@ -186,6 +189,7 @@ const Header = () => {
         {/* Search Bar */}
         {location.pathname !== '/dashboard' && !matchPath(PAYMENT_ROUTE, location.pathname) ? (
           <div className="px-3 h-11 flex-1 flex items-center max-w-2xl mx-8 bg-muted border border-input rounded-md text-sm">
+            <Search className="me-2 h-4 w-4 flex-shrink-0 text-text-tertiary" aria-hidden />
             <Input
               ref={searchInputRef}
               placeholder={searchPlaceholder}
@@ -204,7 +208,7 @@ const Header = () => {
         )}
 
         {/* Right side actions */}
-        <div className="flex items-center gap-4">
+        <div className="flex items-center gap-2 lg:gap-4">
           {onRegister && (
             <div
               className="relative -mx-2"
@@ -228,6 +232,7 @@ const Header = () => {
               {showDisplay && <RegisterDisplayPanel onClose={closeDisplay} />}
             </div>
           )}
+          <TillAlerts />
           {/* Printer status (fail-closed when the watch app is absent) */}
           {!printStatusDisabled && <PrinterStatusButton />}
           {/* User menu */}
@@ -238,10 +243,15 @@ const Header = () => {
               size="touch"
               className="flex items-center gap-2 text-muted-foreground hover:text-foreground"
             >
-              <div className="w-6 h-6 bg-primary rounded-full flex items-center justify-center">
-                <User className="w-3.5 h-3.5 text-primary-foreground" />
-              </div>
-              <span className="text-sm font-medium">{tUser(user?.full_name) || t('header.user_fallback')}</span>
+              <span className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-primary-tint text-primary">
+                <User className="h-4 w-4" />
+              </span>
+              <span className="min-w-0 text-start leading-tight">
+                <span className="block max-w-40 truncate text-sm font-semibold text-foreground">
+                  {tUser(user?.full_name) || t('header.user_fallback')}
+                </span>
+                {role && <span className="block text-xs font-normal text-text-tertiary">{t(`roles.${role}`)}</span>}
+              </span>
               <ChevronDown className="w-4 h-4" />
             </Button>
 

@@ -52,7 +52,21 @@
     "clear_cache_body": "Les données enregistrées sur cet appareil sont effacées et l’application redémarre."
   },
   "menu": {
-    "special_items": "Plats spéciaux"
+    "special_items": "Plats spéciaux",
+    "all_dishes": "Tous",
+    "filter": "Afficher les plats"
+  },
+  "alerts": {
+    "title": "Alertes",
+    "title_count": "Alertes : {{count}}",
+    "clear": "Tout effacer"
+  },
+  "roles": {
+    "owner": "Propriétaire",
+    "admin": "Administrateur",
+    "manager": "Responsable",
+    "cashier": "Caissier",
+    "captain": "Chef de rang"
   },
   "pos_sidebar": {
     "categories": "Catégories",
@@ -93,6 +107,7 @@
       "sign_out": "Se déconnecter"
   },
   "cart": {
+    "each": "{{price}} l’unité",
     "empty_title": "Touchez un plat pour commencer",
     "options": "Options",
     "one_less": "Un de moins",

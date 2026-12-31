@@ -127,26 +127,30 @@ describe('adding dishes', () => {
 
 describe('the one category list', () => {
   const list = () => within(screen.getByRole('navigation', { name: 'pos_sidebar.categories' }));
-  const pressed = () => list().getAllByRole('button', { pressed: true }).map((button) => button.textContent);
+  const names = () => list().getAllByRole('button').map((button) => button.querySelector('[data-label]')?.textContent);
+  const pressed = () =>
+    list().queryAllByRole('button', { pressed: true }).map((button) => button.querySelector('[data-label]')?.textContent);
+  const tabs = () => within(screen.getByRole('group', { name: 'menu.filter' }));
 
-  it('has special dishes as an entry, and one choice at a time', () => {
+  it('has special dishes as a tab above the dishes, and one choice at a time', () => {
     usePOSStore.setState({ menuItems: [dish('A', 'Biryani'), { ...dish('B', 'Karahi'), special_dish: 1 }] });
     open();
     expect(pressed()).toEqual(['pos_sidebar.all_items']);
-    fireEvent.click(list().getByRole('button', { name: 'Main' }));
+    fireEvent.click(list().getByRole('button', { name: /Main/ }));
     expect(pressed()).toEqual(['Main']);
-    fireEvent.click(list().getByRole('button', { name: 'menu.special_items' }));
-    expect(pressed()).toEqual(['menu.special_items']);
+    fireEvent.click(tabs().getByRole('button', { name: 'menu.special_items' }));
+    expect(pressed()).toEqual([]);
     expect(screen.queryByRole('button', { name: 'Biryani' })).not.toBeInTheDocument();
     expect(card('Karahi')).toBeInTheDocument();
-    fireEvent.click(list().getByRole('button', { name: 'pos_sidebar.all_items' }));
+    fireEvent.click(tabs().getByRole('button', { name: 'menu.all_dishes' }));
     expect(card('Biryani')).toBeInTheDocument();
   });
 
-  it('leaves out special dishes and categories that have no dish', () => {
+  it('has no tabs without a special dish, and leaves out categories that have no dish', () => {
     usePOSStore.setState({ categories: [{ name: 'Main', label: 'Main' }, { name: 'Soup', label: 'Soup' }] });
     open();
-    expect(list().getAllByRole('button').map((button) => button.textContent)).toEqual(['pos_sidebar.all_items', 'Main']);
+    expect(names()).toEqual(['pos_sidebar.all_items', 'Main']);
+    expect(screen.queryByRole('group', { name: 'menu.filter' })).not.toBeInTheDocument();
   });
 });
 

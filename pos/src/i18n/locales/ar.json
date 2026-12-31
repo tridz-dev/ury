@@ -64,6 +64,8 @@
   },
   "menu": {
     "special_items": "أصناف مميزة",
+    "all_dishes": "الكل",
+    "filter": "عرض الأطباق",
     "available_chip": "متاح",
     "unavailable": "غير متاح",
     "qty_left": "متبقي {{qty}}",
@@ -74,6 +76,18 @@
       "temporarily": "غير متاح مؤقتًا"
     },
     "search_placeholder": "ابحث في أصناف القائمة..."
+  },
+  "alerts": {
+    "title": "التنبيهات",
+    "title_count": "التنبيهات: {{count}}",
+    "clear": "مسح الكل"
+  },
+  "roles": {
+    "owner": "المالك",
+    "admin": "المسؤول",
+    "manager": "المدير",
+    "cashier": "أمين الصندوق",
+    "captain": "الكابتن"
   },
   "pos_sidebar": {
     "categories": "فئات",
@@ -114,6 +128,7 @@
       "sign_out": "تسجيل الخروج"
   },
   "cart": {
+    "each": "{{price}} للواحد",
     "empty_title": "اضغط على صنف للبدء",
     "options": "خيارات",
     "one_less": "أقل بواحد",

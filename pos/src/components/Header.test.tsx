@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi, beforeEach } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
+import { useTillAlerts } from "../store/till-alerts";
 import userEvent from "@testing-library/user-event";
 import Header from "./Header";
 import { TillContext } from "./till-context";
@@ -78,6 +79,7 @@ vi.mock("@ury/ui", async () => {
 vi.mock("../i18n", () => ({
   t: (key: string) => key,
   tUser: (name: string | null | undefined) => name ?? "",
+  getActiveLanguage: () => "en",
 }));
 
 describe("Header", () => {
@@ -347,6 +349,35 @@ describe("Header", () => {
   });
 });
 
+describe("Header, who and what", () => {
+  beforeEach(() => {
+    mockPath.current = "/register";
+    useTillAlerts.getState().clear();
+  });
+  afterEach(() => {
+    mockUser.roles = [];
+    useTillAlerts.getState().clear();
+  });
+  const show = () => render(<Header />, { wrapper: BrowserRouter });
+
+  it("says the highest restaurant role under the name", () => {
+    mockUser.roles = ["URY Cashier", "URY Manager"];
+    show();
+    expect(screen.getByText("roles.manager")).toBeInTheDocument();
+    expect(screen.queryByText("roles.cashier")).not.toBeInTheDocument();
+  });
+
+  it("has no bell until the till has warned about something, then lists and clears it", async () => {
+    show();
+    expect(screen.queryByRole("button", { name: "alerts.title_count" })).toBeNull();
+    act(() => useTillAlerts.getState().add("Grill did not get the ticket"));
+    await userEvent.click(screen.getByRole("button", { name: "alerts.title_count" }));
+    expect(screen.getByText("Grill did not get the ticket")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "alerts.clear" }));
+    expect(screen.queryByRole("button", { name: "alerts.title_count" })).toBeNull();
+  });
+});
+
 describe("Header, branch", () => {
   const changeBranch = vi.fn(async () => {});
   const show = (branches: string[]) =>
@@ -357,7 +388,7 @@ describe("Header, branch", () => {
         </BrowserRouter>
       </TillContext.Provider>
     );
-  const openMenu = () => userEvent.click(screen.getByRole("button", { name: "Test User" }));
+  const openMenu = () => userEvent.click(screen.getByRole("button", { name: /Test User/ }));
   const entry = () => screen.queryByRole("button", { name: "branch.current" });
 
   beforeEach(() => {

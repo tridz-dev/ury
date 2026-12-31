@@ -3,6 +3,7 @@ import { subscribeKotPrintFailed } from '@ury/core';
 import { useKotErrorChannels } from '../lib/realtime';
 import { showToast } from '@ury/ui';
 import { usePOSStore } from '../store/pos-store';
+import { useTillAlerts } from '../store/till-alerts';
 import { getProductionUnitsForBranch } from '../lib/production-api';
 
 /**
@@ -68,6 +69,7 @@ const KotAlertListener: React.FC = () => {
       'An unknown KOT error occurred';
 
     showToast.error(message);
+    useTillAlerts.getState().add(message);
   }, []);
 
   // Subscribe to all production unit channels

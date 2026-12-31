@@ -249,7 +249,7 @@ export function fuzzyMatchIcon(courseName?: string): string | undefined {
     [/\bshopping[- ]?bags?\b/, 'ShoppingBag'],
     [/\bbuffets?\b/, 'HandPlatter'],
     [/\bstarters?\b/, 'EggFried'],
-    [/\bmain\b/, 'Utensils'],
+    [/\bmains?\b/, 'Utensils'],
     [/\bcourses?\b/, 'Utensils'],
     [/\bseasonal\b/, 'LeafyGreen'],
     [/\bblenders?\b/, 'Blend'],
