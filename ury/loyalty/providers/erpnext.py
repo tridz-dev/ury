@@ -75,6 +75,27 @@ class ERPNextLoyaltyProvider(LoyaltyProvider):
 		)
 		return programs[0] if programs else None
 
+	def bill_points(self, bills):
+		out = {}
+		redeemed = frappe.get_all(
+			"POS Invoice",
+			filters={"name": ["in", bills], "redeem_loyalty_points": 1, "loyalty_program": ["is", "set"]},
+			fields=["name", "loyalty_points", "loyalty_amount"],
+		)
+		for bill in redeemed:
+			out[bill.name] = {"used": cint(bill.loyalty_points), "value": flt(bill.loyalty_amount), "earned": 0}
+		# transfers between the companies of a shared program are not earns: they name a Loyalty Point Entry
+		entries = frappe.get_all(
+			"Loyalty Point Entry",
+			filters={"invoice_type": "POS Invoice", "invoice": ["in", bills], "loyalty_points": [">", 0]},
+			fields=["invoice", "loyalty_points"],
+		)
+		for entry in entries:
+			if entry.loyalty_points > 0:
+				row = out.setdefault(entry.invoice, {"used": 0, "value": 0.0, "earned": 0})
+				row["earned"] += cint(entry.loyalty_points)
+		return out
+
 	def open_bills(self):
 		return frappe.get_all(
 			"POS Invoice",
