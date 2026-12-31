@@ -169,6 +169,8 @@ export interface CustomerOrder {
   pickup_code?: string | null
   items: OrderItem[]
   grand_total: number
+  /** What Pay Online asks for now. Null: the server cannot tell at the moment. */
+  amount_due?: number | null
   billed: boolean
   // Returned by add_customer_items only, worked out by the server: the
   // invoice's extra charges (e.g. a delivery fee), their total and the

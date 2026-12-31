@@ -83,6 +83,9 @@ function IdleGuard({ session }: { session: Session }) {
   }
   if (session.unfinished) {
     return (
+      <>
+      {/* The order behind may be someone else's: cover it, the dialog only dims. */}
+      <div data-testid="order-cover" aria-hidden="true" className="fixed inset-0 z-50 bg-background" />
       <Dialog open closeOnEscape={false} dir={dirFor(locale)}>
         <DialogContent>
           <DialogHeader>
@@ -105,6 +108,7 @@ function IdleGuard({ session }: { session: Session }) {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      </>
     )
   }
   return (

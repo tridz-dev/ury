@@ -58,6 +58,40 @@ describe("CheckoutScreen", () => {
     expect(screen.getByText("265 AED")).toBeInTheDocument()
   })
 
+  describe("after the order was sent", () => {
+    const order = {
+      invoice: "INV-1", billed: false, grand_total: 95, amount_due: 60,
+      items: [{ item_code: "GRILL", item_name: "Mixed grill", qty: 1, comment: null, rate: 95, amount: 95 }],
+    }
+    const paid = { ...baseProps, capabilities: { ...baseProps.capabilities, customer_payment_enabled: true }, cartItems: [], cartCount: 0, cartTotal: 0, currency: "AED" }
+    const pay = async () => {
+      await userEvent.click(screen.getAllByRole("button", { name: "Pay Online" })[0])
+      return screen.getAllByRole("button", { name: "Pay Online" }).pop()!
+    }
+
+    it("shows its items and what is due, not the emptied cart", async () => {
+      render(<CheckoutScreen {...paid} order={order} />)
+      expect(screen.getByText("Mixed grill × 1")).toBeInTheDocument()
+      expect(screen.getByText("60 AED")).toBeInTheDocument()
+      expect(screen.queryByText("0 AED")).toBeNull()
+      expect(await pay()).toBeEnabled()
+    })
+
+    it("says that the amount is not known, and does not offer to pay", async () => {
+      const onRefreshOrder = vi.fn()
+      render(<CheckoutScreen {...paid} order={{ ...order, amount_due: null }} onRefreshOrder={onRefreshOrder} />)
+      expect(screen.getByText("The amount due is not known yet.")).toBeInTheDocument()
+      expect(await pay()).toBeDisabled()
+      await userEvent.click(screen.getByRole("button", { name: "Try again" }))
+      expect(onRefreshOrder).toHaveBeenCalled()
+    })
+
+    it("does not offer to pay nothing", async () => {
+      render(<CheckoutScreen {...paid} order={{ ...order, amount_due: 0 }} />)
+      expect(await pay()).toBeDisabled()
+    })
+  })
+
   it("displays item count and total in summary", () => {
     render(<CheckoutScreen {...baseProps} />)
 

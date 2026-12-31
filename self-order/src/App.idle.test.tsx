@@ -23,13 +23,13 @@ const LAYOUTS = [['Kiosk', 'Portrait Kiosk'], ['Kiosk', 'Landscape Kiosk'], ['Ta
 function server(source: string, layout: string, idle: number | undefined = 90) {
   const state = {
     opened: 0, offline: false, shut: false, hang: false, sent: [] as string[], paid: false,
-    status: 'Requested' as string | null, closed: [] as string[],
+    status: 'Requested' as string | null, due: 1 as number | null, closed: [] as string[],
   }
   async function handle(method: string, args: Record<string, string>) {
     const name = method.split('.').pop()
     if (state.offline) throw new TypeError('Failed to fetch')
     const invoice = state.sent.includes(args.session) ? `INV-${args.session}` : null
-    const order = { invoice, items: [], grand_total: 1, billed: false }
+    const order = { invoice, items: invoice ? [{ item_code: 'TEA', item_name: 'TEA', qty: 1, comment: null, rate: 1, amount: 1 }] : [], grand_total: 1, amount_due: invoice ? state.due : 0, billed: false }
     switch (name) {
       case 'get_ordering_context':
         return {
@@ -53,7 +53,7 @@ function server(source: string, layout: string, idle: number | undefined = 90) {
         if (state.shut) throw { httpStatus: 403, error_code: 'SESSION_CLOSED' }
         if (state.hang) return new Promise(() => {})
         state.sent.push(args.session)
-        return { ...order, invoice: `INV-${args.session}` }
+        return { ...order, invoice: `INV-${args.session}`, amount_due: state.due }
     }
     throw new Error(`unexpected call ${method}`)
   }
@@ -176,6 +176,7 @@ describe.each(LAYOUTS)('an abandoned %s (%s)', (source, layout) => {
     await wait(12)
     expect(state.opened).toBe(1)
     expect(screen.getByText('Is this your order?')).toBeInTheDocument()
+    expect(screen.getByTestId('order-cover')).toHaveClass('fixed', 'inset-0', 'bg-background')
     // Escape and the area around it are not an answer.
     fireEvent.keyDown(document, { key: 'Escape' })
     await wait(100)
@@ -188,6 +189,32 @@ describe.each(LAYOUTS)('an abandoned %s (%s)', (source, layout) => {
     await press('No, start a new order')
     expect(state.opened).toBe(2)
     startOver()
+    expect(screen.queryByText('Is this your order?')).toBeNull()
+  })
+
+  it('after a reload asks whose order it is, and goes on asking about its payment', async () => {
+    if (source === 'Kiosk') return // starts at its welcome steps
+    const state = server(source, layout)
+    const page = render(<App />)
+    await start()
+    await press(/TEA/)
+    await send()
+    page.unmount()
+    render(<App />)
+    await settle()
+    expect(state.opened).toBe(1)
+    expect(screen.getByText('Is this your order?')).toBeInTheDocument()
+    expect(screen.getByTestId('order-cover')).toBeInTheDocument()
+
+    // Nobody answers. The payment is still open, so the order stays, behind the question.
+    await wait(95)
+    expect(state.opened).toBe(1)
+    expect(screen.getByText('Is this your order?')).toBeInTheDocument()
+    await press('Yes, continue')
+    expect(screen.queryByTestId('order-cover')).toBeNull()
+    state.status = 'Paid'
+    await wait(95)
+    expect(state.opened).toBe(2)
     expect(screen.queryByText('Is this your order?')).toBeNull()
   })
 

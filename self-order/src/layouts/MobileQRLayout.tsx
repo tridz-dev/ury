@@ -86,6 +86,7 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
     goToCart,
     fillCart,
     goToCheckout,
+    refreshOrder,
     goToStatus,
     closed,
   } = useOrderingSession(initialContext);
@@ -578,6 +579,8 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
             />
           ) : (
             <CheckoutScreen
+              order={order}
+              onRefreshOrder={refreshOrder}
               currency={currency}
               error={error}
               capabilities={{

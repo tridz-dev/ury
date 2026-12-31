@@ -1569,6 +1569,7 @@ def _sanitize_invoice_for_customer(invoice, min_total=None, with_charges=False):
             for row in invoice.items
         ],
         "grand_total": invoice.grand_total,
+        "amount_due": _known_amount_due(invoice),
         "billed": bool(invoice.invoice_printed),
     }
     if with_charges:
@@ -2505,6 +2506,15 @@ def _online_amount_due(invoice, held=None):
     it is asked for as the till does, which refuses when it cannot be told."""
     received = paid_online(invoice) if held is None else held
     return flt(amount_due(invoice) - received - pay_online.received(invoice), get_currency_precision())
+
+
+def _known_amount_due(invoice):
+    """What Pay Online would ask for now, or None when an app cannot say how
+    much online money the bill still holds."""
+    if invoice.docstatus != 0:
+        return 0
+    held = paid_online_by_invoice([invoice.name]).get(invoice.name, 0)
+    return None if held is None else max(_online_amount_due(invoice, held), 0)
 
 
 def _get_reusable_payment_request(invoice, gateway_account, amount):

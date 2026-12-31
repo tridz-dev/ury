@@ -2650,6 +2650,18 @@ class TestWritesOverHttp(PayOnlineFixtures):
 		self.assertEqual((reply.status_code, reply.json["error_code"]), (403, "SESSION_CLOSED"))
 		self.assertEqual((self.ends(name), self.session_doc(raw).status), (ends, "Closed"))
 
+	def test_the_order_says_what_is_left_to_pay(self):
+		raw = self.web_session()
+		out, _kot = self.order(raw)
+		self.assertEqual((out["grand_total"], out["amount_due"]), (120, 120))
+		self.pay(raw)
+		request = frappe.get_last_doc("Payment Request", {"reference_name": out["invoice"]})
+		self.assertEqual(request.grand_total, out["amount_due"])
+		frappe.db.set_value("Payment Request", request.name, {"status": "Partially Paid", "outstanding_amount": 90})
+		self.assertEqual(get_customer_order(raw)["amount_due"], 90)
+		with patch("ury.ury.api.self_ordering.paid_online_by_invoice", return_value={out["invoice"]: None}):
+			self.assertIsNone(get_customer_order(raw)["amount_due"])
+
 	def test_money_found_while_asking_for_the_payment_stays_on_the_bill(self):
 		raw = self.web_session()
 		out, _kot = self.order(raw)

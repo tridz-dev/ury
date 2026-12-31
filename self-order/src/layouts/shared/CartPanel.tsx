@@ -1,3 +1,5 @@
+import { pageLocale, translate } from '../../i18n'
+import { canPayOnline } from '../../lib/amountDue'
 import { formatMoney } from '../../lib/cartLine'
 import type { CustomerOrder, MenuItem, OrderingContext } from '../../lib/api'
 
@@ -98,12 +100,14 @@ function CartPanel({
       </div>
 
       <div className="border-t pt-3">
+        {!(order?.invoice && cartCount === 0) && (
         <div className="mb-3 flex items-center justify-between text-sm font-semibold">
           <span>
             {cartCount} item{cartCount !== 1 ? 's' : ''}
           </span>
           <span className="tabular-nums">{formatMoney(cartTotal, context?.currency)}</span>
         </div>
+        )}
         <button
           onClick={onSubmit}
           disabled={submitting || cartCount === 0}
@@ -111,10 +115,15 @@ function CartPanel({
         >
           {submitting ? 'Placing order…' : 'Place Order'}
         </button>
+        {context?.capabilities.customer_payment_enabled && order?.invoice && order.amount_due == null && (
+          <p role="status" className="mt-2 text-sm text-muted-foreground">
+            {translate(pageLocale(), 'checkout.placed.unknown')}
+          </p>
+        )}
         {context?.capabilities.customer_payment_enabled && order && !order.billed && (
           <button
             className="mt-2 w-full rounded-md bg-primary py-2 text-sm font-medium text-primary-foreground disabled:opacity-50"
-            disabled={submitting || payingOnline}
+            disabled={submitting || payingOnline || !canPayOnline(order, cartTotal)}
             onClick={onPayOnline}
           >
             {payingOnline ? 'Starting payment…' : 'Pay Online'}

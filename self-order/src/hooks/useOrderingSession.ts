@@ -78,6 +78,12 @@ export type ReceivedNotice = 'received' | 'cart-kept'
 /** How long "New Order" waits for the look-up of an unanswered order before it goes on. */
 export const LOOKUP_TIMEOUT_MS = 5000
 
+/** False while an online payment of this session may still go through. */
+async function paymentSettled(session: string): Promise<boolean> {
+  const payment = await getPaymentStatus(session)
+  return !payment.status || !!payment.settled || ['Paid', 'Failed', 'Cancelled'].includes(payment.status)
+}
+
 /**
  * Owns all the stateful ordering logic shared across layouts: token
  * bootstrap, menu/order loading, cart management, order submission, and
@@ -132,6 +138,7 @@ export function useOrderingSession(initialContext?: OrderingContext) {
     const current = await getCurrentOrder(session)
     const extras = current.charges_total == null ? loadOrderExtras(session, current.invoice) : null
     setOrder(extras ? { ...current, charges: extras.charges, charges_total: extras.charges_total, min_total: extras.min_total } : current)
+    return current
   }, [])
 
   /** The server has the order: nothing is unanswered any more. */
@@ -273,6 +280,9 @@ export function useOrderingSession(initialContext?: OrderingContext) {
         return
       }
       const pending = loadPendingOrder(ctx.session)
+      // A device whose page was loaded again finds an order it did not take
+      // since: whoever is there now has to say that it is theirs.
+      if (pending && initialContext) setUnfinished(true)
       if (pending) {
         const received = await findReceived(ctx.session)
         if (received) {
@@ -282,7 +292,12 @@ export function useOrderingSession(initialContext?: OrderingContext) {
         // It did not arrive: only the portal keeps its cart, so give the rest theirs back.
         if (ctx.source !== 'Web') setCart(restoreCart(pending.sends[pending.sends.length - 1] as StoredCartLine[], available))
       }
-      await loadOrder(ctx.session)
+      const current = await loadOrder(ctx.session)
+      if (initialContext && current.invoice) {
+        setUnfinished(true)
+        // The page forgot a payment that was started: go on asking about it.
+        paymentOpen.current = !(await paymentSettled(ctx.session).catch(() => false))
+      }
       if (ctx.source === 'Web' && entry.view === 'status') setScreen('status')
     } catch (err) {
       if (isSessionClosed(err)) return setClosed(true)
@@ -407,8 +422,7 @@ export function useOrderingSession(initialContext?: OrderingContext) {
       if (!paymentOpen.current) return true
       // This request does not extend the session, so an unfinished payment
       // holds the page no longer than the session lasts on the server.
-      const payment = await getPaymentStatus(ctx.session)
-      return !payment.status || !!payment.settled || ['Paid', 'Failed', 'Cancelled'].includes(payment.status)
+      return paymentSettled(ctx.session)
     }
     const giveUp = new Promise<boolean>((resolve) => setTimeout(resolve, LOOKUP_TIMEOUT_MS, false))
     // 403: the session was closed or has expired, so the server takes nothing more on it.
@@ -499,6 +513,16 @@ export function useOrderingSession(initialContext?: OrderingContext) {
 
   function goToCheckout() {
     setScreen('checkout')
+    refreshOrder()
+  }
+
+  /** The placed order and what is due on it, as the server has them now. */
+  function refreshOrder() {
+    if (!context || !order?.invoice) return
+    getCurrentOrder(context.session)
+      // An order sent in the meantime has brought a newer answer.
+      .then((latest) => setOrder((shown) => (shown === order ? { ...order, ...latest } : shown)))
+      .catch(() => undefined)
   }
 
   // Order status (session_status/invoice/billed/submitted/open_requests) is
@@ -766,6 +790,7 @@ export function useOrderingSession(initialContext?: OrderingContext) {
     goToCart,
     fillCart,
     goToCheckout,
+    refreshOrder,
     goToStatus,
   }
 }

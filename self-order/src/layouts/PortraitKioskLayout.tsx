@@ -59,6 +59,7 @@ function PortraitKioskScreens({ session }: { session: ReturnType<typeof useOrder
     goToMenu,
     goToDetail,
     goToCheckout,
+    refreshOrder,
     goToStatus,
   } = session
 
@@ -214,6 +215,8 @@ function PortraitKioskScreens({ session }: { session: ReturnType<typeof useOrder
 
         <div className="flex flex-1 flex-col overflow-y-auto">
           <CheckoutScreen
+            order={order}
+            onRefreshOrder={refreshOrder}
             currency={context?.currency}
             capabilities={{
               customer_payment_enabled: context?.capabilities.customer_payment_enabled ?? false,
