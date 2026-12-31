@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import TableReservationTimeline from './TableReservationTimeline';
 import type { TableReservation } from '../lib/table-api';
 
@@ -19,6 +19,18 @@ describe('the reservation timeline', () => {
     const block = screen.getByText('Guest One').closest<HTMLElement>('.absolute')!;
     expect(block.style.insetInlineStart).toBe('720px');
     expect(block.style.left).toBe('');
+  });
+
+  it('leaves the phone number and the second start time off a one-hour card', () => {
+    const phone = { ...booking, customer_phone: '0000000000' };
+    const view = render(<TableReservationTimeline reservations={[phone]} selectedDate={new Date(2026, 0, 1)} />);
+    expect(screen.getByText('06:00 - 07:00')).toBeInTheDocument();
+    const card = () => within(screen.getByText('Guest One').closest<HTMLElement>('.absolute')!);
+    expect(card().queryByText('06:00')).toBeNull();
+    expect(screen.queryByText('0000000000')).toBeNull();
+    view.rerender(<TableReservationTimeline reservations={[{ ...phone, duration_minutes: 120 }]} selectedDate={new Date(2026, 0, 1)} />);
+    expect(card().getByText('06:00')).toBeInTheDocument();
+    expect(screen.getByText('0000000000')).toBeInTheDocument();
   });
 
   it("moves to the current hour once today's bookings have loaded", () => {
