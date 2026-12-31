@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Input } from '@ury/ui';
 import { formatCurrency } from '@ury/core';
 import { t } from '../i18n';
@@ -16,7 +17,11 @@ const POSOpeningPaymentTable = ({
   readOnly = false,
   disabled = false,
 }: POSOpeningPaymentTableProps) => {
+  // Whether each box holds something typed, so a typed "0" or "0.0" is not wiped.
+  const [typed, setTyped] = useState<Record<string, boolean>>({});
+
   const handleAmountChange = (mode: string, value: string) => {
+    setTyped((prev) => ({ ...prev, [mode]: value !== '' }));
     const parsed = value === '' ? 0 : parseFloat(value);
     const amount = Number.isNaN(parsed) ? 0 : Math.max(0, parsed);
 
@@ -33,10 +38,6 @@ const POSOpeningPaymentTable = ({
 
   return (
     <div className="space-y-3">
-      <p className="text-xs text-muted-foreground">
-        {t('pos_opening.opening_balance_help')}
-      </p>
-
       <div className="border border-border rounded-lg overflow-hidden">
         <table className="w-full text-sm">
           <thead className="bg-muted">
@@ -60,7 +61,12 @@ const POSOpeningPaymentTable = ({
                     type="number"
                     min="0"
                     step="0.01"
-                    value={payment.opening_amount || ''}
+                    inputMode="decimal"
+                    value={
+                      (typed[payment.mode_of_payment] ?? payment.opening_amount > 0)
+                        ? payment.opening_amount
+                        : ''
+                    }
                     onChange={(e) => handleAmountChange(payment.mode_of_payment, e.target.value)}
                     onKeyDown={(e) => {
                       if (e.key === '-' || e.key === 'Minus') {
@@ -74,9 +80,8 @@ const POSOpeningPaymentTable = ({
                       }
                     }}
                     disabled={disabled || readOnly}
-                    className="text-end"
+                    className="text-end text-lg [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none"
                     size="lg"
-                    placeholder="0"
                   />
                 </td>
               </tr>
@@ -85,14 +90,12 @@ const POSOpeningPaymentTable = ({
         </table>
       </div>
 
-      <div className="flex justify-between items-center text-sm px-1">
-        <span className="font-medium text-foreground">
-          {t('pos_opening.total_opening_balance')}
-        </span>
-        <span className="font-semibold text-foreground">
-          {formatCurrency(total)}
-        </span>
-      </div>
+      {payments.length > 1 && (
+        <div className="flex justify-between items-center text-sm px-1">
+          <span className="font-medium text-foreground">{t('pos_opening.total_opening_balance')}</span>
+          <span className="font-semibold text-foreground">{formatCurrency(total)}</span>
+        </div>
+      )}
     </div>
   );
 };

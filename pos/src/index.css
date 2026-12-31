@@ -10,6 +10,16 @@
   body {
     @apply bg-background text-foreground;
   }
+
+  /* Amounts are typed, never stepped. */
+  input[type='number'] {
+    appearance: textfield;
+  }
+  input[type='number']::-webkit-inner-spin-button,
+  input[type='number']::-webkit-outer-spin-button {
+    appearance: none;
+    margin: 0;
+  }
 }
 
 @layer utilities {

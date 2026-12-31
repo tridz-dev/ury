@@ -5,7 +5,16 @@ import { t } from '../../i18n';
 import type { Prepaid } from '../../lib/prepaid';
 
 /** Tells the cashier what was already paid online and what is left to do. */
-const PrepaidNotice = ({ prepaid, className }: { prepaid: Prepaid; className?: string }) => {
+const PrepaidNotice = ({
+  prepaid,
+  justPaid = false,
+  className,
+}: {
+  prepaid: Prepaid;
+  /** It arrived while the cashier was about to take payment. */
+  justPaid?: boolean;
+  className?: string;
+}) => {
   if (prepaid.state === 'none') return null;
   const paid = formatCurrency(prepaid.paidOnline);
   const { icon: Icon, tone, title, help } = {
@@ -17,19 +26,15 @@ const PrepaidNotice = ({ prepaid, className }: { prepaid: Prepaid; className?: s
     },
     part: {
       icon: Info,
-      tone: 'border-primary-tint-border bg-primary-tint text-primary-700',
+      tone: 'border-warning-tint-border bg-warning-tint text-warning-700',
       title: t('paid_online.partial', { paid, left: formatCurrency(prepaid.toCollect) }),
       help: null,
     },
     over: {
       icon: AlertTriangle,
       tone: 'border-warning-tint-border bg-warning-tint text-warning-700',
-      title: t('paid_online.over', {
-        paid,
-        total: formatCurrency(prepaid.paidOnline - prepaid.toRefund),
-        refund: formatCurrency(prepaid.toRefund),
-      }),
-      help: t('paid_online.refund_first'),
+      title: t('paid_online.refund', { refund: formatCurrency(prepaid.toRefund) }),
+      help: t('paid_online.over_help', { paid, total: formatCurrency(prepaid.paidOnline - prepaid.toRefund) }),
     },
   }[prepaid.state];
 
@@ -41,6 +46,7 @@ const PrepaidNotice = ({ prepaid, className }: { prepaid: Prepaid; className?: s
     >
       <Icon className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
       <div className="space-y-1">
+        {justPaid && <p className="text-sm font-medium">{t('paid_online.just_paid')}</p>}
         <p className="text-base font-semibold">{title}</p>
         {help && <p className="text-sm">{help}</p>}
       </div>

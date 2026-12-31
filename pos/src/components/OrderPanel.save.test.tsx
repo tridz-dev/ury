@@ -1,4 +1,5 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { useState } from 'react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import OrderPanel from './OrderPanel';
@@ -10,7 +11,6 @@ const h = vi.hoisted(() => ({
   get: vi.fn(),
   roles: ['URY Cashier'] as string[],
   toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() },
-  actionToast: vi.fn(),
 }));
 
 vi.mock('../lib/order-api', async (original) => ({ ...(await original<object>()), syncOrder: h.syncOrder }));
@@ -25,7 +25,6 @@ vi.mock('../store/root-store', () => ({
 }));
 vi.mock('@ury/core', async (original) => ({ ...(await original<object>()), call: { get: h.get, post: vi.fn() } }));
 vi.mock('@ury/ui', async (original) => ({ ...(await original<object>()), showToast: h.toast }));
-vi.mock('react-toastify', async (original) => ({ ...(await original<object>()), toast: { success: h.actionToast } }));
 vi.mock('./ProductDialog', () => ({ default: () => null }));
 vi.mock('./OrderTypeSelect', () => ({ default: () => null }));
 vi.mock('./CustomerSelect', () => ({ CustomerSelect: () => null }));
@@ -39,12 +38,17 @@ const Where = () => {
   return <div data-testid="where">{JSON.stringify([location.pathname, location.state])}</div>;
 };
 
+const Register = () => {
+  const [savedBill, setSavedBill] = useState<string | null>(null);
+  return <OrderPanel savedBill={savedBill} onSavedBill={setSavedBill} />;
+};
+
 const open = (state: object) => {
   usePOSStore.setState({ ...(state as object), resetOrderState, restoreOrderForEdit, cartError: null });
   return render(
     <MemoryRouter initialEntries={['/register']}>
       <Routes>
-        <Route path="/register" element={<OrderPanel />} />
+        <Route path="/register" element={<Register />} />
         <Route path="/orders/:invoice/pay" element={<Where />} />
       </Routes>
     </MemoryRouter>,
@@ -108,14 +112,26 @@ describe('after saving', () => {
     expect(await screen.findByTestId('where')).toHaveTextContent('"notSentToKitchen":["Tea"]');
   });
 
-  it('Save, pay later stays, and offers the bill in the toast', async () => {
+  it('Save, pay later stays, and the empty cart offers the bill until the next order starts', async () => {
     open(newTakeAway.state);
     fireEvent.click(screen.getByText('cart.save_pay_later'));
-    await waitFor(() => expect(h.actionToast).toHaveBeenCalled());
+    await waitFor(() => expect(resetOrderState).toHaveBeenCalled());
     expect(screen.queryByTestId('where')).not.toBeInTheDocument();
 
-    const toast = render(h.actionToast.mock.calls[0][0]);
-    fireEvent.click(toast.getByText('cart.pay_now'));
+    const lines = usePOSStore.getState().activeOrders;
+    act(() => usePOSStore.setState({ activeOrders: [] }));
+    expect(screen.getByText('cart.pay_now')).toBeInTheDocument();
+    act(() => usePOSStore.setState({ activeOrders: lines }));
+    act(() => usePOSStore.setState({ activeOrders: [] }));
+    expect(screen.queryByText('cart.pay_now')).not.toBeInTheDocument();
+  });
+
+  it('the offer opens the payment page', async () => {
+    open(newTakeAway.state);
+    fireEvent.click(screen.getByText('cart.save_pay_later'));
+    await waitFor(() => expect(resetOrderState).toHaveBeenCalled());
+    act(() => usePOSStore.setState({ activeOrders: [] }));
+    fireEvent.click(screen.getByText('cart.pay_now'));
     expect(await screen.findByTestId('where')).toHaveTextContent('/orders/INV-9/pay');
   });
 
@@ -123,7 +139,7 @@ describe('after saving', () => {
     h.syncOrder.mockResolvedValue({ message: { status: 'Failure' } });
     open(newTakeAway.state);
     fireEvent.click(screen.getByText('cart.save_and_pay'));
-    await waitFor(() => expect(h.toast.error).toHaveBeenCalledWith('errors.order_sync_failed'));
+    expect(await screen.findByRole('alert')).toHaveTextContent('errors.order_sync_failed');
     expect(resetOrderState).not.toHaveBeenCalled();
     expect(screen.queryByTestId('where')).not.toBeInTheDocument();
     expect(screen.queryByText('cart.reload_order')).not.toBeInTheDocument();
@@ -158,6 +174,18 @@ describe('who sees which button', () => {
     expect(buttons()).toEqual(['cart.send_to_kitchen']);
   });
 
+  it('a profile that names no billing role limits nobody', () => {
+    h.roles = ['URY Captain'];
+    open({ ...newTakeAway.state, posProfile: { ...newTakeAway.state.posProfile, role_allowed_for_billing: [] } });
+    expect(buttons()).toEqual(['cart.save_and_pay', 'cart.save_pay_later']);
+  });
+
+  it('a System Manager may take payment', () => {
+    h.roles = ['System Manager'];
+    open(newTakeAway.state);
+    expect(buttons()).toEqual(['cart.save_and_pay', 'cart.save_pay_later']);
+  });
+
   it('an aggregator order is only sent', () => {
     open({ ...newTakeAway.state, selectedOrderType: 'Aggregators', selectedAggregator: { customer: 'Talabat' } });
     expect(buttons()).toEqual(['cart.send_to_kitchen']);
@@ -180,10 +208,15 @@ describe('an order changed elsewhere', () => {
   const reload = async () => {
     const invoice = { name: 'INV-7', order_type: 'Delivery' };
     h.get.mockResolvedValue({ message: invoice });
-    fireEvent.click(await screen.findByText('cart.reload_order'));
+    const button = await screen.findByText('cart.reload_order');
+    // Reloading is the only thing on offer, and it is said once.
+    expect(screen.queryByText('cart.save_and_pay')).not.toBeInTheDocument();
+    expect(h.toast.error).not.toHaveBeenCalled();
+    fireEvent.click(button);
     await waitFor(() => expect(restoreOrderForEdit).toHaveBeenCalledWith(invoice));
     expect(h.get).toHaveBeenCalledWith('frappe.client.get', { doctype: 'POS Invoice', name: 'INV-7' });
     expect(screen.queryByText('cart.reload_order')).not.toBeInTheDocument();
+    expect(screen.getByText('cart.save_and_pay')).toBeInTheDocument();
   };
 
   it('offers Reload order when the save is out of date', async () => {
@@ -224,9 +257,22 @@ describe('the cart itself', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
-  it('tapping the name edits the line', () => {
+  it('tapping a line opens its controls, one line at a time', () => {
+    open(newTakeAway.state);
+    const [first, second] = screen.getAllByTestId('cart-line');
+    expect(screen.queryByText('cart.options')).not.toBeInTheDocument();
+    fireEvent.click(within(first).getAllByRole('button')[0]);
+    expect(within(first).getByText('cart.options')).toBeInTheDocument();
+    fireEvent.click(within(second).getAllByRole('button')[0]);
+    expect(screen.getAllByText('cart.options')).toHaveLength(1);
+    fireEvent.click(within(second).getByText('common.remove'));
+    expect(screen.getAllByTestId('cart-line')).toHaveLength(1);
+  });
+
+  it('Options on a line edits that line', () => {
     open(newTakeAway.state);
     fireEvent.click(screen.getByText('Chicken Biryani'));
+    fireEvent.click(screen.getByText('cart.options'));
     expect(usePOSStore.getState().selectedItem?.item).toBe('BIRYANI');
   });
 });

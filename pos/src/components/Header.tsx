@@ -1,14 +1,17 @@
 import { useState, useEffect, useRef } from 'react';
 import { t, tUser } from '../i18n';
-import { useLocation } from 'react-router-dom';
+import { matchPath, useLocation } from 'react-router-dom';
+import { PAYMENT_ROUTE } from '../lib/payment-route';
 import {
   Command,
   User,
   ChevronDown,
   Monitor,
+  LayoutDashboard,
   LogOut,
   RefreshCw,
   Lock,
+  LayoutGrid,
 } from 'lucide-react';
 import {
   Button,
@@ -26,15 +29,24 @@ import { usePOSStore } from '../store/pos-store';
 import type { RootState } from '../store/root-store';
 import { logout, withReturnContext, DESK_RETURN_STORAGE_KEY, isPrintStatusDisabled } from '@ury/core';
 import { showToast } from '@ury/ui';
+import RegisterDisplayPanel from './RegisterDisplayPanel';
 import { PrinterStatusButton } from './PrinterWatch';
 
 const Header = () => {
   const [showUserMenu, setShowUserMenu] = useState(false);
   const userMenuRef = useRef<HTMLDivElement>(null);
+  const [showDisplay, setShowDisplay] = useState(false);
+  const displayRef = useRef<HTMLDivElement>(null);
+  const displayButtonRef = useRef<HTMLButtonElement>(null);
+  const closeDisplay = () => {
+    setShowDisplay(false);
+    displayButtonRef.current?.focus();
+  };
   const [confirmClearCache, setConfirmClearCache] = useState(false);
   const user = useRootStore((state: RootState) => state.user);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const location = useLocation();
+  const onRegister = location.pathname === '/register';
   const { searchQuery, setSearchQuery, setShowVoluntaryClosing, posProfile } = usePOSStore();
   const printStatusDisabled = isPrintStatusDisabled(posProfile);
   const { orderSearchQuery, setOrderSearchQuery } = useRootStore();
@@ -79,6 +91,9 @@ const Header = () => {
     const handleClickOutside = (event: MouseEvent) => {
       if (userMenuRef.current && !userMenuRef.current.contains(event.target as Node)) {
         setShowUserMenu(false);
+      }
+      if (displayRef.current && !displayRef.current.contains(event.target as Node)) {
+        setShowDisplay(false);
       }
     };
 
@@ -128,7 +143,7 @@ const Header = () => {
 
   return (
     <header className="sticky top-0 z-40 bg-card border-b border-border">
-      <div className="flex items-center justify-between h-12 px-4 md:px-6">
+      <div className="flex items-center justify-between h-14 px-4 md:px-6">
         {/* Logo */}
         <div className="flex items-center">
           <a
@@ -157,16 +172,17 @@ const Header = () => {
         </div>
 
         {/* Search Bar */}
-        {location.pathname !== '/dashboard' ? (
-          <div className="px-3 py-1 h-7 flex-1 flex items-center max-w-2xl mx-8 bg-muted border border-input rounded-md text-sm">
+        {location.pathname !== '/dashboard' && !matchPath(PAYMENT_ROUTE, location.pathname) ? (
+          <div className="px-3 h-11 flex-1 flex items-center max-w-2xl mx-8 bg-muted border border-input rounded-md text-sm">
             <Input
               ref={searchInputRef}
               placeholder={searchPlaceholder}
-              className="h-fit p-0 w-full bg-transparent border-0 focus:outline-none focus-visible:ring-0 focus-visible:ring-offset-0"
+              className="h-full p-0 w-full bg-transparent border-0 focus:outline-none focus-visible:ring-0 focus-visible:ring-offset-0"
               value={searchValue}
               onChange={searchOnChange}
             />
-            <div className="flex items-center gap-2 text-muted-foreground">
+            {/* A keyboard shortcut: not offered to a finger. */}
+            <div className="hidden items-center gap-2 text-muted-foreground [@media(pointer:fine)]:flex">
               <Command className="w-4 h-4" />
               <span>K</span>
             </div>
@@ -177,6 +193,29 @@ const Header = () => {
 
         {/* Right side actions */}
         <div className="flex items-center gap-4">
+          {onRegister && (
+            <div
+              className="relative -mx-2"
+              ref={displayRef}
+              onKeyDown={(e) => {
+                if (showDisplay && e.key === 'Escape') closeDisplay();
+              }}
+            >
+              <Button
+                ref={displayButtonRef}
+                variant="ghost"
+                size="icon"
+                className="text-muted-foreground hover:text-foreground"
+                aria-label={t('display.title')}
+                title={t('display.title')}
+                aria-expanded={showDisplay}
+                onClick={() => setShowDisplay(!showDisplay)}
+              >
+                <LayoutGrid className="h-5 w-5" />
+              </Button>
+              {showDisplay && <RegisterDisplayPanel onClose={closeDisplay} />}
+            </div>
+          )}
           {/* Printer status (fail-closed when the watch app is absent) */}
           {!printStatusDisabled && <PrinterStatusButton />}
           {/* User menu */}
@@ -184,7 +223,8 @@ const Header = () => {
             <Button
               onClick={handleUserMenuToggle}
               variant="ghost"
-              className="flex items-center gap-2 h-11 text-muted-foreground hover:text-foreground"
+              size="touch"
+              className="flex items-center gap-2 text-muted-foreground hover:text-foreground"
             >
               <div className="w-6 h-6 bg-primary rounded-full flex items-center justify-center">
                 <User className="w-3.5 h-3.5 text-primary-foreground" />
@@ -201,9 +241,23 @@ const Header = () => {
                   <p className="text-sm text-muted-foreground">{user?.name || ''}</p>
                 </div>
                 <div className="py-2">
+                  {onRegister && (
+                    <Button
+                      variant="ghost"
+                      className="flex justify-start items-center w-full h-11 px-4 text-sm text-foreground hover:bg-muted transition-colors"
+                      onClick={() => {
+                        setShowUserMenu(false);
+                        setShowDisplay(true);
+                      }}
+                    >
+                      <LayoutGrid className="w-4 h-4 me-3" />
+                      {t('display.title')}
+                    </Button>
+                  )}
                   <Button
                     variant="ghost"
-                    className="flex justify-start items-center w-full h-11 px-4 text-sm text-foreground hover:bg-muted transition-colors"
+                    size="touch"
+                    className="flex justify-start items-center w-full px-4 text-foreground hover:bg-muted transition-colors"
                     onClick={handleCloseShift}
                   >
                     <Lock className="w-4 h-4 me-3" />
@@ -211,15 +265,17 @@ const Header = () => {
                   </Button>
                   <Button
                     variant="ghost"
-                    className="flex justify-start items-center w-full h-11 px-4 text-sm text-foreground hover:bg-muted transition-colors"
+                    size="touch"
+                    className="flex justify-start items-center w-full px-4 text-foreground hover:bg-muted transition-colors"
                     onClick={() => window.location.href = '/ury/dashboard'}
                   >
-                    <Monitor className="w-4 h-4 me-3" />
+                    <LayoutDashboard className="w-4 h-4 me-3" />
                     {t('header.switch_to_dashboard')}
                   </Button>
                   <Button
                     variant="ghost"
-                    className="flex justify-start items-center w-full h-11 px-4 text-sm text-foreground hover:bg-muted transition-colors"
+                    size="touch"
+                    className="flex justify-start items-center w-full px-4 text-foreground hover:bg-muted transition-colors"
                     /* withReturnContext carries a return path so the desk shows
                        a floating "Back to POS" chip (return_to_app.js) --
                        otherwise a cashier who steps into the desk for a
@@ -244,7 +300,18 @@ const Header = () => {
                   </Button>
                   <Button
                     variant="ghost"
-                    className="flex justify-start items-center w-full h-11 px-4 text-sm text-foreground hover:bg-muted transition-colors"
+                    size="touch"
+                    className="flex justify-start items-center w-full px-4 text-destructive hover:bg-destructive/10 hover:text-destructive transition-colors"
+                    onClick={handleLogout}
+                  >
+                    <LogOut className="w-4 h-4 me-3" />
+                    {t('header.logout')}
+                  </Button>
+                  <div className="my-2 border-t border-border" />
+                  <Button
+                    variant="ghost"
+                    size="touch"
+                    className="flex justify-start items-center w-full px-4 text-foreground hover:bg-muted transition-colors"
                     onClick={() => {
                       setShowUserMenu(false);
                       setConfirmClearCache(true);
@@ -252,14 +319,6 @@ const Header = () => {
                   >
                     <RefreshCw className="w-4 h-4 me-3" />
                     {t('header.clear_cache')}
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    className="flex justify-start items-center w-full h-11 px-4 text-sm text-destructive hover:bg-destructive/10 hover:text-destructive transition-colors"
-                    onClick={handleLogout}
-                  >
-                    <LogOut className="w-4 h-4 me-3" />
-                    {t('header.logout')}
                   </Button>
                 </div>
               </div>

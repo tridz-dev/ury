@@ -41,6 +41,7 @@ vi.mock('@ury/core', async (original) => ({
 }));
 
 vi.spyOn(showToast, 'success').mockReturnValue(undefined as never);
+vi.spyOn(showToast, 'error').mockReturnValue(undefined as never);
 
 const last = (method: string) => method.split('.').pop();
 const makeInvoice = () => server.posts.filter((p) => p.method === 'make_invoice').map((p) => p.body);
@@ -137,6 +138,8 @@ const ready = (name: string | RegExp) =>
 const press = async (name: string | RegExp) => {
   fireEvent.click(await ready(name));
 };
+/** Taps are ignored just after the button has changed. */
+const afterChange = () => new Promise((resolve) => setTimeout(resolve, 650));
 const settle = (n = 1) => waitFor(() => expect(makeInvoice()).toHaveLength(n));
 const noPrint = () => fireEvent.click(screen.getByRole('checkbox'));
 
@@ -414,11 +417,38 @@ describe('paying', () => {
   it('does not close a short bill', async () => {
     await openPage();
     await ready(/^Pay /);
+    expect(button('Exact')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByTestId('payment-change')).toBeNull(); // nothing to give back
     type(screen.getByLabelText('Cash received'), '100');
+    expect(button('Exact')).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByTestId('payment-remaining')).toHaveTextContent(/Still to pay.*25$/);
+    expect(screen.queryByTestId('payment-change')).toBeNull();
     expect(button(/^Pay .*125/)).toBeDisabled();
     expect(screen.getByText(/25 still to pay/)).toBeInTheDocument();
     fireEvent.click(button(/^Pay /));
     expect(server.posts).toEqual([]);
+  });
+
+  it('in a split, only cash can be more than what is due', async () => {
+    await openPage();
+    noPrint();
+    fireEvent.click(await ready('Split payment'));
+    type(screen.getByLabelText('Credit Card'), '175');
+    expect(button(/^Pay /)).toBeDisabled();
+    expect(screen.queryByTestId('payment-change')).toBeNull();
+    expect(screen.getByText(/too much\. Only cash can be more than the amount due\.$/)).toBeInTheDocument();
+    type(screen.getByLabelText('Cash'), '10'); // cash does not excuse the card
+    expect(button(/^Pay /)).toBeDisabled();
+
+    type(screen.getByLabelText('Credit Card'), '100');
+    type(screen.getByLabelText('Cash'), '50');
+    expect(screen.getByTestId('payment-change')).toHaveTextContent('25');
+    await press(/^Pay /);
+    await settle();
+    expect(makeInvoice()[0].payments).toEqual([
+      { mode_of_payment: 'Cash', amount: 50 },
+      { mode_of_payment: 'Credit Card', amount: 100 },
+    ]);
   });
 
   it('keeps an amount the cashier typed when the total changes', async () => {
@@ -466,13 +496,59 @@ describe('printing', () => {
     env.selectedOrder = { name: 'INV-1', invoice_printed: 0 };
     await openPage();
     expect(screen.queryByRole('button', { name: /^Pay / })).toBeNull();
+    expect(screen.getByTestId('print-first')).toBeInTheDocument();
+    fireEvent.click(await ready('200')); // the method and the cash can be chosen before the print
     await press('Print bill');
     await ready(/^Pay /);
     expect(sequence()).toEqual(['print']);
     expect(env.selectedOrder.invoice_printed).toBe(1);
+    expect(screen.queryByTestId('print-first')).toBeNull();
+    expect(screen.getByText(/^\. Pay .*125/).closest('[role=status]')).not.toBeNull(); // read out: the button has changed
+    await afterChange();
     await press(/^Pay /);
     await settle();
     expect(makeInvoice()[0].submit_invoice).toBe(1);
+  });
+
+  it('a double tap on Print bill does not pay', async () => {
+    env.profile.enable_payment_without_printing = 0;
+    server.bill.invoice_printed = 0;
+    await openPage();
+    await press('Print bill');
+    // The same button is Pay now, under the finger.
+    fireEvent.click(await ready(/^Pay /));
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    fireEvent.click(button(/^Pay /));
+    expect(sequence()).toEqual(['print']);
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    fireEvent.click(button(/^Pay /));
+    await settle();
+  });
+
+  it('a double tap on Pay does not pay a total that has just changed', async () => {
+    await openPage();
+    noPrint();
+    await ready(/^Pay .*125/);
+    server.subtotal = 150;
+    fireEvent.click(button(/^Pay .*125/));
+    fireEvent.click(await ready(/^Pay .*150/));
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(server.posts).toEqual([]);
+    await afterChange();
+    fireEvent.click(button(/^Pay .*150/));
+    await settle();
+  });
+
+  it('a double tap on Save and pay in the register does not pay', async () => {
+    await openPage({ from: '/register', notSentToKitchen: ['Tea'] }); // what OrderPanel sends
+    expect(screen.getByText(/Tea/)).toBeInTheDocument();
+    noPrint();
+    fireEvent.click(await ready(/^Pay /)); // Pay is where Save and pay was
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(server.posts).toEqual([]);
+    await afterChange();
+    fireEvent.click(button(/^Pay /));
+    await settle();
   });
 
   it('says payment was not taken when printing fails, and can print again', async () => {
@@ -480,16 +556,126 @@ describe('printing', () => {
     await openPage();
     await press(/^Pay /);
     expect(await screen.findByRole('alert')).toHaveTextContent('Print failed: Paper out Payment was not taken.');
+    expect(showToast.error).not.toHaveBeenCalled(); // said once, in the page
     expect(sequence()).toEqual(['make_invoice']);
     await press('Try printing again');
     await waitFor(() => expect(sequence()).toEqual(['make_invoice', 'print']));
+    await ready(/^Pay /);
+    await afterChange();
     await press(/^Pay /); // already on paper: submits directly
     await settle(2);
     expect(makeInvoice()[1].submit_invoice).toBe(1);
   });
 });
 
+describe('a printed bill whose total has changed', () => {
+  const notice = () => screen.queryByTestId('print-again');
+
+  it('asks for a new print after points were used, without holding up Pay', async () => {
+    withLoyalty();
+    await openPage();
+    await ready(/^Pay .*125/);
+    expect(notice()).toBeNull();
+    await redeemPoints();
+    await ready(/^Pay .*105/);
+    expect(notice()).toHaveTextContent('Total changed, print again.');
+    fireEvent.click(within(notice()!).getByRole('button', { name: 'Print again' }));
+    await waitFor(() => expect(sequence()).toEqual(['print']));
+    await waitFor(() => expect(notice()).toBeNull());
+  });
+
+  it('prints a discount with the payment, because only the payment saves it', async () => {
+    env.profile.enable_payment_without_printing = 0; // no print box on this profile
+    await openPage();
+    await ready(/^Pay .*125/);
+    await applyInPage('Percentage', '10');
+    await ready(/^Pay .*112.5/);
+    fireEvent.click(within(notice()!).getByRole('button', { name: 'Print when paying' }));
+    expect(notice()).toHaveTextContent('Total changed. The new bill prints when you pay.');
+    expect(within(notice()!).queryByRole('button')).toBeNull();
+    await press(/^Pay .*112.5/);
+    await waitFor(() => expect(sequence()).toEqual(['make_invoice', 'print', 'submit_order_invoice']));
+  });
+
+  it('is quiet when the discount is taken off again, or the bill was never printed', async () => {
+    const view = await openPage();
+    await ready(/^Pay .*125/);
+    await applyInPage('Percentage', '10');
+    await ready(/^Pay .*112.5/);
+    expect(notice()).not.toBeNull();
+    fireEvent.click(button('Remove: Discount'));
+    await ready(/^Pay .*125/);
+    expect(notice()).toBeNull();
+    view.unmount();
+
+    server.bill.invoice_printed = 0;
+    await openPage();
+    await ready(/^Pay .*125/);
+    await applyInPage('Percentage', '10');
+    await ready(/^Pay .*112.5/);
+    expect(notice()).toBeNull();
+  });
+});
+
+describe('loyalty sheet', () => {
+  it('explains too few points and leads back to Pay', async () => {
+    withLoyalty();
+    const usual = vi.mocked(call.post).getMockImplementation()!;
+    vi.mocked(call.post).mockImplementation((async (method: string, body: any) =>
+      last(method) === 'quote'
+        ? { message: { ok: true, balance: 20, point_value: 0.1, min_points: 100, max_points: 0, step: 1 } }
+        : usual(method, body)) as any);
+    await openPage();
+    await ready(/^Pay /);
+    fireEvent.click(screen.getByTestId('loyalty-open'));
+    type(await screen.findByLabelText(/phone/i), '501234567');
+    fireEvent.click(screen.getByRole('button', { name: 'Find' }));
+    fireEvent.click(await screen.findByTestId('loyalty-use-points'));
+    expect(await screen.findByTestId('loyalty-not-enough')).toHaveTextContent('Continue without points to go back to Pay.');
+    expect(screen.queryByTestId('loyalty-apply')).toBeNull(); // nothing it could do
+    fireEvent.click(screen.getByRole('button', { name: 'Continue without points' }));
+    noPrint();
+    await press(/^Pay /);
+    await settle();
+    expect(makeInvoice()[0].customer).toBe('MEMBER'); // the sale still earns
+  });
+
+  it('does not hold up Pay once it is closed', async () => {
+    withLoyalty();
+    await openPage();
+    await ready(/^Pay /);
+    fireEvent.click(screen.getByTestId('loyalty-open'));
+    type(await screen.findByLabelText(/phone/i), '501234567');
+    fireEvent.click(screen.getByRole('button', { name: 'Find' }));
+    fireEvent.click(await screen.findByTestId('loyalty-use-points'));
+    await screen.findByTestId('loyalty-points');
+    await waitFor(() => expect(screen.getByRole('button', { name: /^Pay /, hidden: true })).toBeDisabled());
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    noPrint();
+    await press(/^Pay /);
+    await settle();
+    expect(makeInvoice()[0].payments).toEqual([{ mode_of_payment: 'Cash', amount: 125 }]);
+  });
+});
+
 describe('already paid online', () => {
+  it('shows closing as the second step while the bill must be printed first', async () => {
+    env.profile.enable_payment_without_printing = 0;
+    server.bill.invoice_printed = 0;
+    server.paid_online = 125;
+    await openPage();
+    expect(await ready('1 Print bill')).toBeInTheDocument();
+    expect(button('2 Close bill')).toBeDisabled();
+    fireEvent.click(button('1 Print bill'));
+    fireEvent.click(await ready('Close bill'));
+    expect(sequence()).toEqual(['print']);
+    await afterChange();
+    fireEvent.click(button('Close bill'));
+    await settle();
+    expect(makeInvoice()[0].payments).toEqual([]);
+  });
+
   it.each([true, false])('closes a covered bill with no payments (printing: %s)', async (print) => {
     server.subtotal = 184;
     server.paid_online = 184;
@@ -536,8 +722,9 @@ describe('already paid online', () => {
     server.subtotal = 160;
     server.paid_online = 184;
     await openPage();
-    expect(await screen.findByText('Ask a manager to refund the difference first.', { selector: '[role=status]' })).toBeInTheDocument();
-    expect(button('Pay')).toBeDisabled(); // no amount to ask for
+    expect(await screen.findByText(/^Refund .*24$/)).toBeInTheDocument();
+    expect(screen.queryByTestId('payment-to-pay')).toBeNull(); // "Total to pay 0" would mislead
+    expect(button('Close bill')).toBeDisabled();
     expect(server.posts).toEqual([]);
   });
 
@@ -551,6 +738,8 @@ describe('already paid online', () => {
     fireEvent.click(button(/^Pay .*204/));
     expect((await screen.findAllByText('The customer has just paid online.')).length).toBeGreaterThan(0);
     expect(server.posts).toEqual([]);
+    await ready(/^Pay .*20$/);
+    await afterChange();
     await press(/^Pay .*20$/);
     await settle();
     expect(makeInvoice()[0].payments).toEqual([{ mode_of_payment: 'Cash', amount: 20 }]);
@@ -704,6 +893,8 @@ describe('getting in and out', () => {
 
   it('returns to the tables after paying a bill opened there', async () => {
     await openPage({ from: '/tables' });
+    await ready(/^Pay /);
+    await afterChange();
     noPrint();
     await press(/^Pay /);
     fireEvent.click(await screen.findByRole('button', { name: 'Back to tables' }));
@@ -733,6 +924,160 @@ describe('getting in and out', () => {
     await waitFor(() => expect(screen.getByTestId('payment-due')).toHaveTextContent('125'));
     expect(screen.queryByRole('button', { name: /^Pay|Print bill|Close bill/ })).toBeNull();
     expect(screen.queryByRole('radiogroup')).toBeNull();
+  });
+
+  const LOCKED = "(1205, 'Lock wait timeout exceeded; try restarting transaction')";
+  it.each([
+    ['saving', 'make_invoice', false, { httpStatus: 500, exc_type: 'QueryTimeoutError', exception: `frappe.exceptions.QueryTimeoutError: ${LOCKED}` }],
+    ['settling', 'submit_order_invoice', true, { httpStatus: 417, exc_type: 'ValidationError', _server_messages: JSON.stringify([JSON.stringify({ message: `Error while settling order: ${LOCKED}` })]) }],
+  ])('says the server is busy while %s, and a second try pays once', async (_step, failing, printing, error) => {
+    const usual = vi.mocked(call.post).getMockImplementation()!;
+    let busy = true;
+    vi.mocked(call.post).mockImplementation((async (method: string, body: any) => {
+      if (busy && last(method) === failing) {
+        busy = false;
+        throw error;
+      }
+      return usual(method, body);
+    }) as any);
+    await openPage();
+    if (!printing) noPrint();
+    fireEvent.click(await ready('200'));
+    await press(/^Pay /);
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('The server is busy. Try again in a moment. Payment was not taken.');
+    expect(alert).not.toHaveTextContent('1205');
+    await ready(/^Pay /);
+    expect(screen.getByLabelText('Cash received')).toHaveValue(200); // nothing to type again
+    await press(/^Pay /);
+    expect(await screen.findByTestId('payment-change-due')).toHaveTextContent('75');
+    // Paper that came out is not printed twice.
+    expect(sequence()).toEqual(printing ? ['make_invoice', 'print', 'make_invoice'] : ['make_invoice']);
+    expect(makeInvoice().slice(-1)[0].submit_invoice).toBe(1);
+  });
+
+  describe('when the first payment went through but was answered with an error', () => {
+    const loseAnswer = (payments: object[], docstatus = 1) => {
+      const usual = vi.mocked(call.post).getMockImplementation()!;
+      vi.mocked(call.post).mockImplementation((async (method: string, body: any) => {
+        await usual(method, body);
+        if (last(method) !== 'make_invoice') return {};
+        Object.assign(server.bill, { docstatus, payments });
+        throw new TypeError('Failed to fetch');
+      }) as any);
+    };
+    const payWith200 = async () => {
+      await openPage();
+      noPrint();
+      fireEvent.click(await ready('200'));
+      await press(/^Pay /);
+    };
+
+    /* Another till can send the same rows, so a closed bill does not say whose payment it holds. */
+    const withChange = /^If you took this cash, give \u2068.*75.*\u2069 change\. If another till took it, give the customer's money back\.$/;
+    const alreadyPaid = async (advice: RegExp | string = withChange) => {
+      expect(await screen.findByRole('heading', { name: 'This bill is already paid' })).toBeInTheDocument();
+      expect(screen.getByRole('alert')).toHaveTextContent(advice);
+      expect(screen.getByText('INV-1')).toBeInTheDocument();
+      // The change is only told with its condition, never as a fact.
+      expect(screen.queryByTestId('payment-change-due')).toBeNull();
+    };
+
+    it('shows the bill, the amount and what to do with the change', async () => {
+      loseAnswer([{ mode_of_payment: 'Cash', amount: 200 }]);
+      await payWith200();
+      await alreadyPaid();
+      expect(makeInvoice()).toHaveLength(1);
+    });
+
+    it('counts it as paid when part was paid online with the same method', async () => {
+      server.subtotal = 52;
+      server.paid_online = 42;
+      loseAnswer([
+        { mode_of_payment: 'Credit Card', amount: 42, reference_no: 'urysquare:PAY-1' },
+        { mode_of_payment: 'Credit Card', amount: 10 },
+      ]);
+      await openPage();
+      noPrint();
+      await ready(/^Pay .*10$/);
+      fireEvent.click(screen.getByRole('radio', { name: 'Credit Card' }));
+      await press(/^Pay .*10$/);
+      await alreadyPaid('If you took this payment, you are done. If another till took it, do not keep a second payment.');
+      expect(makeInvoice()).toHaveLength(1);
+    });
+
+    it('looks before it sends a second one', async () => {
+      loseAnswer([{ mode_of_payment: 'Cash', amount: 200 }]);
+      const usual = vi.mocked(call.get).getMockImplementation()!;
+      let down = false;
+      vi.mocked(call.get).mockImplementation((async (method: string, args: any) => {
+        if (down && last(method) === 'get') {
+          down = false; // cannot tell right after the payment
+          throw new TypeError('Failed to fetch');
+        }
+        return usual(method, args);
+      }) as any);
+      await openPage();
+      noPrint();
+      fireEvent.click(await ready('200'));
+      down = true;
+      await press(/^Pay /);
+      expect(await screen.findByRole('alert')).toBeInTheDocument();
+      await press(/^Pay /);
+      await alreadyPaid();
+      expect(makeInvoice()).toHaveLength(1);
+    });
+
+    it.each([
+      ['someone else took another payment', [{ mode_of_payment: 'Credit Card', amount: 125 }], 1],
+      ['the bill was cancelled', [{ mode_of_payment: 'Cash', amount: 200 }], 2],
+    ])('does not call it paid when %s', async (_why, payments, docstatus) => {
+      loseAnswer(payments, docstatus);
+      await payWith200();
+      expect(await screen.findByText('This bill is already closed')).toBeInTheDocument();
+      expect(screen.queryByTestId('payment-change-due')).toBeNull();
+    });
+  });
+
+  it('says the payment may have gone through when no answer comes, and keeps Pay to look again', async () => {
+    const read = vi.mocked(call.get).getMockImplementation()!;
+    let offline = false;
+    const lost = { httpStatus: 0, message: 'Network Error' };
+    vi.mocked(call.get).mockImplementation(((method: string, args: any) =>
+      offline ? Promise.reject(lost) : read(method, args)) as any);
+    vi.mocked(call.post).mockImplementation((async () => {
+      offline = true;
+      throw lost;
+    }) as any);
+    await openPage();
+    noPrint();
+    await press(/^Pay /);
+    const message = 'No answer from the server. The payment may have gone through. Tap Pay to check the bill and try again.';
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(message));
+    const reads = vi.mocked(call.get).mock.calls.length;
+    await press(/^Pay /);
+    await waitFor(() => expect(vi.mocked(call.get).mock.calls.length).toBeGreaterThan(reads + 1));
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(message));
+    // It looked first, and sent nothing again without an answer.
+    expect(call.post).toHaveBeenCalledTimes(1);
+  });
+
+  it('says that it is still working when the server takes long', async () => {
+    await openPage();
+    noPrint();
+    await ready(/^Pay /);
+    vi.mocked(call.post).mockImplementation(() => new Promise(() => {}) as any);
+    vi.useFakeTimers();
+    try {
+      fireEvent.click(button(/^Pay /));
+      await act(() => vi.advanceTimersByTimeAsync(1000));
+      expect(screen.getByText('Do not close this page.')).toBeInTheDocument();
+      await act(() => vi.advanceTimersByTimeAsync(8000));
+      expect(screen.getByText('Still working. Do not close this page.')).toBeInTheDocument();
+      expect(button('Processing...')).toBeDisabled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('shows the message of a server refusal', async () => {

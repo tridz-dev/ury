@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter } from "react-router-dom";
 import OrderPanel from "./OrderPanel";
+import { showToast } from "@ury/ui";
 import { syncOrder } from "../lib/order-api";
 
 /** A refusal this user may override, as sync_order sends it. */
@@ -140,6 +141,23 @@ describe("OrderPanel", () => {
 
     await act(async () => answer({ message: {} }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it.each([
+    [{ httpStatus: 0, message: "Network Error" }, "errors.not_saved_no_connection"],
+    [{ httpStatus: 417, _server_messages: JSON.stringify([JSON.stringify({ message: "Table is taken" })]) }, "Table is taken"],
+  ])("says in the panel why the order was not saved, until the next send", async (refusal, text) => {
+    h.state.activeOrders = [{ uniqueId: "u1", id: "ITEM-1", item: "ITEM-1", name: "Americano", price: 12, quantity: 1 }];
+    vi.mocked(syncOrder).mockReset().mockRejectedValueOnce(refusal).mockReturnValueOnce(new Promise(() => undefined) as never);
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    render(<OrderPanel />, { wrapper: MemoryRouter });
+    fireEvent.click(screen.getByText("cart.send_to_kitchen"));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(text);
+    expect(showToast.error).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByText("cart.send_to_kitchen"));
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   describe("KOT status badge", () => {

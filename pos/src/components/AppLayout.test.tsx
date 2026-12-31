@@ -49,7 +49,7 @@ describe("AppLayout", () => {
 
     const layoutDiv = container.querySelector(".bg-gray-100");
     expect(layoutDiv).toBeInTheDocument();
-    expect(layoutDiv?.classList.contains("font-inter")).toBe(true);
+    expect(layoutDiv?.classList.contains("font-inter")).toBe(false);
   });
 
   it("content area has proper overflow handling", () => {

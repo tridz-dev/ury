@@ -79,6 +79,7 @@ vi.mock("./captain/pages/CaptainOrder", () => ({
 }));
 
 vi.mock("@ury/ui", () => ({
+  selectedClass: 'selected',
   ToastProvider: ({ children }: { children: React.ReactNode }) => <div data-testid="toast-provider">{children}</div>,
 }));
 

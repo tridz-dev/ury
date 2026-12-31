@@ -57,6 +57,8 @@ vi.mock('../lib/print', () => ({
 
 vi.mock('../lib/invoice-api', () => ({
   resolvePrintFormat: vi.fn(() => 'Thermal'),
+  getPOSInvoices: vi.fn().mockResolvedValue({ invoices: [], hasMore: false }),
+  payableTotal: (order: any) => order.rounded_total || order.grand_total,
 }));
 
 const mockPosStore = {
@@ -87,6 +89,9 @@ vi.mock('@ury/core', () => ({
   canCaptainTransfer: vi.fn(() => false),
   canTableTransfer: vi.fn(() => false),
   isUserRestrictedFromTableOrders: vi.fn(() => false),
+  shouldMaskAmounts: vi.fn(() => false),
+  derivePOSCapabilities: vi.fn(() => ({ canSettlePayment: true })),
+  formatCurrency: (amount: number) => `Rs. ${amount}`,
   subscribeTableOccupancy: vi.fn(() => vi.fn()),
   call: { get: vi.fn() },
 }));
@@ -210,16 +215,16 @@ describe('Table page — attention badge', () => {
 
     await renderTablePage();
 
-    const staleCard = screen.getByText('T-stale').closest('[role="group"]')!;
+    const staleCard = screen.getByText('T-stale').closest<HTMLElement>('[role="group"]')!;
     expect(
-      within(staleCard).getByRole('img', { name: 'Needs attention' })
-    ).toHaveAttribute('title', 'Occupied for 30 minutes or more — needs attention');
+      within(staleCard).getByRole('img', { name: /waiting long/ })
+    ).toHaveAccessibleName(/min, waiting long\. Occupied for 30 minutes or more/);
 
-    const freshCard = screen.getByText('T-fresh').closest('[role="group"]')!;
-    expect(within(freshCard).queryByRole('img', { name: 'Needs attention' })).toBeNull();
+    const freshCard = screen.getByText('T-fresh').closest<HTMLElement>('[role="group"]')!;
+    expect(within(freshCard).queryByRole('img', { name: /waiting long/ })).toBeNull();
 
-    const freeCard = screen.getByText('T-free').closest('[role="button"]')!;
-    expect(within(freeCard).queryByRole('img', { name: 'Needs attention' })).toBeNull();
+    const freeCard = screen.getByText('T-free').closest<HTMLElement>('[role="group"]')!;
+    expect(within(freeCard).queryByRole('img', { name: /waiting long/ })).toBeNull();
   });
 
   it('shows no badges when the profile threshold is zero or missing', async () => {
@@ -230,7 +235,7 @@ describe('Table page — attention badge', () => {
 
     await renderTablePage();
 
-    expect(screen.queryByRole('img', { name: 'Needs attention' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('img', { name: /waiting long/ })).not.toBeInTheDocument();
 
     mockPosStore.posProfile.tableAttention = undefined as never;
     getTablesMock.mockResolvedValue([
@@ -239,7 +244,7 @@ describe('Table page — attention badge', () => {
 
     await renderTablePage();
 
-    expect(screen.queryByRole('img', { name: 'Needs attention' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('img', { name: /waiting long/ })).not.toBeInTheDocument();
   });
 
   it('lights up automatically when the threshold is crossed between refreshes', async () => {
@@ -248,14 +253,14 @@ describe('Table page — attention badge', () => {
     ]);
 
     await renderTablePage();
-    expect(screen.queryByRole('img', { name: 'Needs attention' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('img', { name: /waiting long/ })).not.toBeInTheDocument();
 
     await act(async () => {
       vi.setSystemTime(new Date(2026, 11, 1, 12, 2, 0)); // 31 min elapsed now
       await vi.advanceTimersByTimeAsync(2 * MIN);
     });
 
-    expect(screen.getByRole('img', { name: 'Needs attention' })).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: /waiting long/ })).toBeInTheDocument();
   });
 
   it('clears the badge when the table transitions back to free', async () => {
@@ -264,7 +269,7 @@ describe('Table page — attention badge', () => {
     ]);
 
     await renderTablePage();
-    expect(screen.getByRole('img', { name: 'Needs attention' })).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: /waiting long/ })).toBeInTheDocument();
 
     getTablesMock.mockResolvedValue([
       table({ name: 'T-flip', occupied: 0, latest_invoice_time: minutesAgo(45) }),
@@ -275,7 +280,7 @@ describe('Table page — attention badge', () => {
     await flushAsync();
     await flushAsync();
 
-    expect(screen.queryByRole('img', { name: 'Needs attention' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('img', { name: /waiting long/ })).not.toBeInTheDocument();
   });
 
   it('fetches the server-time offset exactly once across ticks', async () => {
@@ -302,7 +307,7 @@ describe('Table page — attention badge', () => {
 
     await renderTablePage();
 
-    expect(screen.getByRole('img', { name: 'Needs attention' })).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: /waiting long/ })).toBeInTheDocument();
   });
 });
 
@@ -337,36 +342,36 @@ describe('TableCard — attention badge (direct)', () => {
 
   it('shows the badge for occupied tables over or exactly at the threshold', () => {
     const { unmount } = renderCard({ attentionThresholdMinutes: 30 });
-    expect(screen.getByRole('img', { name: 'Needs attention' })).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: /waiting long/ })).toBeInTheDocument();
     unmount();
 
     renderCard({ attentionThresholdMinutes: 45 }); // exactly 45m elapsed
-    expect(screen.getByRole('img', { name: 'Needs attention' })).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: /waiting long/ })).toBeInTheDocument();
   });
 
   it('hides the badge under the threshold, for free tables, and without a timestamp', () => {
     const { unmount } = renderCard({ attentionThresholdMinutes: 60 });
-    expect(screen.queryByRole('img', { name: 'Needs attention' })).toBeNull();
+    expect(screen.queryByRole('img', { name: /waiting long/ })).toBeNull();
     unmount();
 
     const { unmount: unmount2 } = renderCard(
       { attentionThresholdMinutes: 30 },
       { occupied: 0 }
     );
-    expect(screen.queryByRole('img', { name: 'Needs attention' })).toBeNull();
+    expect(screen.queryByRole('img', { name: /waiting long/ })).toBeNull();
     unmount2();
 
     renderCard({ attentionThresholdMinutes: 30 }, { latest_invoice_time: null });
-    expect(screen.queryByRole('img', { name: 'Needs attention' })).toBeNull();
+    expect(screen.queryByRole('img', { name: /waiting long/ })).toBeNull();
   });
 
   it('hides the badge when the threshold config is zero or missing', () => {
     const { unmount } = renderCard({ attentionThresholdMinutes: 0 });
-    expect(screen.queryByRole('img', { name: 'Needs attention' })).toBeNull();
+    expect(screen.queryByRole('img', { name: /waiting long/ })).toBeNull();
     unmount();
 
     renderCard({});
-    expect(screen.queryByRole('img', { name: 'Needs attention' })).toBeNull();
+    expect(screen.queryByRole('img', { name: /waiting long/ })).toBeNull();
   });
 
   it('crosses the threshold on re-render as nowMs advances', () => {
@@ -378,7 +383,7 @@ describe('TableCard — attention badge (direct)', () => {
         nowMs={NOW_MS}
       />
     );
-    expect(screen.queryByRole('img', { name: 'Needs attention' })).toBeNull();
+    expect(screen.queryByRole('img', { name: /waiting long/ })).toBeNull();
 
     rerender(
       <TableCard
@@ -388,7 +393,7 @@ describe('TableCard — attention badge (direct)', () => {
         nowMs={NOW_MS + 30 * MIN}
       />
     );
-    expect(screen.getByRole('img', { name: 'Needs attention' })).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: /waiting long/ })).toBeInTheDocument();
   });
 
   it('follows occupied/free transitions on re-render', () => {
@@ -400,7 +405,7 @@ describe('TableCard — attention badge (direct)', () => {
         nowMs={NOW_MS}
       />
     );
-    expect(screen.getByRole('img', { name: 'Needs attention' })).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: /waiting long/ })).toBeInTheDocument();
 
     rerender(
       <TableCard
@@ -410,6 +415,6 @@ describe('TableCard — attention badge (direct)', () => {
         nowMs={NOW_MS}
       />
     );
-    expect(screen.queryByRole('img', { name: 'Needs attention' })).toBeNull();
+    expect(screen.queryByRole('img', { name: /waiting long/ })).toBeNull();
   });
 });

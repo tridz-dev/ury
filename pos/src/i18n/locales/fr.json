@@ -43,7 +43,7 @@
     "logout": "Déconnexion",
     "shift_overview": "Aperçu du service",
     "service_board": "Tableau de service",
-    "close_shift": "Clôturer la session",
+    "close_shift": "Clôturer le service",
     "switch_to_dashboard": "Aller au tableau de bord",
     "switch_to_desk": "Accéder au bureau",
     "search_placeholder_reservations": "Rechercher des réservations par client, table...",
@@ -57,19 +57,35 @@
     "categories": "Catégories",
     "all_items": "Tous les articles"
   },
+  "display": {
+    "title": "Affichage",
+    "dishes": "Plats",
+    "small_pictures": "Petites images",
+    "large_pictures": "Grandes images",
+    "no_pictures": "Sans images",
+    "list": "Liste",
+    "size": "Taille",
+    "comfortable": "Confortable",
+    "compact": "Compact",
+    "reset": "Réinitialiser"
+  },
   "cart": {
-    "empty_title": "Votre panier est vide",
+    "empty_title": "Touchez un plat pour commencer",
+    "options": "Options",
+    "one_less": "Un de moins",
+    "one_more": "Un de plus",
+    "empty_hint": "Maintenez un plat appuyé pour voir les options.",
     "empty_subtitle": "Ajoutez des articles pour commencer votre commande",
     "click_to_add": "Cliquez sur les articles pour les ajouter",
-    "clear_cart": "Vider le panier",
+    "clear_cart": "Vider la commande",
     "total": "Total",
     "update_order": "Mettre à jour la commande",
-    "updating_order": "Mise à jour...",
-    "processing_order": "Traitement en cours...",
+    "updating_order": "Enregistrement...",
+    "processing_order": "Enregistrement...",
     "loading_order": "Chargement des détails de la commande...",
     "edit_item": "Modifier l'article",
-    "add_comment": "Ajouter un commentaire",
-    "edit_comment": "Modifier le commentaire",
+    "add_comment": "Ajouter une note à la commande",
+    "edit_comment": "Modifier la note de la commande",
     "pax": "Couverts",
     "insufficient_capacity": "Capacité insuffisante pour ajouter cet article",
     "reprint_kot": "Réimprimer le ticket cuisine",
@@ -85,7 +101,7 @@
     "remove_item": "Retirer l’article",
     "view_order": "Voir la commande",
     "total_before_tax": "Total hors taxes",
-    "cleared": "Panier vidé",
+    "cleared": "Commande vidée",
     "quantity_range": "La quantité doit être comprise entre {{min}} et {{max}}",
     "quantity_max": "Impossible d'ajouter l'article. La quantité totale dépasserait {{max}}",
     "add_failed": "Impossible d'ajouter l'article au panier",
@@ -95,15 +111,20 @@
   },
   "order": {
     "select_to_view": "Sélectionnez une commande pour voir les détails",
-    "items_title": "Articles de la commande",
+    "items_title": "Articles",
     "taxes_charges": "Taxes et frais",
     "cancel_order": "Annuler la commande",
     "enter_cancel_reason": "Saisir le motif d'annulation",
-    "print": "Imprimer",
+    "print": "Imprimer l'addition",
     "payment": "Paiement",
     "order_actions": "Actions sur la commande"
   },
   "payment": {
+    "only_cash_over": "{{amount}} en trop. Seules les espèces peuvent dépasser le montant dû.",
+    "still_working": "Toujours en cours.",
+    "split_action": "Partager",
+    "print_first": "Imprimez d’abord l’addition, puis encaissez.",
+    "still_to_pay_label": "Reste à payer",
     "title": "Paiement",
     "apply_discount": "Appliquer une remise",
     "discount_placeholder": "Entrer %",
@@ -165,7 +186,14 @@
     "nothing_to_collect": "Rien à encaisser",
     "closed": "Addition clôturée",
     "includes_tax": "{{tax}} incluse",
-    "not_allowed": "Vous n'êtes pas autorisé à encaisser. Demandez à un caissier ou à un responsable."
+    "not_allowed": "Vous n'êtes pas autorisé à encaisser. Demandez à un caissier ou à un responsable.",
+    "total_changed_print": "Le total a changé, réimprimez.",
+    "print_again": "Réimprimer",
+    "print_when_paying": "Imprimer à l'encaissement",
+    "prints_when_paying": "Le total a changé. La nouvelle addition s'imprime à l'encaissement.",
+    "paid_unconfirmed": "Cette addition est déjà payée",
+    "check_other_till_change": "Si c'est vous qui avez pris ces espèces, rendez {{amount}}. Si une autre caisse a encaissé, rendez son argent au client.",
+    "check_other_till": "Si c'est vous qui avez encaissé, c'est terminé. Si une autre caisse a encaissé, ne gardez pas un second paiement."
   },
   "pos": {
     "not_opened_title": "PDV non ouvert",
@@ -176,22 +204,13 @@
     "contact_manager": "Si le problème persiste, contactez votre responsable.",
     "switch_to_desk": "Accéder au bureau",
     "opening": {
-      "title": "Ouvrir la session PDV",
-      "session_details": "Détails de la session",
-      "opening_balance": "Solde d'ouverture",
-      "payment_mode": "Mode de paiement",
-      "opening_amount": "Montant d'ouverture",
-      "open_session_button": "Ouvrir la session PDV",
-      "loading": "Chargement des détails d'ouverture...",
       "retry": "Réessayer",
       "continue_to_pos": "Continuer vers le PDV",
       "contact_manager": "Contactez votre responsable",
-      "daily_close_pending_actionable": "La session d'hier est toujours ouverte et doit être clôturée avant d'en démarrer une nouvelle.",
-      "close_now": "Clôturer la session précédente",
-      "session_exists_title": "Session déjà ouverte",
-      "session_exists_message": "Une session est déjà ouverte pour ce terminal.",
-      "session_elsewhere_title": "Session ouverte ailleurs",
-      "session_elsewhere_message": "Vous avez une session ouverte à {{location}}. Continuer ?"
+      "daily_close_pending_actionable": "Le service d'hier est toujours ouvert et doit être clôturé avant d'en démarrer un nouveau.",
+      "close_now": "Clôturer le service précédent",
+      "session_elsewhere_title": "Service ouvert ailleurs",
+      "session_elsewhere_message": "Vous avez un service ouvert à {{location}}. Continuer ?"
     }
   },
   "customer": {
@@ -216,12 +235,13 @@
     "phone_invalid": "Saisissez un numéro de téléphone valide pour {{country}}"
   },
   "comment": {
-    "title": "Commentaires de la commande",
-    "label": "Ajouter des commentaires pour cette commande",
+    "title": "Note de la commande",
+    "label": "Ajoutez une note à cette commande",
     "placeholder": "Entrez des instructions spéciales ou des commentaires...",
-    "save_button": "Enregistrer le commentaire"
+    "save_button": "Enregistrer la note"
   },
   "errors": {
+    "server_busy": "Le serveur est occupé. Réessayez dans un instant.",
     "pos_profile_not_found": "Profil PDV introuvable",
     "pos_profile_not_loaded": "Le profil PDV n'est pas encore chargé",
     "user_not_logged_in": "Utilisateur non connecté",
@@ -252,26 +272,30 @@
     "payment_failed": "Le paiement n'a pas pu être effectué. Veuillez réessayer.",
     "payment_total_failed": "Le total de l'addition n'a pas pu être chargé. Fermez cette fenêtre et réessayez.",
     "posOpening": {
-      "permission_denied": "Vous n'avez pas la permission d'ouvrir une session. Contactez votre responsable.",
-      "daily_close_pending": "La session d'hier n'a pas été fermée. Contactez votre responsable pour la fermer avant d'ouvrir aujourd'hui.",
+      "permission_denied": "Vous n'avez pas la permission d'ouvrir un service. Contactez votre responsable.",
+      "daily_close_pending": "Le service d'hier n'a pas été clôturé. Contactez votre responsable pour le clôturer avant d'ouvrir aujourd'hui.",
       "main_cashier_not_open": "Le caissier principal n'a pas encore ouvert la caisse. Veuillez patienter ou contacter votre caissier principal.",
       "main_cashier_not_configured": "Aucun caissier principal n'est configuré pour ce terminal. Contactez votre responsable.",
       "no_payment_modes": "Aucun mode de paiement n'est configuré pour ce terminal. Contactez votre responsable.",
       "payment_mode_missing_account": "Un mode de paiement n'est pas entièrement configuré ({{mode}}). Contactez votre responsable.",
-      "session_exists": "Une session est déjà ouverte pour ce terminal.",
-      "session_elsewhere": "Vous avez déjà une session ouverte ailleurs.",
-      "generic": "Impossible d'ouvrir la session PDV. {{message}}",
-      "load_failed": "Impossible de vérifier l'état de la session PDV. Veuillez réessayer."
-    }
+      "session_exists": "Un service est déjà ouvert pour ce terminal.",
+      "session_elsewhere": "Vous avez déjà un service ouvert ailleurs.",
+      "generic": "Impossible d'ouvrir le service. {{message}}",
+      "load_failed": "Impossible de vérifier le service. Veuillez réessayer."
+    },
+    "payment_no_answer": "Pas de réponse du serveur. Le paiement a peut-être été enregistré. Touchez Payer pour vérifier l'addition et réessayer.",
+    "no_connection": "Pas de connexion. Vérifiez le réseau, puis réessayez.",
+    "not_saved_no_connection": "Non enregistré. Pas de connexion. Réessayez."
   },
   "success": {
     "order_cancelled": "Commande annulée avec succès",
-    "order_created": "Commande créée avec succès",
-    "order_updated": "Commande mise à jour avec succès",
+    "order_created": "Envoyé en cuisine",
+    "order_updated": "Commande mise à jour",
     "not_sent_to_kitchen": "Commande enregistrée. Non envoyé en cuisine : {{items}}. Prévenez la cuisine maintenant.",
     "printed": "Imprimé avec succès",
     "payment_successful": "Paiement réussi",
-    "kot_reprinted": "Ticket cuisine réimprimé."
+    "kot_reprinted": "Ticket cuisine réimprimé.",
+    "sent_for_table": "{{table}} envoyée en cuisine"
   },
   "orders": {
     "no_orders_found": "Aucune commande trouvée",
@@ -326,6 +350,9 @@
     "subtotal": "Sous-total"
   },
   "tables": {
+    "bill_printed": "Addition imprimée",
+    "no_order_hint": "Aucune commande. Ouvrez une commande puis annulez-la pour libérer la table.",
+    "seated_minutes": "{{minutes}} min",
     "layout_view": "Vue de mise en page",
     "grid_view": "Vue en grille",
     "edit_layout": "Modifier le plan",
@@ -353,7 +380,7 @@
     "current_bill": "Facture actuelle",
     "total_amount": "Montant total",
     "last_updated": "Dernière mise à jour",
-    "order_items": "Articles de la commande",
+    "order_items": "Articles",
     "started_at": "Démarré à :",
     "no_active_order": "Aucune commande active trouvée",
     "loading_table_order": "Chargement de la commande de la table...",
@@ -412,7 +439,8 @@
     "attention_badge_label": "À surveiller",
     "attention_badge_tooltip": "Occupée depuis {{minutes}} minutes ou plus — à surveiller",
     "pay": "Encaisser",
-    "open_order": "Ouvrir la commande"
+    "open_order": "Ouvrir la commande",
+    "seated_long": "{{minutes}} min, attente longue"
   },
   "reservations": {
     "page_title": "Réservations",
@@ -532,11 +560,11 @@
   },
   "footer": {
     "dashboard": "Tableau de bord",
-    "pos": "PDV",
+    "pos": "Caisse",
     "tables": "Tables",
     "orders": "Commandes",
     "settings": "Paramètres",
-    "sessions": "Sessions",
+    "sessions": "Services",
     "reservations": "Réservations"
   },
   "product_dialog": {
@@ -555,8 +583,8 @@
     "dine_in": "Sur place",
     "take_away": "À emporter",
     "delivery": "Livraison",
-    "phone_in": "Commande par téléphone",
-    "aggregators": "Agrégateurs"
+    "phone_in": "Téléphone",
+    "aggregators": "Applis"
   },
   "order_status_types": {
     "draft": "Brouillon",
@@ -568,63 +596,60 @@
   },
   "settings": {
     "title": "Paramètres",
-    "coming_soon": "D'autres paramètres arrivent bientôt.",
     "end_of_day": "Fin de journée",
-    "close_pos_title": "Clôturer la session POS",
-    "close_pos_description": "Réconciliez votre tiroir-caisse et clôturez la session POS d'aujourd'hui pour cet appareil.",
-    "close_pos_button": "Clôturer la POS / Fin de service",
-    "confirm_title": "Clôturer la session POS d'aujourd'hui ?",
-    "confirm_description": "Cela mettra fin à votre session en cours et ne peut pas être annulé. Assurez-vous que toutes les commandes sont réglées avant de continuer.",
-    "confirm_button": "Oui, clôturer la session",
+    "close_pos_title": "Clôturer le service",
+    "close_pos_description": "Comptez les espèces et clôturez votre service.",
+    "close_pos_button": "Clôturer le service",
+    "confirm_title": "Clôturer le service ?",
+    "confirm_description": "Un service clôturé ne peut pas être rouvert.",
+    "confirm_button": "Clôturer le service",
     "confirm_cancel": "Annuler",
-    "closed_title": "Session clôturée",
-    "closed_description": "Votre session POS a été clôturée avec succès.",
+    "closed_title": "Service clôturé",
+    "closed_description": "Votre service est clôturé.",
     "back_to_dashboard": "Retour au tableau de bord"
   },
   "pos_opening": {
-    "title": "Ouvrir la session PDV",
-    "subtitle": "Démarrez une nouvelle session PDV pour commencer à prendre des commandes",
-    "session_details": "Détails de la session",
+    "title": "Ouvrir le service",
+    "subtitle": "Comptez les espèces et ouvrez le service pour commencer à prendre des commandes",
+    "session_details": "Détails du service",
     "company": "Société",
     "pos_profile": "Profil PDV",
     "cashier": "Caissier",
     "branch": "Succursale",
     "restaurant": "Restaurant",
-    "session_start": "Début de session",
+    "session_start": "Début du service",
     "select_profile": "Sélectionnez un profil PDV",
-    "opening_balance": "Solde d'ouverture",
-    "mode_of_payment": "Mode de paiement",
-    "opening_amount": "Montant d'ouverture",
-    "total_opening_balance": "Solde d'ouverture total",
-    "open_session": "Ouvrir la session PDV",
+    "mode_of_payment": "Mode",
+    "opening_amount": "Dans le tiroir",
+    "total_opening_balance": "Total",
+    "open_session": "Ouvrir le service",
     "opening": "Ouverture...",
     "loading": "Chargement des données d'ouverture...",
     "no_profiles": "Aucun profil PDV n'est disponible pour votre utilisateur dans cette succursale. Contactez votre responsable.",
     "no_payment_modes": "Aucun mode de paiement n'est configuré sur ce terminal. Contactez votre responsable.",
-    "no_permission": "Vous n'avez pas la permission d'ouvrir une session. Contactez votre responsable.",
-    "previous_day_not_closed": "La session d'hier n'a pas été fermée. Contactez votre responsable pour la fermer avant d'ouvrir aujourd'hui.",
+    "no_permission": "Vous n'avez pas la permission d'ouvrir un service. Contactez votre responsable.",
+    "previous_day_not_closed": "Le service d'hier n'a pas été clôturé. Contactez votre responsable pour le clôturer avant d'ouvrir aujourd'hui.",
     "main_cashier_not_open": "Le caissier principal n'a pas encore ouvert la caisse. Veuillez patienter ou contacter votre caissier principal.",
     "main_cashier_not_configured": "Aucun caissier principal n'est configuré pour ce terminal. Contactez votre responsable.",
-    "session_already_open": "Une session est déjà ouverte pour ce terminal.",
-    "user_already_assigned": "Vous avez déjà une session ouverte ailleurs.",
+    "session_already_open": "Un service est déjà ouvert pour ce terminal.",
+    "user_already_assigned": "Vous avez déjà un service ouvert ailleurs.",
     "payment_mode_misconfigured": "Un mode de paiement n'est pas entièrement configuré. Contactez votre responsable.",
     "contact_manager": "Contactez votre responsable",
     "retry": "Réessayer",
     "back_to_dashboard": "Retour au tableau de bord",
     "error_loading": "Échec du chargement des données d'ouverture. Veuillez réessayer.",
-    "error_opening": "Échec de l'ouverture de la session PDV. Veuillez réessayer.",
-    "opening_balance_help": "Le solde d'ouverture est le montant de départ en espèces/paiement que vous déclarez pour cette équipe. Il sert à rapprocher les ventes à la fermeture.",
-    "zero_balance_warning": "Vous ouvrez avec {{amount}} sur tous les modes de paiement. Appuyez à nouveau sur « Confirmer et ouvrir » pour continuer quand même.",
-    "confirm_zero_balance": "Confirmer et ouvrir",
-    "session_opened_success": "Session PDV ouverte"
+    "error_opening": "Impossible d'ouvrir le service. Veuillez réessayer.",
+    "zero_balance_warning": "Vous ouvrez avec {{amount}}. Touchez de nouveau pour confirmer.",
+    "confirm_zero_balance": "Ouvrir avec zéro",
+    "session_opened_success": "Service ouvert"
   },
   "pos_closing": {
-    "title": "Clôturer la session PDV",
+    "title": "Clôturer le service",
     "description": "Vérifiez les ventes, puis saisissez les montants comptés.",
     "loading": "Chargement des détails de clôture...",
     "unpaid_bills": "Additions impayées : {{count}}",
     "unpaid_unknown": "Impossible de vérifier les additions impayées. Vérifiez-les avant de clôturer.",
-    "no_open_entry": "Aucune session PDV ouverte trouvée.",
+    "no_open_entry": "Aucun service ouvert trouvé.",
     "period_start": "Début de période",
     "period_end": "Fin de période",
     "grand_total": "Total général",
@@ -646,7 +671,7 @@
     "confirm_back": "Retour",
     "checklist_skip": "Ignorer pour l'instant",
     "checklist_skip_hint": "La clôture PDV a déjà été soumise. Vous pourrez terminer cette liste de contrôle plus tard.",
-    "payment_mode": "Mode de paiement",
+    "payment_mode": "Mode",
     "opening": "Ouverture",
     "expected": "Attendu",
     "closing": "Clôture",
@@ -657,7 +682,8 @@
     "view_open_bills": "Voir les additions ouvertes",
     "choose_shift": "Choisissez le service à clôturer",
     "shift_of": "Service de {{cashier}}",
-    "uncounted_saved_zero": "{{mode}} : non compté, sera enregistré à 0"
+    "uncounted_saved_zero": "{{mode}} : non compté, sera enregistré à 0",
+    "saved_as_zero": "Non compté (0)"
   },
   "checklist": {
     "pass": "PASS",
@@ -672,12 +698,12 @@
     "retry": "Réessayer"
   },
   "open_entries": {
-    "title": "Sessions ouvertes",
+    "title": "Services ouverts",
     "col_user": "Utilisateur",
-    "col_period_start": "Début de session",
+    "col_period_start": "Début du service",
     "col_pos_profile": "Profil PDV",
-    "no_sessions": "Aucune session ouverte pour le moment",
-    "error_load": "Impossible de charger les sessions ouvertes"
+    "no_sessions": "Aucun service ouvert pour le moment",
+    "error_load": "Impossible de charger les services ouverts"
   },
   "dashboard": {
     "title": "Aperçu du service",
@@ -723,11 +749,11 @@
     "floor_load_error": "Impossible de charger",
     "floor_load_loading": "Chargement…",
     "floor_load_empty": "Aucune table assignée",
-    "open_sessions_title": "Sessions ouvertes",
+    "open_sessions_title": "Services ouverts",
     "open_sessions_count": "{{count}} ouverte(s)",
     "open_sessions_error": "Impossible de charger",
     "open_sessions_loading": "Chargement…",
-    "open_sessions_empty": "Toutes les sessions sont fermées",
+    "open_sessions_empty": "Tous les services sont fermés",
     "open_sessions_more": "+{{count}} de plus",
     "open_sessions_view_all": "Voir tout",
     "notifications_title": "Notifications récentes",
@@ -826,7 +852,8 @@
     "error_opted_out": "Ce client s'est désinscrit du programme. Il peut le rejoindre à nouveau depuis l'application.",
     "error_wrong_branch": "Cette addition appartient à une autre succursale.",
     "step_hint": "Les points s'utilisent par multiples de {{n}}.",
-    "apply_empty": "Choisissez les points à appliquer"
+    "apply_empty": "Choisissez les points à appliquer",
+    "continue_to_pay": "Continuez sans points pour revenir au paiement."
   },
   "order_change": {
     "title": "Passer à {{type}} ?",
@@ -836,13 +863,15 @@
     "keep": "Garder la commande"
   },
   "paid_online": {
+    "over_help": "{{paid}} ont été payés en ligne et l’addition est de {{total}}. Demandez d’abord à un responsable de rembourser la différence.",
+    "refund": "Rembourser {{refund}}",
     "badge": "Payé en ligne",
     "nothing_to_collect": "Payé en ligne : {{amount}}. Rien à encaisser.",
     "partial": "{{paid}} payés en ligne. Reste à payer : {{left}}.",
     "over": "Payé en ligne : {{paid}}, addition : {{total}}. À rembourser : {{refund}}.",
     "refund_first": "Demandez d’abord à un responsable de rembourser la différence.",
     "close_bill": "Clôturer l’addition",
-    "close_help": "Clôturez-la une fois la commande remise au client.",
+    "close_help": "Clôturez l’addition quand le client a sa commande.",
     "closed": "Addition clôturée. Payée en ligne.",
     "just_paid": "Le client vient de payer en ligne.",
     "edit_warning": "Déjà payé en ligne. Si le total change, encaissez ou remboursez la différence.",
@@ -857,5 +886,9 @@
     "current_width": "Largeur d’écran actuelle : {{px}} px",
     "required": "Requis : 768 px ou plus",
     "mobile_note": "La prise en charge mobile arrivera dans une prochaine mise à jour. Utilisez un appareil d’au moins 768 px de large."
+  },
+  "pos_ui": {
+    "take_away": "À emporter",
+    "pax": "Couverts"
   }
 }

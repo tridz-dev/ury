@@ -1,6 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
-import { call, parseFrappeError } from '@ury/core';
-import { showToast } from '@ury/ui';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { call, parseFrappeError, isServerAnswer } from '@ury/core';
 import { usePOSStore } from '../../store/pos-store';
 import { useRootStore } from '../../store/root-store';
 import { DEFAULT_PAYMENT_MODE } from '../../data/order-types';
@@ -12,7 +11,12 @@ import { loyaltyConfig } from '../../lib/pos-loyalty-api';
 import { mayTakePayment } from '../../lib/may-take-payment';
 import { prepaidOf, readTotals, roundMoney, savedDiscountFields } from '../../lib/prepaid';
 import { printOrder } from '../../lib/print';
-import { savedDiscount, type Bill, type Discount } from './bill';
+import { amountText, savedDiscount, type Bill, type Discount } from './bill';
+
+/** A second tap must not land on a button that has just changed: Save and pay or Print bill into Pay, or Pay into another amount. */
+const DOUBLE_TAP_MS = 600;
+/** After this the page says that it is still working: a busy server can take most of a minute to answer. */
+const SLOW_MS = 8000;
 
 const ORDER_API = 'ury.ury.doctype.ury_order.ury_order';
 
@@ -21,6 +25,11 @@ export interface PaymentResult {
   paid: number;
   change: number;
   closedOnline: boolean;
+  /**
+   * The answer was lost or refused and the bill is closed with the rows this till sent. Another till can send the
+   * same rows, so nobody may hand out change on this.
+   */
+  unconfirmed?: boolean;
 }
 
 interface PaymentRow {
@@ -30,10 +39,44 @@ interface PaymentRow {
 
 interface Options {
   bill: Bill;
-  /** Reads the bill again; resolves to false when it is no longer open (the page then says so). */
-  refreshBill: () => Promise<boolean>;
+  /** Opened by a tap in the POS, not by its address: the button tapped may have been where Pay is now. */
+  openedByTap: boolean;
+  /** Reads the bill again, or resolves to null when that fails. The page says so when it is no longer open. */
+  refreshBill: () => Promise<Bill | null>;
   onPaid: (result: PaymentResult) => void;
 }
+
+/** Another request held the bill too long. The server undid this one, so it is safe to try again. */
+const isServerBusy = (err: unknown) => {
+  const { exc_type, exception, message, _server_messages } = (err ?? {}) as Record<string, unknown>;
+  return /Query(Timeout|Deadlock)Error|Lock wait timeout|Deadlock found/i.test(
+    [exc_type, exception, message, _server_messages].join(' ')
+  );
+};
+
+/** The request did not come back: the server may or may not have run it. */
+const isNoAnswer = (err: unknown) =>
+  typeof (err as { httpStatus?: unknown } | null)?.httpStatus === 'number' && !isServerAnswer(err) && !isServerBusy(err);
+
+const totalsFailure = (err: unknown) => {
+  if (isServerBusy(err)) return t('errors.server_busy');
+  return isNoAnswer(err) ? t('errors.no_connection') : parseFrappeError(err, t('payment.total_load_failed'));
+};
+
+/** The server marks a payment made online with this in front of its reference. */
+const ONLINE_REFERENCE = 'urysquare:';
+
+/** Whether a closed bill holds the payment sent before. Two merged bills share it, so each may hold less. */
+const holdsPayment = (bill: Bill, sent: PaymentRow[]) =>
+  bill.docstatus === 1 &&
+  sent.every(({ mode_of_payment, amount }) => {
+    // What was paid online is on the bill too, and can have the same method.
+    const taken = (bill.payments ?? []).filter(
+      (row) => row.mode_of_payment === mode_of_payment && !row.reference_no?.startsWith(ONLINE_REFERENCE)
+    );
+    const held = roundMoney(taken.reduce((sum, row) => sum + row.amount, 0));
+    return bill.custom_merged_pos_invoice ? held <= amount : held === amount;
+  });
 
 const toNumber = (value: string | undefined) => {
   const amount = parseFloat(value ?? '');
@@ -41,7 +84,7 @@ const toNumber = (value: string | undefined) => {
 };
 
 /** Everything the payment page knows and does: totals, what the cashier entered, printing and the payment itself. */
-export function usePayment({ bill, refreshBill, onPaid }: Options) {
+export function usePayment({ bill, openedByTap, refreshBill, onPaid }: Options) {
   const user = useRootStore((state) => state.user);
   const { paymentModes, fetchPaymentModes, posProfile, currency } = usePOSStore();
   const profileName = posProfile?.name || '';
@@ -56,6 +99,12 @@ export function usePayment({ bill, refreshBill, onPaid }: Options) {
     Number(posProfile?.custom_enable_payment_without_printing) === 1;
   const [printWithPayment, setPrintWithPayment] = useState(printOptional);
   const [printFailed, setPrintFailed] = useState(false);
+  const [printed, setPrinted] = useState(false);
+  const [slow, setSlow] = useState(false);
+  /** What is to be paid according to the printed bill; null when there is none. */
+  const [paperTotal, setPaperTotal] = useState<number | null>(null);
+  /** What is to be paid on the saved bill, which is what a print shows: without a discount entered here. */
+  const savedTotal = useRef<number | null>(null);
   const mustPrintFirst = !printOptional && String(bill.invoice_printed) === '0';
 
   // Totals: always the server's figures, so the amount collected is the amount on the saved bill.
@@ -91,6 +140,8 @@ export function usePayment({ bill, refreshBill, onPaid }: Options) {
   const [working, setWorking] = useState<'pay' | 'print' | null>(null);
   const busy = useRef(false);
   const [error, setError] = useState<string | null>(null);
+  /** Money arrived online between opening the bill and Pay. */
+  const [justPaidOnline, setJustPaidOnline] = useState(false);
 
   useEffect(() => {
     fetchPaymentModes();
@@ -100,6 +151,7 @@ export function usePayment({ bill, refreshBill, onPaid }: Options) {
   const discountType = discount.value === null ? 'percentage' : discount.type;
   const discountKey = `${discountType}:${discount.value}`;
   const savedFields = savedDiscountFields(savedDiscount(bill), posProfile?.enable_discount === 1);
+  const discountUnsaved = !paidOnBill && !panelOwnsDiscount && discountKeyOf(savedDiscount(bill)) !== discountKey;
   const totalsParams = {
     invoice,
     pos_profile: profileName,
@@ -125,12 +177,16 @@ export function usePayment({ bill, refreshBill, onPaid }: Options) {
         }
         lastPaidOnline.current = result.paid_online;
         acceptedDiscount.current = discountKey;
+        if (!discountUnsaved) {
+          savedTotal.current = result.payable;
+          if (String(bill.invoice_printed) !== '0') setPaperTotal((paper) => paper ?? result.payable);
+        }
         setTotals(result);
         setLoadingTotals(false);
       })
       .catch(async (err) => {
         if (cancelled) return;
-        const message = parseFrappeError(err, t('payment.total_load_failed'));
+        const message = totalsFailure(err);
         if (discount.value !== null && !paidOnBill && acceptedDiscount.current !== discountKey) {
           // The server refused the discount: go back to the full bill.
           setError(message);
@@ -138,7 +194,7 @@ export function usePayment({ bill, refreshBill, onPaid }: Options) {
           return;
         }
         // It may have been closed on another screen.
-        const open = await refreshBill();
+        const open = await stillOpen();
         if (cancelled || !open) return;
         setError(message);
         setTotals(null);
@@ -180,7 +236,10 @@ export function usePayment({ bill, refreshBill, onPaid }: Options) {
       : entries.filter((row) => row.amount > 0);
   const entered = roundMoney(rows.reduce((sum, row) => sum + row.amount, 0));
   const remaining = Math.max(0, roundMoney(due - entered));
-  const change = Math.max(0, roundMoney(entered - due));
+  // Change is given from cash only: the other methods together cannot take more than what is due.
+  const notCash = rows.reduce((sum, row) => (row.mode_of_payment === DEFAULT_PAYMENT_MODE ? sum : sum + row.amount), 0);
+  const overWithoutCash = Math.max(0, roundMoney(notCash - due));
+  const change = overWithoutCash > 0 ? 0 : Math.max(0, roundMoney(entered - due));
 
   const loyaltyOpen = loyaltyActive && !isPrepaid;
   const settled = totals !== null && !loadingTotals && !reloadingBill && working === null;
@@ -190,13 +249,13 @@ export function usePayment({ bill, refreshBill, onPaid }: Options) {
     !mustPrintFirst &&
     prepaid?.state !== 'over' &&
     !loyaltyOpen &&
-    (nothingToCollect || (rows.length > 0 && remaining === 0));
+    (nothingToCollect || (rows.length > 0 && remaining === 0 && overWithoutCash === 0));
 
   const restHere = (id: string) =>
     setSplitAmounts((amounts) => {
       const others = paymentModes.reduce((sum, other) => (other === id ? sum : sum + toNumber(amounts[other])), 0);
       const rest = Math.max(0, roundMoney(due - others));
-      return { ...amounts, [id]: rest > 0 ? String(rest) : '' };
+      return { ...amounts, [id]: amountText(rest) };
     });
 
   const chooseMode = (id: string) => {
@@ -246,6 +305,17 @@ export function usePayment({ bill, refreshBill, onPaid }: Options) {
       return next;
     });
 
+  /** A payment that was sent and answered with an error, or not at all. */
+  const unanswered = useRef<{ payments: PaymentRow[]; result: PaymentResult } | null>(null);
+  /** False when the bill is closed: with the payment sent before, or by someone else. */
+  const stillOpen = async () => {
+    const fresh = await refreshBill();
+    if (!fresh || fresh.docstatus === 0) return true;
+    const sent = unanswered.current;
+    if (sent && holdsPayment(fresh, sent.payments)) onPaid({ ...sent.result, unconfirmed: true });
+    return false;
+  };
+
   const print = () =>
     printOrder({
       orderId: invoice,
@@ -257,10 +327,13 @@ export function usePayment({ bill, refreshBill, onPaid }: Options) {
     });
   const printReason = (err: unknown) =>
     t('errors.print_failed', { reason: (err as Error)?.message || parseFrappeError(err) || 'Unknown error' });
-  const fail = (message: string) => {
-    setError(message);
-    showToast.error(message);
-  };
+
+  useEffect(() => {
+    setSlow(false);
+    if (working === null) return;
+    const timer = setTimeout(() => setSlow(true), SLOW_MS);
+    return () => clearTimeout(timer);
+  }, [working]);
 
   /** Runs one action at a time: a second press does nothing. */
   const exclusive = async (kind: 'pay' | 'print', action: () => Promise<void>) => {
@@ -268,6 +341,8 @@ export function usePayment({ bill, refreshBill, onPaid }: Options) {
     busy.current = true;
     setWorking(kind);
     setError(null);
+    setPrinted(false);
+    setJustPaidOnline(false);
     try {
       await action();
     } finally {
@@ -276,40 +351,57 @@ export function usePayment({ bill, refreshBill, onPaid }: Options) {
     }
   };
 
+  const ignoreTaps = useRef<'until ready' | number>(openedByTap ? 'until ready' : 0);
+  useLayoutEffect(() => {
+    if (canPay && ignoreTaps.current === 'until ready') ignoreTaps.current = performance.now() + DOUBLE_TAP_MS;
+  }, [canPay]);
+
   /** Prints only. Used where a print comes first, and to try again after a failed print. */
   const printBill = () =>
     exclusive('print', async () => {
       try {
         await print();
       } catch (err) {
-        fail(printReason(err));
+        setError(printReason(err));
         return;
       }
       setPrintFailed(false);
       setPrintWithPayment(false); // it is on paper now
-      showToast.success(t('success.printed'));
-      await refreshBill();
+      setPrinted(true);
+      setPaperTotal(savedTotal.current);
+      ignoreTaps.current = 'until ready';
+      await stillOpen();
       reloadTotals();
     });
 
-  const pay = () =>
-    exclusive('pay', async () => {
+  const pay = async () => {
+    if (ignoreTaps.current === 'until ready' || performance.now() < ignoreTaps.current) return;
+    await exclusive('pay', async () => {
       if (!canPay || !totals) return;
       setPrintFailed(false);
+      if (unanswered.current && !(await stillOpen())) return;
 
       // The customer may have paid online while this was open: never collect on an old total.
       let fresh: PaymentTotals;
       try {
         fresh = await readTotals(totalsParams);
       } catch (err) {
-        if (!(await refreshBill())) return;
+        if (!(await stillOpen())) return;
+        // A payment sent before is still unanswered: keep saying so, with Pay there to look again.
+        if (unanswered.current && isNoAnswer(err)) {
+          setError(t('errors.payment_no_answer'));
+          return;
+        }
         setTotals(null);
-        fail(parseFrappeError(err, t('payment.total_load_failed')));
+        setError(totalsFailure(err));
         return;
       }
       if (fresh.paid_online !== totals.paid_online || fresh.payable !== totals.payable) {
         setTotals(null);
-        fail(t(fresh.paid_online > totals.paid_online ? 'paid_online.just_paid' : 'payment.total_changed'));
+        // Good news is told with the new amounts, not as an error.
+        if (fresh.paid_online > totals.paid_online) setJustPaidOnline(true);
+        else setError(t('payment.total_changed'));
+        ignoreTaps.current = 'until ready';
         reloadTotals();
         return;
       }
@@ -332,6 +424,8 @@ export function usePayment({ bill, refreshBill, onPaid }: Options) {
         ...(Object.keys(panelPayload).length > 0 ? { extension_payload: panelPayload } : {}),
       };
 
+      const result = { paid: due, change, closedOnline: nothingToCollect };
+      let onPaper = false;
       try {
         await call.post(`${ORDER_API}.make_invoice`, request);
         if (printWithPayment) {
@@ -341,21 +435,37 @@ export function usePayment({ bill, refreshBill, onPaid }: Options) {
           } catch (err) {
             console.error('Print failed:', err);
             setPrintFailed(true);
-            await refreshBill(); // the draft was saved with this discount
-            fail(`${printReason(err)} ${t('payment.not_taken')}`);
+            await stillOpen(); // the draft was saved with this discount
+            setError(`${printReason(err)} ${t('payment.not_taken')}`);
             return;
           }
+          onPaper = true;
+          setPaperTotal(totals.payable);
           await call.post(`${ORDER_API}.submit_order_invoice`, { invoice });
         }
       } catch (err) {
         console.error('Payment failed:', err);
-        fail(parseFrappeError(err, t('errors.payment_failed')));
+        if (onPaper) setPrintWithPayment(false); // the next try does not print it again
+        // It may have gone through although the answer was lost.
+        unanswered.current = { payments: rows, result };
+        if (!(await stillOpen())) return;
+        // Pay stays: the next tap reads the bill first. Reading the total now would only fail and hide this.
+        if (isNoAnswer(err)) {
+          setError(t('errors.payment_no_answer'));
+          return;
+        }
+        setError(
+          isServerBusy(err)
+            ? `${t('errors.server_busy')} ${t('payment.not_taken')}`
+            : parseFrappeError(err, t('errors.payment_failed'))
+        );
         // The server may have refused because the bill changed: show what it asks for now.
         reloadTotals();
         return;
       }
-      onPaid({ paid: due, change, closedOnline: nothingToCollect });
+      onPaid(result);
     });
+  };
 
   return {
     currency,
@@ -375,12 +485,14 @@ export function usePayment({ bill, refreshBill, onPaid }: Options) {
     due,
     entered,
     remaining,
+    overWithoutCash,
     change,
     // methods
     mode,
     isCash,
     chooseMode,
-    cashReceived: cashReceived ?? (due > 0 ? String(due) : ''),
+    cashReceived: cashReceived ?? amountText(due),
+    cashIsExact: cashReceived === null,
     setCashReceived,
     split,
     setSplit: (on: boolean) => {
@@ -394,7 +506,7 @@ export function usePayment({ bill, refreshBill, onPaid }: Options) {
     // discount
     discount,
     discountAllowed: posProfile?.enable_discount === 1 && !isPrepaid,
-    discountUnsaved: !isPrepaid && !panelOwnsDiscount && discountKeyOf(savedDiscount(bill)) !== discountKey,
+    discountUnsaved,
     applyDiscount,
     panelOwnsDiscount,
     panelDiscount,
@@ -417,7 +529,11 @@ export function usePayment({ bill, refreshBill, onPaid }: Options) {
     printWithPayment,
     setPrintWithPayment,
     mustPrintFirst,
+    paperOutdated: totals !== null && paperTotal !== null && paperTotal !== totals.payable,
     printFailed,
+    printed,
+    slow,
+    justPaidOnline,
     printBill,
     pay,
     canPay,

@@ -26,7 +26,10 @@ vi.mock("../store/pos-store", () => ({
 
 // Mock i18n
 vi.mock("../i18n", () => ({
-  t: (key: string) => key,
+  getActiveLanguage: () => "en",
+  getActiveDirection: () => "ltr",
+  t: (key: string, params?: Record<string, string>) =>
+    params ? `${key} ${Object.values(params).join(" ")}` : key,
 }));
 
 // Mock UI components
@@ -128,8 +131,8 @@ describe("OpenEntries", () => {
     render(<OpenEntries />);
 
     await waitFor(() => {
-      // The date should be formatted as "Jan 15, 2024, 10:30 AM"
-      const dateText = screen.getByText(/Jan 15, 2024/);
+      // The date should be formatted as "Jan 15, 10:30 AM": no year, in the screen's language.
+      const dateText = screen.getByText(/Jan 15, 10:30 AM/);
       expect(dateText).toBeInTheDocument();
     });
   });
@@ -186,5 +189,21 @@ describe("OpenEntries", () => {
 
     (await screen.findByRole("button", { name: /common.retry/ })).click();
     expect(await screen.findByText("user2@example.com")).toBeInTheDocument();
+  });
+
+  it("names the signed-in person and says how long the shift has been open", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2024-01-15T16:45:00") });
+    try {
+      getOpenPosOpeningEntriesMock.mockResolvedValueOnce(twoShifts);
+      (mockUser as any).full_name = "Asha Nair";
+      render(<OpenEntries />);
+
+      expect(await screen.findByText("Asha Nair")).toBeInTheDocument();
+      expect(screen.queryByText("user1@example.com")).not.toBeInTheDocument();
+      expect(screen.getByText("open_entries.since_for 10:30 AM open_entries.hours 6")).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+      delete (mockUser as any).full_name;
+    }
   });
 });

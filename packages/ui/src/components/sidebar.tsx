@@ -31,7 +31,7 @@ export const SidebarContainer = React.forwardRef<HTMLDivElement, SidebarContaine
     <div
       ref={ref}
       className={cn(
-        "w-64 bg-white border-e border-gray-200 h-full flex flex-col shrink-0 font-inter",
+        "w-64 bg-white border-e border-gray-200 h-full flex flex-col shrink-0",
         disabled && "opacity-50 pointer-events-none",
         className
       )}

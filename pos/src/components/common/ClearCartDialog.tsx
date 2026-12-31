@@ -23,10 +23,10 @@ export default function ClearCartDialog({ to, count, onKeep, onConfirm }: ClearC
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>
-          <Button variant="outline" className="h-11" onClick={onKeep}>
+          <Button variant="outline" size="lg" onClick={onKeep}>
             {t('order_change.keep')}
           </Button>
-          <Button className="h-11" onClick={onConfirm}>
+          <Button variant="destructive" size="lg" onClick={onConfirm}>
             {t('order_change.confirm')}
           </Button>
         </DialogFooter>

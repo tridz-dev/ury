@@ -1,13 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { toast } from 'react-toastify';
-import { Trash2, Edit, ShoppingBag, Loader2, MessageSquare, X } from 'lucide-react';
+import { Loader2, Minus, Plus, X } from 'lucide-react';
 import { usePOSStore } from '../store/pos-store';
 import { cn } from '@ury/ui';
 import {
   call,
   createSendGuard,
-  derivePOSCapabilities,
   formatCurrency,
   isServerAnswer,
   itemsNotSentToKitchen,
@@ -21,7 +19,10 @@ import { Button, Badge } from '@ury/ui';
 import { getOrderKotStatus, type KotItemState } from '../lib/kot-status-api';
 import { Spinner } from '@ury/ui';
 import { syncOrder, type POSInvoice, type SyncOrderRequest, type SyncOrderResponse } from '../lib/order-api';
+import SavedBillButton from './SavedBillButton';
 import { paymentPath, type PaymentRouteState } from '../lib/payment-route';
+import { useCompact } from '../lib/register-display';
+import { mayTakePayment } from '../lib/may-take-payment';
 import { isReloadRefusal } from '../lib/order-reload';
 import { parseServiceModeRefusal, type ServiceModeRefusal } from '../lib/service-mode-refusal';
 import ServiceModeRefusalDialog from './ServiceModeRefusalDialog';
@@ -41,7 +42,7 @@ const KOT_BADGE: Record<KotItemState, { label: string; variant: 'cancelled' | 'w
 
 /**
  * What the cashier asked for when saving: only send it, send it and pay at once,
- * or send it and pay later (offered as a way to the bill in the toast).
+ * or send it and pay later (the empty cart then offers the bill).
  */
 type SaveIntent = 'send' | 'pay' | 'later';
 
@@ -50,9 +51,13 @@ interface OrderPanelProps {
   open?: boolean;
   /** Closes the drawer. */
   onClose?: () => void;
+  /** The order just saved for later, whose bill the empty cart offers. */
+  savedBill?: string | null;
+  /** An order was saved for later, or (null) the next one has started. */
+  onSavedBill?: (bill: string | null) => void;
 }
 
-const OrderPanel = ({ open = false, onClose }: OrderPanelProps) => {
+const OrderPanel = ({ open = false, onClose, savedBill, onSavedBill }: OrderPanelProps) => {
   const { 
     activeOrders, 
     removeFromOrder, 
@@ -94,17 +99,41 @@ const OrderPanel = ({ open = false, onClose }: OrderPanelProps) => {
   // A service-mode refusal from sync_order and the order to resend on override.
   const [modeRefusal, setModeRefusal] = useState<ServiceModeRefusal | null>(null);
   const [refusedOrder, setRefusedOrder] = useState<{ order: SyncOrderRequest; intent: SaveIntent } | null>(null);
+  // Why the last send saved nothing; said in the panel, where the cashier is looking.
+  const [saveError, setSaveError] = useState<string | null>(null);
   // The saved order the server would not overwrite, until it is read again.
   const [staleOrder, setStaleOrder] = useState<string | null>(null);
   const [reloading, setReloading] = useState(false);
   // The lines a "Clear cart" removed, and the order they belonged to.
   const [cleared, setCleared] = useState<{ lines: typeof activeOrders; context: string } | null>(null);
+  const compact = useCompact();
   const context = `${orderId}|${selectedTable}|${selectedOrderType}`;
   const closeRef = useRef<HTMLButtonElement>(null);
 
+  // One line is open for changes at a time: the one touched last, from the menu or here.
+  const [openLine, setOpenLine] = useState<string | null>(null);
+  const quantities = useRef(new Map(activeOrders.map((line) => [line.uniqueId, line.quantity])));
+  const openLineRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (activeOrders.length > 0) setCleared(null);
-  }, [activeOrders.length]);
+    const before = quantities.current;
+    quantities.current = new Map(activeOrders.map((line) => [line.uniqueId, line.quantity]));
+    const touched = activeOrders.filter((line) => before.get(line.uniqueId) !== line.quantity);
+    // Several at once is an order being loaded, not a tap.
+    if (touched.length === 1) setOpenLine(touched[0].uniqueId ?? null);
+    else if (touched.length > 1) setOpenLine(null);
+  }, [activeOrders]);
+  useEffect(() => {
+    openLineRef.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [openLine, activeOrders]);
+
+  useEffect(() => {
+    if (activeOrders.length === 0) {
+      setSaveError(null);
+      return;
+    }
+    setCleared(null);
+    onSavedBill?.(null);
+  }, [activeOrders.length, onSavedBill]);
 
   useEffect(() => {
     if (!open) return;
@@ -173,23 +202,6 @@ const OrderPanel = ({ open = false, onClose }: OrderPanelProps) => {
     setOrderComment(comment);
   };
 
-  /** Offers the bill of an order saved without paying. */
-  const offerPayment = (bill: string) =>
-    toast.success(
-      <div className="flex items-center justify-between gap-3">
-        <span>{t('cart.order_saved')}</span>
-        <Button
-          variant="outline"
-          className="h-11 flex-shrink-0 text-foreground"
-          onClick={() => navigate(paymentPath(bill), { state: { from: '/register' } satisfies PaymentRouteState })}
-        >
-          {t('cart.pay_now')}
-        </Button>
-      </div>,
-      // Centred, so it does not cover the order types of the next order.
-      { toastId: `saved-${bill}`, position: 'top-center', autoClose: 6000, closeOnClick: false },
-    );
-
   /** Both save paths end here. */
   const afterSave = (reply: SyncOrderResponse | undefined, order: SyncOrderRequest, intent: SaveIntent) => {
     const saved = reply as POSInvoice | undefined;
@@ -210,9 +222,10 @@ const OrderPanel = ({ open = false, onClose }: OrderPanelProps) => {
       showToast.warning(t('success.not_sent_to_kitchen', { items: notSent.join(', ') }), { autoClose: false });
     }
     if (intent === 'later' && bill) {
-      offerPayment(bill);
+      onSavedBill?.(bill);
     } else if (!notSent.length) {
-      showToast.success(order.invoice ? t('success.order_updated') : t('success.order_created'));
+      const sent = order.table ? t('success.sent_for_table', { table: order.table }) : t('success.order_created');
+      showToast.success(order.invoice ? t('success.order_updated') : sent);
     }
   };
 
@@ -246,6 +259,7 @@ const OrderPanel = ({ open = false, onClose }: OrderPanelProps) => {
       }
 
       setSending(intent);
+      setSaveError(null);
       setStaleOrder(null);
       
       const leftDineIn = isUpdatingOrder && selectedOrderType !== 'Dine In' && selectedOrderType !== originalOrderType;
@@ -288,8 +302,9 @@ const OrderPanel = ({ open = false, onClose }: OrderPanelProps) => {
       // write is rejected (stale last_modified_time, table already occupied,
       // or the invoice was already billed by another user).
       if (result?.message && typeof result.message === 'object' && 'status' in result.message && result.message.status === 'Failure') {
-        showToast.error(isUpdatingOrder ? t('errors.order_modified') : t('errors.order_sync_failed'));
+        // The panel itself says an edited order has to be reloaded.
         if (isUpdatingOrder) setStaleOrder(orderId);
+        else setSaveError(t('errors.order_sync_failed'));
         return;
       }
 
@@ -303,8 +318,13 @@ const OrderPanel = ({ open = false, onClose }: OrderPanelProps) => {
         return;
       }
       console.error('Failed to sync order:', error);
-      if (isUpdatingOrder && isReloadRefusal(error)) setStaleOrder(orderId);
-      showToast.error(parseFrappeError(error, t('errors.failed_process_order')));
+      if (isUpdatingOrder && isReloadRefusal(error)) {
+        setStaleOrder(orderId);
+        return;
+      }
+      // No status, or a proxy that gave up: nothing came back from the server.
+      const noAnswer = typeof (error as { httpStatus?: unknown } | null)?.httpStatus === 'number' && !isServerAnswer(error);
+      setSaveError(noAnswer ? t('errors.not_saved_no_connection') : parseFrappeError(error, t('errors.failed_process_order')));
     } finally {
       sendGuard.release();
       setSending(null);
@@ -366,17 +386,14 @@ const OrderPanel = ({ open = false, onClose }: OrderPanelProps) => {
 
   const EmptyCartUI = () => (
     <div className="flex-1 min-h-0 overflow-y-auto flex flex-col items-center justify-center p-6 text-center">
-      <ShoppingBag className="w-10 h-10 text-muted-foreground mb-4" aria-hidden />
-      <h3 className="text-base font-semibold text-foreground mb-1">{t('cart.empty_title')}</h3>
-      <p className="text-sm text-muted-foreground max-w-xs">{t('cart.empty_subtitle')}</p>
-      <p className="text-sm text-muted-foreground mt-2">{t('cart.click_to_add')}</p>
+      <h3 className="text-base font-semibold text-foreground">{t('cart.empty_title')}</h3>
+      <p className="mt-1 max-w-xs text-sm text-muted-foreground">{t('cart.empty_hint')}</p>
+      {savedBill && <SavedBillButton bill={savedBill} className="mt-6" />}
       {cleared?.context === context && (
-        <div role="status" className="mt-6 flex items-center gap-3 rounded-md border border-border px-3 py-1">
-          <span className="text-sm text-foreground">{t('cart.cleared')}</span>
-          <Button variant="ghost" className="h-11 text-primary" onClick={() => restoreCart(cleared.lines)}>
-            {t('common.undo')}
-          </Button>
-        </div>
+        <Button variant="outline" size="touch" className="mt-6" onClick={() => restoreCart(cleared.lines)}>
+          <span role="status">{t('cart.cleared')}</span>
+          <span className="text-primary">{t('common.undo')}</span>
+        </Button>
       )}
     </div>
   );
@@ -390,9 +407,24 @@ const OrderPanel = ({ open = false, onClose }: OrderPanelProps) => {
   const isInteractionDisabled = isOrderInteractionDisabled() || isSubmitting || reloading;
 
   // Aggregator orders are settled elsewhere, and only billing roles take money.
-  const canPay =
-    selectedOrderType !== 'Aggregators' && derivePOSCapabilities(user, posProfile).canSettlePayment;
+  const canPay = selectedOrderType !== 'Aggregators' && mayTakePayment(user, posProfile ?? undefined);
   const dineIn = selectedOrderType === DINE_IN;
+
+  // Saving again would only be refused again, so reloading is the one thing on offer.
+  const stale = staleOrder !== null && staleOrder === orderId;
+  const itemCount = Math.round(activeOrders.reduce((sum, item) => sum + item.quantity, 0) * 1000) / 1000;
+
+  const reloadNotice = (
+    <div role="alert">
+      <p className="rounded-md border border-warning-tint-border bg-warning-tint px-3 py-2 text-sm text-foreground">
+        {t('cart.reload_needed')}
+      </p>
+      <Button size="xl" className="mt-2 w-full" onClick={handleReload} disabled={reloading}>
+        {reloading && <Loader2 className="w-4 h-4 animate-spin" />}
+        {t('cart.reload_order')}
+      </Button>
+    </div>
+  );
 
   const sendLabel = isUpdatingOrder ? t('cart.update_order') : t('cart.send_to_kitchen');
   const buttons: Array<{ intent: SaveIntent; label: string }> = !canPay
@@ -405,42 +437,47 @@ const OrderPanel = ({ open = false, onClose }: OrderPanelProps) => {
     <aside
       aria-label={t('cart.view_order')}
       className={cn(
-        'min-h-0 flex-col border-s border-border bg-card lg:static lg:z-auto lg:flex lg:w-96 lg:flex-shrink-0 lg:shadow-none',
+        'min-h-0 flex-col border-s border-border bg-card lg:static lg:z-auto lg:flex lg:w-order-panel lg:flex-shrink-0 lg:shadow-none',
         open ? 'absolute inset-y-0 end-0 z-30 flex w-full max-w-md shadow-xl' : 'hidden',
       )}
     >
-      <div className="p-2 border-b border-border flex-shrink-0 space-y-2">
-        <div className="flex justify-end lg:hidden">
-          <Button ref={closeRef} variant="ghost" size="icon" onClick={onClose} aria-label={t('common.close')}>
-            <X className="w-5 h-5" />
-          </Button>
-        </div>
+      <div className="flex h-12 flex-shrink-0 items-center justify-between ps-4 pe-1 lg:hidden">
+        <h2 className="text-base font-semibold">{t('cart.view_order')}</h2>
+        <Button ref={closeRef} variant="ghost" size="icon" onClick={onClose} aria-label={t('common.close')}>
+          <X className="w-5 h-5" />
+        </Button>
+      </div>
+      <div className="grid flex-shrink-0 grid-cols-2 gap-2 border-b border-border px-4 pb-1 pt-3 max-lg:pt-0">
         <OrderTypeSelect disabled={isInteractionDisabled} />
-        <CustomerSelect disabled={isInteractionDisabled} />
         {dineIn && (
-          <div className="flex items-center justify-between">
-            <span className="text-sm font-medium text-foreground">{t('cart.pax')}</span>
-            <div className="flex items-center gap-2">
-              <Button
-                onClick={handlePaxDecrement}
-                variant="outline"
-                size="icon"
-                disabled={isInteractionDisabled || noOfPax <= MIN_PAX}
-              >
-                -
-              </Button>
-              <span className="w-8 text-center">{noOfPax}</span>
-              <Button
-                onClick={handlePaxIncrement}
-                variant="outline"
-                size="icon"
-                disabled={isInteractionDisabled || noOfPax >= MAX_PAX}
-              >
-                +
-              </Button>
-            </div>
+          <div className="flex h-11 items-center justify-between rounded-md border border-hair2">
+            <Button
+              onClick={handlePaxDecrement}
+              variant="ghost"
+              size="icon"
+              aria-label={`${t('cart.one_less')}: ${t('cart.pax')}`}
+              disabled={isInteractionDisabled || noOfPax <= MIN_PAX}
+            >
+              <Minus className="h-4 w-4" />
+            </Button>
+            <span className="flex min-w-0 items-center gap-1.5 text-center text-sm leading-tight">
+              <span className="text-muted-foreground">{t('cart.pax')}</span>
+              <span className="font-semibold tabular-nums">{noOfPax}</span>
+            </span>
+            <Button
+              onClick={handlePaxIncrement}
+              variant="ghost"
+              size="icon"
+              aria-label={`${t('cart.one_more')}: ${t('cart.pax')}`}
+              disabled={isInteractionDisabled || noOfPax >= MAX_PAX}
+            >
+              <Plus className="h-4 w-4" />
+            </Button>
           </div>
         )}
+        <div className="col-span-2">
+          <CustomerSelect disabled={isInteractionDisabled} />
+        </div>
       </div>
 
       {cartError && (
@@ -451,23 +488,16 @@ const OrderPanel = ({ open = false, onClose }: OrderPanelProps) => {
           </Button>
         </div>
       )}
-      {staleOrder !== null && staleOrder === orderId && (
-        <div role="alert" className="border-b border-warning-tint-border bg-warning-tint px-4 py-3 text-sm text-foreground">
-          <p>{t('cart.reload_needed')}</p>
-          <Button variant="outline" className="mt-2 h-11 w-full" onClick={handleReload} disabled={reloading}>
-            {reloading && <Loader2 className="w-4 h-4 animate-spin" />}
-            {t('cart.reload_order')}
-          </Button>
-        </div>
-      )}
-
       {orderLoading ? (
         <LoadingOrderUI />
       ) : activeOrders.length === 0 ? (
-        <EmptyCartUI />
+        <>
+          <EmptyCartUI />
+          {stale && <div className="flex-shrink-0 border-t border-border p-4">{reloadNotice}</div>}
+        </>
       ) : (
         <>
-          <div className="flex-1 min-h-0 overflow-y-auto px-3">
+          <div className="flex-1 min-h-0 overflow-y-auto">
             {activeOrders.map((item) => {
               const headroom = remainingHeadroom(
                 availabilityByItem[item.item],
@@ -475,145 +505,176 @@ const OrderPanel = ({ open = false, onClose }: OrderPanelProps) => {
                 isUpdatingOrder ? savedQtyByItem[item.item] : 0,
               );
               const atCapacity = headroom !== undefined && headroom <= 0;
+              const isOpen = openLine === item.uniqueId;
+              const options = [item.selectedVariant?.name, ...(item.selectedAddons ?? []).map((addon) => addon.name)]
+                .filter(Boolean)
+                .join(', ');
+              const kot = orderId && showKotStatus && !item.unsent ? kotState[item.item] : undefined;
               return (
                 <div
                   key={item.uniqueId}
+                  ref={isOpen ? openLineRef : undefined}
                   data-testid="cart-line"
-                  className={cn('flex flex-col py-0.5 border-b border-border', isInteractionDisabled && 'opacity-50')}
+                  className={cn(
+                    'border-b border-border',
+                    isOpen && 'bg-primary-tint',
+                    isInteractionDisabled && 'opacity-50',
+                  )}
                 >
-                  {/* Tapping the name is a shortcut; the 44px control for it is the options button below. */}
                   <button
                     type="button"
-                    className="flex w-full flex-col items-stretch text-start"
-                    onClick={() => handleEdit(item)}
+                    aria-expanded={isOpen}
+                    className={cn(
+                      'flex w-full touch-manipulation items-start gap-3 px-4 text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
+                      compact ? 'min-h-11 py-2' : 'min-h-12 py-3',
+                    )}
+                    onClick={() => setOpenLine(isOpen ? null : item.uniqueId ?? null)}
                     disabled={isInteractionDisabled}
                   >
-                    <span className="flex items-start gap-2">
-                      <span className="min-w-0 flex-1 font-medium text-foreground text-sm">{item.name}</span>
-                      {orderId && showKotStatus && !item.unsent && kotState[item.item] && (
-                        <Badge size="sm" variant={KOT_BADGE[kotState[item.item]].variant} data-testid="kot-status-badge">
-                          {t(KOT_BADGE[kotState[item.item]].label)}
+                    <span className="min-w-6 flex-shrink-0 text-base font-semibold tabular-nums text-foreground">
+                      {item.quantity}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-base font-medium text-foreground">{item.name}</span>
+                      {options && <span className="block text-sm text-muted-foreground">{options}</span>}
+                      {item.comment && <span className="block text-sm text-muted-foreground">{item.comment}</span>}
+                      {kot && (
+                        <Badge size="sm" variant={KOT_BADGE[kot].variant} className="mt-1" data-testid="kot-status-badge">
+                          {t(KOT_BADGE[kot].label)}
                         </Badge>
                       )}
-                      <span className="text-sm font-semibold tabular-nums text-foreground">
-                        {formatCurrency(calculateItemTotal(item))}
-                      </span>
                     </span>
-                    {item.selectedVariant && (
-                      <span className="text-sm text-muted-foreground">{item.selectedVariant.name}</span>
-                    )}
-                    {item.selectedAddons && item.selectedAddons.length > 0 && (
-                      <span className="text-sm text-muted-foreground">
-                        {item.selectedAddons.map(addon => addon.name).join(', ')}
-                      </span>
-                    )}
-                    {item.comment && <span className="text-sm text-warning-700">{item.comment}</span>}
+                    <span className="flex-shrink-0 text-base font-medium tabular-nums text-foreground">
+                      {formatCurrency(calculateItemTotal(item))}
+                    </span>
                   </button>
 
-                  <div className="flex items-center gap-2">
-                    <Button
-                      onClick={() => {
-                        const newQuantity = Math.max(0, Math.round((item.quantity - 1) * 1000) / 1000);
-                        if (newQuantity <= 0) {
-                          removeFromOrder(item.uniqueId!);
-                        } else {
-                          updateQuantity(item.uniqueId!, newQuantity);
-                        }
-                      }}
-                      variant="outline"
-                      size="icon"
-                      disabled={isInteractionDisabled}
-                    >
-                      -
-                    </Button>
-                    <span className="w-8 text-center tabular-nums">{item.quantity}</span>
-                    <Button
-                      onClick={() => updateQuantity(item.uniqueId!, Math.round((item.quantity + 1) * 1000) / 1000)}
-                      variant="outline"
-                      size="icon"
-                      disabled={isInteractionDisabled || atCapacity}
-                      title={atCapacity ? t('cart.insufficient_capacity') : undefined}
-                    >
-                      +
-                    </Button>
-                    <span className="flex-1" />
-                    <Button
-                      onClick={() => handleEdit(item)}
-                      variant="ghost"
-                      size="icon"
-                      className="text-primary"
-                      title={t('cart.item_options')}
-                      aria-label={`${t('cart.item_options')}: ${item.name}`}
-                      disabled={isInteractionDisabled}
-                    >
-                      <Edit className="w-4 h-4" />
-                    </Button>
-                    <Button
-                      onClick={() => removeFromOrder(item.uniqueId!)}
-                      variant="ghost"
-                      size="icon"
-                      className="text-destructive"
-                      title={t('cart.remove_item')}
-                      aria-label={`${t('cart.remove_item')}: ${item.name}`}
-                      disabled={isInteractionDisabled}
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </Button>
-                  </div>
+                  {isOpen && (
+                    <div className="flex gap-2 px-4 pb-3">
+                      <div className="flex h-11 items-center rounded-md border border-hair2 bg-card">
+                        <Button
+                          onClick={() => {
+                            const newQuantity = Math.max(0, Math.round((item.quantity - 1) * 1000) / 1000);
+                            if (newQuantity <= 0) {
+                              removeFromOrder(item.uniqueId!);
+                            } else {
+                              updateQuantity(item.uniqueId!, newQuantity);
+                            }
+                          }}
+                          variant="ghost"
+                          size="icon"
+                          aria-label={`${t('cart.one_less')}: ${item.name}`}
+                          disabled={isInteractionDisabled}
+                        >
+                          <Minus className="h-5 w-5" />
+                        </Button>
+                        <span className="min-w-10 text-center text-base font-semibold tabular-nums" aria-live="polite">
+                          {item.quantity}
+                        </span>
+                        <Button
+                          onClick={() => updateQuantity(item.uniqueId!, Math.round((item.quantity + 1) * 1000) / 1000)}
+                          variant="ghost"
+                          size="icon"
+                          aria-label={`${t('cart.one_more')}: ${item.name}`}
+                          disabled={isInteractionDisabled || atCapacity}
+                          title={atCapacity ? t('cart.insufficient_capacity') : undefined}
+                        >
+                          <Plus className="h-5 w-5" />
+                        </Button>
+                      </div>
+                      <Button
+                        onClick={() => handleEdit(item)}
+                        variant="chrome"
+                        size="touch"
+                        className="min-w-0 flex-1 px-1"
+                        aria-label={`${t('cart.options')}: ${item.name}`}
+                        disabled={isInteractionDisabled}
+                      >
+                        {t('cart.options')}
+                      </Button>
+                      <Button
+                        onClick={() => removeFromOrder(item.uniqueId!)}
+                        variant="chrome"
+                        size="touch"
+                        className="min-w-0 flex-1 px-1"
+                        aria-label={`${t('common.remove')}: ${item.name}`}
+                        disabled={isInteractionDisabled}
+                      >
+                        {t('common.remove')}
+                      </Button>
+                    </div>
+                  )}
                 </div>
               );
             })}
-            <Button
-              onClick={() => {
-                setCleared({ lines: activeOrders, context });
-                clearOrder();
-              }}
-              variant="ghost"
-              className="h-11 w-full text-muted-foreground my-2"
-              disabled={isInteractionDisabled}
-            >
-              {t('cart.clear_cart')}
-            </Button>
-          </div>
-
-          <div className="px-3 py-1 border-t border-border flex-shrink-0 bg-card space-y-1">
-            <div className="flex justify-between items-center">
-              <div className="flex items-center gap-2">
-                <Button
-                  onClick={() => setShowCommentDialog(true)}
-                  variant="ghost"
-                  size="icon"
-                  className={orderComment ? 'text-primary' : 'text-muted-foreground'}
-                  disabled={isInteractionDisabled}
-                  title={orderComment ? t('cart.edit_comment') : t('cart.add_comment')}
-                >
-                  <MessageSquare className="w-4 h-4" />
-                </Button>
-                <span className="text-lg font-semibold">{t('cart.total')}</span>
-              </div>
-              <span className="text-lg font-semibold tabular-nums">{formatCurrency(total)}</span>
-            </div>
-            {buttons.map(({ intent, label }, index) => (
+            <div className="flex justify-between px-1 py-1">
               <Button
-                key={intent}
-                onClick={() => handleSubmit(intent)}
-                variant={index === 0 ? 'default' : 'outline'}
-                size={index === 0 ? 'lg' : 'default'}
-                className={cn('w-full', index > 0 && 'h-11')}
+                onClick={() => setShowCommentDialog(true)}
+                variant="ghost"
+                size="touch"
+                className="px-3 text-muted-foreground"
                 disabled={isInteractionDisabled}
               >
-                {sending === intent ? (
-                  <>
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    {isUpdatingOrder ? t('cart.updating_order') : t('cart.processing_order')}
-                  </>
-                ) : (
-                  label
-                )}
+                {orderComment ? t('cart.edit_comment') : t('cart.add_comment')}
               </Button>
-            ))}
-            {buttons.length > 1 && (
-              <p className="text-center text-xs text-muted-foreground">{t('cart.both_send_kitchen')}</p>
+              <Button
+                onClick={() => {
+                  setCleared({ lines: activeOrders, context });
+                  clearOrder();
+                }}
+                variant="ghost"
+                size="touch"
+                className="px-3 text-muted-foreground"
+                disabled={isInteractionDisabled}
+              >
+                {t('cart.clear_cart')}
+              </Button>
+            </div>
+          </div>
+
+          <div className="flex-shrink-0 border-t border-border bg-card px-4 pb-4 pt-3">
+            {orderComment && <p className="mb-2 line-clamp-2 text-sm text-muted-foreground">{orderComment}</p>}
+            <div className="flex items-baseline justify-between gap-3">
+              <span className="text-sm text-muted-foreground">
+                <span className="sr-only">{t('cart.total')} </span>
+                {t(itemCount === 1 ? 'common.item_count_one' : 'common.item_count_other', { count: itemCount })}
+              </span>
+              <span className="text-2xl font-bold tabular-nums">{formatCurrency(total)}</span>
+            </div>
+            {saveError && !stale && (
+              <p role="alert" className="mt-3 rounded-md border border-destructive-tint-border bg-destructive-tint px-3 py-2 text-sm text-foreground">
+                {saveError}
+              </p>
+            )}
+            {stale ? (
+              <div className="mt-3">{reloadNotice}</div>
+            ) : (
+              // The main action comes first and sits at the end edge, under the total.
+              <div className="mt-3 flex flex-row-reverse gap-2">
+                {buttons.map(({ intent, label }, index) => (
+                  <Button
+                    key={intent}
+                    onClick={() => handleSubmit(intent)}
+                    variant={index === 0 ? 'default' : 'chrome'}
+                    size={index === 0 ? 'xl' : 'touch'}
+                    className={cn(
+                      'h-14 min-w-0 whitespace-normal px-2 leading-tight',
+                      index === 0 ? 'flex-[3]' : 'flex-[2]',
+                    )}
+                    title={buttons.length > 1 ? t('cart.both_send_kitchen') : undefined}
+                    disabled={isInteractionDisabled}
+                  >
+                    {sending === intent ? (
+                      <>
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                        {isUpdatingOrder ? t('cart.updating_order') : t('cart.processing_order')}
+                      </>
+                    ) : (
+                      label
+                    )}
+                  </Button>
+                ))}
+              </div>
             )}
           </div>
         </>

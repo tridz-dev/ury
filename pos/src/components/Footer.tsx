@@ -76,7 +76,7 @@ const Footer = () => {
               to={item.path}
               className={({ isActive }) =>
                 cn(
-                  'flex min-w-[4.5rem] flex-col items-center gap-1 rounded-md border px-3 py-1.5 text-13 font-medium transition-colors',
+                  'flex min-w-[4.5rem] flex-col items-center gap-1 rounded-md border px-3 py-0.5 text-13 font-medium transition-colors',
                   isActive
                     ? cn(selectedClass, 'font-semibold')
                     : 'border-transparent text-gray-600 hover:bg-primary-50 hover:text-primary'

@@ -20,6 +20,7 @@ export interface Bill {
   /** The dishes added up, before discount and before any tax that is added on top. */
   total: number;
   items: POSInvoiceItem[];
+  payments?: Array<{ mode_of_payment: string; amount: number; reference_no?: string | null }>;
   taxes?: Array<{
     description: string;
     included_in_print_rate?: number;
@@ -89,6 +90,12 @@ export function savedDiscount(bill: Bill): Discount {
   const amount = Number(bill.discount_amount) || 0;
   if (percentage) return { type: 'percentage', value: percentage };
   return amount > 0 ? { type: 'amount', value: amount } : { type: 'percentage', value: null };
+}
+
+/** An amount for a field the cashier can type in: whole, or with at least two decimals. */
+export function amountText(value: number): string {
+  if (value <= 0) return '';
+  return Number.isInteger(value) ? String(value) : value.toFixed(Math.max(2, String(value).split('.')[1]?.length ?? 0));
 }
 
 /** The next three round amounts a guest is likely to hand over: 105 gives 110, 150, 200. */

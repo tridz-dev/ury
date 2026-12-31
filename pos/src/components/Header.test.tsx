@@ -4,6 +4,8 @@ import userEvent from "@testing-library/user-event";
 import Header from "./Header";
 import { BrowserRouter } from "react-router-dom";
 
+const mockPath = vi.hoisted(() => ({ current: "/register" }));
+
 const { mockIsPrintStatusDisabled } = vi.hoisted(() => ({
   mockIsPrintStatusDisabled: vi.fn(),
 }));
@@ -12,7 +14,7 @@ vi.mock("react-router-dom", async () => {
   const actual = await vi.importActual("react-router-dom");
   return {
     ...actual,
-    useLocation: () => ({ pathname: "/register" }),
+    useLocation: () => ({ pathname: mockPath.current }),
     useNavigate: () => vi.fn(),
   };
 });
@@ -100,6 +102,18 @@ describe("Header", () => {
 
     const searchInput = screen.getByPlaceholderText("header.search_placeholder_menu");
     expect(searchInput).toBeInTheDocument();
+  });
+
+  it("has no search on the payment page", () => {
+    mockPath.current = "/orders/INV-1/pay";
+    render(
+      <BrowserRouter>
+        <Header />
+      </BrowserRouter>
+    );
+    mockPath.current = "/register";
+
+    expect(screen.queryByRole("textbox")).toBeNull();
   });
 
   it("opens user menu when user button is clicked", async () => {

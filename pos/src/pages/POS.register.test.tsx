@@ -2,18 +2,18 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import POS from './POS';
+import { useRootStore } from '../store/root-store';
 import { usePOSStore } from '../store/pos-store';
 
 /** The register with the real store, menu and cart; only the server is mocked. */
 const h = vi.hoisted(() => ({ cardRenders: 0 }));
 
-vi.mock('@ury/ui', async (original) => {
-  const ui = await original<typeof import('@ury/ui')>();
+vi.mock('../components/MenuCard', async (original) => {
+  const { default: MenuCard } = await original<typeof import('../components/MenuCard')>();
   return {
-    ...ui,
-    MenuItemCard: (props: Parameters<typeof ui.MenuItemCard>[0]) => {
+    default: (props: Parameters<typeof MenuCard>[0]) => {
       h.cardRenders += 1;
-      return <ui.MenuItemCard {...props} />;
+      return <MenuCard {...props} />;
     },
   };
 });
@@ -42,6 +42,8 @@ beforeEach(() => {
   usePOSStore.setState({
     menuItems: [dish('A', 'Biryani'), dish('B', 'Karahi'), dish('C', 'Naan')],
     categories: [{ name: 'Main', label: 'Main' }],
+    selectedCategory: '',
+    quickFilter: 'all',
     activeOrders: [],
     fetchMenuItems: vi.fn(async () => undefined),
     isInitializing: false,
@@ -95,25 +97,60 @@ describe('adding dishes', () => {
     expect(h.cardRenders).toBe(before);
   });
 
-  it('the options button opens notes and add-ons without adding the dish', async () => {
+  it('shows on the tile how many are in the cart', async () => {
     open();
-    fireEvent.click(screen.getByRole('button', { name: 'cart.item_options: Biryani' }));
+    fireEvent.click(card('Biryani'));
+    fireEvent.click(card('Biryani'));
+    await act(async () => undefined);
+    expect(within(card('Biryani')).getByTestId('tile-count')).toHaveTextContent('2');
+    expect(within(card('Karahi')).queryByTestId('tile-count')).not.toBeInTheDocument();
+  });
+
+  it('opens the line of the dish just added, and only that one', async () => {
+    open();
+    fireEvent.click(card('Biryani'));
+    await act(async () => undefined);
+    fireEvent.click(card('Karahi'));
+    await act(async () => undefined);
+    const lines = screen.getAllByTestId('cart-line').map((line) => within(line).getAllByRole('button')[0]);
+    expect(lines.map((line) => line.getAttribute('aria-expanded'))).toEqual(['false', 'true']);
+  });
+
+  it('the options of a dish open without adding it', async () => {
+    open();
+    fireEvent.keyDown(card('Biryani'), { key: 'Enter', shiftKey: true });
     await act(async () => undefined);
     expect(screen.getByText('options dialog')).toBeInTheDocument();
     expect(quantity()).toBe(0);
   });
 });
 
-describe('under 1024px', () => {
-  it('has the categories as a row of chips', () => {
+describe('the one category list', () => {
+  const list = () => within(screen.getByRole('navigation', { name: 'pos_sidebar.categories' }));
+  const pressed = () => list().getAllByRole('button', { pressed: true }).map((button) => button.textContent);
+
+  it('has special dishes as an entry, and one choice at a time', () => {
+    usePOSStore.setState({ menuItems: [dish('A', 'Biryani'), { ...dish('B', 'Karahi'), special_dish: 1 }] });
     open();
-    const rows = screen.getAllByRole('navigation', { name: 'pos_sidebar.categories' });
-    expect(rows).toHaveLength(1);
-    fireEvent.click(within(rows[0]).getByRole('button', { name: /Main/ }));
-    expect(usePOSStore.getState().selectedCategory).toBe('Main');
-    usePOSStore.setState({ selectedCategory: '' });
+    expect(pressed()).toEqual(['pos_sidebar.all_items']);
+    fireEvent.click(list().getByRole('button', { name: 'Main' }));
+    expect(pressed()).toEqual(['Main']);
+    fireEvent.click(list().getByRole('button', { name: 'menu.special_items' }));
+    expect(pressed()).toEqual(['menu.special_items']);
+    expect(screen.queryByRole('button', { name: 'Biryani' })).not.toBeInTheDocument();
+    expect(card('Karahi')).toBeInTheDocument();
+    fireEvent.click(list().getByRole('button', { name: 'pos_sidebar.all_items' }));
+    expect(card('Biryani')).toBeInTheDocument();
   });
 
+  it('leaves out special dishes and categories that have no dish', () => {
+    usePOSStore.setState({ categories: [{ name: 'Main', label: 'Main' }, { name: 'Soup', label: 'Soup' }] });
+    open();
+    expect(list().getAllByRole('button').map((button) => button.textContent)).toEqual(['pos_sidebar.all_items', 'Main']);
+  });
+});
+
+describe('under 1024px', () => {
   it('counts the cart on a bar that opens and closes the drawer', async () => {
     open();
     const drawer = screen.getByRole('complementary', { name: 'cart.view_order' });
@@ -128,5 +165,22 @@ describe('under 1024px', () => {
     expect(drawer).not.toHaveClass('hidden');
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(drawer).toHaveClass('hidden');
+  });
+});
+
+describe('display', () => {
+  it('draws no picture for a user who turned them off, not even at first', () => {
+    localStorage.setItem('ury_register_display:x', '{"dishes":"no-pictures"}');
+    useRootStore.setState({ user: { name: 'x' } } as never);
+    usePOSStore.setState({ menuItems: [{ ...dish('A', 'Biryani'), image: '/a.jpg' }], posProfile: { name: 'Till', show_image: 1 } } as never);
+    const created = vi.spyOn(document, 'createElement');
+    try {
+      open();
+      expect(card('Biryani')).toBeInTheDocument();
+      expect(created.mock.calls.filter(([tag]) => tag === 'img')).toHaveLength(0);
+    } finally {
+      created.mockRestore();
+      localStorage.clear();
+    }
   });
 });
