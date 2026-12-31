@@ -264,6 +264,16 @@ class TestReturns(unittest.TestCase):
 		):
 			loyalty_invoice.before_submit(ret)
 
+	def test_a_bill_paid_wholly_with_points_gets_a_zero_payment_row_back(self):
+		ret = self.ret()
+		ret.payments, ret.pos_profile = [], "Till"
+		original = self.original(loyalty_redemption_cost_center="Main")
+		with patch.object(loyalty_invoice.frappe, "get_doc", return_value=original), patch.object(
+			loyalty_invoice.frappe, "get_all", return_value=["Cash"]
+		):
+			loyalty_invoice.before_validate(ret)
+		self.assertEqual([(p.mode_of_payment, p.amount) for p in ret.payments], [("Cash", 0)])
+
 	def test_a_partial_return_draft_carries_nothing(self):
 		ret = self.ret(-40.0)
 		with patch.object(loyalty_invoice.frappe, "get_doc", return_value=self.original()):
