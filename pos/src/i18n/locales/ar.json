@@ -233,6 +233,7 @@
     "new_order": "طلب جديد",
     "back_to_orders": "العودة إلى الطلبات",
     "back_to_tables": "العودة إلى الطاولات",
+    "discount_removed": "أُزيل الخصم الذي أدخلته.",
     "total_now": "الإجمالي الآن {{amount}}.",
     "nothing_to_collect": "لا يوجد مبلغ للتحصيل",
     "closed": "تم إغلاق الفاتورة",

@@ -226,6 +226,7 @@
     "new_order": "New order",
     "back_to_orders": "Back to orders",
     "back_to_tables": "Back to tables",
+    "discount_removed": "The discount you entered was removed.",
     "total_now": "The total is now {{amount}}.",
     "nothing_to_collect": "Nothing to collect",
     "closed": "Bill closed",

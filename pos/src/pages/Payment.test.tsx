@@ -455,8 +455,54 @@ describe('a coupon on the bill', () => {
     expect(due()).toContain('54');
     await press(/^Pay /);
     await screen.findByRole('button', { name: 'New order' });
-    expect(makeInvoice()[0]).toMatchObject({ additionalDiscount: null, payments: [{ mode_of_payment: 'Credit Card', amount: 54 }] });
+    expect(makeInvoice()[0].payments).toEqual([{ mode_of_payment: 'Credit Card', amount: 54 }]);
+    // As a percentage: an amount would refund too little when some of the dishes are returned.
+    if (allowed) expect(makeInvoice()[0]).toMatchObject({ additionalDiscount: 10, discountType: 'percentage' });
+    else expect(makeInvoice()[0]).toMatchObject({ additionalDiscount: null });
+    expect('discountType' in makeInvoice()[0]).toBe(allowed);
+  });
+
+  it.each([
+    ['a merged bill', () => { server.bill.custom_merged_pos_invoice = 'INV-2'; }],
+    ['a role the server takes no discount from', () => {
+      env.user = { name: 'x', roles: ['URY Captain'] };
+      env.profile.role_allowed_for_billing = [{ role: 'URY Captain' }];
+    }],
+  ])('leaves the saved percentage to the server for %s', async (_why, setup) => {
+    useTill(NONE, { saved: 6, percentage: 10 });
+    setup();
+    await openPage();
+    await byCard();
+    await press(/^Pay .*54/);
+    await settle();
+    expect(makeInvoice()[0]).toMatchObject({ additionalDiscount: null });
     expect(makeInvoice()[0]).not.toHaveProperty('discountType');
+  });
+
+  it('sends the percentage that is on the bill now, not the one it had when the page opened', async () => {
+    useTill(NONE, { saved: 6, percentage: 10 });
+    await openPage();
+    await byCard();
+    await ready(/^Pay .*54/);
+    Object.assign(coupon, { saved: 12, app: 12, percentage: 20 });
+    Object.assign(server.bill, { discount_amount: 12, additional_discount_percentage: 20 });
+    await press(/^Pay .*54/);
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(/^The total is now .*48\.$/));
+    await afterChange();
+    await press(/^Pay .*48/);
+    await settle();
+    expect(makeInvoice()[0]).toMatchObject({ additionalDiscount: 20, discountType: 'percentage' });
+  });
+
+  it('says that a discount typed here was removed by a refusal', async () => {
+    useTill(NONE, { saved: 0, app: 5 });
+    await openPage();
+    noPrint();
+    await applyInPage('Amount', '2');
+    await press(/^Pay .*58/);
+    await waitFor(() =>
+      expect(screen.getByRole('alert')).toHaveTextContent(/55.00 is due\. The discount you entered was removed\. The total is now .*55\.$/)
+    );
   });
 
   it('can still take the saved discount off, or change it', async () => {
@@ -515,6 +561,7 @@ describe('a coupon on the bill', () => {
     fireEvent.click(screen.getByRole('radio', { name: 'Credit Card' }));
     await press(/^Pay .*60/); // the app puts the coupon back, so 60 on the card is too much
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(/The total is now .*55\.$/));
+    expect(screen.getByRole('alert')).not.toHaveTextContent('removed'); // it was taken off here, not entered
     await afterChange();
     await press(/^Pay .*55/);
     await screen.findByRole('button', { name: 'New order' });
@@ -553,7 +600,11 @@ describe('a coupon on the bill', () => {
     coupon.saved = 5;
     Object.assign(server.bill, { discount_amount: 5 });
     await press(/^Pay /);
-    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(/^The total is now .*55\.$/));
+    await waitFor(() =>
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        typed ? /^The discount you entered was removed\. The total is now .*55\.$/ : /^The total is now .*55\.$/
+      )
+    );
     expect(makeInvoice()).toHaveLength(0);
     expect(screen.getByLabelText('Cash received')).toHaveValue(55);
     await afterChange();

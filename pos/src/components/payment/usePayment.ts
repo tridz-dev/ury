@@ -146,6 +146,8 @@ export function usePayment({ bill, openedByTap, refreshBill, onPaid }: Options) 
   const [working, setWorking] = useState<'pay' | 'print' | null>(null);
   const busy = useRef(false);
   const [error, setError] = useState<string | null>(null);
+  /** Adds a sentence to the message above Pay. */
+  const say = (text: string) => setError((said) => (said ? `${said} ${text}` : text));
   /** Money arrived online between opening the bill and Pay. */
   const [justPaidOnline, setJustPaidOnline] = useState(false);
 
@@ -155,15 +157,24 @@ export function usePayment({ bill, openedByTap, refreshBill, onPaid }: Options) 
 
   const saved = savedDiscount(bill);
   const discount = chosenDiscount ?? saved;
+  /** A discount entered here, as opposed to one taken off. */
+  const typedDiscount = chosenDiscount !== null && chosenDiscount.value !== null ? chosenDiscount : null;
   const discountUnsaved =
     chosenDiscount !== null && !paidOnBill && !panelOwnsDiscount && discountKeyOf(chosenDiscount) !== discountKeyOf(saved);
   const changedDiscount = discountUnsaved ? chosenDiscount : null;
-  const discountKey = changedDiscount ? discountKeyOf(changedDiscount) : null;
-  const totalsParams = (changed: Discount | null) => ({
+  /** A saved percentage goes back as it is: kept as an amount, a return of some of the dishes would refund too little. */
+  const keptPercentage = ({ type, value }: Discount, merged: boolean) =>
+    type === 'percentage' && value !== null && !merged && posProfile?.enable_discount === 1 && mayDiscount(user) && !panelOwnsDiscount
+      ? value
+      : null;
+  const merged = Boolean(bill.custom_merged_pos_invoice);
+  const kept = keptPercentage(saved, merged);
+  const discountKey = changedDiscount ? discountKeyOf(changedDiscount) : kept === null ? null : `kept:${kept}`;
+  const totalsParams = (changed: Discount | null, percentage = kept) => ({
     invoice,
     pos_profile: profileName,
     table,
-    ...discountFields(changed),
+    ...discountFields(changed ?? (percentage === null ? null : { type: 'percentage', value: percentage })),
   });
 
   useEffect(() => {
@@ -192,7 +203,7 @@ export function usePayment({ bill, openedByTap, refreshBill, onPaid }: Options) 
           setSplitAmounts({});
           ignoreTaps.current = 'until ready';
           const now = t('payment.total_now', { amount: formatCurrency(prepaidOf(result).toCollect) });
-          setError((said) => (said ? `${said} ${now}` : now));
+          say(now);
         }
         acceptedDiscount.current = discountKey;
         if (!discountUnsaved) {
@@ -335,19 +346,20 @@ export function usePayment({ bill, openedByTap, refreshBill, onPaid }: Options) 
   /**
    * Reads the bill again. `open` is false when it is closed: with the payment sent before, or by someone else.
    * `read` is false when there was no answer. `moved` means that its discount is not the one this page knew: what the
-   * cashier chose was for another bill, so it is dropped.
+   * cashier chose was for another bill, so it is dropped; `dropped` when that was a discount the bill does not have.
    */
   const lookAtBill = async () => {
     const fresh = await refreshBill();
-    if (!fresh) return { open: true, read: false, moved: false };
+    if (!fresh) return { open: true, read: false, moved: false, dropped: false, percentage: kept };
     if (fresh.docstatus === 0) {
       const moved = discountKeyOf(savedDiscount(fresh)) !== discountKeyOf(saved);
       if (moved) setChosenDiscount(null);
-      return { open: true, read: true, moved };
+      const dropped = moved && typedDiscount !== null && discountKeyOf(savedDiscount(fresh)) !== discountKeyOf(typedDiscount);
+      return { open: true, read: true, moved, dropped, percentage: keptPercentage(savedDiscount(fresh), Boolean(fresh.custom_merged_pos_invoice)) };
     }
     const sent = unanswered.current;
     if (sent && holdsPayment(fresh, sent.payments)) onPaid({ ...sent.result, unconfirmed: true });
-    return { open: false, read: true, moved: false };
+    return { open: false, read: true, moved: false, dropped: false, percentage: null };
   };
   const stillOpen = async () => (await lookAtBill()).open;
 
@@ -405,7 +417,7 @@ export function usePayment({ bill, openedByTap, refreshBill, onPaid }: Options) 
       setPrinted(true);
       setPaperTotal(savedTotal.current);
       ignoreTaps.current = 'until ready';
-      await stillOpen();
+      if ((await lookAtBill()).dropped) say(t('payment.discount_removed'));
       reloadTotals();
     });
 
@@ -418,7 +430,7 @@ export function usePayment({ bill, openedByTap, refreshBill, onPaid }: Options) 
       // collect on an old total.
       const now = await lookAtBill();
       if (!now.open) return;
-      const params = totalsParams(now.moved ? null : changedDiscount);
+      const params = totalsParams(now.moved ? null : changedDiscount, now.percentage);
       let fresh: PaymentTotals;
       try {
         fresh = await readTotals(params);
@@ -436,6 +448,7 @@ export function usePayment({ bill, openedByTap, refreshBill, onPaid }: Options) 
       if (fresh.paid_online !== totals.paid_online || fresh.payable !== totals.payable) {
         setTotals(null);
         pressedOn.current = totals;
+        if (now.dropped) say(t('payment.discount_removed'));
         ignoreTaps.current = 'until ready';
         reloadTotals();
         return;
@@ -489,6 +502,9 @@ export function usePayment({ bill, openedByTap, refreshBill, onPaid }: Options) 
           // An app may have changed the discount sent with the payment, and the bill now has the result.
           setChosenDiscount(null);
         }
+        // Printed: the bill was saved with the discount before it was refused.
+        const refused = !isNoAnswer(err) && !isServerBusy(err) && discountUnsaved && typedDiscount !== null;
+        if (!onPaper && (now.dropped || refused)) say(t('payment.discount_removed'));
         // The server may have refused because the bill changed: show what it asks for now.
         pressedOn.current = totals;
         reloadTotals();
@@ -574,13 +590,18 @@ export function usePayment({ bill, openedByTap, refreshBill, onPaid }: Options) 
   };
 }
 
+/** The roles from which the server takes a discount, also one that is already on the bill. */
+const DISCOUNT_ROLES = ['URY Manager', 'URY Cashier', 'System Manager'];
+const mayDiscount = (user: { name: string; roles?: string[] | null } | null) =>
+  user?.name === 'Administrator' || Boolean(user?.roles?.some((role) => DISCOUNT_ROLES.includes(role)));
+
 /** Without a discount the type says nothing. */
 const discountKeyOf = ({ type, value }: Discount) => (value === null ? 'none' : `${type}:${value}`);
 
 /**
- * Only what the cashier changed is sent. A saved discount sent back counts as a new one: it is refused where the
- * profile allows none, and worked out again on the profile's base, so the total is not the one on the bill. Without a
- * type the server keeps the amount the bill has.
+ * Without a changed discount and without a saved percentage nothing is sent: a saved amount sent back counts as a new
+ * one, which is refused where the profile allows none, and worked out again on the profile's base, so the total is not
+ * the one on the bill. Without a type the server keeps the amount the bill has.
  */
 const discountFields = (changed: Discount | null) =>
   changed

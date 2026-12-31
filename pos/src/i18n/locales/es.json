@@ -203,6 +203,7 @@
     "new_order": "Nuevo pedido",
     "back_to_orders": "Volver a pedidos",
     "back_to_tables": "Volver a las mesas",
+    "discount_removed": "Se quitó el descuento que introdujo.",
     "total_now": "El total es ahora {{amount}}.",
     "nothing_to_collect": "Nada que cobrar",
     "closed": "Cuenta cerrada",

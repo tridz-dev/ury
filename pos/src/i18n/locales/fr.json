@@ -205,6 +205,7 @@
     "new_order": "Nouvelle commande",
     "back_to_orders": "Retour aux commandes",
     "back_to_tables": "Retour aux tables",
+    "discount_removed": "La remise que vous avez saisie a été supprimée.",
     "total_now": "Le total est maintenant de {{amount}}.",
     "nothing_to_collect": "Rien à encaisser",
     "closed": "Addition clôturée",
