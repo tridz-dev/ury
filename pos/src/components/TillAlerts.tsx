@@ -8,9 +8,16 @@ import { getActiveLanguage, t } from '../i18n';
 export default function TillAlerts() {
   const alerts = useTillAlerts((s) => s.alerts);
   const clear = useTillAlerts((s) => s.clear);
+  const unread = useTillAlerts((s) => s.unread);
+  const markRead = useTillAlerts((s) => s.markRead);
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const bell = useRef<HTMLButtonElement>(null);
+
+  // One that arrives while the list is open has been seen.
+  useEffect(() => {
+    if (open && unread) markRead();
+  }, [open, unread, markRead]);
 
   useEffect(() => {
     const outside = (event: MouseEvent) => {
@@ -35,10 +42,6 @@ export default function TillAlerts() {
         if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) setOpen(false);
       }}
     >
-      {/* Always there, so that a warning added to it is read out. */}
-      <span role="status" className="sr-only">
-        {alerts[0] && `${t('alerts.title')}: ${alerts[0].message}`}
-      </span>
       {alerts.length > 0 && (
         <>
           <Button
@@ -46,17 +49,22 @@ export default function TillAlerts() {
             variant="ghost"
             size="icon"
             className="relative text-muted-foreground hover:text-foreground"
-            aria-label={t('alerts.title_count', { count: alerts.length })}
+            aria-label={unread ? t('alerts.title_count', { count: unread }) : t('alerts.title')}
             aria-expanded={open}
-            onClick={() => setOpen(!open)}
+            onClick={() => {
+              setOpen(!open);
+              markRead();
+            }}
           >
             <Bell className="h-5 w-5" />
-            <span
-              aria-hidden
-              className="absolute end-0.5 top-0.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-warning px-1 text-xs font-semibold tabular-nums text-white ring-2 ring-card"
-            >
-              {alerts.length > 99 ? '99+' : alerts.length}
-            </span>
+            {unread > 0 && (
+              <span
+                aria-hidden
+                className="absolute end-0.5 top-0.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-warning px-1 text-xs font-semibold tabular-nums text-card ring-2 ring-card"
+              >
+                {unread}
+              </span>
+            )}
           </Button>
           {open && (
             <div role="dialog" aria-label={t('alerts.title')} className={cn(surfaceClass, 'absolute end-0 z-50 mt-2 w-80 max-w-[calc(100vw-2rem)] shadow-lg')}>

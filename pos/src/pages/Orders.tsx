@@ -6,6 +6,7 @@ import DangerButton from '../components/common/DangerButton';
 import { Badge, Button, Card, CardContent, cn } from '@ury/ui';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@ury/ui';
 import { showToast, accentBarClass, surfaceClass } from '@ury/ui';
+import { useTillAlerts } from '../store/till-alerts';
 import OrderStatusSidebar from '../components/OrderStatusSidebar';
 import { useRootStore } from '../store/root-store';
 import { formatCurrency, normalizeFrappeTime } from '@ury/core';
@@ -388,7 +389,10 @@ export default function Orders() {
     try {
       const refundDue = await cancelOrder(selectedOrder.name, cancelReason);
       // A refund stays on screen until it is read; a toast would be gone before the guest is told.
-      if (refundDue > 0) setRefundNotice(refundDue);
+      if (refundDue > 0) {
+        setRefundNotice(refundDue);
+        useTillAlerts.getState().add(t('paid_online.refund_task', { amount: formatCurrency(refundDue) }));
+      }
       else showToast.success(t('success.order_cancelled'));
       setCancelDialogOpen(false);
       setCancelReason('');
@@ -493,7 +497,9 @@ export default function Orders() {
         await selectOrder(printed);
       }
     } catch (err: any) {
-      showToast.error(t('errors.print_failed', { reason: err?.message || String(err) }));
+      const failed = t('errors.print_failed', { reason: err?.message || String(err) });
+      showToast.error(failed);
+      useTillAlerts.getState().add(failed);
     } finally {
       setIsPrinting(false);
     }
@@ -508,7 +514,9 @@ export default function Orders() {
       showToast.success(t('success.kot_reprinted'));
     } catch (error) {
       console.error('Failed to reprint KOT:', error);
-      showToast.error(error instanceof Error ? error.message : t('orders.reprint_kot_failed'));
+      const failed = error instanceof Error ? error.message : t('orders.reprint_kot_failed');
+      showToast.error(failed);
+      useTillAlerts.getState().add(`${selectedOrder.name}: ${failed}`);
     }
   }
 
@@ -531,7 +539,9 @@ export default function Orders() {
       if (!isUnanswered(error)) throw error;
       // The server cannot tell a second try from a new split, so none is offered: the dialog closes and the
       // bills are read again for the cashier to check.
-      showToast.warning(t('bill_split.split_unclear', { invoice: order.name }), { autoClose: false });
+      const unclear = t('bill_split.split_unclear', { invoice: order.name });
+      showToast.warning(unclear, { autoClose: false });
+      useTillAlerts.getState().add(unclear);
       closeOrder();
       void fetchOrders();
       return;

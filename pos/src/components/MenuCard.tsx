@@ -149,7 +149,7 @@ const MenuCard: FC<MenuCardProps> = ({
         inList
           ? cn('items-center gap-2 border-b border-e border-border px-3 hover:bg-muted', compact ? 'h-11' : 'h-12')
           : cn(surfaceClass, 'transition-shadow hover:border-hair2 hover:shadow'),
-        !inList && (large ? cn('flex-col', compact ? 'h-40' : 'h-48') : compact ? 'h-16' : 'h-20'),
+        !inList && (large ? cn('flex-col', compact ? 'min-h-40' : 'min-h-48') : compact ? 'min-h-16' : 'min-h-20'),
         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
         isUnavailable && 'bg-transparent text-muted-foreground',
       )}
@@ -195,14 +195,14 @@ const MenuCard: FC<MenuCardProps> = ({
           loading="lazy"
           className={cn(
             'flex-shrink-0 bg-muted object-cover',
-            large ? 'h-0 w-full flex-1' : cn('ms-1 self-center rounded-md', compact ? 'h-14 w-14' : 'h-18 w-18'),
+            large ? cn('w-full', compact ? 'h-20' : 'h-28') : cn('ms-1 self-center rounded-md', compact ? 'h-14 w-14' : 'h-18 w-18'),
             isUnavailable && 'opacity-50 grayscale',
           )}
           onError={() => setImageFailed(true)}
         />
       )}
       {/* A quiet surface where the photo would be, so names line up across a row. */}
-      {large && !showPhoto && <span aria-hidden className="h-0 w-full flex-1 bg-secondary" />}
+      {large && !showPhoto && <span aria-hidden className={cn('w-full bg-secondary', compact ? 'h-20' : 'h-28')} />}
       {inList ? (
         <>
           {nameText}
@@ -218,14 +218,14 @@ const MenuCard: FC<MenuCardProps> = ({
             'flex min-w-0 flex-col justify-between',
             large ? 'py-1' : 'py-px',
             'px-2.5',
-            large ? 'w-full flex-shrink-0' : 'flex-1',
+            large ? 'w-full flex-1' : 'flex-1',
           )}
         >
           <span className="block min-w-0">
             {nameText}
             {course && !compact && <span className="block truncate text-xs text-text-tertiary">{tData(course)}</span>}
           </span>
-          <span id={detailsId} className="flex h-5 flex-shrink-0 items-center gap-2 text-sm text-muted-foreground">
+          <span id={detailsId} className="flex min-h-5 flex-shrink-0 items-center gap-2 text-sm text-muted-foreground">
             <span className={cn('me-auto truncate tabular-nums', !isUnavailable && 'font-semibold text-foreground')}>{priceText}</span>
             {lowText}
             {count}

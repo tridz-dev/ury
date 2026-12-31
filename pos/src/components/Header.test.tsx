@@ -371,7 +371,6 @@ describe("Header, who and what", () => {
     show();
     expect(screen.queryByRole("button", { name: "alerts.title_count" })).toBeNull();
     act(() => useTillAlerts.getState().add("Grill did not get the ticket"));
-    expect(screen.getByRole("status")).toHaveTextContent("Grill did not get the ticket");
     const bell = screen.getByRole("button", { name: "alerts.title_count" });
     await userEvent.click(bell);
     expect(screen.getByRole("dialog")).toHaveTextContent("Grill did not get the ticket");

@@ -15,10 +15,19 @@ let next = 0;
  */
 export const useTillAlerts = create<{
   alerts: TillAlert[];
+  /** How many came since the list was last opened. */
+  unread: number;
+  markRead: () => void;
   add: (message: string) => void;
   clear: () => void;
 }>()((set) => ({
   alerts: [],
-  add: (message) => set((s) => ({ alerts: [{ id: ++next, message, at: new Date() }, ...s.alerts].slice(0, KEPT) })),
-  clear: () => set({ alerts: [] }),
+  unread: 0,
+  markRead: () => set({ unread: 0 }),
+  add: (message) =>
+    set((s) => ({
+      alerts: [{ id: ++next, message, at: new Date() }, ...s.alerts].slice(0, KEPT),
+      unread: Math.min(s.unread + 1, KEPT),
+    })),
+  clear: () => set({ alerts: [], unread: 0 }),
 }));

@@ -224,6 +224,9 @@ const OrderPanel = ({ open = false, onClose, savedBill, onSavedBill }: OrderPane
     setStaleOrder(null);
     onClose?.();
     const notSent = itemsNotSentToKitchen(saved);
+    // Kept for the bell on every way out: the payment page's own notice goes when the cashier leaves it.
+    const warning = notSent.length ? t('success.not_sent_to_kitchen', { items: notSent.join(', ') }) : null;
+    if (warning) useTillAlerts.getState().add(warning);
     if (intent === 'pay' && bill && stayed) {
       // The payment page names the dishes no kitchen received.
       navigate(paymentPath(bill), {
@@ -231,11 +234,7 @@ const OrderPanel = ({ open = false, onClose, savedBill, onSavedBill }: OrderPane
       });
       return;
     }
-    if (notSent.length) {
-      const warning = t('success.not_sent_to_kitchen', { items: notSent.join(', ') });
-      showToast.warning(warning, { autoClose: false });
-      useTillAlerts.getState().add(warning);
-    }
+    if (warning) showToast.warning(warning, { autoClose: false });
     if (intent === 'later' && bill && stayed) {
       onSavedBill?.(bill);
     } else if (!notSent.length) {
@@ -656,7 +655,7 @@ const OrderPanel = ({ open = false, onClose, savedBill, onSavedBill }: OrderPane
                 onClick={() => setShowCommentDialog(true)}
                 variant="ghost"
                 size="touch"
-                className="px-3 text-muted-foreground"
+                className="px-2 text-muted-foreground"
                 disabled={isInteractionDisabled}
               >
                 <MessageSquare className="h-4 w-4" aria-hidden />
@@ -669,7 +668,7 @@ const OrderPanel = ({ open = false, onClose, savedBill, onSavedBill }: OrderPane
                 }}
                 variant="ghost"
                 size="touch"
-                className="ms-auto px-3 text-muted-foreground"
+                className="ms-auto px-2 text-muted-foreground"
                 disabled={isInteractionDisabled}
               >
                 <Trash2 className="h-4 w-4" aria-hidden />

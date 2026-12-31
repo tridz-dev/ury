@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useTillAlerts } from '../store/till-alerts';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -111,6 +112,8 @@ describe('after saving', () => {
     open(newTakeAway.state);
     fireEvent.click(screen.getByText('cart.save_and_pay'));
     expect(await screen.findByTestId('where')).toHaveTextContent('"notSentToKitchen":["Tea"]');
+    // The bell keeps it after the payment page is left.
+    expect(useTillAlerts.getState().alerts).toHaveLength(1);
   });
 
   it('Save, pay later stays, and the empty cart offers the bill until the next order starts', async () => {

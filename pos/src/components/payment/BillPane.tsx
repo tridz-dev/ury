@@ -61,6 +61,7 @@ const BillPane = ({ lines, payment, full = false }: { lines: BillLines | null; p
   const discountShown = totals ? totals.discount || (panelOwnsDiscount ? panelDiscount : 0) : 0;
   // Part of the bill already paid: the total and what is left to pay are then two figures, and the tax is in the first.
   const showBillTotal = pointsPaid > 0 || isPrepaid;
+  const showSubtotal = taxesAddUp || discountShown > 0 || adjustment !== 0;
   // From the saved bill: wrong while a discount is not saved yet, so hidden then.
   const includedTaxes = payment.discountUnsaved
     ? null
@@ -111,7 +112,7 @@ const BillPane = ({ lines, payment, full = false }: { lines: BillLines | null; p
         </ul>
         {totals && (
           <div className="space-y-1.5 border-t border-hair2 bg-rail px-panelX py-panelY">
-            {(taxesAddUp || discountShown > 0 || adjustment !== 0) && (
+            {showSubtotal && (
               <Row label={t('payment.subtotal')} testId="payment-subtotal">
                 {formatCurrency(taxesAddUp && lines ? lines.subtotal : totals.subtotal)}
               </Row>
@@ -154,7 +155,7 @@ const BillPane = ({ lines, payment, full = false }: { lines: BillLines | null; p
               </Row>
             )}
             {prepaid?.state !== 'over' && (
-              <Row label={t('payment.total_to_pay')} strong testId="payment-to-pay" className="[&:not(:first-child)]:border-t [&:not(:first-child)]:border-hair2 [&:not(:first-child)]:pt-2">
+              <Row label={t('payment.total_to_pay')} strong testId="payment-to-pay" className={showSubtotal || showBillTotal ? 'border-t border-hair2 pt-2' : undefined}>
                 {formatCurrency(payment.due)}
               </Row>
             )}

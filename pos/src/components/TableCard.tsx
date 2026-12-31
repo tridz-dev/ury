@@ -213,7 +213,17 @@ const TableCard = ({
               </span>
             )}
           </div>
-          {isFree && seats && <div className="text-13 text-muted-foreground">{seats}</div>}
+          {/* A free table stays two lines high: what else there is to say stands beside the seats. */}
+          {isFree && (seats || badges.length > 0) && (
+            <div className="flex flex-wrap items-center gap-x-2">
+              {seats && <span className="text-13 text-muted-foreground">{seats}</span>}
+              {badges.map(({ key, label, variant }) => (
+                <Badge key={key} variant={variant} className="whitespace-nowrap py-0 text-13">
+                  {label}
+                </Badge>
+              ))}
+            </div>
+          )}
         </div>
         <div className="pointer-events-auto -me-2 shrink-0">
           <TableActionsMenu
@@ -230,7 +240,7 @@ const TableCard = ({
         </div>
       </div>
 
-      {(badges.length > 0 || seatedAt || needsAttention) && (
+      {!isFree && (badges.length > 0 || seatedAt || needsAttention) && (
         <div className="pointer-events-none relative flex flex-wrap items-center gap-1 border-t border-hair2 pt-2">
           {badges.map(({ key, label, variant }) => (
             <Badge key={key} variant={variant} className="whitespace-nowrap text-13">

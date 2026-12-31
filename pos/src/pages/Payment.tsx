@@ -133,7 +133,7 @@ const OpenBill = ({ bill, openedByTap, notSent, onDismissNotSent, refreshBill, o
               className={cn(surfaceClass, 'min-h-0 px-panelX py-panelY lg:col-span-7 lg:h-full lg:overflow-y-auto')}
             >
               {notice}
-              <div className="mb-3 flex flex-wrap items-end justify-between gap-x-4 gap-y-1 border-b border-hair pb-3">
+              <div className="mb-3 flex flex-wrap items-baseline gap-x-4 gap-y-1 border-b border-hair pb-3">
                 <p className="text-sm font-medium text-muted-foreground">{t('payment.amount_due')}</p>
                 {payment.nothingDue ? (
                   <p className="text-2xl font-semibold" data-testid="payment-due">{t('payment.nothing_to_collect')}</p>

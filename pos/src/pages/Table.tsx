@@ -21,6 +21,7 @@ import {
 } from '../lib/table-api';
 import { getMergeGroupMembers, formatMergedTableLabelFromGroup, getTableRenderGroups, sortTablesByMergeGroups, isReservationLockWindowActive, filterOperationalTables } from '../lib/table-utils';
 import { Spinner, cn, raisedSelectedClass } from '@ury/ui';
+import { useTillAlerts } from '../store/till-alerts';
 import SectionTitle from '../components/common/SectionTitle';
 import { Button } from '@ury/ui';
 import { DINE_IN } from '../data/order-types';
@@ -504,7 +505,9 @@ const TableView = () => {
       showToast.success(t('tables.printed_successfully'));
       await loadTables(table.restaurant_room, { useCache: false });
     } catch (error) {
-      showToast.error(t('errors.print_failed', { reason: error instanceof Error ? error.message : String(error) }));
+      const failed = t('errors.print_failed', { reason: error instanceof Error ? error.message : String(error) });
+      showToast.error(failed);
+      useTillAlerts.getState().add(`${table.name}: ${failed}`);
     } finally {
       setPrintingTable(null);
     }

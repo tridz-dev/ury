@@ -30,12 +30,13 @@ const OrderStatusSidebar = ({ disabled, selectedStatus, setSelectedStatus }: Ord
 
   return (
     <nav
+      aria-label={t('orders.status_title')}
       className={cn(
         'flex shrink-0 flex-col bg-muted px-2 pt-2 lg:w-48 lg:py-2 lg:pe-0 xl:w-56',
         disabled && 'opacity-50 pointer-events-none',
       )}
     >
-      <NavPanel title={t('orders.status_title')} className="lg:flex-1 [&>h2]:hidden lg:[&>h2]:block">
+      <NavPanel title={t('orders.status_title')} className="lg:flex-1" titleClassName="hidden lg:block">
         <div className="flex gap-1 overflow-x-auto p-1 lg:flex-col lg:overflow-y-auto lg:pt-0">
           {statusTypes.map((status) => {
             const selected = selectedStatus === status.value;

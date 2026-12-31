@@ -95,7 +95,7 @@ const OrderTypeSelect = ({ disabled }: OrderTypeSelectProps) => {
   return (
     <div className="contents">
       {/* One control: every type in one row, each as wide as its name needs, so none wraps or scrolls away. */}
-      <div className="col-span-2 flex gap-0.5 rounded-lg bg-muted p-1">
+      <div className="col-span-2 flex flex-wrap gap-0.5 rounded-lg bg-muted p-1">
         {ORDER_TYPES.map(({ value, icon: Icon }) => {
           const isDineIn = value === DINE_IN;
           const lockedWhileUpdating = isUpdatingOrder && !canEditExistingOrderType;
@@ -109,7 +109,7 @@ const OrderTypeSelect = ({ disabled }: OrderTypeSelectProps) => {
               variant="ghost"
               aria-pressed={selected}
               className={cn(
-                'h-12 flex-auto flex-col gap-0.5 whitespace-normal px-1 text-center text-xs font-semibold leading-tight',
+                'min-h-12 flex-auto flex-col gap-0.5 whitespace-normal px-1 text-center text-xs font-semibold leading-tight',
                 selected ? cn(raisedSelectedClass, 'hover:bg-card hover:text-primary') : 'text-muted-foreground',
                 // The type of a locked order is still the one thing here worth reading.
                 selected && lockedWhileUpdating && 'disabled:opacity-100',
