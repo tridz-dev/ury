@@ -1170,6 +1170,7 @@ describe('loyalty block', () => {
     server.bill.mobile_number = '0500000000';
     await openPage();
     expect(await card('unavailable')).toHaveTextContent('Take the payment as usual.');
+    expect(screen.getByTestId('loyalty-open')).toHaveTextContent('Find member'); // R22-9
     await ready(/^Pay /);
     withLoyalty();
     answer({ lookup: { message: { found: true, name: 'Asha', has_points: false } } });
