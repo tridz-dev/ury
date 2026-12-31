@@ -20,6 +20,8 @@ import json
 import frappe
 from frappe.utils import get_datetime, now_datetime
 
+from ury.ury.api.ury_kot_remaining_quantity import get_reduced_quantities
+
 TABLE, COLLECT, DELIVERY = "sm.table.v1", "sm.collect.v1", "sm.delivery.v1"
 
 _COMMON = {
@@ -154,6 +156,44 @@ def eta_seconds(state, first_kot_at=None, prep_seconds=DEFAULT_PREP_SECONDS, now
 # DB readers
 # ---------------------------------------------------------------------------
 
+COLLECT_KOT_TYPES = ("New Order", "Order Modified")
+
+
+def _collect_item_states(invoice):
+	"""Kitchen states of the dishes of a COUNTER/PICKUP order, by the rule guest apps use for "ready" (urysquare order._tickets_done):
+	a dish staff took off no longer counts, unless its ticket was served, and a ticket held for payment is not started."""
+	kots = frappe.get_all(
+		"URY KOT",
+		filters={"invoice": invoice, "docstatus": 1, "type": ["in", COLLECT_KOT_TYPES]},
+		fields=["name", "order_status"],
+	)
+	open_kots = [k.name for k in kots if k.order_status != "Served"]
+	dishes, executed, left = {}, {}, {}
+	if open_kots:
+		for row in frappe.get_all(
+			"URY KOT Items", filters={"parent": ["in", open_kots], "parenttype": "URY KOT"}, fields=["name", "parent"]
+		):
+			dishes.setdefault(row.parent, []).append(row.name)
+		executed = {
+			r.kot_item: r.state
+			for r in frappe.get_all("URY KOT Item Execution", filters={"kot": ["in", open_kots]}, fields=["kot_item", "state"])
+		}
+		if any(executed.get(dish) not in ("READY", "SERVED") for rows in dishes.values() for dish in rows):
+			left = get_reduced_quantities([invoice])
+	item_states = []
+	for kot in kots:
+		if kot.order_status == "Served":
+			item_states.append("SERVED")
+		elif kot.name not in dishes:
+			item_states.append("QUEUED")
+		else:
+			held = kot.order_status == "Awaiting Payment"
+			item_states += [
+				"QUEUED" if held else executed.get(dish, "QUEUED") for dish in dishes[kot.name] if left.get(dish, 1) > 0
+			]
+	return item_states
+
+
 def _kot_rounds(invoice):
 	"""One round per live KOT (cancel-type KOTs dropped), oldest first."""
 	kots = frappe.get_all(
@@ -213,7 +253,10 @@ def order_state(invoice, lifecycle):
 	"""State, order number, eta and rounds of ``invoice`` for ``lifecycle``."""
 	inv = frappe.db.get_value("POS Invoice", invoice, ["docstatus"], as_dict=True) or frappe._dict(docstatus=0)
 	rounds = _kot_rounds(invoice)
-	item_states = [s for r in rounds for s in r["item_states"]]
+	if lifecycle == COLLECT:
+		item_states = _collect_item_states(invoice)
+	else:
+		item_states = [s for r in rounds for s in r["item_states"]]
 	fulfilment = _field("POS Invoice", invoice, "fulfilment_state") or _mode_fields_state(invoice)
 	state = derive_state(lifecycle, inv.docstatus, item_states, fulfilment)
 	order_number = _field("POS Invoice", invoice, "custom_ury_order_number") or next(

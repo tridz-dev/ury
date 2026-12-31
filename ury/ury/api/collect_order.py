@@ -5,7 +5,7 @@ the receipt), never against the board number alone. A matching code moves the
 order called -> collected; a wrong code is refused and logged as a Comment on
 the invoice. Codes are opt-in per POS Profile ("Require Collection Code"). When
 the profile does not ask for them, an order without a code is handed over on the
-word of the staff, once nothing is left to pay for it. At shift end, orders still waiting
+word of the staff. Either way nothing may be left to pay for it. At shift end, orders still waiting
 (called, or ready but never called) become no_show (no
 refund if paid).
 
@@ -89,10 +89,7 @@ def _left_to_pay(doc):
 	return max(flt(amount_due(doc) - paid_online(doc), doc.precision("grand_total")), 0.0)
 
 
-def _check_without_code(invoice):
-	doc = frappe.get_doc("POS Invoice", invoice)
-	if not _may_skip_code(doc):
-		frappe.throw(_("This order has no collection code"), title="SM_NO_COLLECTION_CODE")
+def _check_paid(doc):
 	left = _left_to_pay(doc)
 	if left > 0:
 		frappe.throw(
@@ -120,11 +117,14 @@ def collect_order(invoice, code=None):
 	frappe.has_permission("POS Invoice", "write", invoice, throw=True)
 	fields = _invoice_fields(invoice)
 	expected = str(fields.get("collection_code") or "")
+	doc = frappe.get_doc("POS Invoice", invoice)
 	if not expected:
-		_check_without_code(invoice)
+		if not _may_skip_code(doc):
+			frappe.throw(_("This order has no collection code"), title="SM_NO_COLLECTION_CODE")
 	elif str(code or "").strip() != expected:
 		_log_mismatch(invoice, code)
 		frappe.throw(_("Wrong collection code"), title="SM_CODE_MISMATCH")
+	_check_paid(doc)
 	state = _current_state(invoice)
 	if state in order_state.EARLY:
 		frappe.throw(_("The kitchen has not finished this order yet."), title="SM_BAD_STATE")

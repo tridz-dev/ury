@@ -1,5 +1,5 @@
 from datetime import datetime, timedelta
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import frappe
 from frappe.tests import UnitTestCase
@@ -85,8 +85,95 @@ class TestOrderState(UnitTestCase):
 		}
 		rounds = [{"round": 1, "kot": "K1", "order_no": "C-7", "placed_at": None, "item_states": ["READY"], "state": "ready"}]
 		with patch.object(sm, "_kot_rounds", return_value=rounds), \
+			patch.object(sm, "_collect_item_states", return_value=["READY"]), \
 			patch.object(sm, "_field", side_effect=lambda dt, name, f: fields.get(f)), \
 			patch.object(frappe.db, "get_value", return_value=frappe._dict(docstatus=0)):
 			self.assertEqual(sm.order_state("INV-1", COLLECT)["state"], "collected")
 			out = sm.order_status_extras(frappe._dict(invoice="INV-1", service_mode=None))
 		self.assertEqual((out["lifecycle"], out["state"]), (COLLECT, "collected"))
+
+
+class TestCollectReady(UnitTestCase):
+	"""Same cases as urysquare tests/test_ready_state.py: the till offers Collect when the guest app says "ready"."""
+
+	def setUp(self):
+		self.kots, self.left = [], {}
+
+		def get_all(doctype, filters=None, **_kw):
+			if doctype == "URY KOT":
+				kinds = filters["type"][1]
+				if filters["type"][0] == "in":
+					return [k for k in self.kots if k.type in kinds and k.docstatus == filters["docstatus"]]
+				return [k for k in self.kots if k.type not in kinds and k.docstatus != 2]
+			wanted = (filters.get("parent") or filters.get("kot"))
+			names = wanted[1] if isinstance(wanted, list) else [wanted]
+			dishes = [(k.name, d, state) for k in self.kots if k.name in names for d, state in k.dishes.items()]
+			if doctype == "URY KOT Items":
+				return [frappe._dict(name=d, parent=k) for k, d, _s in dishes]
+			return [frappe._dict(kot_item=d, state=s) for _k, d, s in dishes]
+
+		db = MagicMock()
+		db.get_value.return_value = frappe._dict(docstatus=0)
+		for p in (
+			patch.object(sm.frappe, "db", db),
+			patch.object(sm.frappe, "get_all", side_effect=get_all),
+			patch.object(sm, "_field", return_value=None),
+			patch.object(sm, "get_reduced_quantities", side_effect=lambda _names: self.left),
+			patch.object(sm, "eta_seconds", return_value=0),
+		):
+			p.start()
+			self.addCleanup(p.stop)
+
+	def ticket(self, status, *states, type="New Order", docstatus=1):
+		n = len(self.kots)
+		self.kots.append(frappe._dict(name=f"K{n}", order_status=status, type=type, docstatus=docstatus, order_no=None,
+			creation="2026-12-31 12:00:00", dishes={f"K{n}-{i}": s for i, s in enumerate(states)}))
+
+	def state(self, lifecycle=COLLECT):
+		return sm.order_state("INV-1", lifecycle)["state"]
+
+	def test_a_dish_taken_off_does_not_hold_the_order_back(self):
+		self.ticket("Ready For Prepare", "READY", "QUEUED")
+		self.assertEqual(self.state(), "preparing")
+		self.left = {"K0-1": 1}  # one of two taken off
+		self.assertEqual(self.state(), "preparing")
+		self.left = {"K0-1": 0}
+		self.assertEqual(self.state(), "called")
+
+	def test_a_ticket_taken_off_completely_does_not_hold_the_order_back(self):
+		self.ticket("Served", "SERVED")
+		self.ticket("Awaiting Payment", "QUEUED")
+		self.assertEqual(self.state(), "preparing")
+		self.left = {"K1-0": 0}
+		self.assertEqual(self.state(), "called")
+
+	def test_an_order_with_every_dish_taken_off_or_no_ticket_is_not_ready(self):
+		self.assertEqual(self.state(), "placed")
+		self.ticket("Ready For Prepare", "QUEUED")
+		self.left = {"K0-0": 0}
+		self.assertEqual(self.state(), "placed")
+
+	def test_a_held_ticket_or_one_without_dishes_is_not_ready(self):
+		self.ticket("Served", "SERVED")
+		self.ticket("Awaiting Payment", "READY")
+		self.assertEqual(self.state(), "preparing")
+		self.kots.pop()
+		self.ticket("Ready For Prepare")
+		self.assertEqual(self.state(), "preparing")
+
+	def test_only_sent_order_tickets_count(self):
+		self.ticket("Served", "SERVED")
+		self.ticket("Ready For Prepare", "QUEUED", docstatus=0)
+		for kind in ("Duplicate", "Cancelled", "Partially cancelled"):
+			self.ticket("Ready For Prepare", "QUEUED", type=kind)
+		self.assertEqual(self.state(), "called")
+
+	def test_dishes_cooked_before_they_were_taken_off_count(self):
+		self.ticket("Ready For Prepare", "READY")
+		self.left = {"K0-0": 0}
+		self.assertEqual(self.state(), "called")
+
+	def test_table_and_delivery_orders_are_unchanged(self):
+		self.ticket("Ready For Prepare", "READY", "QUEUED")
+		self.left = {"K0-1": 0}
+		self.assertEqual((self.state(TABLE), self.state(DELIVERY)), ("preparing", "preparing"))

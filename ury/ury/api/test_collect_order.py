@@ -30,6 +30,7 @@ class TestCollectOrder(unittest.TestCase):
 			patch(f"{MODULE}.frappe.has_permission", return_value=True),
 			patch(f"{MODULE}._current_state", return_value=state),
 			patch(f"{MODULE}._log_mismatch"),
+			patch(f"{MODULE}.frappe.get_doc", return_value=_Bill(docstatus=0, grand_total=0.0, payments=[])),
 		]
 		mocks = [p.start() for p in self.patches]
 		self.addCleanup(lambda: [p.stop() for p in self.patches])
@@ -160,6 +161,16 @@ class TestCollectWithoutCode(unittest.TestCase):
 				self._patch(payments=payments)
 				self.assertEqual(mod.collect_without_code("INV-1"), {"ready": True, "to_pay": left})
 				self._refused(f"AED {left:.2f} is still to pay")
+
+	def test_money_left_is_refused_with_the_right_code_too(self):
+		self._patch(fields={"collection_code": "0427"}, payments=[])
+		self._refused("AED 40.00 is still to pay", "0427")
+		self._refused("Wrong collection code", "1111")
+
+	def test_paid_order_with_the_right_code_is_collected(self):
+		self._patch(fields={"collection_code": "0427"}, asks=True)
+		mod.collect_order("INV-1", "0427")
+		self.assertEqual(self._state_written(), "collected")
 
 	def test_refunded_online_payment_is_to_pay_again(self):
 		self._patch()
