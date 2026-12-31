@@ -376,6 +376,7 @@ def get_customer_menu(session):
             room=None,
             order_type=order_type,
             cashier=False,
+            surface="menu",
         )
 
     # resolve_restaurant_menu() already returns a sanitized item list

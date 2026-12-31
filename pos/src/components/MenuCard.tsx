@@ -1,6 +1,7 @@
 import { FC } from 'react';
 import { cn } from '@ury/ui';
 import { formatCurrency } from '@ury/core';
+import AllergenBadges, { Allergen } from './AllergenBadges';
 
 interface MenuCardProps {
   id: string;
@@ -8,6 +9,7 @@ interface MenuCardProps {
   price: number;
   item_image: string | null;
   course?: string;
+  allergens?: Allergen[];
   item: string;
   onClick?: () => void;
   disabled?: boolean;
@@ -18,6 +20,7 @@ const MenuCard: FC<MenuCardProps> = ({
   price, 
   item_image, 
   course, 
+  allergens,
   onClick,
   disabled 
 }) => {
@@ -71,6 +74,8 @@ const MenuCard: FC<MenuCardProps> = ({
             {course || ' '}
           </p>
         </div>
+
+        <AllergenBadges allergens={allergens} className="mt-1" />
 
         {/* Price section - pushed to bottom */}
         <div className="mt-auto pt-2">

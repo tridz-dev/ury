@@ -1,0 +1,195 @@
+import frappe
+from frappe.tests.utils import FrappeTestCase
+from unittest.mock import patch
+
+from ury.ury import allergens
+from ury.ury.hooks import ury_bom
+
+
+def _set_settings(**values):
+    doc = frappe.get_doc(allergens.SETTINGS)
+    doc.update(values)
+    doc.save(ignore_permissions=True)
+
+
+def _make_item(code, allergen_names=()):
+    if frappe.db.exists("Item", code):
+        frappe.delete_doc("Item", code, force=True)
+    item = frappe.get_doc(
+        {
+            "doctype": "Item",
+            "item_code": code,
+            "item_name": code,
+            "item_group": "All Item Groups",
+            "stock_uom": "Nos",
+            "is_stock_item": 0,
+        }
+    )
+    for name in allergen_names:
+        item.append("custom_allergens", {"allergen": name})
+    item.insert(ignore_permissions=True)
+    return item
+
+
+class TestAllergenSeed(FrappeTestCase):
+    def test_fourteen_eu_allergens_seeded(self):
+        allergens.seed_allergens()
+        allergens.seed_allergens()  # idempotent
+        names = {a.name for a in frappe.get_all("Allergen")}
+        self.assertTrue({n for n, _, _ in allergens.EU_ALLERGENS} <= names)
+        self.assertEqual(len(allergens.EU_ALLERGENS), 14)
+        self.assertEqual(len({c for _, c, _ in allergens.EU_ALLERGENS}), 14)
+
+
+class TestComponentWalk(FrappeTestCase):
+    def test_follows_sub_assemblies_and_survives_cycles(self):
+        boms = {"A": "BOM-A", "B": "BOM-B", "C": "BOM-C"}
+        rows = {
+            "BOM-A": [frappe._dict(item_code="B", bom_no=None)],
+            "BOM-B": [
+                frappe._dict(item_code="C", bom_no=None),
+                frappe._dict(item_code="A", bom_no=None),  # cycle back to root
+            ],
+            "BOM-C": [],
+        }
+        with patch.object(ury_bom, "get_default_bom", side_effect=lambda i: boms.get(i)), \
+             patch.object(
+                 ury_bom.frappe,
+                 "get_all",
+                 side_effect=lambda dt, filters=None, fields=None: rows[filters["parent"]],
+             ):
+            self.assertEqual(ury_bom.get_component_items("A"), {"B", "C"})
+
+    def test_item_without_bom_has_no_components(self):
+        with patch.object(ury_bom, "get_default_bom", return_value=None):
+            self.assertEqual(ury_bom.get_component_items("X"), set())
+
+
+class TestAllergenRollupAndSurfaces(FrappeTestCase):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        allergens.seed_allergens()
+        _set_settings(
+            enable_allergens=1,
+            rollup_from_bom=1,
+            show_on_pos=1,
+            show_on_menu=1,
+            show_on_kds=1,
+            show_on_receipt=0,
+        )
+        _make_item("TST-ALG-FLOUR", ["Cereals containing gluten"])
+        _make_item("TST-ALG-MILK", ["Milk", "Eggs"])
+        _make_item("TST-ALG-DISH", ["Fish"])
+        _make_item("TST-ALG-PLAIN")
+
+    def _components(self, item):
+        return {"TST-ALG-DISH": {"TST-ALG-FLOUR", "TST-ALG-MILK"}}.get(item, set())
+
+    def _codes(self, result, item):
+        return [a["code"] for a in result[item]]
+
+    def test_rollup_is_own_union_components(self):
+        with patch.object(allergens, "get_component_items", side_effect=self._components):
+            res = allergens.get_allergens_for_items(
+                ["TST-ALG-DISH", "TST-ALG-PLAIN", "TST-ALG-MILK"], rollup=True
+            )
+        self.assertEqual(
+            {a["name"] for a in res["TST-ALG-DISH"]},
+            {"Fish", "Milk", "Eggs", "Cereals containing gluten"},
+        )
+        self.assertEqual(res["TST-ALG-PLAIN"], [])
+        self.assertEqual({a["name"] for a in res["TST-ALG-MILK"]}, {"Milk", "Eggs"})
+
+    def test_rollup_setting_off_gives_own_only(self):
+        with patch.object(allergens, "get_component_items", side_effect=self._components):
+            res = allergens.get_allergens_for_items(["TST-ALG-DISH"], rollup=False)
+        self.assertEqual([a["name"] for a in res["TST-ALG-DISH"]], ["Fish"])
+
+    def test_disabled_allergen_is_hidden(self):
+        frappe.db.set_value("Allergen", "Fish", "enabled", 0)
+        try:
+            res = allergens.get_allergens_for_items(["TST-ALG-DISH"], rollup=False)
+            self.assertEqual(res["TST-ALG-DISH"], [])
+        finally:
+            frappe.db.set_value("Allergen", "Fish", "enabled", 1)
+
+    def test_menu_rows_follow_surface_toggles(self):
+        rows = lambda: [{"item": "TST-ALG-MILK"}, {"item": "TST-ALG-PLAIN"}]
+        out = allergens.attach_allergens(rows(), "pos")
+        self.assertEqual({a["name"] for a in out[0]["allergens"]}, {"Milk", "Eggs"})
+        self.assertEqual(out[1]["allergens"], [])
+
+        _set_settings(show_on_menu=0)
+        try:
+            self.assertNotIn("allergens", allergens.attach_allergens(rows(), "menu")[0])
+            self.assertIn("allergens", allergens.attach_allergens(rows(), "pos")[0])
+        finally:
+            _set_settings(show_on_menu=1)
+
+        _set_settings(enable_allergens=0)
+        try:
+            self.assertNotIn("allergens", allergens.attach_allergens(rows(), "pos")[0])
+        finally:
+            _set_settings(enable_allergens=1)
+
+    def test_kot_items_get_allergens_when_kds_on(self):
+        kots = [{"kot_items": [{"item": "TST-ALG-MILK"}, {"item": "TST-ALG-PLAIN"}]}]
+        allergens.attach_kot_allergens(kots)
+        self.assertEqual(
+            {a["code"] for a in kots[0]["kot_items"][0]["allergens"]}, {"MLK", "EGG"}
+        )
+        self.assertEqual(kots[0]["kot_items"][1]["allergens"], [])
+
+        _set_settings(show_on_kds=0)
+        try:
+            kots = [{"kot_items": [{"item": "TST-ALG-MILK"}]}]
+            allergens.attach_kot_allergens(kots)
+            self.assertNotIn("allergens", kots[0]["kot_items"][0])
+        finally:
+            _set_settings(show_on_kds=1)
+
+    def test_receipt_line_off_by_default_and_on_when_enabled(self):
+        self.assertEqual(allergens.allergen_line("TST-ALG-MILK"), "")
+        _set_settings(show_on_receipt=1, rollup_from_bom=0)
+        try:
+            line = allergens.allergen_line("TST-ALG-MILK")
+            self.assertIn("Milk", line)
+            self.assertIn("Eggs", line)
+            self.assertEqual(allergens.allergen_line("TST-ALG-PLAIN"), "")
+        finally:
+            _set_settings(show_on_receipt=0, rollup_from_bom=1)
+
+    def test_pos_menu_api_returns_allergens(self):
+        from ury.ury_pos import api
+
+        menu_rows = [
+            frappe._dict(
+                item="TST-ALG-MILK", item_name="Milk", rate=1, special_dish=0, disabled=0, course=None
+            )
+        ]
+
+        real_get_value = frappe.db.get_value
+        real_get_all = frappe.get_all
+
+        def fake_get_value(doctype, filters=None, fieldname=None, *a, **kw):
+            if doctype in ("URY Restaurant", "URY Menu"):
+                return {"URY Restaurant": "REST", "URY Menu": "2026-01-01"}[doctype]
+            return real_get_value(doctype, filters, fieldname, *a, **kw)
+
+        def fake_get_all(doctype, *a, **kw):
+            if doctype == "URY Menu Item":
+                return menu_rows
+            return real_get_all(doctype, *a, **kw)
+
+        with patch.object(frappe.db, "get_value", side_effect=fake_get_value), \
+             patch.object(frappe, "get_all", side_effect=fake_get_all):
+            pos = api.resolve_restaurant_menu("BR", surface="pos")
+            _set_settings(show_on_menu=0)
+            try:
+                menu = api.resolve_restaurant_menu("BR", surface="menu")
+            finally:
+                _set_settings(show_on_menu=1)
+
+        self.assertEqual({a["code"] for a in pos["items"][0]["allergens"]}, {"MLK", "EGG"})
+        self.assertNotIn("allergens", menu["items"][0])

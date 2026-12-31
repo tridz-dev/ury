@@ -12,6 +12,7 @@ export interface MenuItem {
   recommended?: boolean;
   description?: string;
   special_dish?: 1 | 0;
+  allergens?: { name: string; code: string; icon?: string | null }[];
 }
 
 export interface GetMenuResponse {

@@ -174,6 +174,18 @@
                     >
                       {{ kotitem.comments }}
                     </p>
+                    <p
+                      v-if="kotitem.allergens && kotitem.allergens.length"
+                      class="ml-2 text-xs font-semibold text-amber-700"
+                    >
+                      <span
+                        v-for="a in kotitem.allergens"
+                        :key="a.name"
+                        :title="a.name"
+                        class="mr-1 rounded bg-amber-100 px-1"
+                        >{{ a.code }}</span
+                      >
+                    </p>
                     <hr class="my-1 border-gray-200 mt-2" />
                   </div>
                 </div>

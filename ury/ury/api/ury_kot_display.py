@@ -3,6 +3,7 @@ import frappe
 from ury.ury_pos.api import getBranch
 from frappe.utils import get_datetime
 from frappe import _
+from ury.ury.allergens import attach_kot_allergens
 
 # Function to set order status in a KOT document
 @frappe.whitelist(methods=["POST"])
@@ -161,6 +162,7 @@ def kot_list():
 
         kotjson = json.loads(frappe.as_json(kotdoc))
         KOT.append(kotjson)
+    attach_kot_allergens(KOT)
     dashboard = build_dashboard_summary(KOT)
     return {
         "KOT": KOT,
@@ -233,6 +235,7 @@ def served_kot_list():
         print(invoice,".....................invoice")
         kotjson = json.loads(frappe.as_json(kotdoc))
         KOT.append(kotjson)
+    attach_kot_allergens(KOT)
     return {
         "KOT": KOT,
         "Branch": branch,

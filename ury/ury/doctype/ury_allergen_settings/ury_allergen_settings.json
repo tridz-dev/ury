@@ -1,0 +1,102 @@
+{
+ "actions": [],
+ "creation": "2026-12-31 10:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "enable_allergens",
+  "rollup_from_bom",
+  "section_display",
+  "show_on_pos",
+  "show_on_menu",
+  "column_break_display",
+  "show_on_kds",
+  "show_on_receipt"
+ ],
+ "fields": [
+  {
+   "default": "1",
+   "description": "Master switch. When off, no allergen data is returned or printed anywhere.",
+   "fieldname": "enable_allergens",
+   "fieldtype": "Check",
+   "label": "Enable Allergens"
+  },
+  {
+   "default": "1",
+   "description": "An item also carries the allergens of the components in its default BOM (including sub-assemblies).",
+   "fieldname": "rollup_from_bom",
+   "fieldtype": "Check",
+   "label": "Roll Up Allergens from BOM Components"
+  },
+  {
+   "fieldname": "section_display",
+   "fieldtype": "Section Break",
+   "label": "Show Allergens On"
+  },
+  {
+   "default": "1",
+   "fieldname": "show_on_pos",
+   "fieldtype": "Check",
+   "label": "POS"
+  },
+  {
+   "default": "1",
+   "fieldname": "show_on_menu",
+   "fieldtype": "Check",
+   "label": "Menu (customer self ordering)"
+  },
+  {
+   "fieldname": "column_break_display",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "1",
+   "fieldname": "show_on_kds",
+   "fieldtype": "Check",
+   "label": "Kitchen Display Ticket"
+  },
+  {
+   "default": "0",
+   "fieldname": "show_on_receipt",
+   "fieldtype": "Check",
+   "label": "Receipt and Slip Print Formats"
+  }
+ ],
+ "index_web_pages_for_search": 1,
+ "issingle": 1,
+ "links": [],
+ "modified": "2026-12-31 10:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "URY",
+ "name": "URY Allergen Settings",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "print": 1,
+   "read": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "read": 1,
+   "role": "URY Manager",
+   "write": 1
+  },
+  {
+   "read": 1,
+   "role": "URY Cashier"
+  },
+  {
+   "read": 1,
+   "role": "URY Captain"
+  }
+ ],
+ "row_format": "Dynamic",
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": []
+}

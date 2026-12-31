@@ -5,9 +5,11 @@ from frappe import _
 
 from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
 from ury.role_permissions import setup_role_permissions
+from ury.ury.allergens import seed_allergens
 
 def after_install():
     create_custom_fields(get_custom_fields())
+    seed_allergens()
     add_roles_to_administrator()
     setup_role_permissions()
 
