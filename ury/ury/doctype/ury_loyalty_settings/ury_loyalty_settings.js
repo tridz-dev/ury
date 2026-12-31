@@ -19,6 +19,24 @@ frappe.ui.form.on("URY Loyalty Settings", {
 			frm.add_custom_button(__("Post Points Liability"), () => post_liability(owed.map((row) => row.company)));
 		}
 	},
+	// a change of loyalty system says what members hold in the old one before it is saved
+	before_save(frm) {
+		const mode = frm.doc.enabled ? frm.doc.provider || "erpnext" : "off";
+		return frappe
+			.call("ury.ury.doctype.ury_loyalty_settings.ury_loyalty_settings.left_behind", { mode })
+			.then(({ message: lines = [] }) => {
+				if (!lines.length) return;
+				const text = [__("Members keep these points in the system you are leaving, and nothing is moved. Change anyway?")]
+					.concat(lines.map(frappe.utils.escape_html))
+					.join("<br>");
+				return new Promise((resolve) =>
+					frappe.confirm(text, resolve, () => {
+						frappe.validated = false;
+						resolve();
+					})
+				);
+			});
+	},
 	mode(frm) {
 		const mode = frm.doc.mode;
 		if (!mode) return;

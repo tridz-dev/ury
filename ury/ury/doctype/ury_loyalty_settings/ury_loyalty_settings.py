@@ -70,6 +70,12 @@ class URYLoyaltySettings(Document):
 
 
 @frappe.whitelist()
+def left_behind(mode):
+	frappe.has_permission("URY Loyalty Settings", "write", throw=True)
+	return status.left_behind(mode)
+
+
+@frappe.whitelist()
 def get_status():
 	frappe.has_permission("URY Loyalty Settings", "read", throw=True)
 	return {"choices": status.choices(), "lines": status.lines()}

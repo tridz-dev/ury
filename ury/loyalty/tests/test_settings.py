@@ -1,6 +1,7 @@
 """URY Loyalty Settings: one mode choice, what is active and missing, and what a change of mode touches."""
 
 import unittest
+from contextlib import nullcontext
 from unittest.mock import MagicMock, patch
 
 import frappe
@@ -50,6 +51,9 @@ class TestModeChange(unittest.TestCase):
 		doc.get_doc_before_save.return_value = frappe._dict(enabled=old[0], provider=old[1])
 		with (
 			installed(*providers),
+			patch.object(status, "companies_with_points", return_value=[]) if not isinstance(
+				status.companies_with_points, MagicMock
+			) else nullcontext(),
 			patch.object(status.guard, "active_programs", return_value=list(programs)),
 			patch.object(status.frappe, "msgprint") as said,
 			patch.object(status.frappe, "throw", side_effect=frappe.ValidationError),
@@ -61,6 +65,29 @@ class TestModeChange(unittest.TestCase):
 	def test_open_bills_are_listed_when_the_mode_changes(self):
 		said = self.change((0, "erpnext"), (1, "erpnext"), provider("erpnext", True, bills=["POS-9"]))
 		self.assertIn("POS-9", said.call_args.args[0])
+
+	def test_what_is_left_behind_is_said_before_and_on_saving(self):
+		old = provider("erpnext", True)
+		old.outstanding_points.return_value = {"members": 3, "points": 250, "value": 25.0, "currency": "INR"}
+		with patch.object(status, "companies_with_points", return_value=["A"]):
+			said = self.change((0, "erpnext"), (1, "erpnext"), old)
+			with installed(old), patch.object(status.registry, "get_settings", return_value=settings()), patch.object(
+				status, "_", side_effect=str
+			):
+				shown = status.left_behind("off")
+				same = status.left_behind("erpnext")
+		self.assertEqual(shown, ["A: 3 members hold 250 points worth 25.0 INR."])
+		self.assertEqual(same, [])
+		self.assertTrue(any("250 points" in str(call) for call in said.call_args_list))
+
+	def test_a_balance_that_cannot_be_read_is_said_not_hidden(self):
+		old = provider("engine")
+		old.outstanding_points.side_effect = RuntimeError
+		with installed(old), patch.object(status, "companies_with_points", return_value=["A"]), patch.object(
+			status.registry, "get_settings", return_value=settings(provider="engine")
+		), patch.object(status.frappe, "log_error"), patch.object(status, "_", side_effect=str):
+			(line,) = status.left_behind("off")
+		self.assertIn("could not be read", line)
 
 	def test_nothing_is_said_when_the_mode_stays(self):
 		said = self.change((1, "erpnext"), (1, "erpnext"), provider("erpnext", True, bills=["POS-9"]))

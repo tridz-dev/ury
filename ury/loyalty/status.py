@@ -3,6 +3,7 @@ missing, and the open bills a change of mode leaves on the system they started w
 
 import frappe
 from frappe import _
+from frappe.utils import today
 
 from ury.loyalty import guard, modes, registry
 
@@ -57,6 +58,44 @@ def till_profiles():
 	return frappe.get_all("POS Profile", filters={"branch": ["is", "set"], "disabled": 0}, fields=fields)
 
 
+def companies_with_points():
+	"""Companies whose members may hold points: those with a till or a Loyalty Program."""
+	companies = {row.company for row in till_profiles()}
+	companies.update(frappe.get_all("Loyalty Program", pluck="company"))
+	return sorted(companies)
+
+
+def _left_by(name, providers):
+	"""What the members of the system `name` hold today, a line a company. Nothing is moved: this only says it."""
+	provider = providers.get(name)
+	if not provider:
+		return []
+	out = []
+	for company in companies_with_points():
+		try:
+			held = provider.outstanding_points(company, today())
+		except Exception:
+			frappe.log_error(title=f"ury loyalty: points outstanding of {company}")
+			out.append(_("{0}: the points members hold could not be read.").format(company))
+			continue
+		if held["points"]:
+			out.append(
+				_("{0}: {1} members hold {2} points worth {3} {4}.").format(
+					company, held["members"], held["points"], held["value"], held["currency"]
+				)
+			)
+	return out
+
+
+def left_behind(new):
+	"""The lines for a change to the mode `new`, from the saved settings; none when the mode stays."""
+	settings = registry.get_settings()
+	old = mode_of(settings)
+	if old in (OFF, new):
+		return []
+	return _left_by(old, installed(settings))
+
+
 def still_awarding(titles):
 	return _(
 		"{0} still awards points on its own, so ERPNext loyalty would award them twice. Update its connector. Do not "
@@ -78,6 +117,16 @@ def check_change(doc):
 		# even with no Loyalty Program yet: the one made later would award next to it
 		if earning:
 			frappe.throw(still_awarding(", ".join(earning)), title=_("Points would be awarded twice"))
+	held = [] if old == OFF else _left_by(old, providers)
+	if held:
+		frappe.msgprint(
+			"<br>".join(
+				[_("Members keep these points in the system you are leaving. They cannot use them in another one, and nothing is moved.")]
+				+ held
+			),
+			title=_("Points left behind"),
+			indicator="orange",
+		)
 	bills = open_bills(doc)
 	if bills:
 		frappe.msgprint(
