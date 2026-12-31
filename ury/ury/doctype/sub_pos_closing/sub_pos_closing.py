@@ -36,28 +36,19 @@ class SubPOSClosing(Document):
         time_part = formatted_date_time.split(' ')[1]
         self.posting_time = time_part
         
-        invoices = frappe.get_all(
-            "POS Invoice",
-            filters={
-                "docstatus": 1,
-                # A bill that was partly returned is no longer "Paid", and the return has its own status.
-                "status": ["in", ["Paid", "Credit Note Issued", "Return"]],
-                "posting_date": ["between", [self.period_start_date, self.period_end_date]],
-                "cashier":self.user
-            },
-            fields=["name", "posting_date", "customer", "grand_total", "base_grand_total"]
-        )
-        
+        invoices = _bills_of_shift(self.period_start_date, self.period_end_date, self.pos_profile, self.user)
+
         self.set("pos_transactions", [])
         
         for invoice in invoices:
             self.append("pos_transactions", {
                 "pos_invoice": invoice.name,
                 "posting_date": invoice.posting_date,
-                "customer": invoice.customer,
                 "grand_total": invoice.grand_total,
-                "base_grand_total": invoice.base_grand_total
+                "outstanding_amount": invoice.outstanding_amount,
             })
+        # Not in the drawer: only the money taken is in `payment_reconciliation`.
+        self.outstanding_amount = sum(flt(invoice.outstanding_amount) for invoice in invoices)
 
         multiple_cashier = frappe.db.get_value("POS Profile", self.pos_profile, "custom_enable_multiple_cashier")
         if multiple_cashier:
@@ -132,10 +123,18 @@ def get_pos_invoices(start, end, pos_profile, user):
 
     check_permitted_branches([profile_branch])
 
-    data = frappe.db.sql(
+    # need to get taxes and payments so can't avoid get_doc
+    return [
+        frappe.get_doc("POS Invoice", bill.name).as_dict() for bill in _bills_of_shift(start, end, pos_profile, user)
+    ]
+
+
+def _bills_of_shift(start, end, pos_profile, user):
+    """The bills this cashier closed in the shift, part-paid ones and returns too: the drawer has their money."""
+    bills = frappe.db.sql(
         """
         select
-            name, timestamp(posting_date, posting_time) as "timestamp"
+            name, posting_date, grand_total, outstanding_amount, timestamp(posting_date, posting_time) as "timestamp"
         from
             `tabPOS Invoice`
         where
@@ -145,15 +144,4 @@ def get_pos_invoices(start, end, pos_profile, user):
         as_dict=1,
     )
 
-    data = list(
-        filter(
-            lambda d: get_datetime(start)
-            <= get_datetime(d.timestamp)
-            <= get_datetime(end),
-            data,
-        )
-    )
-    # need to get taxes and payments so can't avoid get_doc
-    data = [frappe.get_doc("POS Invoice", d.name).as_dict() for d in data]
-
-    return data
+    return [bill for bill in bills if get_datetime(start) <= get_datetime(bill.timestamp) <= get_datetime(end)]

@@ -694,6 +694,7 @@
     "net_total": "Total net",
     "total_qty": "Quantité totale",
     "total_invoices": "Total des factures",
+    "still_owed": "Reste dû par les clients",
     "no_invoices": "Aucune facture trouvée pour cette période.",
     "submitting": "Clôture en cours...",
     "submit": "Clôturer le PDV",

@@ -261,6 +261,7 @@
     "net_total": "Total neto",
     "total_qty": "Cantidad total",
     "total_invoices": "Total de facturas",
+    "still_owed": "Pendiente de cobro a clientes",
     "no_invoices": "No se encontraron facturas para este período.",
     "submitting": "Cerrando POS...",
     "submit": "Cerrar POS",

@@ -285,6 +285,7 @@
     "net_total": "Net Total",
     "total_qty": "Items",
     "total_invoices": "Bills",
+    "still_owed": "Still owed by customers",
     "no_invoices": "No bills in this shift.",
     "submitting": "Closing shift...",
     "submit": "Close shift",

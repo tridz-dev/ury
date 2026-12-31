@@ -119,11 +119,13 @@ export interface PersonPayments {
   payments: { mode_of_payment: string; amount: number }[];
 }
 
-/** What people other than the shift's cashier did on it, as returned by get_shift_people. */
+/** What people other than the shift's cashier did on it, and what is still open, as returned by get_shift_people. */
 export interface ShiftPeople {
   taken: PersonPayments[];
   given_back: PersonPayments[];
   cancelled: { name: string; amount: number; full_name: string; after_payment: 0 | 1; methods: string[] }[];
+  /** The unpaid rest of the shift's part-paid bills. No drawer has it. */
+  owed?: number;
 }
 
 export async function getShiftPeople(posOpeningEntry: string): Promise<ShiftPeople> {

@@ -843,6 +843,9 @@ const POSClosingDialog = ({
                     : [
                         [t('pos_closing.grand_total'), formatCurrency(totals.grandTotal)],
                         [t('pos_closing.net_total'), formatCurrency(totals.netTotal)],
+                        ...((people?.owed ?? 0) > 0
+                          ? [[t('pos_closing.still_owed'), formatCurrency(people?.owed ?? 0)]]
+                          : []),
                       ]),
                   [t('pos_closing.total_qty'), totals.totalQty],
                   [t('pos_closing.total_invoices'), invoiceCount],

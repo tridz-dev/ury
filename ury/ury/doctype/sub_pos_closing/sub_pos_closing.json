@@ -27,6 +27,7 @@
   "payment_reconciliation",
   "grand_total",
   "net_total",
+  "outstanding_amount",
   "total_quantity",
   "amended_from"
  ],
@@ -166,6 +167,13 @@
    "read_only": 1
   },
   {
+   "description": "The unpaid rest of part-paid bills. It is not in the drawer.",
+   "fieldname": "outstanding_amount",
+   "fieldtype": "Currency",
+   "label": "Still Owed by Customers",
+   "read_only": 1
+  },
+  {
    "fieldname": "total_quantity",
    "fieldtype": "Float",
    "label": "Total Quantity",
@@ -195,7 +203,7 @@
  "index_web_pages_for_search": 1,
  "is_submittable": 1,
  "links": [],
- "modified": "2026-12-31 12:00:00.000000",
+ "modified": "2026-12-31 20:00:00.000000",
  "modified_by": "Administrator",
  "module": "URY",
  "name": "Sub POS Closing",

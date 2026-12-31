@@ -19,7 +19,8 @@ const getChecklistMock = vi.fn();
 // Stable identities: fresh objects per render would re-trigger the
 // loadClosingDetails effect on every state change, resetting rows and
 // touchedModes mid-test.
-const { mockPosProfile, mockUser } = vi.hoisted(() => ({
+const { mockPosProfile, mockUser, owed } = vi.hoisted(() => ({
+  owed: { amount: 0 },
   mockPosProfile: {
     name: "POS-1",
     company: "Test Company",
@@ -34,7 +35,7 @@ vi.mock("../lib/pos-closing-api", () => ({
   getSubCashierPosInvoices: (...args: any[]) => getSubCashierPosInvoicesMock(...args),
   getMainCashierPosInvoices: (...args: any[]) => getMainCashierPosInvoicesMock(...args),
   getUnpaidBillCount: () => getUnpaidBillCountMock(),
-  getShiftPeople: async () => ({ taken: [], given_back: [], cancelled: [] }),
+  getShiftPeople: async () => ({ taken: [], given_back: [], cancelled: [], owed: owed.amount }),
   createSubPosClosing: (...args: any[]) => createSubPosClosingMock(...args),
   submitSubPosClosing: (...args: any[]) => submitSubPosClosingMock(...args),
   createPosClosingEntry: (...args: any[]) => createPosClosingEntryMock(...args),
@@ -276,6 +277,23 @@ describe("POSClosingDialog", () => {
 
     const grand = (await screen.findByText("pos_closing.grand_total")).nextElementSibling;
     expect(grand?.textContent).not.toBe("—");
+  });
+
+  it("shows apart what customers still owe, and only then", async () => {
+    const { unmount } = renderInRouter(<POSClosingDialog open={true} onOpenChange={vi.fn()} />);
+    await screen.findByText("pos_closing.grand_total");
+    expect(screen.queryByText("pos_closing.still_owed")).not.toBeInTheDocument();
+    unmount();
+
+    owed.amount = 70;
+    try {
+      renderInRouter(<POSClosingDialog open={true} onOpenChange={vi.fn()} />);
+      expect(await screen.findByText("pos_closing.still_owed")).toBeInTheDocument();
+      expect(screen.getByText("Rs. 70")).toBeInTheDocument();
+      expect(screen.getByTestId("expected-Cash")).toHaveTextContent("2000"); // the drawer: opening and money taken
+    } finally {
+      owed.amount = 0;
+    }
   });
 
   it("renders closing payment table", async () => {

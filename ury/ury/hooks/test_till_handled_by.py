@@ -129,6 +129,19 @@ class TestShiftPeople(Case):
 		rows = [paid("A", "Cash", 60), paid("B", "Cash", 60)]
 		self.assertEqual(self.read([bill("A", hour=8), bill("B", consolidated_invoice="S-1")], rows)["taken"], [])
 
+	def test_what_customers_still_owe_in_this_shift(self):
+		self.assertEqual(self.read([
+			bill("A", outstanding_amount=30, by=ASHA),  # the cashier's own bill
+			bill("B", outstanding_amount=12.5),
+			bill("C"),
+			bill("D", hour=8, outstanding_amount=99),
+			bill("E", consolidated_invoice="S-1", outstanding_amount=99),
+		])["owed"], 42.5)
+
+	def test_the_cashiers_own_bills_are_not_named(self):
+		rows = [paid("A", "Cash", 60), paid("B", "Cash", 60)]
+		self.assertEqual(self.read([bill("A", by=ASHA), bill("B", by=None)], rows)["taken"], [])
+
 	def test_cancelled_bills_are_named(self):
 		row = dict(rounded_total=0, custom_cancelled_by=OMAR)
 		self.assertEqual(

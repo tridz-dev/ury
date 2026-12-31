@@ -78,7 +78,8 @@ def _change_row(rows, change_account):
 
 @frappe.whitelist()
 def get_shift_people(pos_opening_entry):
-    """For the closing screen: money that others than the shift's cashier took or gave back, and cancelled bills."""
+    """For the closing screen: money that others than the shift's cashier took or gave back, cancelled bills,
+    and what customers still owe."""
     frappe.has_permission("POS Invoice", "read", throw=True)
     shift = frappe.db.get_value(
         "POS Opening Entry", pos_opening_entry, ["user", "pos_profile", "period_start_date"], as_dict=True
@@ -102,15 +103,17 @@ def get_shift_people(pos_opening_entry):
             "pos_profile": shift.pos_profile,
             "cashier" if sub_shift else "owner": shift.user,
             "posting_date": [">=", start.date()],
-            "custom_till_handled_by": ["not in", [shift.user, ""]],
         },
         fields=["name", "is_return", "posting_date", "posting_time", "change_amount", "account_for_change_amount",
-            "custom_till_handled_by", "consolidated_invoice"],
+            "custom_till_handled_by", "consolidated_invoice", "outstanding_amount"],
     )
     bills = [
         bill for bill in bills
         if not bill.consolidated_invoice and get_datetime(f"{bill.posting_date} {bill.posting_time or '00:00:00'}") >= start
     ]
+    # The rest of part-paid bills, which no drawer has.
+    owed = flt(sum(flt(bill.outstanding_amount) for bill in bills), 3)
+    bills = [bill for bill in bills if bill.custom_till_handled_by and bill.custom_till_handled_by != shift.user]
     rows = {}
     if bills:
         for row in frappe.get_all(
@@ -171,6 +174,7 @@ def get_shift_people(pos_opening_entry):
     return {
         "taken": people(taken),
         "given_back": people(given_back),
+        "owed": owed,
         "cancelled": [
             {
                 "name": bill.name,

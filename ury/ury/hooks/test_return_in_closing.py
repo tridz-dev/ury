@@ -154,6 +154,14 @@ class TestReturnInClosing(Case):
 		# The main closing covers both drawers.
 		self.assertEqual(self.expected(ASHA), {"Cash": 0, "Card": 0})
 
+	def test_a_part_paid_bill_counts_with_the_money_taken_and_once(self):
+		self.multi = 1
+		self.shifts.append(frappe._dict(user=NUR, start=MORNING, status="Open"))
+		self.sale([("Cash", 30)], cashier=NUR, grand_total=100, outstanding_amount=70, status="Partly Paid")
+		self.sale([("Cash", 50)])
+		self.assertEqual(self.expected(NUR, "cashier"), {"Cash": 30})
+		self.assertEqual(self.expected(ASHA), {"Cash": 80})  # both drawers; the second one's count is added to the main one's
+
 	def test_the_second_cashier_has_closed_and_the_main_one_not(self):
 		self.multi = 1
 		self.shifts.append(frappe._dict(user=NUR, start=MORNING, status="Open"))
@@ -200,12 +208,27 @@ class TestReturnInClosing(Case):
 
 
 class TestSubClosing(Case):
-	def test_the_saved_list_has_the_return_and_the_bill_it_was_made_for(self):
-		get_all = MagicMock(return_value=[])
-		self.start(patch.object(frappe, "get_all", get_all), patch.object(frappe, "db", MagicMock(get_value=MagicMock(return_value=0))),
+	def test_the_saved_list_has_every_bill_of_the_shift(self):
+		"""Part-paid bills too (R22-4), and the return and the bill it was made for; no bill of an earlier shift of the day."""
+		def bill(name, hour, total, owed=0):
+			return frappe._dict(name=name, posting_date=MORNING.date(), grand_total=total, outstanding_amount=owed,
+				timestamp=datetime(2026, 12, 31, hour))
+
+		db = MagicMock(get_value=MagicMock(return_value=0))
+		db.sql.return_value = [bill("EARLIER", 8, 10), bill("PAID", 10, 60), bill("PART", 11, 100, owed=70),
+			bill("RETURN", 12, -60), bill("LATER", 19, 10)]
+		self.start(patch.object(frappe, "get_all", return_value=[]), patch.object(frappe, "db", db),
 			patch.object(sub_pos_closing, "check_closing_access"), patch.object(sub_pos_closing, "now", return_value="2026-12-31 18:00:00"))
-		sub_pos_closing.SubPOSClosing.validate(MagicMock(user=NUR, pos_profile="Till 1"))
-		self.assertEqual(get_all.call_args.kwargs["filters"]["status"], ["in", ["Paid", "Credit Note Issued", "Return"]])
+		doc = FakeDoc(user=NUR, pos_profile="Till 1", period_start_date=MORNING)
+		sub_pos_closing.SubPOSClosing.validate(doc)
+		self.assertEqual([(row.pos_invoice, row.outstanding_amount) for row in doc.pos_transactions],
+			[("PAID", 0), ("PART", 70), ("RETURN", 0)])
+		self.assertEqual(doc.outstanding_amount, 70)
+		query, values = db.sql.call_args.args
+		self.assertEqual(values, (NUR, "Till 1"))
+		# The status says nothing about the drawer: only bills that a main closing has taken are left out.
+		self.assertIn('status != "Consolidated"', query)
+		self.assertEqual(query.count("status"), 2)  # docstatus and that one
 
 
 class TestMerge(Case):
