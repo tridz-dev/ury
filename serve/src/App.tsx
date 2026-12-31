@@ -1,6 +1,8 @@
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom'
-import { ToastProvider, Spinner, Button } from '@ury/ui'
+import { ToastProvider, Spinner } from '@ury/ui'
 import { useEffect, type ReactNode } from 'react'
+import { t } from './i18n'
+import { PageMessage } from './components/PageMessage'
 import AuthGuard from './components/AuthGuard'
 import ServeRouteGuard from './components/ServeRouteGuard'
 import PrintResultListener from './components/PrintResultListener'
@@ -20,23 +22,19 @@ function AppBoot({ children }: { children: ReactNode }) {
 
   if (isInitializing) {
     return (
-      <div className="flex min-h-screen items-center justify-center">
-        <Spinner message="Starting Serve…" />
+      <div className="min-h-dvh">
+        <Spinner message={t('serve.starting')} />
       </div>
     )
   }
 
   if (error && !posProfile) {
     return (
-      <div className="flex min-h-screen items-center justify-center p-6">
-        <div className="max-w-sm text-center">
-          <h2 className="mb-2 text-xl font-semibold">Failed to start</h2>
-          <p className="text-sm text-gray-600">{error}</p>
-          <Button className="mt-4" onClick={() => void initializeApp()}>
-            Retry
-          </Button>
-        </div>
-      </div>
+      <PageMessage
+        title={t('serve.start_failed')}
+        text={error}
+        action={{ label: t('common.retry'), onClick: () => void initializeApp() }}
+      />
     )
   }
 

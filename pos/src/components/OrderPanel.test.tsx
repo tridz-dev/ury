@@ -22,7 +22,7 @@ vi.mock("../lib/kot-status-api", () => ({
 }));
 
 vi.mock("../store/pos-store", () => ({
-  usePOSStore: () => ({
+  usePOSStore: Object.assign(() => ({
     activeOrders: h.state.activeOrders,
     removeFromOrder: vi.fn(),
     updateQuantity: vi.fn(),
@@ -45,7 +45,7 @@ vi.mock("../store/pos-store", () => ({
     noOfPax: 2,
     setNoOfPax: vi.fn(),
     lastModifiedTime: null,
-  }),
+  }), { getState: () => ({ pendingSend: null, setPendingSend: () => {} }) }),
 }));
 
 vi.mock("../store/root-store", () => ({
@@ -144,7 +144,6 @@ describe("OrderPanel", () => {
   });
 
   it.each([
-    [{ httpStatus: 0, message: "Network Error" }, "errors.not_saved_no_connection"],
     [{ httpStatus: 417, _server_messages: JSON.stringify([JSON.stringify({ message: "Table is taken" })]) }, "Table is taken"],
   ])("says in the panel why the order was not saved, until the next send", async (refusal, text) => {
     h.state.activeOrders = [{ uniqueId: "u1", id: "ITEM-1", item: "ITEM-1", name: "Americano", price: 12, quantity: 1 }];

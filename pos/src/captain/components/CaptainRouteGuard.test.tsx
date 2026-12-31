@@ -7,6 +7,8 @@ const { mockUseCaptainContext } = vi.hoisted(() => ({
   mockUseCaptainContext: vi.fn(),
 }));
 
+// It has its own tests, and needs a router.
+vi.mock('../../components/UnconfirmedSend', () => ({ default: () => null }));
 vi.mock("../hooks/useCaptainContext", () => ({
   useCaptainContext: mockUseCaptainContext,
 }));

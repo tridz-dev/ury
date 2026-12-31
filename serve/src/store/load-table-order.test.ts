@@ -77,6 +77,26 @@ describe('loadTableOrder fail-closed', () => {
     expect(useServeStore.getState().selectedCustomer).toBeNull()
   })
 
+  it('R4: opening the table again keeps unsent changes as they are, also when the server has an order', async () => {
+    const row = { name: 'r1', item_code: 'TEA', item_name: 'Tea', rate: 3, qty: 1, comment: '', reservation_line_key: 'k1' }
+    const answer = { message: { name: 'INV-1', customer: 'CUST-2', no_of_pax: 2, modified: 'later', items: [row] } }
+    callGet.mockResolvedValue(answer)
+    const before = useServeStore.getState()
+    await before.loadTableOrder('T1')
+    expect(useServeStore.getState()).toMatchObject({
+      activeOrders: before.activeOrders, orderId: null, noOfPax: 3, orderComment: 'window', orderLoading: false,
+    })
+
+    // Changes to a saved order: also the version they were made on stays, so the server can refuse an old one.
+    await useServeStore.getState().loadTableOrder('T1', { force: true })
+    await useServeStore.getState().updateQuantity('k1', 4)
+    callGet.mockResolvedValue({ message: { ...answer.message, modified: 'even later', items: [{ ...row, qty: 9 }] } })
+    await useServeStore.getState().loadTableOrder('T1')
+    expect(useServeStore.getState()).toMatchObject({ orderId: 'INV-1', lastModifiedTime: 'later' })
+    expect(useServeStore.getState().activeOrders.map((line) => line.quantity)).toEqual([4])
+    expect(useServeStore.getState().sentItems.map((line) => line.quantity)).toEqual([1])
+  })
+
   it('coerces string no_of_pax from the API so + increments numerically', async () => {
     callGet.mockResolvedValue({
       message: {

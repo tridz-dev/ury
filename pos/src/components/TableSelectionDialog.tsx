@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { X, Square, AlertTriangle, Check } from 'lucide-react';
 import { naturalCompare } from '@ury/core';
 import { usePOSStore } from '../store/pos-store';
+import { useOpenOrderTap } from '../lib/register-turn';
 import { Dialog, DialogContent, Button, Badge, Spinner, cn, selectedClass } from '@ury/ui';
 import { getRooms, getTables, getActiveReservations, checkTableReservation, Room, Table, TableReservation } from '../lib/table-api';
 import { getTableOrder } from '../lib/order-api';
@@ -16,6 +17,7 @@ interface Props {
 
 const TableSelectionDialog: React.FC<Props> = ({ onClose }) => {
   const { selectedTable, setSelectedTable, posProfile } = usePOSStore();
+  const startTap = useOpenOrderTap();
   const [rooms, setRooms] = useState<Room[]>([]);
   const [tables, setTables] = useState<Table[]>([]);
   const [activeReservationsList, setActiveReservationsList] = useState<TableReservation[]>([]);
@@ -203,9 +205,11 @@ const TableSelectionDialog: React.FC<Props> = ({ onClose }) => {
                   <Button
                     key={table.name}
                     onClick={async () => {
+                      const goOn = startTap();
                       // Check if the table has an ongoing order first
                       try {
                         const orderRes = await getTableOrder(table.name);
+                        if (!goOn()) return;
                         const existingInvoice = orderRes?.message;
                         if (
                           existingInvoice &&
@@ -234,6 +238,7 @@ const TableSelectionDialog: React.FC<Props> = ({ onClose }) => {
                         } catch {}
                       }
 
+                      if (!goOn()) return;
                       if (currentActiveRes) {
                         const timeStr = formatClockTime(currentActiveRes.reserved_at);
                         const warningMsg = t('tables.reserved_choose_another', { table: table.name, time: timeStr });

@@ -1,3 +1,4 @@
+import { getActiveLanguage, t } from '../../i18n'
 import { SIGNAL_STATUS } from '../constants'
 import type { PrinterHealthRow, PrintJobRow } from '../api/printers'
 
@@ -39,11 +40,11 @@ export function getPrintJobStatus(job: PrintJobRow): string {
 }
 
 export function formatSyncTime(timestamp: number | null): string {
-  if (!timestamp) return 'Never'
+  if (!timestamp) return t('ops.never')
   try {
-    return new Date(timestamp).toLocaleTimeString()
+    return new Date(timestamp).toLocaleTimeString(getActiveLanguage(), { hour: 'numeric', minute: '2-digit' })
   } catch {
-    return 'Never'
+    return t('ops.never')
   }
 }
 
@@ -71,11 +72,11 @@ export function formatLastUpdated(lastUpdated?: string | null): string {
     parsed.getMonth() === now.getMonth() &&
     parsed.getDate() === now.getDate()
   return sameDay
-    ? parsed.toLocaleTimeString(undefined, {
+    ? parsed.toLocaleTimeString(getActiveLanguage(), {
         hour: 'numeric',
         minute: '2-digit',
       })
-    : parsed.toLocaleString(undefined, {
+    : parsed.toLocaleString(getActiveLanguage(), {
         hour: 'numeric',
         minute: '2-digit',
         day: 'numeric',

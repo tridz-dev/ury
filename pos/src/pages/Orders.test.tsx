@@ -1,8 +1,8 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { showToast } from "@ury/ui";
 import Orders from "./Orders";
-import { cancelOrder, reduceOrderItemQty, reprintKot } from "../lib/order-api";
+import { cancelOrder, reduceOrderItemQty, reprintKot, splitBill } from "../lib/order-api";
 import { getPaidOnline, searchPosInvoice } from "../lib/invoice-api";
 import { MemoryRouter } from "react-router-dom";
 import { printOrder } from "../lib/print";
@@ -126,6 +126,7 @@ vi.mock("@ury/core", () => ({
     canSettlePayment: Boolean(user?.roles?.includes("URY Cashier")),
   }),
   parseFrappeError: (err: any, fallback?: string) => err?.message || fallback,
+  isServerAnswer: (err: any) => err?.httpStatus >= 400 && err?.httpStatus <= 500,
   call: {
     get: vi.fn().mockResolvedValue({ message: { has_permission: true } }),
   },
@@ -183,8 +184,11 @@ vi.mock("../components/OrderStatusSidebar", () => ({
   default: () => <div data-testid="order-status-sidebar" />,
 }));
 
+const splitDone = vi.hoisted(() => vi.fn());
 vi.mock("../components/BillSplitDialog", () => ({
-  default: () => <div data-testid="split-dialog" />,
+  default: ({ onConfirm }: { onConfirm: (payload: object) => Promise<void> }) => (
+    <button data-testid="split-dialog" onClick={() => void onConfirm({ itemsToMove: [{ name: "r1", qty: 1 }] }).then(() => splitDone("closed"), (error: Error) => splitDone(error.message))} />
+  ),
 }));
 
 vi.mock("../components/BillMergeDialog", () => ({
@@ -361,26 +365,32 @@ describe("Orders Page", () => {
       expect(screen.getAllByText("paid_online.refund_first").length).toBeGreaterThan(0);
     });
 
-    it("disables cancel on a bill paid online, and says why", async () => {
-      show({ ...bill, paid_online: 184 });
+    const cancel = async () => {
       openMenu();
-      expect(await screen.findByRole("button", { name: "orders.cancel_order" })).toBeDisabled();
-      expect(screen.getByText("paid_online.action_blocked")).toBeInTheDocument();
-    });
-
-    it("does not cancel when the money arrived after the list was read", async () => {
-      vi.mocked(getPaidOnline).mockResolvedValueOnce(184);
-      show(bill);
-      await waitFor(() => expect(screen.getByRole("button", { name: "order.order_actions" })).toBeInTheDocument());
-      openMenu();
-      await waitFor(() => screen.getByRole("button", { name: "orders.cancel_order" }));
-      fireEvent.click(screen.getByRole("button", { name: "orders.cancel_order" }));
+      fireEvent.click(await screen.findByRole("button", { name: "orders.cancel_order" }));
       fireEvent.change(screen.getByPlaceholderText("order.enter_cancel_reason"), { target: { value: "left" } });
       const confirm = screen.getAllByRole("button", { name: "orders.cancel_order" });
       fireEvent.click(confirm[confirm.length - 1]);
+    };
 
-      await waitFor(() => expect(showToast.error).toHaveBeenCalledWith("paid_online.action_blocked"));
-      expect(cancelOrder).not.toHaveBeenCalled();
+    it("cancels a bill paid online and says that a manager has to refund it", async () => {
+      vi.mocked(cancelOrder).mockResolvedValueOnce(184);
+      show({ ...bill, paid_online: 184 });
+      await cancel();
+
+      expect(await screen.findByText("paid_online.refund_task")).toBeInTheDocument();
+      expect(showToast.success).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole("button", { name: "common.ok" }));
+      await waitFor(() => expect(screen.queryByText("paid_online.refund_task")).not.toBeInTheDocument());
+    });
+
+    it("says why the server refused to cancel", async () => {
+      vi.mocked(cancelOrder).mockRejectedValueOnce(new Error("no refund task can be created"));
+      show({ ...bill, paid_online: 184 });
+      await cancel();
+
+      await waitFor(() => expect(showToast.error).toHaveBeenCalledWith("no refund task can be created"));
+      expect(screen.queryByText("paid_online.refund_task")).not.toBeInTheDocument();
     });
   });
 
@@ -390,6 +400,65 @@ describe("Orders Page", () => {
     expect(screen.getAllByText("paid_online.part_badge")).toHaveLength(2);
     // Only the footer's amount row uses the plain wording; no badge claims the bill is paid.
     expect(screen.getAllByTestId("badge").map((b) => b.textContent)).not.toContain("paid_online.badge");
+  });
+
+  it("offers no second try when a split got no answer: it says to check the bills", async () => {
+    mockPosStore.posProfile = { name: "POS-001" };
+    vi.mocked(splitBill).mockRejectedValueOnce({ httpStatus: 0, message: "Network Error" });
+    show(bill);
+    mockRootStoreState.fetchOrders.mockClear();
+    fireEvent.click(screen.getByTestId("split-dialog"));
+
+    await waitFor(() => expect(showToast.warning).toHaveBeenCalledWith("bill_split.split_unclear", { autoClose: false }));
+    expect(mockRootStoreState.fetchOrders).toHaveBeenCalled();
+    expect(showToast.success).not.toHaveBeenCalled();
+    expect(splitBill).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([[500], [504]])("offers no second try when a split ends in a %s", async (httpStatus) => {
+    mockPosStore.posProfile = { name: "POS-001" };
+    vi.mocked(splitBill).mockRejectedValueOnce({ httpStatus, exception: "Error" });
+    show(bill);
+    fireEvent.click(screen.getByTestId("split-dialog"));
+    await waitFor(() => expect(showToast.warning).toHaveBeenCalledWith("bill_split.split_unclear", { autoClose: false }));
+  });
+
+  it("treats a split without an answer in 45 seconds as unclear, and lets go of the dialog", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      mockPosStore.posProfile = { name: "POS-001" };
+      vi.mocked(splitBill).mockReturnValueOnce(new Promise(() => undefined));
+      show(bill);
+      splitDone.mockClear();
+      // Reading the bills again may hang as well.
+      mockRootStoreState.fetchOrders.mockReturnValue(new Promise(() => undefined));
+      fireEvent.click(screen.getByTestId("split-dialog"));
+      await act(() => vi.advanceTimersByTimeAsync(44_000));
+      expect(showToast.warning).not.toHaveBeenCalled();
+      await act(() => vi.advanceTimersByTimeAsync(2_000));
+      expect(showToast.warning).toHaveBeenCalledWith("bill_split.split_unclear", { autoClose: false });
+      expect(splitDone).toHaveBeenCalledWith("closed");
+      expect(splitBill).toHaveBeenCalledTimes(1);
+    } finally {
+      mockRootStoreState.fetchOrders.mockReset();
+      vi.useRealTimers();
+    }
+  });
+
+  it("splits nothing when the check for online money does not answer, and says so", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      mockPosStore.posProfile = { name: "POS-001" };
+      vi.mocked(getPaidOnline).mockReturnValueOnce(new Promise(() => undefined));
+      show(bill);
+      splitDone.mockClear();
+      fireEvent.click(screen.getByTestId("split-dialog"));
+      await act(() => vi.advanceTimersByTimeAsync(21_000));
+      expect(splitDone).toHaveBeenCalledWith("bill_split.split_not_started");
+      expect(splitBill).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   describe("Cards", () => {
@@ -683,6 +752,24 @@ describe("Orders Page", () => {
         expect(fetchSpy).toHaveBeenCalledWith(
           expect.stringContaining("name=ACC-PSINV-0002")
         );
+      } finally {
+        fetchSpy.mockRestore();
+        mockRootStoreState.selectedOrder = null;
+      }
+    });
+
+    it("leaves the register alone when the page was left before the order arrived", async () => {
+      mockRootStoreState.selectedOrder = { ...bill, name: "ACC-PSINV-0004" } as never;
+      let arrive: (value: unknown) => void = () => undefined;
+      const fetchSpy = vi.spyOn(globalThis, "fetch").mockReturnValueOnce(new Promise((resolve) => (arrive = resolve as never)));
+      try {
+        const page = renderPage();
+        openMenu();
+        fireEvent.click(screen.getByRole("button", { name: "orders.edit_order" }));
+        page.unmount();
+        await act(async () => arrive({ ok: true, json: async () => ({ message: { name: "ACC-PSINV-0004", items: [] } }) }));
+        expect(mockPosStore.restoreOrderForEdit).not.toHaveBeenCalled();
+        expect(navigateMock).not.toHaveBeenCalled();
       } finally {
         fetchSpy.mockRestore();
         mockRootStoreState.selectedOrder = null;

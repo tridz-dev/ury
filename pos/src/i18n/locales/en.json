@@ -1,5 +1,6 @@
 {
   "common": {
+    "ok": "OK",
     "loading": "Loading...",
     "cancel": "Cancel",
     "save": "Save",
@@ -82,6 +83,28 @@
     "comfortable": "Comfortable",
     "compact": "Compact",
     "reset": "Reset to default"
+  },
+  "unconfirmed_send": {
+      "title": "The order was sent, but there is no answer yet.",
+      "check_help": "Check again before doing anything else. The same order is asked about, not sent twice.",
+      "look_help": "Look for it in Orders first. Send it again only if it is not there.",
+      "stop_help": "Do not send it again. Look for it in Orders.",
+      "check_again": "Check again",
+      "send_again": "Send again",
+      "open_orders": "Open orders",
+      "leave": "Do not send",
+      "refused": "The order was not saved. The dishes are back in the register.",
+      "refused_title": "The order was not saved.",
+      "refused_help": "Put the dishes back to change them or send them again.",
+      "clear_cache": "An order has not been confirmed or was not saved. Its dishes and its reminder are removed as well.",
+      "put_back": "Put the dishes back",
+      "open_table": "Open table {{table}}",
+      "discard": "Discard the dishes",
+      "sign_out_title": "Sign out now?",
+      "sign_out_unclear": "An order was sent, but it is not confirmed. Look for it in Orders first. If you sign out, this reminder is removed.",
+      "sign_out_refused": "An order was not saved and its dishes are waiting to be put back. If you sign out, they are removed.",
+      "stay": "Stay signed in",
+      "sign_out": "Sign out"
   },
   "cart": {
     "empty_title": "Tap a dish to start",
@@ -372,8 +395,7 @@
       "load_failed": "Could not check the shift. Try again."
     },
     "payment_no_answer": "No answer from the server. The payment may have gone through. Tap Pay to check the bill and try again.",
-    "no_connection": "No connection. Check the network, then try again.",
-    "not_saved_no_connection": "Not saved. No connection. Try again."
+    "no_connection": "No connection. Check the network, then try again."
   },
   "success": {
     "order_cancelled": "Order cancelled successfully",
@@ -619,6 +641,8 @@
     "empty_timeline_hint": "Reservations will appear along the time axis."
   },
   "bill_split": {
+    "split_not_started": "No answer, so nothing was split. Check the connection and try again.",
+    "split_unclear": "No answer: bill {{invoice}} may or may not have been split. Check it before splitting again.",
     "split_bill": "Split bill",
     "select_items": "Choose items to move to a new bill from {{invoice}}",
     "stays_on_bill": "Stays on original bill",
@@ -1074,6 +1098,7 @@
     "keep": "Keep current order"
   },
   "paid_online": {
+    "refund_task": "{{amount}} was paid online. A refund task was created for a manager.",
     "over_help": "{{paid}} was paid online and the bill is {{total}}. Ask a manager to refund the difference first.",
     "refund": "Refund {{refund}}",
     "badge": "Paid online",

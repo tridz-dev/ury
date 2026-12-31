@@ -10,6 +10,15 @@
   body {
     @apply bg-background text-foreground;
   }
+
+  /* Captains tap with one thumb while walking: nothing to tap is under 44px, shared dialogs included. */
+  button {
+    min-width: theme('spacing.11');
+    min-height: theme('spacing.11');
+  }
+  input:not([type='radio']):not([type='checkbox']) {
+    min-height: theme('spacing.11');
+  }
 }
 
 @layer utilities {

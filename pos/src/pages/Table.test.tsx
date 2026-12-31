@@ -1,10 +1,11 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi, beforeEach } from "vitest";
+import { afterEach, describe, expect, it, vi, beforeEach } from "vitest";
 import Table from "./Table";
 import { getTableOrder } from "../lib/order-api";
 import { isUserRestrictedFromTableOrders } from "@ury/core";
 import { t } from "../i18n";
+import { takeTurn } from "../lib/register-turn";
 
 const subscribeTableOccupancyMock = vi.hoisted(() => vi.fn());
 
@@ -312,6 +313,41 @@ describe("Table View", () => {
     expect(mockPosStore.setSelectedTable).toHaveBeenCalledWith("T1", "Main Hall");
     expect(mockPosStore.setSelectedOrderType).toHaveBeenCalled();
     expect(navigateMock).toHaveBeenCalledWith("/register");
+  });
+
+  describe("a tap whose table is still being checked", () => {
+    const answers: Record<string, () => void> = {};
+    const tap = async (...tables: string[]) => {
+      vi.mocked(getTableOrder).mockImplementation(
+        (table) => new Promise((resolve) => (answers[table] = () => resolve({ message: null }))),
+      );
+      const page = render(<Table />);
+      for (const table of tables) await userEvent.click(await screen.findByTestId(`table-${table}`));
+      return page;
+    };
+    const answer = (table: string) => act(async () => answers[table]());
+    afterEach(() => void vi.mocked(getTableOrder).mockResolvedValue({ message: null }));
+
+    it("opens nothing once the page was left", async () => {
+      (await tap("T1")).unmount();
+      await answer("T1");
+      expect(mockPosStore.setSelectedTable).not.toHaveBeenCalled();
+      expect(navigateMock).not.toHaveBeenCalled();
+    });
+
+    it("opens nothing once the register has changed", async () => {
+      await tap("T1");
+      takeTurn();
+      await answer("T1");
+      expect(mockPosStore.setSelectedOrderType).not.toHaveBeenCalled();
+    });
+
+    it("opens the table tapped last, whichever answers first", async () => {
+      await tap("T1", "T2");
+      await answer("T2");
+      await answer("T1");
+      expect(mockPosStore.setSelectedTable.mock.calls).toEqual([["T2", "Main Hall"]]);
+    });
   });
 
   it("displays layout view button", async () => {

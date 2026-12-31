@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import OrderPanel from './OrderPanel';
+import { takeTurn } from '../lib/register-turn';
 import { usePOSStore } from '../store/pos-store';
 import { editedDelivery, newTakeAway } from '../test/order-bodies';
 
@@ -218,6 +219,18 @@ describe('an order changed elsewhere', () => {
     expect(screen.queryByText('cart.reload_order')).not.toBeInTheDocument();
     expect(screen.getByText('cart.save_and_pay')).toBeInTheDocument();
   };
+
+  it('does not put the reloaded order over one opened since', async () => {
+    h.syncOrder.mockResolvedValue({ message: { status: 'Failure' } });
+    open(editedDelivery.state);
+    fireEvent.click(screen.getByText('cart.save_and_pay'));
+    let arrive: (value: unknown) => void = () => undefined;
+    h.get.mockReturnValue(new Promise((resolve) => (arrive = resolve)));
+    fireEvent.click(await screen.findByText('cart.reload_order'));
+    takeTurn();
+    await act(async () => arrive({ message: { name: 'INV-7' } }));
+    expect(restoreOrderForEdit).not.toHaveBeenCalled();
+  });
 
   it('offers Reload order when the save is out of date', async () => {
     h.syncOrder.mockResolvedValue({ message: { status: 'Failure' } });

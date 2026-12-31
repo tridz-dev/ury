@@ -34,59 +34,46 @@ export function classifySyncOutcome(result: unknown): SyncOutcome {
 }
 
 /**
- * Thrown sync errors: KOT routing failures roll the invoice back, so treat as
- * definitive failure (not "uncertain — ticket may exist"). Other throws stay
- * uncertain so a flaky network response cannot open a resend path.
+ * An error the server gave to a first send means that nothing was saved: it rolled back. No answer, a timeout
+ * or a crash can still hide a saved order.
+ *
+ * An error to a repeated send says nothing about the first one (it may still be running, or the login has
+ * ended), so that stays unclear. Only a failed kitchen ticket is certain: the server gets there after it has
+ * looked for the first send.
  */
-export function classifySyncThrownError(error: unknown): {
+export function classifySyncThrownError(
+  error: unknown,
+  isRepeat = false
+): {
   kind: 'failure' | 'uncertain'
   message: string
 } {
-  const message = apiErrorMessage(error, 'Send result unclear. Do not resend until verified.')
+  const message = apiErrorMessage(error, '')
   if (/Failed to create kitchen order ticket/i.test(message) || /KOT Creation Failed/i.test(message)) {
-    return {
-      kind: 'failure',
-      message:
-        message ||
-        'Kitchen ticket could not be created. The order was not saved — fix kitchen routing, then send again.',
-    }
+    return { kind: 'failure', message }
+  }
+  const status = (error as { httpStatus?: unknown } | null)?.httpStatus
+  if (!isRepeat && typeof status === 'number' && status >= 400 && status < 500 && status !== 408) {
+    return { kind: 'failure', message }
   }
   return { kind: 'uncertain', message }
 }
 
+const LOOK_FIRST_AFTER_MS = 4 * 60_000
+const REPEAT_LIMIT_MS = 12 * 60 * 60_000
+
 /**
- * Takeaway has no table invoice to reload — never clear the resend gate after
- * an uncertain/failed sync. Table reload may clear the gate only when the
- * fetch actually succeeded.
+ * How an unclear send is settled. The server keeps the request_id for a day in its cache, which can be emptied.
+ * - `repeat`: send the same request again
+ * - `look`: show the saved order of the table first, then the captain decides
+ * - `stop`: do not send it again
  */
-export function mayClearReconcileGate(opts: {
-  isTakeaway: boolean
-  reloadSucceeded: boolean
-}): boolean {
-  if (opts.isTakeaway) return false
-  return opts.reloadSucceeded
-}
-
-export type ReconcileReason = 'failure' | 'uncertain'
-
-export function reconcileBannerCopy(opts: {
-  isTakeaway: boolean
-  reason: ReconcileReason
-}): { title: string; action: 'reload' | 'leave' } {
-  if (opts.isTakeaway) {
-    return {
-      title:
-        opts.reason === 'failure'
-          ? 'Send failed. Do not resend — verify the takeaway in POS, then leave.'
-          : 'Send result unclear. Do not resend — a kitchen ticket may already exist. Verify in POS, then leave.',
-      action: 'leave',
-    }
-  }
-  return {
-    title:
-      opts.reason === 'failure'
-        ? 'Send failed. Your draft is kept. Reload from server when ready (replaces local draft).'
-        : 'Send result unclear. Your draft is kept. Reload from server before sending again.',
-    action: 'reload',
-  }
+export function pendingSendStep(
+  pending: { user: string; at: number },
+  opts: { isTakeaway: boolean; user?: string; now?: number }
+): 'repeat' | 'look' | 'stop' {
+  const age = (opts.now ?? Date.now()) - pending.at
+  if (pending.user !== opts.user || age < -60_000 || age > REPEAT_LIMIT_MS) return 'stop'
+  if (age <= LOOK_FIRST_AFTER_MS) return 'repeat'
+  return opts.isTakeaway ? 'stop' : 'look'
 }

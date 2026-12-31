@@ -18,6 +18,8 @@ vi.mock('@ury/core', async () => {
 
 import ServeMenuCard from './ServeMenuCard'
 
+const handlers = { onAdd: vi.fn(), onConfigure: vi.fn(), onDecrement: vi.fn() }
+
 describe('ServeMenuCard availability badge', () => {
   beforeEach(() => {
     getItemAvailability.mockReset()
@@ -39,6 +41,7 @@ describe('ServeMenuCard availability badge', () => {
         item="REDBULL"
         branch="Main"
         company="Demo"
+        {...handlers}
       />
     )
 
@@ -49,9 +52,17 @@ describe('ServeMenuCard availability badge', () => {
 
   it('skips the availability lookup when branch or company is missing', async () => {
     render(
-      <ServeMenuCard name="Redbull" price={100} imageUrl={null} item="REDBULL" branch="Main" />
+      <ServeMenuCard name="Redbull" price={100} imageUrl={null} item="REDBULL" branch="Main" {...handlers} />
     )
     expect(getItemAvailability).not.toHaveBeenCalled()
     expect(screen.queryByText(/left/)).not.toBeInTheDocument()
+  })
+
+  it('gives the price and the quantity controls their own row, apart from the dish name', () => {
+    render(<ServeMenuCard name="Very long dish name with many words" price={62} imageUrl={null} item="X" quantity={2} {...handlers} />)
+    const group = screen.getByRole('group', { name: /quantity 2/ })
+    const add = screen.getByRole('button', { name: 'Very long dish name with many words' })
+    expect(add).not.toContainElement(group)
+    for (const node of [group, group.parentElement!, add]) expect(node.className).not.toMatch(/absolute|-mt-/)
   })
 })

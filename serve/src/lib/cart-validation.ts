@@ -1,3 +1,5 @@
+import { t } from '../i18n'
+
 export type CartLineForMenuCheck = {
   id?: string
   item?: string
@@ -23,7 +25,7 @@ function lineCode(line: CartLineForMenuCheck): string {
 }
 
 function lineLabel(line: CartLineForMenuCheck): string {
-  return line.name || lineCode(line) || 'Item'
+  return line.name || lineCode(line) || t('serve.item')
 }
 
 function isDisabled(value: unknown): boolean {
@@ -50,10 +52,10 @@ export function validateCartAgainstMenu(
     const menuItem = findMenuItem(menuItems, code)
 
     if (!menuItem) {
-      return { ok: false, message: `${label} is not on this menu` }
+      return { ok: false, message: t('serve.item_off_menu', { item: label }) }
     }
     if (isDisabled(menuItem.disabled)) {
-      return { ok: false, message: `${label} is unavailable` }
+      return { ok: false, message: t('serve.item_unavailable', { item: label }) }
     }
   }
 

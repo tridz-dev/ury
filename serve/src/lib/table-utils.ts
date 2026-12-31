@@ -28,11 +28,13 @@ export function isTableDisabled(table: Table | null | undefined): boolean {
 
 /**
  * Floor-grid visibility rule: free disabled tables disappear (no new orders
- * can start on them), occupied disabled tables stay so staff can open and
- * settle their active/historical orders.
+ * can start on them), disabled tables that are occupied or hold an open bill stay
+ * so staff can open and settle their active/historical orders.
  */
-export function filterFloorTables(tables: Table[]): Table[] {
-  return tables.filter((table) => !isTableDisabled(table) || isTableOccupied(table));
+export function filterFloorTables(tables: Table[], hasOpenBill: (table: string) => boolean): Table[] {
+  return tables.filter(
+    (table) => !isTableDisabled(table) || isTableOccupied(table) || hasOpenBill(table.name)
+  );
 }
 
 /** RN `canUnmergeTable`: every member of the merge cluster must be free. */

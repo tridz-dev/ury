@@ -3,6 +3,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import TableSelectionDialog from "./TableSelectionDialog";
 
+const setSelectedTableMock = vi.fn();
 const getRoomsMock = vi.fn();
 const getTablesMock = vi.fn();
 const getActiveReservationsMock = vi.fn();
@@ -22,7 +23,7 @@ vi.mock("../lib/order-api", () => ({
 vi.mock("../store/pos-store", () => ({
   usePOSStore: () => ({
     selectedTable: null,
-    setSelectedTable: vi.fn(),
+    setSelectedTable: setSelectedTableMock,
     posProfile: {
       name: "POS-1",
       branch: "Main Branch",
@@ -314,6 +315,17 @@ describe("TableSelectionDialog", () => {
     await userEvent.click(screen.getByRole("button", { name: "common.retry" }));
 
     expect(await screen.findByText("Table-1")).toBeInTheDocument();
+  });
+
+  it("does not choose a table that answers after the dialog was closed", async () => {
+    let answer: (value: unknown) => void = () => undefined;
+    getTableOrderMock.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    const dialog = render(<TableSelectionDialog onClose={vi.fn()} />);
+    await userEvent.click(await screen.findByText("Table-1"));
+    dialog.unmount();
+    answer({ message: { name: "INV-1", docstatus: 0, invoice_printed: 0 } });
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(setSelectedTableMock).not.toHaveBeenCalled();
   });
 
   it("keeps free tables quiet and names only the exceptions", async () => {

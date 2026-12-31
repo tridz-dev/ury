@@ -1,3 +1,4 @@
+import { endPendingSendsOfThisLogin } from '../lib/pending-send-storage'
 import React, { useState, FormEvent } from 'react';
 import { AlertTriangle, Loader2, Eye, EyeOff } from 'lucide-react';
 import { Button, Input } from '@ury/ui';
@@ -27,6 +28,7 @@ const LoginScreen: React.FC = () => {
     setErrorMessage(null);
 
     try {
+      endPendingSendsOfThisLogin()
       await loginWithCredentials(trimmedUsername, password);
     } catch (err) {
       const message = (err as Error)?.message || t('login.error_empty');
@@ -37,12 +39,12 @@ const LoginScreen: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-gray-50 flex flex-col justify-center items-center px-4 py-8 pb-[calc(2rem+env(safe-area-inset-bottom))] pt-[calc(2rem+env(safe-area-inset-top))]">
+    <div className="min-h-screen bg-background flex flex-col justify-center items-center px-4 py-8 pb-[calc(2rem+env(safe-area-inset-bottom))] pt-[calc(2rem+env(safe-area-inset-top))]">
       <div className="w-full max-w-sm sm:max-w-md">
-        <div className="bg-white rounded-2xl shadow-xl border border-gray-100 p-6 sm:p-8 space-y-6">
+        <div className="bg-card rounded-lg border border-border p-6 sm:p-8 space-y-6">
           {/* Header */}
           <div className="text-center space-y-2">
-            <h1 className="text-2xl font-bold tracking-tight text-gray-900">
+            <h1 className="text-2xl font-bold tracking-tight text-foreground">
               {t('login.title')}
             </h1>
           </div>
@@ -51,19 +53,19 @@ const LoginScreen: React.FC = () => {
           {errorMessage && (
             <div
               role="alert"
-              className="flex items-start gap-2.5 p-3.5 bg-red-50 border border-red-200 rounded-lg text-sm text-red-700 animate-in fade-in duration-200"
+              className="flex items-start gap-2.5 p-3.5 bg-destructive-tint border border-destructive-tint-border rounded-lg text-sm text-destructive animate-in fade-in duration-200"
             >
-              <AlertTriangle className="w-5 h-5 text-red-500 shrink-0 mt-0.5" />
+              <AlertTriangle className="w-5 h-5 text-destructive shrink-0 mt-0.5" />
               <span className="leading-snug">{errorMessage}</span>
             </div>
           )}
 
           {/* Form */}
           <form onSubmit={handleSubmit} noValidate className="space-y-4">
-            <div className="space-y-1.5 text-left">
+            <div className="space-y-1.5 text-start">
               <label
                 htmlFor="login-username"
-                className="block text-sm font-medium text-gray-700"
+                className="block text-sm font-medium text-foreground"
               >
                 {t('login.username')}
               </label>
@@ -87,10 +89,10 @@ const LoginScreen: React.FC = () => {
               />
             </div>
 
-            <div className="space-y-1.5 text-left">
+            <div className="space-y-1.5 text-start">
               <label
                 htmlFor="login-password"
-                className="block text-sm font-medium text-gray-700"
+                className="block text-sm font-medium text-foreground"
               >
                 {t('login.password')}
               </label>
@@ -106,15 +108,15 @@ const LoginScreen: React.FC = () => {
                   }}
                   autoComplete="current-password"
                   disabled={isSubmitting}
-                  className="text-base h-11 pr-11"
+                  className="text-base h-11 pe-11"
                   required
                 />
                 <button
                   type="button"
                   onClick={() => setShowPassword((prev) => !prev)}
                   disabled={isSubmitting}
-                  className="absolute inset-y-0 right-0 flex items-center justify-center w-11 h-11 text-gray-400 hover:text-gray-600 focus:outline-none"
-                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  className="absolute inset-y-0 end-0 flex items-center justify-center w-11 h-11 text-muted-foreground hover:text-foreground focus:outline-none"
+                  aria-label={showPassword ? t('login.hide_password') : t('login.show_password')}
                   tabIndex={-1}
                 >
                   {showPassword ? (

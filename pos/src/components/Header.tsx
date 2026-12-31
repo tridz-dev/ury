@@ -42,12 +42,13 @@ const Header = () => {
     setShowDisplay(false);
     displayButtonRef.current?.focus();
   };
+  const [confirmSignOut, setConfirmSignOut] = useState(false);
   const [confirmClearCache, setConfirmClearCache] = useState(false);
   const user = useRootStore((state: RootState) => state.user);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const location = useLocation();
   const onRegister = location.pathname === '/register';
-  const { searchQuery, setSearchQuery, setShowVoluntaryClosing, posProfile } = usePOSStore();
+  const { searchQuery, setSearchQuery, setShowVoluntaryClosing, posProfile, pendingSend, setPendingSend } = usePOSStore();
   const printStatusDisabled = isPrintStatusDisabled(posProfile);
   const { orderSearchQuery, setOrderSearchQuery } = useRootStore();
   const [orderSearchInput, setOrderSearchInput] = useState(orderSearchQuery);
@@ -119,8 +120,11 @@ const Header = () => {
   };
 
   const handleLogout = async () => {
+    setConfirmSignOut(false);
     try {
       await logout();
+      // Nothing of this order is left for the next user of the till.
+      if (pendingSend) setPendingSend(null);
       window.location.href = '/login?redirect-to=%2Fpos';
     } catch (error) {
       showToast.error(t('errors.failed_logout'));
@@ -302,7 +306,11 @@ const Header = () => {
                     variant="ghost"
                     size="touch"
                     className="flex justify-start items-center w-full px-4 text-destructive hover:bg-destructive/10 hover:text-destructive transition-colors"
-                    onClick={handleLogout}
+                    onClick={() => {
+                      if (!pendingSend) return void handleLogout();
+                      setShowUserMenu(false);
+                      setConfirmSignOut(true);
+                    }}
                   >
                     <LogOut className="w-4 h-4 me-3" />
                     {t('header.logout')}
@@ -327,17 +335,39 @@ const Header = () => {
         </div>
       </div>
 
+      <Dialog open={confirmSignOut} onOpenChange={setConfirmSignOut}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t('unconfirmed_send.sign_out_title')}</DialogTitle>
+            <DialogDescription>
+              {t(pendingSend?.refused ? 'unconfirmed_send.sign_out_refused' : 'unconfirmed_send.sign_out_unclear')}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" size="lg" onClick={handleLogout}>
+              {t('unconfirmed_send.sign_out')}
+            </Button>
+            <Button size="lg" onClick={() => setConfirmSignOut(false)}>
+              {t('unconfirmed_send.stay')}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
       <Dialog open={confirmClearCache} onOpenChange={setConfirmClearCache}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>{t('header.clear_cache_title')}</DialogTitle>
-            <DialogDescription>{t('header.clear_cache_body')}</DialogDescription>
+            <DialogDescription>
+              {pendingSend && <strong>{t('unconfirmed_send.clear_cache')} </strong>}
+              {t('header.clear_cache_body')}
+            </DialogDescription>
           </DialogHeader>
           <DialogFooter>
-            <Button variant="outline" size="lg" onClick={() => setConfirmClearCache(false)}>
+            <Button variant={pendingSend ? 'default' : 'outline'} size="lg" onClick={() => setConfirmClearCache(false)}>
               {t('common.cancel')}
             </Button>
-            <Button size="lg" onClick={handleClearCache}>
+            <Button variant={pendingSend ? 'outline' : 'default'} size="lg" onClick={handleClearCache}>
               {t('header.clear_cache')}
             </Button>
           </DialogFooter>

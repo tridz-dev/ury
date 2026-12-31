@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 import { showToast } from '@ury/ui'
+import { t } from '../i18n'
 import {
   subscribeInvoicePrintResult,
   subscribeKotPrintFailed,
@@ -12,14 +13,18 @@ import { BILL_PRINT_RESULT_EVENT, type BillPrintResultDetail } from '../lib/bill
 /** Failure toasts stay up long enough to be read on a busy floor. */
 const FAILED_TOAST_MS = 10000
 
+const targetOf = (payload: { restaurant_table?: string | null; invoice: string }) =>
+  payload.restaurant_table ? t('serve.table', { table: payload.restaurant_table }) : payload.invoice
+
 export function billPrintFailedMessage(payload: InvoicePrintFailed): string {
-  const reason = payload.reason ? ` (${payload.reason})` : ''
-  const target = payload.restaurant_table ? `table ${payload.restaurant_table}` : payload.invoice
-  return `Bill for ${target} did not print${reason}. The table stays occupied. Reprint the bill.`
+  return t('serve.bill_failed_for', {
+    target: targetOf(payload),
+    reason: payload.reason || t('serve.printer_did_not_finish'),
+  })
 }
 
 export function billPrintedMessage(payload: InvoicePrintCompleted): string {
-  return `Bill printed for ${payload.restaurant_table ? `table ${payload.restaurant_table}` : payload.invoice}`
+  return t('serve.bill_printed_for', { target: targetOf(payload) })
 }
 
 function announce(detail: BillPrintResultDetail) {
@@ -48,7 +53,7 @@ export default function PrintResultListener() {
       recordBillPrintFailure({
         invoice: payload.invoice,
         table: payload.restaurant_table ?? null,
-        reason: payload.reason || 'The printer did not complete the job',
+        reason: payload.reason || t('serve.printer_did_not_finish'),
       })
       announce({ invoice: payload.invoice, table: payload.restaurant_table, status: 'failed' })
     }

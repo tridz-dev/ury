@@ -43,6 +43,9 @@ import { mayTakePayment } from '../lib/may-take-payment';
 import { parseFrappeError } from '@ury/core';
 import { formatMergedTableLabel } from '../lib/table-utils';
 import { prepaidOf } from '../lib/prepaid';
+import { useOpenOrderTap } from '../lib/register-turn';
+import { isUnanswered } from '../lib/pending-send';
+import { NoAnswerError, READ_LIMIT_MS, SEND_LIMIT_MS, withTimeLimit } from '../lib/time-limit';
 import { getActiveLanguage, t } from '../i18n';
 import {
   getPrintWarningState,
@@ -215,7 +218,10 @@ export default function Orders() {
   const [cancelDialogOpen, setCancelDialogOpen] = React.useState(false);
   const [cancelReason, setCancelReason] = React.useState('');
   const [cancelLoading, setCancelLoading] = React.useState(false);
+  // What a cancelled bill leaves to be refunded, while the cashier is being told.
+  const [refundNotice, setRefundNotice] = React.useState(0);
   const [editLoading, setEditLoading] = React.useState(false);
+  const startTap = useOpenOrderTap();
   const [showSplitDialog, setShowSplitDialog] = React.useState(false);
   const [showMergeDialog, setShowMergeDialog] = React.useState(false);
   const [orderActionsMenuOpen, setOrderActionsMenuOpen] = React.useState(false);
@@ -352,8 +358,8 @@ export default function Orders() {
     navigate(`/orders/${encodeURIComponent(order.name)}/pay`, { state: { from: '/orders' } });
   };
 
-  // Who refunds is undecided, so a bill paid online is not cancelled, split or merged. The row on screen may be old:
-  // ask again before acting.
+  // A bill paid online is not split or merged: who holds which part of the money would be lost. Cancelling is the
+  // server's call: it asks a manager for the refund, or refuses. The row on screen may be old: ask again before acting.
   async function refusePaidOnline(order: POSInvoice) {
     const paidOnline = await getPaidOnline(order.name, order.restaurant_table);
     if (paidOnline <= 0) return;
@@ -370,9 +376,10 @@ export default function Orders() {
     }
     setCancelLoading(true);
     try {
-      await refusePaidOnline(selectedOrder);
-      await cancelOrder(selectedOrder.name, cancelReason);
-      showToast.success(t('success.order_cancelled'));
+      const refundDue = await cancelOrder(selectedOrder.name, cancelReason);
+      // A refund stays on screen until it is read; a toast would be gone before the guest is told.
+      if (refundDue > 0) setRefundNotice(refundDue);
+      else showToast.success(t('success.order_cancelled'));
       setCancelDialogOpen(false);
       setCancelReason('');
       closeOrder();
@@ -386,11 +393,13 @@ export default function Orders() {
 
   async function handleEditOrder() {
     if (!selectedOrder) return;
+    const goOn = startTap();
     setEditLoading(true);
     try {
       const res = await fetch(`/api/method/frappe.client.get?doctype=POS+Invoice&name=${selectedOrder.name}`);
       if (!res.ok) throw new Error('Failed to fetch order details');
       const data = await res.json();
+      if (!goOn()) return;
       const order = data.message;
       posStore.restoreOrderForEdit(order);
       if (Number(selectedOrder.paid_online) > 0) showToast.warning(t('paid_online.edit_warning'));
@@ -498,13 +507,34 @@ export default function Orders() {
     customer?: string;
   }) {
     if (!selectedOrder) return;
-    await refusePaidOnline(selectedOrder);
-    const result = await splitBill(selectedOrder.name, payload.itemsToMove, payload.customer);
+    const order = selectedOrder;
+    try {
+      await withTimeLimit(refusePaidOnline(order), READ_LIMIT_MS);
+    } catch (error) {
+      // Nothing has been split yet, so the cashier may try again.
+      throw error instanceof NoAnswerError ? new Error(t('bill_split.split_not_started')) : error;
+    }
+    let result: Awaited<ReturnType<typeof splitBill>>;
+    try {
+      result = await withTimeLimit(splitBill(order.name, payload.itemsToMove, payload.customer), SEND_LIMIT_MS);
+    } catch (error) {
+      if (!isUnanswered(error)) throw error;
+      // The server cannot tell a second try from a new split, so none is offered: the dialog closes and the
+      // bills are read again for the cashier to check.
+      showToast.warning(t('bill_split.split_unclear', { invoice: order.name }), { autoClose: false });
+      closeOrder();
+      void fetchOrders();
+      return;
+    }
     showToast.success(t('bill_split.split_success', { invoice: result.new_invoice }));
+    // The split is done: the dialog does not wait for the lists to be read.
+    showSplit(order, result).catch((error) => console.error('Could not show the split bill:', error));
+  }
 
+  async function showSplit(order: POSInvoice, result: Awaited<ReturnType<typeof splitBill>>) {
     const childOnUnbilledTab =
-      !!selectedOrder.restaurant_table &&
-      String(selectedOrder.invoice_printed) === '1';
+      !!order.restaurant_table &&
+      String(order.invoice_printed) === '1';
 
     if (childOnUnbilledTab) {
       await changeStatus('Unbilled');
@@ -974,6 +1004,17 @@ export default function Orders() {
           onConfirm={handleSplitBill}
         />
       )}
+      <Dialog open={refundNotice > 0} onOpenChange={(open) => !open && setRefundNotice(0)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t('success.order_cancelled')}</DialogTitle>
+            <DialogDescription>{t('paid_online.refund_task', { amount: formatCurrency(refundNotice) })}</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button size="lg" onClick={() => setRefundNotice(0)}>{t('common.ok')}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 };

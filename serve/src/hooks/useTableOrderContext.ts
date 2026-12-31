@@ -51,11 +51,11 @@ export const useTableOrderContext = (table: string | undefined): UseTableOrderCo
 
   const orderLoading = useServeStore((s) => s.orderLoading)
   const activeOrders = useServeStore((s) => s.activeOrders)
+  const sentItems = useServeStore((s) => s.sentItems)
   const setSelectedTable = useServeStore((s) => s.setSelectedTable)
   const clearTableOrder = useServeStore((s) => s.clearTableOrder)
 
   const prevOrderLoadingRef = useRef(true)
-  const baselineCapturedForRef = useRef<string | null>(null)
 
   const fetchContext = useCallback(async () => {
     if (!table) return
@@ -95,7 +95,6 @@ export const useTableOrderContext = (table: string | undefined): UseTableOrderCo
       setBaselineItems([])
       return
     }
-    baselineCapturedForRef.current = null
     prevOrderLoadingRef.current = true
     setBaselineItems(null)
 
@@ -132,10 +131,9 @@ export const useTableOrderContext = (table: string | undefined): UseTableOrderCo
     prevOrderLoadingRef.current = orderLoading
     if (!context?.permissions.view) return
     if (!(wasLoading && !orderLoading)) return
-    if (baselineCapturedForRef.current === table) return
-    baselineCapturedForRef.current = table ?? null
+    // Also after a reload: the order may hold dishes of a colleague, and the cart dishes that were not sent.
     setBaselineItems(
-      activeOrders.map((item: OrderItem) => ({
+      sentItems.map((item: OrderItem) => ({
         uniqueId: item.uniqueId!,
         id: item.id,
         name: item.name,
@@ -144,7 +142,7 @@ export const useTableOrderContext = (table: string | undefined): UseTableOrderCo
         comment: item.comment,
       }))
     )
-  }, [orderLoading, activeOrders, context, table])
+  }, [orderLoading, sentItems, context])
 
   const isOrderReady = baselineItems !== null
   const deltaLines: OrderDeltaLine[] = []

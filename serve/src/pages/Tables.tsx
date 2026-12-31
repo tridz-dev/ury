@@ -1,16 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { AlertTriangle, Square, LogOut, RotateCw } from 'lucide-react'
+import { LogOut, RotateCw, Square } from 'lucide-react'
 import { applyTableOccupancyUpdate, subscribeTableOccupancy, type TableOccupancyUpdate } from '@ury/core'
 import {
   Button,
-  MultiSelectTableDialog,
   ConfirmDialog,
+  EmptyState,
+  MultiSelectTableDialog,
   Spinner,
   showToast,
   TablePickerDialog,
   UserPickerDialog,
 } from '@ury/ui'
+import { t } from '../i18n'
 import { useRootStore } from '../store/root-store'
 import { useCaptainContext } from '../hooks/useCaptainContext'
 import { useServeStore } from '../store/serve-store'
@@ -28,15 +30,20 @@ import {
   getMergeGroupMembers,
   getTableMergeActions,
   filterFloorTables,
+  isTableOccupied,
   sortTablesByMergeGroups,
 } from '../lib/table-utils'
 import {
   getActiveTableOrders,
+  withPaidOnline,
   getBranchCaptains,
   getUserFullNames,
   type ActiveTableOrder,
   type BranchCaptain,
 } from '../lib/captain-table-api'
+import { CHECK_LIMIT_MS, getOpenBillsPaidOnline } from '../lib/prepaid-api'
+import { withTimeLimit } from '../lib/time-limit'
+import { useAutoRefresh } from '../hooks/useAutoRefresh'
 import {
   ATTENTION_CLOCK_MS,
   fetchServerTimeOffsetMs,
@@ -46,7 +53,15 @@ import { captainTransfer, tableTransfer } from '../lib/order-api'
 import { useBillPrintFailures } from '../lib/bill-print-failures'
 import { BILL_PRINT_RESULT_EVENT } from '../lib/bill-print-events'
 import CaptainTableCard, { type CaptainTableOwnership } from '../components/CaptainTableCard'
+import { Notice } from '../components/Notice'
+import { PageMessage } from '../components/PageMessage'
+import { ServiceRequestsButton } from '../components/ServiceRequests'
+import { useToastsAbove } from '../hooks/useScreen'
+import { apiErrorMessage } from '../lib/api-error'
 import { OperationalTools } from '../operations'
+
+const isNotChecked = (order?: ActiveTableOrder) =>
+  Boolean(order && [order, ...(order.otherBills ?? [])].some((bill) => bill.paidOnline === null))
 
 export default function TablesPage() {
   const navigate = useNavigate()
@@ -59,8 +74,18 @@ export default function TablesPage() {
     error: contextError,
     refetch,
   } = useCaptainContext()
-  const { hasUnsentDraft, draftTable, discardDraft, startTakeaway, startDelivery, getDraftDestination, needsReconcile, posProfile, lastBrowsedRoom, setLastBrowsedRoom } =
-    useServeStore()
+  const {
+    hasUnsentDraft,
+    draftTable,
+    discardDraft,
+    startTakeaway,
+    startDelivery,
+    getDraftDestination,
+    pendingSend,
+    posProfile,
+    lastBrowsedRoom,
+    setLastBrowsedRoom,
+  } = useServeStore()
   const logoutUser = useRootStore((s) => s.logoutUser)
 
   const currentUser = context?.user ?? null
@@ -78,13 +103,22 @@ export default function TablesPage() {
   const [selectedRoom, setSelectedRoom] = useState<string | null>(null)
   const [branchRooms, setBranchRooms] = useState<Room[]>([])
   const [roomsLoading, setRoomsLoading] = useState(false)
-  const [roomsError, setRoomsError] = useState<string | null>(null)
+  const [roomsFailed, setRoomsFailed] = useState(false)
   const [roomsReloadKey, setRoomsReloadKey] = useState(0)
-  const [tables, setTables] = useState<Table[]>([])
+  const [roomTables, setRoomTables] = useState<Table[]>([])
   const [activeOrders, setActiveOrders] = useState<Map<string, ActiveTableOrder>>(new Map())
+  // `disabled=1` blocks NEW selection: free disabled tables leave the grid, the ones with an open order stay.
+  const tables = useMemo(
+    () => sortTablesByMergeGroups(filterFloorTables(roomTables, (name) => activeOrders.has(name))),
+    [roomTables, activeOrders]
+  )
+  const [ordersLoaded, setOrdersLoaded] = useState(false)
+  const [ordersFailed, setOrdersFailed] = useState(false)
   const [ownerNames, setOwnerNames] = useState<Map<string, string>>(new Map())
   const [tablesLoading, setTablesLoading] = useState(false)
-  const [tablesError, setTablesError] = useState<string | null>(null)
+  const [tablesFailed, setTablesFailed] = useState(false)
+  /** What the last tap could not do, shown under the room tabs until the next one. */
+  const [notice, setNotice] = useState<string | null>(null)
   const [mergeSource, setMergeSource] = useState<Table | null>(null)
   const [unmergeSource, setUnmergeSource] = useState<Table | null>(null)
   const [unmergeSubmitting, setUnmergeSubmitting] = useState(false)
@@ -112,11 +146,14 @@ export default function TablesPage() {
   const roomsRequestIdRef = useRef(0)
   const tablesRequestIdRef = useRef(0)
   const ordersRequestIdRef = useRef(0)
+  const loadedRoomRef = useRef<string | null>(null)
+
+  useToastsAbove()
 
   const loadBranchRooms = useCallback(async (branchName: string) => {
     const requestId = ++roomsRequestIdRef.current
     setRoomsLoading(true)
-    setRoomsError(null)
+    setRoomsFailed(false)
     try {
       const fetched = await getRooms(branchName)
       if (requestId !== roomsRequestIdRef.current) return
@@ -124,7 +161,8 @@ export default function TablesPage() {
     } catch (err) {
       if (requestId !== roomsRequestIdRef.current) return
       setBranchRooms([])
-      setRoomsError(err instanceof Error ? err.message : 'Failed to load rooms')
+      console.error(err)
+      setRoomsFailed(true)
     } finally {
       if (requestId === roomsRequestIdRef.current) {
         setRoomsLoading(false)
@@ -169,17 +207,17 @@ export default function TablesPage() {
   const loadTables = useCallback(async (roomName: string) => {
     const requestId = ++tablesRequestIdRef.current
     setTablesLoading(true)
-    setTablesError(null)
+    setTablesFailed(false)
+    // Another room: nothing on screen is about it. The same room keeps its tables while it refreshes.
+    if (loadedRoomRef.current !== roomName) setRoomTables([])
+    loadedRoomRef.current = roomName
     try {
       const fetched = await getTables(roomName)
       if (requestId !== tablesRequestIdRef.current) return
-      // `disabled=1` blocks NEW selection: free disabled tables leave the grid
-      // while occupied disabled tables stay reachable for active-order access.
-      setTables(sortTablesByMergeGroups(filterFloorTables(fetched)))
+      setRoomTables(fetched)
     } catch {
       if (requestId !== tablesRequestIdRef.current) return
-      setTablesError('Failed to load tables')
-      setTables([])
+      setTablesFailed(true)
     } finally {
       if (requestId === tablesRequestIdRef.current) {
         setTablesLoading(false)
@@ -187,21 +225,68 @@ export default function TablesPage() {
     }
   }, [])
 
-  const loadActiveOrders = useCallback(async (branchName: string) => {
-    const requestId = ++ordersRequestIdRef.current
+  /** What the last check said, by invoice, so a refresh does not blank the amounts while it asks again. */
+  const paidOnlineRef = useRef<(invoice: string) => number | null | undefined>(() => undefined)
+  const ordersAnsweredRef = useRef(0)
+  const paidAnsweredRef = useRef(0)
+  const ownerNamesRef = useRef(new Map<string, string>())
+
+  const loadOwnerNames = useCallback(async (orders: Map<string, ActiveTableOrder>) => {
+    const missing = [...orders.values()].map((order) => order.waiter).filter((name) => !ownerNamesRef.current.has(name))
+    if (missing.length === 0) return
     try {
-      const orders = await getActiveTableOrders(branchName)
-      if (requestId !== ordersRequestIdRef.current) return
-      setActiveOrders(orders)
-      const waiters = Array.from(orders.values()).map((order) => order.waiter)
-      const names = await getUserFullNames(waiters)
-      if (requestId !== ordersRequestIdRef.current) return
-      setOwnerNames(names)
+      const names = await getUserFullNames(missing)
+      // A user the server does not return is not asked for again.
+      const answered = missing.map((name) => [name, names.get(name) ?? name] as const)
+      ownerNamesRef.current = new Map([...ownerNamesRef.current, ...answered])
+      setOwnerNames(ownerNamesRef.current)
     } catch (err) {
-      if (requestId !== ordersRequestIdRef.current) return
+      // The cards show the time alone.
       console.error(err)
     }
   }, [])
+
+  const loadActiveOrders = useCallback(async (branchName: string) => {
+    const request = ++ordersRequestIdRef.current
+    // An answer counts when nothing newer came before it. Waiting for the last request only would show nothing
+    // in a room where the tables change faster than the check answers.
+    const isNews = (answered: { current: number }) => {
+      if (request <= answered.current) return false
+      answered.current = request
+      return true
+    }
+    // Both start now, but the tables do not wait for the online payments.
+    const paidCheck = getOpenBillsPaidOnline().catch((err) => {
+      console.error('Could not check the online payments', err)
+      return null
+    })
+    let orders: Map<string, ActiveTableOrder>
+    try {
+      orders = await withTimeLimit(getActiveTableOrders(branchName), CHECK_LIMIT_MS)
+    } catch (err) {
+      if (!isNews(ordersAnsweredRef)) return
+      console.error(err)
+      setOrdersFailed(true)
+      // The amounts on screen may be old, and a guest may have paid online since. An older check does not change that.
+      if (isNews(paidAnsweredRef)) paidOnlineRef.current = () => null
+      setActiveOrders((current) => withPaidOnline(current, () => null))
+      return
+    }
+    if (isNews(ordersAnsweredRef)) {
+      setActiveOrders(withPaidOnline(orders, paidOnlineRef.current))
+      setOrdersLoaded(true)
+      setOrdersFailed(false)
+      void loadOwnerNames(orders)
+    }
+
+    const paid = await paidCheck
+    if (!isNews(paidAnsweredRef)) return
+    const asked = new Set([...orders.values()].flatMap((order) => [order, ...(order.otherBills ?? [])]).map((bill) => bill.invoiceName))
+    // A bill that came after this check is still being checked; one the server left out could not be.
+    paidOnlineRef.current = (invoice) =>
+      paid === null ? null : (paid.get(invoice) ?? (asked.has(invoice) ? null : undefined))
+    setActiveOrders((current) => withPaidOnline(current, paidOnlineRef.current))
+  }, [loadOwnerNames])
 
   const refreshSelectedRoom = useCallback(() => {
     if (selectedRoom) void loadTables(selectedRoom)
@@ -219,11 +304,11 @@ export default function TablesPage() {
   const refreshSelectedRoomRef = useRef(refreshSelectedRoom)
 
   useEffect(() => {
-    tablesRef.current = tables
+    tablesRef.current = roomTables
     loadTablesRef.current = loadTables
     loadActiveOrdersRef.current = loadActiveOrders
     refreshSelectedRoomRef.current = refreshSelectedRoom
-  }, [tables, loadTables, loadActiveOrders, refreshSelectedRoom])
+  }, [roomTables, loadTables, loadActiveOrders, refreshSelectedRoom])
 
   useEffect(() => {
     if (!selectedRoom) return
@@ -238,26 +323,21 @@ export default function TablesPage() {
       }
       if (!result.changed) return
 
-      const nextTables = sortTablesByMergeGroups(filterFloorTables(result.tables))
-      tablesRef.current = nextTables
-      setTables(nextTables)
+      tablesRef.current = result.tables
+      setRoomTables(result.tables)
       if (branch) void loadActiveOrdersRef.current(branch)
     }
 
     const reconcile = () => refreshSelectedRoomRef.current()
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === 'visible') reconcile()
-    }
     const unsubscribe = subscribeTableOccupancy(handleOccupancyUpdate, reconcile)
-    window.addEventListener('online', reconcile)
-    document.addEventListener('visibilitychange', handleVisibilityChange)
-
-    return () => {
-      unsubscribe()
-      window.removeEventListener('online', reconcile)
-      document.removeEventListener('visibilitychange', handleVisibilityChange)
-    }
+    return unsubscribe
   }, [selectedRoom, branch])
+
+  // A guest can pay online at any moment, and no event says so.
+  useAutoRefresh((cameBack) => {
+    if (cameBack) refreshSelectedRoom()
+    else if (branch) void loadActiveOrders(branch)
+  }, Boolean(selectedRoom))
 
   // A bill print finished: reload so the table shows its new (billed) state.
   useEffect(() => {
@@ -345,17 +425,16 @@ export default function TablesPage() {
   }
 
   const openDestination = (destination: string) => {
+    setNotice(null)
     const draftDest = getDraftDestination()
 
-    if (hasUnsentDraft() && needsReconcile) {
+    if (pendingSend) {
       if (draftDest === destination) {
         navigateToDestination(destination)
         return
       }
       // Uncertain sync: require explicit leave/discard from the order screen — never auto-discard here.
-      showToast.error(
-        'Send result unclear. Open the existing order and leave without resending before starting another.'
-      )
+      setNotice(t('serve.unclear_elsewhere', { order: draftLabel(draftDest) }))
       return
     }
 
@@ -383,32 +462,35 @@ export default function TablesPage() {
     const ownership = resolveOwnership(table, order)
     // Elevated access only when backend-derived capabilities say so
     // (`canCaptainTransfer` / billing → canAccessOtherCaptainsTables).
-    if (ownership === 'free' || ownership === 'mine' || canAccessOther) {
+    // While the orders are not known, the order page asks the server who may open the table.
+    const isUnknown = ownership === 'occupied-unknown' && !ordersLoaded
+    if (ownership === 'free' || ownership === 'mine' || canAccessOther || isUnknown) {
       openTable(table.name)
       return
     }
     const ownerName = order ? ownerNames.get(order.waiter) ?? order.waiter : null
-    showToast.error(ownerName ? `Assigned to ${ownerName}` : 'This table is occupied')
+    setNotice(ownerName ? t('serve.table_with', { name: ownerName }) : t('serve.table_taken'))
   }
 
   const validateActiveOrder = (order: ActiveTableOrder | undefined) => {
     if (!order?.invoiceName) {
-      throw new Error('No active order on this table')
+      throw new Error(t('serve.no_order'))
     }
     if (order.invoicePrinted) {
-      throw new Error('Order already billed')
+      throw new Error(t('serve.already_billed'))
     }
     return order
   }
 
   const handleOpenTransferTable = async (table: Table) => {
     setMenuOpenForTable(null)
+    setNotice(null)
     if (getMergeGroupMembers(table, tables).length > 1) {
-      showToast.error('Unmerge tables before transferring')
+      setNotice(t('serve.unmerge_first'))
       return
     }
     if (!branch) {
-      showToast.error('Transfer failed')
+      setNotice(t('serve.table_move_failed'))
       return
     }
 
@@ -425,7 +507,7 @@ export default function TablesPage() {
       setTransferSource(null)
       setTransferInvoiceName(null)
       setTransferDestinations([])
-      showToast.error(err instanceof Error ? err.message : 'Failed to load tables')
+      setNotice(apiErrorMessage(err, t('serve.table_move_failed')))
     } finally {
       setTransferLoading(false)
     }
@@ -433,10 +515,11 @@ export default function TablesPage() {
 
   const handleOpenCaptainTransfer = (table: Table) => {
     setMenuOpenForTable(null)
+    setNotice(null)
     try {
       const order = validateActiveOrder(activeOrders.get(table.name))
       if (!order.waiter) {
-        throw new Error('No active order on this table')
+        throw new Error(t('serve.no_order'))
       }
       setCaptainSearch('')
       setCaptainTransferSource({
@@ -445,12 +528,12 @@ export default function TablesPage() {
         currentCaptain: order.waiter,
       })
     } catch (err) {
-      showToast.error(err instanceof Error ? err.message : 'Transfer failed')
+      setNotice(apiErrorMessage(err, t('serve.captain_move_failed')))
     }
   }
 
   const retryFailedLoad = () => {
-    if (roomsError && branch) {
+    if (roomsFailed && branch) {
       setRoomsReloadKey((key) => key + 1)
     }
     if (contextError) {
@@ -458,149 +541,160 @@ export default function TablesPage() {
     }
   }
 
-  const tableGroups = useMemo(() => sortTablesByMergeGroups(tables), [tables])
   const mergeOptions = useMemo(() => {
     if (!mergeSource) return []
     const cluster = new Set(getMergeGroupMembers(mergeSource, tables))
     return tables
-      .filter((table) => table.name !== mergeSource.name && !cluster.has(table.name))
-      .map((table) => ({ name: table.name, occupied: table.occupied }))
-  }, [mergeSource, tables])
+      .filter(
+        (table) =>
+          !cluster.has(table.name) &&
+          // The server refuses an occupied table. It does not refuse one with a printed bill, so this does.
+          !isTableOccupied(table) &&
+          !activeOrders.has(table.name)
+      )
+      .map((table) => ({ name: table.name }))
+  }, [mergeSource, tables, activeOrders])
 
-  const isLoading = contextLoading || (roomsLoading && selectableRooms.length === 0 && !roomsError)
+  const paidOnlineUnchecked =
+    ordersFailed ||
+    tables.some((table) => isNotChecked(activeOrders.get(table.name)))
+
+  const isLoading = contextLoading || (roomsLoading && selectableRooms.length === 0 && !roomsFailed)
 
   if (isLoading) {
     return (
-      <div className="flex min-h-screen items-center justify-center">
-        <Spinner message="Loading tables…" />
+      <div className="min-h-dvh">
+        <Spinner message={t('serve.loading_tables')} />
       </div>
     )
   }
 
-  if (contextError || roomsError) {
+  if (contextError || roomsFailed) {
     return (
-      <div className="flex min-h-screen items-center justify-center p-6">
-        <div className="text-center">
-          <AlertTriangle className="mx-auto mb-3 h-8 w-8 text-red-600" />
-          <h2 className="mb-1 text-lg font-semibold">Unable to load tables</h2>
-          <p className="text-sm text-gray-600">{contextError || roomsError}</p>
-          <Button className="mt-4" onClick={retryFailedLoad}>
-            Retry
-          </Button>
-        </div>
-      </div>
+      <PageMessage
+        title={t('serve.tables_failed')}
+        text={contextError || t('common.load_failed_help')}
+        action={{ label: t('common.retry'), onClick: retryFailedLoad }}
+      />
     )
   }
 
   return (
-    <div className="flex min-h-screen flex-col bg-gray-50">
-      <div className="sticky top-0 z-10 border-b border-border bg-white p-3">
-        <div className="flex items-center justify-between gap-2">
-          <h1 className="min-w-0 shrink text-lg font-bold text-gray-900">Tables</h1>
-          <div className="flex shrink-0 items-center gap-0.5 sm:gap-1">
+    <div className="flex min-h-dvh flex-col bg-background">
+      <div className="sticky top-0 z-30 space-y-3 border-b border-border bg-card px-4 pb-3 pt-[calc(0.5rem+env(safe-area-inset-top))]">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <h1 className="min-w-0 truncate text-lg font-semibold text-foreground">{t('serve.tables')}</h1>
+          {capabilities?.canTakeawayOrder && (
+            <div className="order-last grid basis-full grid-cols-2 gap-2 sm:order-none sm:flex sm:basis-auto">
+              <Button variant="outline" size="touch" className="text-base sm:px-6" onClick={openTakeaway}>
+                {t('serve.takeaway')}
+              </Button>
+              <Button variant="outline" size="touch" className="text-base sm:px-6" onClick={openDelivery}>
+                {t('serve.delivery')}
+              </Button>
+            </div>
+          )}
+          <div className="-me-2 ms-auto flex shrink-0 items-center gap-1">
+            <ServiceRequestsButton />
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label={t('common.refresh')}
+              onClick={refreshSelectedRoom}
+            >
+              <RotateCw className="h-5 w-5" aria-hidden />
+            </Button>
             {currentUser && context?.pos_profile?.name && (
               <OperationalTools
                 user={currentUser}
                 posProfile={context.pos_profile.name}
                 branch={branch ?? undefined}
+                extraItems={[
+                  {
+                    key: 'logout',
+                    label: t('serve.logout'),
+                    icon: LogOut,
+                    onSelect: () => setLogoutConfirmOpen(true),
+                  },
+                ]}
               />
             )}
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              aria-label="Logout"
-              title="Logout"
-              onClick={() => setLogoutConfirmOpen(true)}
-            >
-              <LogOut className="h-5 w-5" aria-hidden />
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              className="min-h-11 px-2 sm:px-3"
-              aria-label="Refresh"
-              title="Refresh"
-              onClick={() => {
-                if (selectedRoom) void loadTables(selectedRoom)
-                if (branch) void loadActiveOrders(branch)
-              }}
-            >
-              <RotateCw className="h-5 w-5 sm:me-2" aria-hidden />
-              <span className="hidden sm:inline">Refresh</span>
-            </Button>
           </div>
         </div>
 
-        {capabilities?.canTakeawayOrder && (
-          <div className="mt-2 flex gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              className="min-h-11"
-              onClick={openTakeaway}
-            >
-              Takeaway order
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              className="min-h-11"
-              onClick={openDelivery}
-            >
-              Delivery order
-            </Button>
-          </div>
-        )}
-
         {selectableRooms.length > 0 && (
-          <div className="mt-2 flex gap-2 overflow-x-auto pb-1">
+          <div className="-mx-4 flex gap-2 overflow-x-auto px-4">
             {selectableRooms.map((room) => (
               <Button
                 key={room.name}
                 variant="tab"
-                size="sm"
+                size="touch"
                 data-selected={selectedRoom === room.name}
+                aria-pressed={selectedRoom === room.name}
+                className="shrink-0"
                 onClick={() => {
+                  setNotice(null)
                   setSelectedRoom(room.name)
                   setLastBrowsedRoom(room.name)
                 }}
-                className="min-h-11 shrink-0 px-4 text-sm"
               >
                 {room.name}
               </Button>
             ))}
           </div>
         )}
+
+        {pendingSend?.unclear && !notice && (
+          <Notice
+            tone="warning"
+            action={{
+              label: t('serve.open_unclear', { order: draftLabel(getDraftDestination()) }),
+              onClick: () => navigateToDestination(getDraftDestination()!),
+            }}
+          >
+            {t('serve.unclear_order', { order: draftLabel(getDraftDestination()) })}
+          </Notice>
+        )}
+        {notice && (
+          <Notice tone="warning" action={{ label: t('common.close'), onClick: () => setNotice(null) }}>
+            {notice}
+          </Notice>
+        )}
+        {tablesFailed && tables.length > 0 && (
+          <Notice tone="warning" action={{ label: t('common.retry'), onClick: refreshSelectedRoom }}>
+            {t('serve.tables_stale')}
+          </Notice>
+        )}
       </div>
 
-      <div className="flex-1 p-3">
+      {/* The room below the last row lets a toast pass without hiding a table. */}
+      <div className="flex flex-1 flex-col gap-3 p-4 pb-24">
+        {paidOnlineUnchecked && !tablesFailed && (
+          <Notice
+            tone="warning"
+            action={{ label: t('common.retry'), onClick: () => branch && void loadActiveOrders(branch) }}
+          >
+            {ordersFailed && ordersLoaded && <span className="block">{t('serve.tables_stale')}</span>}
+            {t('paid_online.not_checked_help')}
+          </Notice>
+        )}
         {selectableRooms.length === 0 ? (
-          <div className="flex flex-col items-center gap-2 py-16 text-gray-500">
-            <AlertTriangle className="h-8 w-8" />
-            <p className="text-sm">No rooms available for your account.</p>
+          <EmptyState icon={Square} title={t('serve.no_rooms')} description={t('serve.no_rooms_help')} />
+        ) : tablesFailed && tables.length === 0 ? (
+          <Notice action={{ label: t('common.retry'), onClick: refreshSelectedRoom }}>
+            <strong className="block font-semibold">{t('serve.tables_failed')}</strong>
+            {t('common.load_failed_help')}
+          </Notice>
+        ) : tablesLoading && tables.length === 0 ? (
+          <div className="min-h-64">
+            <Spinner message={t('serve.loading_tables')} />
           </div>
-        ) : tablesError ? (
-          <div className="py-16 text-center">
-            <p className="text-sm text-red-500">{tablesError}</p>
-            <Button
-              className="mt-3 min-h-11"
-              variant="outline"
-              onClick={() => selectedRoom && void loadTables(selectedRoom)}
-            >
-              Retry
-            </Button>
-          </div>
-        ) : tablesLoading ? (
-          <Spinner message="Loading tables…" />
-        ) : tableGroups.length === 0 ? (
-          <div className="flex flex-col items-center gap-2 py-16 text-gray-500">
-            <Square className="h-8 w-8" />
-            <p className="text-sm">No tables found in this room.</p>
-          </div>
+        ) : tables.length === 0 ? (
+          <EmptyState icon={Square} title={t('serve.no_tables')} />
         ) : (
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4">
-            {tableGroups.map((table) => {
+          <div className="grid grid-cols-2 items-start gap-3 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-6">
+            {tables.map((table) => {
               const order = activeOrders.get(table.name)
               const ownership = resolveOwnership(table, order)
               const mergePartners = getMergeGroupMembers(table, tables).filter((n) => n !== table.name)
@@ -618,13 +712,6 @@ export default function TablesPage() {
                 <CaptainTableCard
                   key={table.name}
                   printError={printFailure?.reason}
-                  onShowPrintError={() =>
-                    printFailure &&
-                    showToast.error(
-                      `Bill for table ${table.name} did not print (${printFailure.reason}). Reprint the bill.`,
-                      { autoClose: 10000 }
-                    )
-                  }
                   table={table}
                   order={order}
                   ownership={ownership}
@@ -635,7 +722,7 @@ export default function TablesPage() {
                   onTap={() => handleTableTap(table, order)}
                   menuOpen={menuOpenForTable === table.name}
                   onMenuOpenChange={(open) => setMenuOpenForTable(open ? table.name : null)}
-                  onMerge={showMerge ? () => setMergeSource(table) : undefined}
+                  onMerge={showMerge && ordersLoaded ? () => setMergeSource(table) : undefined}
                   onUnmerge={showUnmerge ? () => setUnmergeSource(table) : undefined}
                   canUnmerge={showUnmerge}
                   onTransferTable={
@@ -660,19 +747,24 @@ export default function TablesPage() {
           options={mergeOptions}
           onConfirm={async (names) => {
             // Table merge only — `merge_tables_batch` (never bill merge).
-            await mergeTablesBatch(mergeSource.name, names)
-            showToast.success('Tables merged')
+            try {
+              await mergeTablesBatch(mergeSource.name, names)
+            } catch (err) {
+              setMergeSource(null)
+              setNotice(apiErrorMessage(err, t('serve.merge_failed')))
+              throw err
+            }
             if (selectedRoom) void loadTables(selectedRoom)
           }}
           labels={{
-            title: `Merge with ${mergeSource.name}`,
-            description: 'Select free tables to merge',
-            empty: 'No tables available',
-            cancel: 'Cancel',
-            confirm: 'Merge',
-            merging: 'Merging…',
-            done: 'Merged',
-            selectedCount: (n) => `${n} selected`,
+            title: t('serve.merge_with', { table: mergeSource.name }),
+            description: t('serve.merge_help'),
+            empty: t('serve.merge_empty'),
+            cancel: t('common.cancel'),
+            confirm: t('serve.merge'),
+            merging: t('serve.merging'),
+            done: t('serve.merged'),
+            selectedCount: (n) => t('serve.n_selected', { n }),
           }}
         />
       )}
@@ -681,18 +773,21 @@ export default function TablesPage() {
         <ConfirmDialog
           open={Boolean(unmergeSource)}
           onOpenChange={(open) => !open && setUnmergeSource(null)}
-          title="Unmerge tables"
-          description={`Unmerge ${getMergeGroupMembers(unmergeSource, tables).join(', ')}?`}
-          confirmVariant="danger"
-          confirmLabel="Unmerge"
+          title={t('serve.unmerge_tables')}
+          description={t('serve.unmerge_help', { tables: getMergeGroupMembers(unmergeSource, tables).join(', ') })}
+          confirmLabel={t('serve.unmerge')}
+          cancelLabel={t('common.cancel')}
+          loadingLabel={t('ops.loading')}
           isSubmitting={unmergeSubmitting}
           onConfirm={async () => {
             setUnmergeSubmitting(true)
             try {
               await unmergeTables(unmergeSource.name)
-              showToast.success('Tables unmerged')
               setUnmergeSource(null)
               if (selectedRoom) void loadTables(selectedRoom)
+            } catch (err) {
+              setUnmergeSource(null)
+              setNotice(apiErrorMessage(err, t('serve.unmerge_failed')))
             } finally {
               setUnmergeSubmitting(false)
             }
@@ -710,34 +805,35 @@ export default function TablesPage() {
           }
         }}
         sourceName={transferSource?.name || ''}
-        options={transferDestinations.map((t) => ({
-          name: t.name,
-          room: t.restaurant_room,
+        options={transferDestinations.map((row) => ({
+          name: row.name,
+          room: row.restaurant_room,
         }))}
         loading={transferLoading}
         onConfirm={async (newTable) => {
           if (!transferSource || !transferInvoiceName) return
           try {
             await tableTransfer(transferSource.name, newTable, transferInvoiceName)
-            showToast.success('Table transferred')
+            showToast.success(t('serve.table_moved', { table: newTable }))
             setTransferSource(null)
             setTransferInvoiceName(null)
             setTransferDestinations([])
             refreshSelectedRoom()
           } catch (e) {
-            showToast.error(e instanceof Error ? e.message : 'Transfer failed')
-            throw e
+            // The dialog stays open and shows this.
+            throw new Error(apiErrorMessage(e, t('serve.table_move_failed')))
           }
         }}
         labels={{
-          title: 'Transfer table',
-          description: 'Pick a free destination table',
-          currentLabel: 'Current table',
-          searchPlaceholder: 'Search tables',
-          empty: 'No free tables',
-          cancel: 'Cancel',
-          confirm: 'Transfer',
-          loading: 'Loading…',
+          title: t('serve.transfer_table'),
+          description: t('serve.transfer_table_help'),
+          currentLabel: t('serve.current_table'),
+          searchPlaceholder: t('serve.search_tables'),
+          empty: t('serve.no_free_tables'),
+          cancel: t('common.cancel'),
+          confirm: t('serve.move'),
+          loading: t('ops.loading'),
+          errorFallback: t('serve.table_move_failed'),
         }}
       />
 
@@ -768,35 +864,39 @@ export default function TablesPage() {
               newCaptain,
               captainTransferSource.invoiceName
             )
-            showToast.success('Captain transferred')
+            showToast.success(t('serve.captain_moved'))
             setCaptainTransferSource(null)
             setCaptainSearch('')
             setCaptainOptions([])
             refreshSelectedRoom()
           } catch (e) {
-            showToast.error(e instanceof Error ? e.message : 'Captain transfer failed')
-            throw e
+            throw new Error(apiErrorMessage(e, t('serve.captain_move_failed')))
           }
         }}
         labels={{
-          title: 'Transfer captain',
-          description: 'Choose the new captain',
-          searchPlaceholder: 'Search users',
-          empty: 'No users found',
-          cancel: 'Cancel',
-          confirm: 'Transfer',
-          loading: 'Loading…',
-          currentLabel: 'Current captain',
+          title: t('serve.transfer_captain'),
+          description: t('serve.transfer_captain_help'),
+          searchPlaceholder: t('serve.search_captains'),
+          empty: t('serve.no_captains'),
+          cancel: t('common.cancel'),
+          confirm: t('serve.give'),
+          loading: t('ops.loading'),
+          currentLabel: t('serve.current_captain'),
+          errorFallback: t('serve.captain_move_failed'),
         }}
       />
 
       <ConfirmDialog
         open={Boolean(pendingDestination)}
         onOpenChange={(open) => !open && setPendingDestination(null)}
-        title="Discard unsent draft?"
-        description={`You have unsent changes on ${draftLabel(draftTable ?? getDraftDestination())}. Open ${draftLabel(pendingDestination)} and discard the draft?`}
+        title={t('serve.draft_title')}
+        description={t('serve.draft_help', {
+          from: draftLabel(draftTable ?? getDraftDestination()),
+          to: draftLabel(pendingDestination),
+        })}
         confirmVariant="danger"
-        confirmLabel="Discard & open"
+        confirmLabel={t('serve.draft_confirm')}
+        cancelLabel={t('common.cancel')}
         onConfirm={() => {
           discardDraft()
           const next = pendingDestination
@@ -808,14 +908,21 @@ export default function TablesPage() {
       <ConfirmDialog
         open={logoutConfirmOpen}
         onOpenChange={(open) => !isLoggingOut && setLogoutConfirmOpen(open)}
-        title="Logout"
-        description="Are you sure you want to logout?"
-        confirmLabel="Confirm"
-        cancelLabel="Cancel"
+        title={t('serve.logout')}
+        description={
+          hasUnsentDraft()
+            ? `${t('serve.logout_unsent', { order: draftLabel(getDraftDestination()) })} ${t('serve.logout_help')}`
+            : t('serve.logout_help')
+        }
+        confirmLabel={t('serve.logout')}
+        cancelLabel={t('common.cancel')}
+        loadingLabel={t('ops.loading')}
         isSubmitting={isLoggingOut}
         onConfirm={async () => {
           setIsLoggingOut(true)
           try {
+            // Nobody else may see or send these dishes under their own name.
+            discardDraft()
             await logoutUser()
             setLogoutConfirmOpen(false)
           } finally {
@@ -828,8 +935,8 @@ export default function TablesPage() {
 }
 
 function draftLabel(destination: string | null | undefined): string {
-  if (!destination) return 'another order'
-  if (destination === 'takeaway') return 'Takeaway'
-  if (destination === 'delivery') return 'Delivery'
-  return destination
+  if (!destination) return t('serve.another_order')
+  if (destination === 'takeaway') return t('serve.takeaway')
+  if (destination === 'delivery') return t('serve.delivery')
+  return t('serve.table', { table: destination })
 }

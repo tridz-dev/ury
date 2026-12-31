@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Layout, Square } from 'lucide-react';
 import { usePOSStore } from '../store/pos-store';
+import { useOpenOrderTap } from '../lib/register-turn';
 import { useRootStore } from '../store/root-store';
 import {
   getRooms,
@@ -71,6 +72,7 @@ function groupBillsByTable(invoices: POSInvoice[]): Map<string, TableBill[]> {
 const TableView = () => {
   const navigate = useNavigate();
   const { posProfile, setSelectedTable, setSelectedOrderType } = usePOSStore();
+  const startTap = useOpenOrderTap();
   const user = useRootStore((state) => state.user);
   const showCaptainTransfer = canCaptainTransfer(user, posProfile);
   const hasTableTransferRole = canTableTransfer(user, posProfile);
@@ -359,6 +361,7 @@ const TableView = () => {
 
   const handleNavigateToPOS = async (tableName: string) => {
     if (!selectedRoom) return;
+    const goOn = startTap();
     setRefusal(null);
     const refuseReserved = (reservedAt: string) =>
       setRefusal({
@@ -375,6 +378,7 @@ const TableView = () => {
     // Check if table has an ongoing active order first
     try {
       const orderResponse = await getTableOrder(tableName);
+      if (!goOn()) return;
       const existingInvoice = orderResponse?.message;
       if (
         existingInvoice &&
@@ -407,6 +411,7 @@ const TableView = () => {
 
     try {
       const reservation = await checkTableReservation(tableName);
+      if (!goOn()) return;
       const isResLocked =
         reservation &&
         (reservation.is_lock_window_active ||
@@ -422,6 +427,7 @@ const TableView = () => {
       setSelectedTable(tableName, selectedRoom);
       navigate('/register');
     } catch {
+      if (!goOn()) return;
       setSelectedOrderType(DINE_IN);
       setSelectedTable(tableName, selectedRoom);
       navigate('/register');

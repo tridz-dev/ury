@@ -81,6 +81,8 @@ const MenuList: React.FC<MenuListProps> = ({ onItemClick, onItemOptions }) => {
       posProfile: s.posProfile,
       profileLoading: s.profileLoading,
       orderLoading: s.orderLoading,
+      // Read only to redraw: an unclear send stops the register.
+      pendingSend: s.pendingSend,
     })),
   );
 

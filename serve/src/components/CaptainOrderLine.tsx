@@ -1,36 +1,35 @@
-import { useEffect, useState, type FC } from 'react';
-import { Minus, Plus, MessageSquare, RotateCcw, Trash2 } from 'lucide-react';
-import { cn } from '@ury/ui';
-import { formatCurrency } from '@ury/core';
-import type { OrderDeltaLine } from '../hooks/useTableOrderContext';
+import { useState } from 'react'
+import { MessageSquare, Minus, Plus, RotateCcw, Trash2 } from 'lucide-react'
+import { Button, cn } from '@ury/ui'
+import { formatCurrency } from '@ury/core'
+import type { OrderDeltaLine } from '../hooks/useTableOrderContext'
+import { t } from '../i18n'
 
 interface CaptainOrderLineProps {
-  line: OrderDeltaLine;
-  /** 'confirmed' = Already Ordered row, 'delta' = New/Changed row, 'reduction' = Reduction pending row. */
-  variant: 'confirmed' | 'delta' | 'reduction';
-  disabled?: boolean;
-  /** Menu thumbnail URL; missing/failed images fall back to name initials. */
-  imageUrl?: string | null;
-  onIncrement?: () => void;
-  onDecrement?: () => void;
-  onRemove?: () => void;
-  /**
-   * Show the remove control disabled (permission missing). Does not bypass
-   * `remove_items` — the control stays non-interactive.
-   */
-  removeBlocked?: boolean;
-  onRestore?: () => void;
-  onEditNote?: () => void;
+  line: OrderDeltaLine
+  /** 'confirmed' = already sent, 'delta' = new or increased, 'reduction' = waiting to be taken off. */
+  variant: 'confirmed' | 'delta' | 'reduction'
+  /** Only the open line shows its controls. */
+  open: boolean
+  onToggle: () => void
+  disabled?: boolean
+  /** The dish's picture on the menu. Without one the line is text only. */
+  imageUrl?: string | null
+  onIncrement?: () => void
+  onDecrement?: () => void
+  onRemove?: () => void
+  /** The captain may not take sent items off: say so instead of showing a dead button. */
+  removeBlocked?: boolean
+  onRestore?: () => void
+  onEditNote?: () => void
 }
 
-/**
- * Single row in the delta-aware order list (PLAN.md §8). Deliberately one
- * component for all three groups (rather than three near-duplicates) since
- * they share the same line shape and differ only in which controls show.
- */
-const CaptainOrderLine: FC<CaptainOrderLineProps> = ({
+/** One line of the order: quantity, name, amount. Tap it to change it. */
+export default function CaptainOrderLine({
   line,
   variant,
+  open,
+  onToggle,
   disabled,
   imageUrl,
   onIncrement,
@@ -39,168 +38,112 @@ const CaptainOrderLine: FC<CaptainOrderLineProps> = ({
   removeBlocked,
   onRestore,
   onEditNote,
-}) => {
-  const [imageFailed, setImageFailed] = useState(false);
-  const showImage = Boolean(imageUrl) && !imageFailed;
-  const displayQty = variant === 'confirmed' ? line.confirmedQty : variant === 'reduction' ? Math.abs(line.delta) : line.delta;
-  const sign = variant === 'delta' ? '+' : variant === 'reduction' ? '−' : '';
-  const showRemove = Boolean(onRemove) || Boolean(removeBlocked);
-  const removeDisabled = Boolean(disabled) || Boolean(removeBlocked) || !onRemove;
-  const removeTitle = removeBlocked
-    ? 'Removing a sent item is not permitted for this profile'
-    : 'Remove item';
+}: CaptainOrderLineProps) {
+  const [failedImage, setFailedImage] = useState<string | null>(null)
+  const qty = variant === 'confirmed' ? line.confirmedQty : Math.abs(line.delta)
+  // A plus or minus only where the kitchen already has some of this item.
+  const sign = variant === 'reduction' ? '−' : variant === 'delta' && line.baseQty > 0 ? '+' : ''
+  const editable = Boolean(onIncrement || onDecrement || onRemove || onRestore || onEditNote || removeBlocked)
 
-  useEffect(() => {
-    setImageFailed(false);
-  }, [imageUrl]);
+  const summary = (
+    <>
+      <span className="w-7 shrink-0 text-base font-semibold tabular-nums" dir="ltr">
+        {sign}
+        {qty}
+      </span>
+      {imageUrl && imageUrl !== failedImage && (
+        <img
+          src={imageUrl}
+          alt=""
+          loading="lazy"
+          draggable={false}
+          className="h-14 w-14 shrink-0 rounded-md bg-muted object-cover"
+          onError={() => setFailedImage(imageUrl)}
+        />
+      )}
+      <span className="min-w-0 flex-1">
+        <span className={cn('block break-words text-base font-medium', variant === 'reduction' && 'line-through')}>
+          {line.name}
+        </span>
+        {line.comment && <span className="block break-words text-sm text-muted-foreground">{line.comment}</span>}
+      </span>
+      <span className="shrink-0 text-base tabular-nums">{formatCurrency(line.price * qty)}</span>
+    </>
+  )
+  const rowClass = 'flex min-h-12 w-full items-start gap-3 px-4 py-3 text-start text-foreground'
+
+  if (!editable) return <div className={rowClass}>{summary}</div>
 
   return (
-    <div
-      className={cn(
-        'flex items-center justify-between gap-2 py-2.5 px-2.5 rounded-lg sm:gap-3 sm:px-3',
-        variant === 'delta' && 'bg-blue-50',
-        variant === 'reduction' && 'bg-red-50',
-        variant === 'confirmed' && 'bg-white'
-      )}
-    >
-      <div
-        className="relative h-10 w-10 shrink-0 overflow-hidden rounded-md"
-        aria-hidden
-      >
-        {showImage ? (
-          <img
-            src={imageUrl!}
-            alt=""
-            className="h-full w-full object-cover"
-            style={{ filter: 'saturate(0.7) brightness(0.95)' }}
-            onError={() => setImageFailed(true)}
-          />
-        ) : (
-          <div className="flex h-full w-full items-center justify-center bg-gray-200 text-xs font-medium text-gray-400">
-            {line.name.slice(0, 2).toUpperCase()}
-          </div>
-        )}
-      </div>
-
-      <button
+    <div className={cn(open && 'bg-primary-tint')}>
+      <Button
         type="button"
-        onClick={onEditNote}
-        disabled={!onEditNote}
-        className={cn('min-w-0 flex-1 text-start', !onEditNote && 'cursor-default')}
+        variant="ghost"
+        className={cn(
+          rowClass,
+          'h-auto justify-start whitespace-normal rounded-none font-normal leading-6 tracking-normal',
+          'hover:bg-transparent active:scale-100'
+        )}
+        aria-expanded={open}
+        onClick={onToggle}
       >
-        <div className="flex items-center gap-2">
-          <span
-            className={cn(
-              'font-medium text-sm',
-              variant === 'delta' && 'text-blue-900',
-              variant === 'reduction' && 'text-red-900 line-through decoration-red-400',
-              variant === 'confirmed' && 'text-gray-900'
-            )}
-          >
-            {sign}
-            {displayQty} &times; {line.name}
-          </span>
+        {summary}
+      </Button>
+      {open && (
+        <div className="flex flex-wrap items-center gap-2 px-4 pb-3" data-testid="line-controls">
+          {(onDecrement || onIncrement) && (
+            <div className="flex items-center gap-1">
+              <Button
+                type="button"
+                variant="outline"
+                size="icon"
+                aria-label={t('serve.one_less')}
+                onClick={onDecrement}
+                disabled={disabled || !onDecrement}
+              >
+                <Minus className="h-5 w-5" aria-hidden />
+              </Button>
+              <span className="w-8 text-center text-base font-semibold tabular-nums">{line.curQty}</span>
+              <Button
+                type="button"
+                variant="outline"
+                size="icon"
+                aria-label={t('serve.one_more')}
+                onClick={onIncrement}
+                disabled={disabled || !onIncrement}
+              >
+                <Plus className="h-5 w-5" aria-hidden />
+              </Button>
+            </div>
+          )}
+          {onEditNote && (
+            <Button type="button" variant="outline" size="touch" onClick={onEditNote} disabled={disabled}>
+              <MessageSquare className="h-5 w-5" aria-hidden />
+              {t('serve.note')}
+            </Button>
+          )}
+          {onRemove && variant !== 'reduction' && (
+            <Button
+              type="button"
+              variant="outline"
+              size="touch"
+              className="text-destructive hover:text-destructive"
+              onClick={onRemove}
+              disabled={disabled}
+            >
+              <Trash2 className="h-5 w-5" aria-hidden />
+              {t('serve.remove')}
+            </Button>
+          )}
+          {onRestore && (
+            <Button type="button" variant="outline" size="touch" onClick={onRestore} disabled={disabled}>
+              <RotateCcw className="h-5 w-5" aria-hidden />
+              {t('serve.undo')}
+            </Button>
+          )}
+          {removeBlocked && <p className="basis-full text-sm text-foreground">{t('serve.cannot_remove')}</p>}
         </div>
-        {line.comment && (
-          <p className="text-xs text-gray-500 mt-0.5 flex items-center gap-1">
-            <MessageSquare className="w-3 h-3 shrink-0" />
-            <span className="truncate">{line.comment}</span>
-          </p>
-        )}
-        <p className="text-xs text-gray-500 mt-0.5">{formatCurrency(line.price * displayQty)}</p>
-      </button>
-
-      <div className="flex items-center gap-1 shrink-0">
-        {variant === 'delta' && (onDecrement || onIncrement) && (
-          <>
-            <button
-              type="button"
-              onClick={onDecrement}
-              disabled={disabled}
-              className="w-9 h-9 rounded-full border border-border flex items-center justify-center disabled:opacity-40"
-              aria-label="Decrease"
-            >
-              <Minus className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={onIncrement}
-              disabled={disabled}
-              className="w-9 h-9 rounded-full border border-border flex items-center justify-center disabled:opacity-40"
-              aria-label="Increase"
-            >
-              <Plus className="w-4 h-4" />
-            </button>
-          </>
-        )}
-
-        {variant === 'confirmed' && onDecrement && (
-          <button
-            type="button"
-            onClick={onDecrement}
-            disabled={disabled}
-            className="w-9 h-9 rounded-full border border-border flex items-center justify-center disabled:opacity-40"
-            aria-label="Reduce quantity"
-            title="Reduce quantity"
-          >
-            <Minus className="w-4 h-4" />
-          </button>
-        )}
-
-        {variant === 'confirmed' && onIncrement && (
-          <button
-            type="button"
-            onClick={onIncrement}
-            disabled={disabled}
-            className="w-9 h-9 rounded-full border border-border flex items-center justify-center disabled:opacity-40"
-            aria-label="Increase"
-            title="Increase quantity"
-          >
-            <Plus className="w-4 h-4" />
-          </button>
-        )}
-
-        {variant === 'confirmed' && showRemove && (
-          <button
-            type="button"
-            onClick={onRemove}
-            disabled={removeDisabled}
-            className="w-9 h-9 rounded-full border border-red-200 text-red-600 flex items-center justify-center disabled:opacity-40"
-            aria-label={removeBlocked ? 'Remove item (not permitted)' : 'Remove item'}
-            title={removeTitle}
-          >
-            <Trash2 className="w-4 h-4" />
-          </button>
-        )}
-
-        {variant === 'delta' && onRemove && (
-          <button
-            type="button"
-            onClick={onRemove}
-            disabled={disabled}
-            className="w-9 h-9 rounded-full border border-red-200 text-red-600 flex items-center justify-center disabled:opacity-40"
-            aria-label="Remove item"
-            title="Remove item"
-          >
-            <Trash2 className="w-4 h-4" />
-          </button>
-        )}
-
-        {variant === 'reduction' && onRestore && (
-          <button
-            type="button"
-            onClick={onRestore}
-            disabled={disabled}
-            className="w-9 h-9 rounded-full border border-border flex items-center justify-center disabled:opacity-40"
-            aria-label="Undo reduction"
-            title="Undo"
-          >
-            <RotateCcw className="w-4 h-4" />
-          </button>
-        )}
-      </div>
+      )}
     </div>
-  );
-};
-
-export default CaptainOrderLine;
+  )
+}

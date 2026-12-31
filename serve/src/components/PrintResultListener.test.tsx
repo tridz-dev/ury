@@ -39,7 +39,7 @@ describe('PrintResultListener', () => {
 
     expect(showToastError).toHaveBeenCalledTimes(1)
     expect(showToastError).toHaveBeenCalledWith(
-      'Bill for INV-1 did not print (processing-to-stop-point). The table stays occupied. Reprint the bill.',
+      'The bill for INV-1 did not print (processing-to-stop-point). Print it again.',
       { autoClose: 10000 }
     )
     expect(events).toEqual([{ invoice: 'INV-1', table: undefined, status: 'failed' }])
@@ -54,7 +54,7 @@ describe('PrintResultListener', () => {
 
     onCompleted({ invoice: 'INV-1', restaurant_table: 'F1', print_job_id: 'cashier-1' })
 
-    expect(showToastSuccess).toHaveBeenCalledWith('Bill printed for table F1')
+    expect(showToastSuccess).toHaveBeenCalledWith('Bill printed for Table F1')
     expect(showToastError).not.toHaveBeenCalled()
     expect(events).toEqual([{ invoice: 'INV-1', table: 'F1', status: 'completed' }])
     window.removeEventListener(BILL_PRINT_RESULT_EVENT, record)
@@ -78,9 +78,9 @@ describe('PrintResultListener', () => {
     expect(showToastError).toHaveBeenCalledWith('Kitchen ticket for table F1 did not print.', { autoClose: 10000 })
   })
 
-  it('omits the reason when the server sends none', () => {
+  it('gives a plain reason when the server sends none', () => {
     expect(billPrintFailedMessage({ invoice: 'INV-2', reason: null })).toBe(
-      'Bill for INV-2 did not print. The table stays occupied. Reprint the bill.'
+      'The bill for INV-2 did not print (the printer did not finish). Print it again.'
     )
   })
 })

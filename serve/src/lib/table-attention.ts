@@ -1,3 +1,4 @@
+import { t } from '../i18n'
 import { call } from '@ury/core'
 
 /**
@@ -77,14 +78,14 @@ function tableTimeToMs(time: string, nowMs: number): number | null {
   return null
 }
 
-/** Compact elapsed label used on occupied table cards ("just now", "12m", "1h 30m"). */
+/** How long a table has been open, for its card: "Just now", "12 min", "1 h 30 min". */
 export function formatElapsedMinutes(minutes: number | null): string | null {
   if (minutes === null) return null
-  if (minutes < 1) return 'just now'
-  if (minutes < 60) return `${minutes}m`
-  const hours = Math.floor(minutes / 60)
-  const remainder = minutes % 60
-  return remainder ? `${hours}h ${remainder}m` : `${hours}h`
+  if (minutes < 1) return t('serve.just_now')
+  if (minutes < 60) return t('serve.minutes', { n: minutes })
+  const h = Math.floor(minutes / 60)
+  const m = minutes % 60
+  return m ? t('serve.hours_minutes', { h, m }) : t('serve.hours', { h })
 }
 
 /**

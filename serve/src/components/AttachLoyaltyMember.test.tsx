@@ -86,7 +86,7 @@ describe('AttachLoyaltyMember', () => {
     await user.type(screen.getByLabelText('Guest phone number'), '9000000000')
     await user.click(screen.getByRole('button', { name: 'Find' }))
     expect(await screen.findByTestId('loyalty-not-member')).toHaveTextContent(
-      'Not a member — cashier can enrol at payment'
+      'Not a member. The cashier can add them at payment.'
     )
     expect(screen.queryByTestId('loyalty-attach-confirm')).toBeNull()
     expect(onAttach).not.toHaveBeenCalled()
@@ -99,7 +99,7 @@ describe('AttachLoyaltyMember', () => {
     await user.click(screen.getByTestId('loyalty-attach-open'))
     await user.type(screen.getByLabelText('Guest phone number'), '9000000000')
     await user.click(screen.getByRole('button', { name: 'Find' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('Could not check loyalty')
+    expect(await screen.findByRole('alert')).toHaveTextContent('We could not check loyalty')
   })
 })
 
@@ -111,7 +111,7 @@ it('says when lookups are rate limited', async () => {
   await user.click(screen.getByTestId('loyalty-attach-open'))
   await user.type(screen.getByLabelText('Guest phone number'), '9000000000')
   await user.click(screen.getByRole('button', { name: 'Find' }))
-  expect(await screen.findByRole('alert')).toHaveTextContent('Too many lookups')
+  expect(await screen.findByRole('alert')).toHaveTextContent('Too many searches')
   setBoot(undefined)
 })
 

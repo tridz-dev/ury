@@ -187,7 +187,7 @@ describe('OrderActionsMenu', () => {
     expect(screen.queryByText('cart.reprint_kot')).toBeNull();
   });
 
-  it('disables split, merge and cancel with the reason, and leaves edit usable', () => {
+  it('disables split and merge with the reason, and leaves edit and cancel usable', () => {
     render(
       <OrderActionsMenu
         isOpen={true}
@@ -199,10 +199,11 @@ describe('OrderActionsMenu', () => {
         blockedReason="paid online"
       />
     );
-    for (const name of ['bill_split.split_bill', 'bill_merge.merge_bill', 'orders.cancel_order']) {
+    for (const name of ['bill_split.split_bill', 'bill_merge.merge_bill']) {
       expect(screen.getByRole('button', { name })).toBeDisabled();
     }
     expect(screen.getByRole('button', { name: 'orders.edit_order' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'orders.cancel_order' })).toBeEnabled();
     expect(screen.getByText('paid online')).toBeTruthy();
   });
 });

@@ -14,7 +14,7 @@ describe('serve-store draft + cart keys', () => {
       orderLoading: false,
       isUpdatingOrder: false,
       orderId: null,
-      needsReconcile: false,
+      pendingSend: null,
       selectedOrderType: TAKEAWAY,
       posProfile: null,
     })
@@ -125,12 +125,12 @@ describe('serve-store draft + cart keys', () => {
 
   it('keeps an uncertain submission blocked while preserving its draft', () => {
     const store = useServeStore.getState()
-    store.setNeedsReconcile(true)
+    store.setPendingSend({ request: {} as never, user: 'me', at: 0, unclear: true })
     store.clearTableOrder({ preserveDraft: true })
-    expect(useServeStore.getState().needsReconcile).toBe(true)
+    expect(useServeStore.getState().pendingSend).not.toBeNull()
     expect(useServeStore.getState().hasUnsentDraft()).toBe(true)
     store.discardDraft()
-    expect(useServeStore.getState().needsReconcile).toBe(false)
+    expect(useServeStore.getState().pendingSend).toBeNull()
   })
 
   it('blocks interaction while submitting', () => {

@@ -1,4 +1,5 @@
 import { call } from '@ury/core';
+import { READ_LIMIT_MS, SEND_LIMIT_MS, withTimeLimit } from './time-limit';
 
 export interface POSInvoiceItem {
   name: string;
@@ -62,9 +63,10 @@ export interface TableOrder {
  * @returns The order details and customer information if an active order exists
  */
 export async function getTableOrder(table_no: string): Promise<TableOrder> {
-  const res = await call.get('ury.ury.doctype.ury_order.ury_order.get_order_invoice', {
-    table: table_no,
-  });
+  const res = await withTimeLimit(
+    call.get('ury.ury.doctype.ury_order.ury_order.get_order_invoice', { table: table_no }),
+    READ_LIMIT_MS
+  );
   return res as TableOrder;
 } 
 
@@ -111,7 +113,10 @@ export interface SyncOrderRequest {
 export type SyncOrderResponse = POSInvoice | { status: 'Failure' };
 
 export const syncOrder = async (data: SyncOrderRequest) => {
-  return call.post('ury.ury.doctype.ury_order.ury_order.sync_order', data) as Promise<{ message: SyncOrderResponse }>;
+  return withTimeLimit(
+    call.post('ury.ury.doctype.ury_order.ury_order.sync_order', data) as Promise<{ message: SyncOrderResponse }>,
+    SEND_LIMIT_MS
+  );
 };
 
 /** True only when sync returned a POS Invoice with a document name (safe to clear local draft). */
