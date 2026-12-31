@@ -11,7 +11,7 @@ from contextlib import contextmanager
 import frappe
 from frappe import _
 from frappe.model.document import Document
-from frappe.utils import add_days, cint, flt, fmt_money, get_datetime, today
+from frappe.utils import add_days, cint, flt, fmt_money, get_datetime, now_datetime, today
 from erpnext.controllers.queries import item_query
 from ury.ury.utils.online_payments import (
     _set_draft_discount,
@@ -61,6 +61,30 @@ from ury.ury.utils.branch_access import check_permitted_branches, is_administrat
 from ury.ury.utils.refund_access import check_refund_access
 
 
+def is_request_for(fn):
+    """True when the HTTP request being served calls `fn` itself, not some other code that uses it."""
+    return frappe.form_dict.get("cmd") == f"{fn.__module__}.{fn.__name__}"
+
+
+def plain_when_busy(fn):
+    """Answer a deadlock or a lock wait that ran out with a sentence, not with the database's text.
+
+    Only for the request's own endpoint: other callers (jobs, other apps) retry on the database error.
+    """
+    @functools.wraps(fn)
+    def wrapper(*args, **kwargs):
+        try:
+            return fn(*args, **kwargs)
+        except (frappe.QueryDeadlockError, frappe.QueryTimeoutError):
+            if not is_request_for(wrapper):
+                raise
+        # Thrown outside the handler: the database's text must not travel with it as the exception's context.
+        frappe.db.rollback()
+        frappe.throw(_("Someone else is changing this table. Try again."))
+
+    return wrapper
+
+
 class URYOrder(Document):
     pass
 
@@ -70,12 +94,14 @@ def _check_table_access(tables):
 
 
 @frappe.whitelist()
+@plain_when_busy
 def merge_free_tables(table1, table2):
     """Merges two tables in the same room; allows one occupied and one free."""
     return merge_tables_batch(table1, [table2])
 
 
 @frappe.whitelist()
+@plain_when_busy
 def merge_tables_batch(anchor_table, tables):
 
     if isinstance(tables, str):
@@ -114,6 +140,8 @@ def merge_tables_batch(anchor_table, tables):
     )
 
     cluster = set(cluster)
+    # Tables that were on their own until now; the ones already merged keep their time.
+    joined = set(targets) | (cluster if len(cluster) == 1 else set())
 
     for target in targets:
 
@@ -188,6 +216,11 @@ def merge_tables_batch(anchor_table, tables):
             else None,
             update_modified=False,
         )
+
+    # A guest session older than this cannot call staff about the merged bill (see bill_to_ask_about).
+    merged_at = now_datetime()
+    for table in sorted(joined):
+        frappe.db.set_value("URY Table", table, "merged_at", merged_at, update_modified=False)
 
     # Sync order only to selected cluster
     _sync_active_order_with_merge_cluster(
@@ -380,27 +413,38 @@ def _tables_to_lock(tables, invoice):
     return {member for name in names if name for member in _get_cluster_table_names(name)}
 
 
-def lock_tables(tables=(), invoice=None):
+def lock_tables(tables=(), invoice=None, commit=None, then=None):
     """Lock, until commit, the URY Table rows an action on `tables` or `invoice` can change.
 
-    Move, merge, unmerge, settle and order sends take these first, in name order, and only then lock bills
-    or read what they decide on. So two of them run one after the other and cannot deadlock. With nothing
-    written yet this commits, which gives up any row lock the caller holds.
+    Move, merge, unmerge, settle, cancel and order sends take these first, in name order, and only then lock
+    bills or read what they decide on. So two of them run one after the other and cannot deadlock. With nothing
+    written yet this commits, which gives up any row lock the caller holds: a caller that holds one passes
+    `commit=False`, and has locked the tables itself before taking it.
+
+    `then` takes the caller's other row locks, after the tables and before the next plain read.
     """
     # With nothing written yet, a commit starts a new transaction: the reads after the locks then see what
     # the one ahead committed, also where innodb_snapshot_isolation is off.
-    restart = not frappe.db.transaction_writes and not frappe.flags.in_test
+    if commit is None:
+        commit = not frappe.db.transaction_writes and not frappe.flags.in_test
     wanted = _tables_to_lock(tables, invoice)
     while True:
-        if restart:
+        if commit:
             frappe.db.commit()
         for name in sorted(wanted):
             frappe.db.sql("select name from `tabURY Table` where name = %s for update", name)
+        if then:
+            then()
         # A merge or a move that finished while we waited may have added tables.
         now = _tables_to_lock(tables, invoice)
         if now <= wanted:
             return
         wanted |= now
+
+
+def lock_bill(invoice):
+    """Row lock on a bill, for a `lock_tables` caller: tables are always locked before bills."""
+    frappe.db.sql("select name from `tabPOS Invoice` where name = %s for update", invoice)
 
 
 def _refuse_open_merged_order(cluster):
@@ -513,6 +557,7 @@ TABLE_RELEASE_FIELDS = {
     "occupied": 0,
     "latest_invoice_time": None,
     "merged_with": None,
+    "merged_at": None,
 }
 
 
@@ -552,7 +597,7 @@ def release_tables_without_open_order(tables, exclude_invoices=None, fields=None
     fields = fields or TABLE_RELEASE_FIELDS
     # A printed bill no longer occupies its table, but merged tables stay together until it is settled.
     if "merged_with" in fields and any(_invoices_holding_table(t, exclude=exclude_invoices) for t in tables or []):
-        fields = {key: value for key, value in fields.items() if key != "merged_with"}
+        fields = {key: value for key, value in fields.items() if key not in ("merged_with", "merged_at")}
     released = []
     for table in dict.fromkeys(t for t in (tables or []) if t):
         if _invoices_holding_table(table, exclude=exclude_invoices, unprinted_only=True):
@@ -565,6 +610,7 @@ def release_tables_without_open_order(tables, exclude_invoices=None, fields=None
 
 
 @frappe.whitelist()
+@plain_when_busy
 def release_tables_after_print(invoice):
 
     invoice_doc = frappe.get_doc(
@@ -597,6 +643,7 @@ def _has_open_pos_invoices_for_cluster(tables):
 
 
 @frappe.whitelist()
+@plain_when_busy
 def unmerge_tables(table):
 
     _check_table_access([table])
@@ -619,8 +666,7 @@ def unmerge_tables(table):
         frappe.db.set_value(
             "URY Table",
             member,
-            "merged_with",
-            None,
+            {"merged_with": None, "merged_at": None},
         )
 
     _reconcile_open_invoices_for_tables(cluster)
@@ -697,11 +743,14 @@ def _copy_invoice_item_fields(item_row, qty):
 
 
 @frappe.whitelist()
+@plain_when_busy
 def split_bill(source_invoice, items_to_move, customer=None):
     """Move selected line items from a printed draft bill to a new sibling POS Invoice."""
     if isinstance(items_to_move, str):
         items_to_move = json.loads(items_to_move)
 
+    # The tables first, as a move takes them: the new bill goes to the table this one is on now.
+    lock_tables(invoice=source_invoice, then=lambda: lock_bill(source_invoice))
     source = frappe.get_doc("POS Invoice", source_invoice)
 
     if not frappe.has_permission("POS Invoice", "write", doc=source):
@@ -2369,6 +2418,7 @@ def _replayed_order(key, open_only):
 
 
 @frappe.whitelist()
+@plain_when_busy
 @_with_request_memos
 def sync_order(
     items,
@@ -2864,6 +2914,8 @@ def _sync_order(
 
     try:
         invoice.save()
+    except (frappe.QueryDeadlockError, frappe.QueryTimeoutError):
+        raise  # plain_when_busy words these; the database's text must not reach the screen
     except Exception as e:
         frappe.throw(f"Error while updating order: {e}")   
 
@@ -2879,6 +2931,8 @@ def _sync_order(
     remember_doc(invoice)
     try:
         kot_execute(invoice.name, customer, table, items, past_item, comments, previous_comments)
+    except (frappe.QueryDeadlockError, frappe.QueryTimeoutError):
+        raise  # plain_when_busy words these; the database's text must not reach the screen
     except Exception as e:
         # KOT creation/routing failing is not a side detail to swallow: a
         # customer must never be charged for an item the kitchen never
@@ -3014,6 +3068,7 @@ def pos_opening_check():
 
 
 @frappe.whitelist()
+@plain_when_busy
 def table_transfer(table, newTable, invoice):
     current_table = frappe.get_doc("URY Table", table)
     pos_invoice = frappe.get_doc("POS Invoice", invoice)
@@ -3112,7 +3167,23 @@ def table_transfer(table, newTable, invoice):
     # inconsistent. An empty matching-KOT set is a valid no-op and does not
     # raise.
     change_table_in_kot(pos_invoice.name, new_table.name, pos_invoice.branch)
+    _move_service_requests(pos_invoice.name, current_table.name, new_table.name)
     publish_table_occupancy_updates([current_table.name, new_table.name])
+
+
+def _move_service_requests(invoice, table, new_table):
+    """Open requests to staff go with the guests: those about the moved bill, and, unless another bill
+    keeps the old table, the calls made from it without an order."""
+    open_requests = {"status": ["!=", "Resolved"]}
+    names = frappe.get_all("URY Service Request", filters={**open_requests, "invoice": invoice}, pluck="name")
+    if not _invoices_holding_table(table, exclude=[invoice]):
+        names += frappe.get_all(
+            "URY Service Request",
+            filters={**open_requests, "table": table, "invoice": ["is", "not set"]},
+            pluck="name",
+        )
+    for name in names:
+        frappe.db.set_value("URY Service Request", name, "table", new_table)
 
 
 # Only these roles can be picked as the new captain of an order.
@@ -3279,7 +3350,14 @@ def customer_favourite_item(customer_name):
 
 
 @frappe.whitelist()
+@plain_when_busy
 def cancel_order(invoice_id, reason):
+    # The tables first, as for a move or a merge, so that what is read below cannot change under us. Only the
+    # staff request itself may commit for this: code that calls this function (guest cancel, the unpaid timer,
+    # another app) holds row locks of its own, and has to lock the tables before them.
+    commit = None if is_request_for(cancel_order) else False
+    lock_tables(invoice=invoice_id, commit=commit, then=lambda: lock_bill(invoice_id))
+
     pos_invoice = frappe.get_doc("POS Invoice", invoice_id)
 
     # Authorization gate: the session user must hold cancel rights on this
@@ -3831,6 +3909,7 @@ def get_payment_totals(pos_profile, invoice, additionalDiscount=None, table=None
 
 # Method for URY POS
 @frappe.whitelist()
+@plain_when_busy
 def make_invoice(customer, payments, cashier, pos_profile, owner, additionalDiscount=None, table=None, invoice=None, submit_invoice=1, discountType=None, extension_payload=None):
     submit_invoice = frappe.utils.cint(submit_invoice) if submit_invoice is not None else 1
     lock_tables([table], invoice)
@@ -3900,6 +3979,8 @@ def make_invoice(customer, payments, cashier, pos_profile, owner, additionalDisc
 def _submit_and_release_tables(invoice):
     try:
         invoice.submit()
+    except (frappe.QueryDeadlockError, frappe.QueryTimeoutError):
+        raise  # plain_when_busy words these; the database's text must not reach the screen
     except Exception as e:
         frappe.throw(f"Error while settling order: {e}")
 
@@ -3925,6 +4006,7 @@ def _submit_and_release_tables(invoice):
 
 
 @frappe.whitelist()
+@plain_when_busy
 def submit_order_invoice(invoice):
     lock_tables(invoice=invoice)
     doc = frappe.get_doc("POS Invoice", invoice)

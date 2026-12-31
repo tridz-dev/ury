@@ -6,7 +6,12 @@ import os
 
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding
-from ury.ury.doctype.ury_order.ury_order import _get_table_group, release_tables_without_open_order
+from ury.ury.doctype.ury_order.ury_order import (
+    _get_table_group,
+    lock_tables,
+    plain_when_busy,
+    release_tables_without_open_order,
+)
 from ury.ury.printing.bill_copies import get_bill_print_copies as _get_bill_print_copies
 from ury.ury.api.realtime import publish_to_branch
 
@@ -52,6 +57,7 @@ def _mark_invoice_printed(invoice_name, was_printed=None, update_modified=True):
 
 
 @frappe.whitelist()
+@plain_when_busy
 def network_printing(
     doctype,
     name,
@@ -102,6 +108,7 @@ def network_printing(
 
 
 @frappe.whitelist()
+@plain_when_busy
 def select_network_printer(pos_profile, invoice_id, print_format=None):
     invoice_doc = frappe.get_doc("POS Invoice", invoice_id)
     if not frappe.has_permission("POS Invoice", "write", doc=invoice_doc):
@@ -172,12 +179,15 @@ def get_bill_print_copies(invoice):
 
 
 @frappe.whitelist()
+@plain_when_busy
 def qz_print_update(invoice):
     try:
         invoice_doc = frappe.get_doc("POS Invoice", invoice)
         if not frappe.has_permission("POS Invoice", "write", doc=invoice_doc):
             frappe.throw(_("Not permitted to print this invoice"), frappe.PermissionError)
 
+        # The tables before the bill, as a move or a merge takes them.
+        lock_tables(invoice=invoice)
         table = frappe.db.get_value("POS Invoice", invoice, "restaurant_table")
         
         if table == None or table == "":
@@ -208,6 +218,8 @@ def qz_print_update(invoice):
 
         return {"status": "Success"}
         
+    except (frappe.QueryDeadlockError, frappe.QueryTimeoutError):
+        raise
     except Exception as e:
         frappe.log_error(message=e, title="Print Fail")
         frappe.throw(_("Error while printing order",e))                   
@@ -215,6 +227,7 @@ def qz_print_update(invoice):
 
 
 @frappe.whitelist()
+@plain_when_busy
 def print_pos_page(doctype, name, print_format):
     doc_to_check = frappe.get_doc(doctype, name)
     if not frappe.has_permission(doctype, "write", doc=doc_to_check):
@@ -222,6 +235,8 @@ def print_pos_page(doctype, name, print_format):
 
     data = {"name": name, "doctype": doctype, "print_format": print_format}
 
+    # The tables before the bill, and before anything is sent to the printer.
+    lock_tables(invoice=name)
     restaurant_table, branch, name = frappe.db.get_value(
         "POS Invoice", name, ["restaurant_table", "branch", "name"]
     )

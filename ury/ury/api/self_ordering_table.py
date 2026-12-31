@@ -18,6 +18,7 @@ from frappe import _
 from frappe.utils import add_to_date, now_datetime
 
 from ury.ury.api.self_ordering import _elevated, _resolve_session, _throw, bill_to_ask_about, table_of_guests
+from ury.ury.doctype.ury_order.ury_order import plain_when_busy
 from ury.ury.doctype.ury_order_profile.ury_order_profile import settings_for
 
 ASSISTANCE = "Assistance"
@@ -27,6 +28,7 @@ TAKEAWAY_MODE = "PICKUP"
 
 
 @frappe.whitelist(allow_guest=True, methods=["POST"])
+@plain_when_busy
 def request_assistance(session, idempotency_key=None):
 	"""Call staff to the guest's table. Needs a table, not an order."""
 	session = _table_session(session)
@@ -37,6 +39,7 @@ def request_assistance(session, idempotency_key=None):
 
 
 @frappe.whitelist(allow_guest=True, methods=["POST"])
+@plain_when_busy
 def request_pack_leftovers(session, idempotency_key=None):
 	"""Ask staff to pack what is left on the table. Needs an open bill;
 	the service mode does not change (SERVICE_MODES section 1)."""

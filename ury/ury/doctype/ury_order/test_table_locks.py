@@ -10,10 +10,11 @@ import os
 import subprocess
 import sys
 import time
+from unittest.mock import patch
 
 import frappe
 
-from ury.ury.doctype.ury_order import test_open_bill
+from ury.ury.doctype.ury_order import test_open_bill, ury_order
 from ury.ury.doctype.ury_order.ury_order import merge_tables_batch
 
 WORKER = """
@@ -26,11 +27,12 @@ frappe.init(site=args["site"], sites_path=args["sites_path"])
 frappe.connect()
 if frappe.db.sql("show variables like 'innodb_snapshot_isolation'"):
 	frappe.db.sql("set session innodb_snapshot_isolation = %s", args["isolation"])
-frappe.set_user("Guest" if args["action"] == "guest" else "Administrator")
+frappe.set_user("Guest" if args["action"] in ("guest", "guest_cancel") else "Administrator")
 
-from ury.ury.api import self_ordering
+from ury.ury.api import fire_gate, self_ordering, ury_print
 from ury.ury.api.test_self_ordering_session_endpoints import site_hooks_off
 from ury.ury.doctype.ury_order import ury_order
+from ury.ury.printing import finalizer
 
 # Pause once, before or after the first write to a table.
 real_set_value, paused = frappe.db.set_value, []
@@ -53,7 +55,7 @@ p, result = args["params"], {}
 try:
 	with patch.object(frappe.db, "set_value", set_value), patch.object(ury_order, "kot_execute"), patch.object(
 		self_ordering, "kot_execute"
-	), patch.object(ury_order, "change_table_in_kot"), patch.object(ury_order, "_require_open_cashier_session"), patch.object(
+	), patch.object(ury_order, "change_table_in_kot"), patch.object(ury_order, "cancel_kot"), patch.object(ury_order, "_require_open_cashier_session"), patch.object(
 		ury_order, "getBranch", lambda: p.get("branch")
 	), patch.object(ury_order, "_get_closing_user", return_value="Administrator"), site_hooks_off():
 		action = args["action"]
@@ -68,6 +70,29 @@ try:
 				p["customer"], [{"mode_of_payment": p["mode"], "amount": p["amount"]}], "Administrator",
 				p["pos_profile"], "Administrator", None, p["table"], p["invoice"],
 			)
+		elif action == "cancel":
+			# as the till's request arrives: only then may the cancel commit before it locks
+			frappe.local.form_dict.cmd = "ury.ury.doctype.ury_order.ury_order.cancel_order"
+			ury_order.cancel_order(p["invoice"], "test")
+		elif action == "split":
+			row = frappe.db.get_value("POS Invoice Item", {"parent": p["invoice"]}, "name")
+			result["new"] = ury_order.split_bill(p["invoice"], [{"name": row, "qty": 1}])["new_invoice"]
+		elif action == "print":
+			ury_print.qz_print_update(p["invoice"])
+		elif action == "print_job":
+			with patch.object(finalizer, "publish_to_invoice_branch"):
+				finalizer._finalize_bill(
+					"job", finalizer.COMPLETED, {"invoice": p["invoice"], "restaurant_table": p["table"]}, None
+				)
+		elif action == "guest_cancel":
+			self_ordering.cancel_customer_order(p["session"], p["invoice"])
+		elif action == "unpaid_timer":
+			with patch.object(fire_gate, "stale_unpaid_invoices", return_value=[p["invoice"]]), patch.object(
+				fire_gate, "held_kots", return_value=["KOT"]
+			), patch.object(fire_gate, "is_paid", return_value=False), patch.object(
+				fire_gate, "food_sent", return_value=False
+			), patch.object(fire_gate, "has_online_money", return_value=False):
+				result["cancelled"] = fire_gate.auto_cancel_unpaid()
 		elif action == "guest":
 			out = self_ordering.add_customer_items(p["session"], [{"item": p["item"], "qty": 1}])
 			result["invoice"] = out["invoice"]
@@ -84,6 +109,46 @@ except Exception as e:
 	frappe.db.rollback()
 	result = {"error": type(e).__name__, "message": str(e)}
 print("RESULT " + json.dumps(result))
+"""
+
+# A guest's request_bill through the web application, deadlocked by a second database session: that one holds
+# the session row and then asks for the table, which the request holds while it waits for the session.
+HTTP_DEADLOCK = """
+import json, sys, threading, time
+import frappe
+from werkzeug.test import Client
+
+args = json.loads(sys.argv[1])
+frappe.init(site=args["site"], sites_path=args["sites_path"])
+frappe.connect()
+# It has written more than the request, so InnoDB rolls the request back, not this one.
+for _ in range(50):
+	frappe.db.sql("update `tabURY Ordering Session` set modified = now(6) where name = %s", args["name"])
+frappe.db.sql("select name from `tabURY Ordering Session` where name = %s for update", args["name"])
+
+import frappe.app
+
+frappe.app._sites_path = args["sites_path"]
+answer = {}
+
+def request():
+	response = Client(frappe.app.application).post(
+		"/api/method/ury.ury.api.self_ordering.request_bill", data={"session": args["session"]},
+		headers={"Accept": "application/json", "X-Frappe-Site-Name": args["site"]},
+	)
+	answer.update(status=response.status_code, body=response.get_data(as_text=True))
+
+thread = threading.Thread(target=request)
+thread.start()
+time.sleep(5)
+try:
+	frappe.db.sql("select name from `tabURY Table` where name = %s for update", args["table"])
+	answer["other_side_won"] = True
+except frappe.QueryDeadlockError:
+	answer["other_side_won"] = False
+frappe.db.rollback()
+thread.join(120)
+print("RESULT " + json.dumps(answer))
 """
 
 DATABASE_ERRORS = ("QueryDeadlockError", "QueryTimeoutError", "OperationalError", "InternalError")
@@ -300,6 +365,157 @@ class TestTableLocks(test_open_bill.TestOpenBill):
 			self.assert_tables_right(results)
 
 		self.both_isolations(case)
+
+	def assert_cancelled(self, invoice, results):
+		self.assertEqual(frappe.db.get_value("POS Invoice", invoice, "docstatus"), 2, results)
+
+	def test_cancel_of_a_printed_bill_and_a_new_order_on_its_table(self):
+		def case(isolation):
+			for first in ("order", "cancel"):
+				self.clear_tables()
+				invoice = self.bill(printed=True)
+				cancel = "cancel", self.params(invoice=invoice)
+				order = "order", self.params(table=self.table)
+				pair = (order, cancel) if first == "order" else (cancel, order)
+				pause = "after" if first == "order" else "before"
+				results = self.run_pair(isolation, (*pair[0], pause), (*pair[1], None))
+				self.assertEqual([r.get("error") for r in results], [None, None], results)
+				self.assert_cancelled(invoice, results)
+				self.assertEqual(len(self.open_bills()), 1, results)
+				self.assert_tables_right(results)
+
+		self.both_isolations(case)
+
+	def cancel_and_merge(self, action):
+		def case(isolation):
+			for first in ("merge", "cancel"):
+				self.clear_tables()
+				session = self.open_real_session(table=True)[0]
+				invoice = self.place(session)["invoice"]
+				cancel = action, self.params(invoice=invoice, session=session)
+				merge = "merge", self.params(table=self.table, other=self.other)
+				pair = (merge, cancel) if first == "merge" else (cancel, merge)
+				pause = "after" if first == "merge" else "before"
+				results = self.run_pair(isolation, (*pair[0], pause), (*pair[1], None))
+				self.assertEqual([r.get("error") for r in results], [None, None], results)
+				self.assert_cancelled(invoice, results)
+				self.assert_tables_right(results)
+
+		self.both_isolations(case)
+
+	def test_staff_cancel_and_merge_of_its_table(self):
+		self.cancel_and_merge("cancel")
+
+	def test_guest_cancel_and_merge_of_its_table(self):
+		self.cancel_and_merge("guest_cancel")
+
+	def test_unpaid_timer_cancel_and_merge_of_its_table(self):
+		self.cancel_and_merge("unpaid_timer")
+
+	def assert_print_and(self, action):
+		"""`action(invoice)` = a move or merge, against each way a bill is marked printed."""
+		def case(isolation):
+			for printing in ("print", "print_job"):
+				for first in ("print", "other"):
+					self.clear_tables()
+					invoice = self.bill()
+					pair = ((printing, self.params(table=self.table, invoice=invoice)), action(invoice))
+					if first == "other":
+						pair = (pair[1], pair[0])
+					pause = "before" if first == "print" else "after"
+					results = self.run_pair(isolation, (*pair[0], pause), (*pair[1], None))
+					self.assertEqual([r.get("error") for r in results], [None, None], results)
+					self.assertEqual(frappe.db.get_value("POS Invoice", invoice, "invoice_printed"), 1, results)
+					self.assert_tables_right(results)
+
+		self.both_isolations(case)
+
+	def test_print_and_move_of_one_bill(self):
+		self.assert_print_and(lambda invoice: self.move(invoice, self.other))
+
+	def test_print_and_merge_of_one_table(self):
+		self.assert_print_and(lambda invoice: ("merge", self.params(table=self.table, other=self.other)))
+
+	def test_guest_order_on_merged_tables_and_a_move(self):
+		def case(isolation):
+			# The bill's table sorts before the guest's, as the move locks them.
+			main, partner = sorted([self.table, self.other])
+			merge_tables_batch(main, [partner])
+			invoice = self.bill(main)
+			frappe.db.set_value("POS Invoice", invoice, "custom_merged_tables", partner)
+			session = self.open_real_session(table=True)[0]
+			frappe.db.set_value("URY Ordering Session", {"table": self.table, "invoice": None}, "table", partner)
+			results = self.run_pair(
+				isolation, ("guest", self.params(session=session), "before"),
+				(*self.move(invoice, self.third, main), None),
+			)
+			self.assertEqual([r.get("error") for r in results], [None, "ValidationError"], results)
+			self.assertEqual(results[0]["invoice"], invoice, results)
+			self.assertIn("merged tables", results[1]["message"])
+			self.assert_tables_right(results)
+
+		self.both_isolations(case)
+
+	def test_split_and_move_of_one_bill(self):
+		def case(isolation):
+			session = self.open_real_session(table=True)[0]
+			self.place(session)
+			invoice = self.place(session)["invoice"]  # a second line, to split off
+			results = self.run_pair(
+				isolation, (*self.move(invoice, self.other), "after"),
+				("split", self.params(invoice=invoice), None),
+			)
+			self.assertEqual([r.get("error") for r in results], [None, None], results)
+			self.assertEqual(
+				(self.on_table(invoice), self.on_table(results[1]["new"])), (self.other, self.other), results
+			)
+
+		self.both_isolations(case)
+
+	def test_a_real_deadlock_over_http_is_answered_with_a_sentence(self):
+		session = self.open_real_session(table=True)[0]
+		self.place(session)
+		name = self.session_doc(session).name
+		frappe.db.commit()
+		args = json.dumps({
+			"site": frappe.local.site, "sites_path": os.path.abspath(frappe.local.sites_path),
+			"session": session, "name": name, "table": self.table,
+		})
+		done = subprocess.run(
+			[sys.executable, "-c", HTTP_DEADLOCK, args], capture_output=True, text=True, timeout=180,
+			env=dict(os.environ, PYTHONPATH=os.pathsep.join(filter(None, sys.path))),
+		)
+		lines = [line for line in done.stdout.splitlines() if line.startswith("RESULT ")]
+		self.assertTrue(lines, done.stderr[-2000:])
+		answer = json.loads(lines[-1][7:])
+		self.assertTrue(answer["other_side_won"], answer)  # so it was the request the database gave up on
+		self.assertEqual(answer["status"], 417, answer)
+		self.assertIn("Someone else is changing this table. Try again.", answer["body"])
+		for raw in ("Deadlock", "1213", "1020"):
+			self.assertNotIn(raw, answer["body"])
+
+	def busy(self, error, cmd):
+		"""Unmerge as the request `cmd`, with the table lock failing with `error`."""
+		frappe.db.commit()
+		with patch.object(ury_order, "lock_tables", side_effect=error), patch.dict(frappe.local.form_dict, {"cmd": cmd}):
+			ury_order.unmerge_tables(self.table)
+
+	def test_a_busy_table_is_told_in_a_sentence(self):
+		for error in (frappe.QueryDeadlockError("(1213, 'Deadlock found')"), frappe.QueryTimeoutError("(1205,)")):
+			with self.assertRaises(frappe.ValidationError) as refusal:
+				self.busy(error, "ury.ury.doctype.ury_order.ury_order.unmerge_tables")
+			self.assertEqual(str(refusal.exception), "Someone else is changing this table. Try again.")
+		self.assertTrue(frappe.translate.get_translations_from_csv("ar", "ury").get(str(refusal.exception)))
+
+	def test_a_deadlock_while_settling_is_not_shown_as_database_text(self):
+		bill = frappe._dict(submit=lambda: (_ for _ in ()).throw(frappe.QueryDeadlockError("(1213,)")))
+		with self.assertRaises(frappe.QueryDeadlockError):
+			ury_order._submit_and_release_tables(bill)
+
+	def test_code_that_calls_an_action_still_gets_the_database_error(self):
+		# jobs and other apps retry on it
+		with self.assertRaises(frappe.QueryDeadlockError):
+			self.busy(frappe.QueryDeadlockError("(1213,)"), "urysquare.payments.closing.run")
 
 
 # TestOpenBill is used for its fixtures; its tests run in test_open_bill.
