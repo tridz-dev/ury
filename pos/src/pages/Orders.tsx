@@ -43,6 +43,7 @@ import { mayTakePayment } from '../lib/may-take-payment';
 import { parseFrappeError } from '@ury/core';
 import { formatMergedTableLabel } from '../lib/table-utils';
 import { prepaidOf } from '../lib/prepaid';
+import { useOpenOrderTap } from '../lib/register-turn';
 import { isUnanswered } from '../lib/pending-send';
 import { NoAnswerError, READ_LIMIT_MS, SEND_LIMIT_MS, withTimeLimit } from '../lib/time-limit';
 import { getActiveLanguage, t } from '../i18n';
@@ -220,6 +221,7 @@ export default function Orders() {
   // What a cancelled bill leaves to be refunded, while the cashier is being told.
   const [refundNotice, setRefundNotice] = React.useState(0);
   const [editLoading, setEditLoading] = React.useState(false);
+  const startTap = useOpenOrderTap();
   const [showSplitDialog, setShowSplitDialog] = React.useState(false);
   const [showMergeDialog, setShowMergeDialog] = React.useState(false);
   const [orderActionsMenuOpen, setOrderActionsMenuOpen] = React.useState(false);
@@ -391,11 +393,13 @@ export default function Orders() {
 
   async function handleEditOrder() {
     if (!selectedOrder) return;
+    const goOn = startTap();
     setEditLoading(true);
     try {
       const res = await fetch(`/api/method/frappe.client.get?doctype=POS+Invoice&name=${selectedOrder.name}`);
       if (!res.ok) throw new Error('Failed to fetch order details');
       const data = await res.json();
+      if (!goOn()) return;
       const order = data.message;
       posStore.restoreOrderForEdit(order);
       if (Number(selectedOrder.paid_online) > 0) showToast.warning(t('paid_online.edit_warning'));
@@ -517,7 +521,7 @@ export default function Orders() {
       if (!isUnanswered(error)) throw error;
       // The server cannot tell a second try from a new split, so none is offered: the dialog closes and the
       // bills are read again for the cashier to check.
-      showToast.warning(t('bill_split.split_unclear'), { autoClose: false });
+      showToast.warning(t('bill_split.split_unclear', { invoice: order.name }), { autoClose: false });
       closeOrder();
       void fetchOrders();
       return;

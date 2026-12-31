@@ -81,7 +81,8 @@
       "leave": "No enviar",
       "refused": "El pedido no se guardó. Los platos han vuelto a la caja.",
       "refused_title": "El pedido no se guardó.",
-      "refused_help": "Sus platos no están en la caja. Devuélvelos para cambiarlos o enviarlos de nuevo.",
+      "refused_help": "Devuelve los platos a la caja para cambiarlos o enviarlos de nuevo.",
+      "clear_cache": "Hay un pedido sin confirmar o sin guardar. También se eliminan sus platos y su aviso.",
       "put_back": "Devolver los platos",
       "open_table": "Abrir la mesa {{table}}",
       "discard": "Descartar los platos",
@@ -599,7 +600,7 @@
   },
   "bill_split": {
     "split_not_started": "Sin respuesta: no se dividió nada. Comprueba la conexión e inténtalo de nuevo.",
-    "split_unclear": "Sin respuesta: la cuenta puede haberse dividido o no. Revisa las cuentas antes de volver a dividir.",
+    "split_unclear": "Sin respuesta: la cuenta {{invoice}} puede haberse dividido o no. Revísala antes de volver a dividir.",
     "split_bill": "Dividir cuenta",
     "select_items": "Elige artículos para mover a una nueva cuenta desde {{invoice}}",
     "stays_on_bill": "Se quedan en la cuenta original",

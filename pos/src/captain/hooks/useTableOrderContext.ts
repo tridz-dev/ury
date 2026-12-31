@@ -114,7 +114,9 @@ export const useTableOrderContext = (table: string | undefined): UseTableOrderCo
     baselineCapturedForRef.current = null;
     prevOrderLoadingRef.current = true;
     setBaselineItems(null);
-    // The store names this table only once its order loads: a refused order is put back after that, not before.
+    // Nothing of an order opened elsewhere may be sent for this table. The store names the table only once its
+    // order loads: a refused order is put back after that, not before.
+    clearTableOrder();
     usePOSStore.setState({ selectedTable: null, selectedRoom: null });
 
     let cancelled = false;

@@ -23,6 +23,7 @@ import SavedBillButton from './SavedBillButton';
 import { paymentPath, type PaymentRouteState } from '../lib/payment-route';
 import { useCompact } from '../lib/register-display';
 import { mayTakePayment } from '../lib/may-take-payment';
+import { useOpenOrderTap, watchTurn } from '../lib/register-turn';
 import { isReloadRefusal } from '../lib/order-reload';
 import { parseServiceModeRefusal, type ServiceModeRefusal } from '../lib/service-mode-refusal';
 import ServiceModeRefusalDialog from './ServiceModeRefusalDialog';
@@ -93,13 +94,10 @@ const OrderPanel = ({ open = false, onClose, savedBill, onSavedBill }: OrderPane
   const [editingItem, setEditingItem] = useState<typeof activeOrders[0] | null>(null);
   const [sending, setSending] = useState<SaveIntent | null>(null);
   const isSubmitting = sending !== null;
-  const mounted = useRef(false);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
+  const panel = useRef<HTMLElement>(null);
+  /** Not on another page, and not a closed drawer. */
+  const isShown = () => panel.current !== null && getComputedStyle(panel.current).display !== 'none';
+  const startTap = useOpenOrderTap();
   // Taken synchronously at the top of the send handler; `isSubmitting` lags a fast second tap.
   const [sendGuard] = useState(createSendGuard);
   const [showCommentDialog, setShowCommentDialog] = useState(false);
@@ -210,15 +208,22 @@ const OrderPanel = ({ open = false, onClose, savedBill, onSavedBill }: OrderPane
   };
 
   /** Both save paths end here. */
-  const afterSave = (reply: SyncOrderResponse | undefined, order: SyncOrderRequest, intent: SaveIntent) => {
+  const afterSave = (
+    reply: SyncOrderResponse | undefined,
+    order: SyncOrderRequest,
+    intent: SaveIntent,
+    sameOrder: () => boolean,
+  ) => {
     const saved = reply as POSInvoice | undefined;
     const bill = saved?.name;
     // Reset all states after successful order submission
-    resetOrderState();
+    const stayed = sameOrder() && panel.current !== null;
+    // Not the order that was opened in the meantime.
+    if (sameOrder()) resetOrderState();
     setStaleOrder(null);
     onClose?.();
     const notSent = itemsNotSentToKitchen(saved);
-    if (intent === 'pay' && bill) {
+    if (intent === 'pay' && bill && stayed) {
       // The payment page names the dishes no kitchen received.
       navigate(paymentPath(bill), {
         state: { from: '/register', notSentToKitchen: notSent } satisfies PaymentRouteState,
@@ -228,7 +233,7 @@ const OrderPanel = ({ open = false, onClose, savedBill, onSavedBill }: OrderPane
     if (notSent.length) {
       showToast.warning(t('success.not_sent_to_kitchen', { items: notSent.join(', ') }), { autoClose: false });
     }
-    if (intent === 'later' && bill) {
+    if (intent === 'later' && bill && stayed) {
       onSavedBill?.(bill);
     } else if (!notSent.length) {
       const sent = order.table ? t('success.sent_for_table', { table: order.table }) : t('success.order_created');
@@ -237,7 +242,8 @@ const OrderPanel = ({ open = false, onClose, savedBill, onSavedBill }: OrderPane
   };
 
   const handleSubmit = async (intent: SaveIntent) => {
-    if (usePOSStore.getState().pendingSend || !sendGuard.tryAcquire()) return;
+    const { pendingSend, orderLoading: loading } = usePOSStore.getState();
+    if (pendingSend || loading || !sendGuard.tryAcquire()) return;
     let orderData: SyncOrderRequest | null = null;
     try {
       if (!posProfile) {
@@ -301,20 +307,15 @@ const OrderPanel = ({ open = false, onClose, savedBill, onSavedBill }: OrderPane
         comments: orderComment || undefined
       };
 
+      const sameOrder = watchTurn();
       const result = await send({ ...orderData, request_id: newRequestId(orderData) }, intent);
       if (result.kind === 'saved') {
-        afterSave(result.reply, orderData, intent);
+        afterSave(result.reply, orderData, intent, sameOrder);
         return;
       }
       // The notice above the page has it.
       if (result.kind === 'held') return;
       const { error } = result;
-      // The cashier has left the register, where the reason would have been shown.
-      if (!mounted.current) {
-        const reason = error ? parseFrappeError(error, '') : t('errors.order_sync_failed');
-        showToast.error([t('unconfirmed_send.refused'), reason].filter(Boolean).join(' '), { autoClose: false });
-        return;
-      }
       // sync_order answers { status: 'Failure' } when the write is rejected (stale last_modified_time, table
       // already occupied, or the invoice was already billed by another user).
       if (!error) {
@@ -352,7 +353,7 @@ const OrderPanel = ({ open = false, onClose, savedBill, onSavedBill }: OrderPane
   };
 
   const send = (request: SyncOrderRequest, intent: SaveIntent) =>
-    sendOrder({ request, intent, user: user?.name ?? '', at: Date.now(), unclear: false, cart: cartSnapshot() }, false);
+    sendOrder({ request, intent, user: user?.name ?? '', at: Date.now(), unclear: false, cart: cartSnapshot() }, false, isShown);
 
   const closeModeRefusal = () => {
     setModeRefusal(null);
@@ -364,6 +365,7 @@ const OrderPanel = ({ open = false, onClose, savedBill, onSavedBill }: OrderPane
   const handleModeOverride = async (reason: string) => {
     if (!refusedOrder || usePOSStore.getState().pendingSend) return;
     const overrideData = { ...refusedOrder.order, mode_override_reason: reason };
+    const sameOrder = watchTurn();
     const result = await send({ ...overrideData, request_id: newRequestId(overrideData) }, refusedOrder.intent);
     if (result.kind === 'refused') {
       throw new Error(
@@ -371,17 +373,19 @@ const OrderPanel = ({ open = false, onClose, savedBill, onSavedBill }: OrderPane
       );
     }
     closeModeRefusal();
-    if (result.kind === 'saved') afterSave(result.reply, refusedOrder.order, refusedOrder.intent);
+    if (result.kind === 'saved') afterSave(result.reply, refusedOrder.order, refusedOrder.intent, sameOrder);
   };
 
   /** Reads the saved order again and drops the changes made here. */
   const handleReload = async () => {
     if (!orderId) return;
+    const goOn = startTap();
     setReloading(true);
     try {
       const res = (await call.get('frappe.client.get', { doctype: 'POS Invoice', name: orderId })) as {
         message: POSInvoice;
       };
+      if (!goOn()) return;
       restoreOrderForEdit(res.message);
       setStaleOrder(null);
     } catch (error) {
@@ -453,6 +457,7 @@ const OrderPanel = ({ open = false, onClose, savedBill, onSavedBill }: OrderPane
 
   return (
     <aside
+      ref={panel}
       aria-label={t('cart.view_order')}
       className={cn(
         'min-h-0 flex-col border-s border-border bg-card lg:static lg:z-auto lg:flex lg:w-order-panel lg:flex-shrink-0 lg:shadow-none',

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { matchPath, useLocation, useNavigate } from 'react-router-dom';
 import { Loader2, TriangleAlert } from 'lucide-react';
 import { Button, showToast } from '@ury/ui';
@@ -126,12 +126,27 @@ export default function UnconfirmedSend() {
         <TriangleAlert className="h-5 w-5 flex-shrink-0" aria-hidden />
         <div className="min-w-60 flex-1 text-sm">
           <p className="text-base font-semibold">{t(pending.refused ? 'unconfirmed_send.refused_title' : 'unconfirmed_send.title')}</p>
+          {pending.refused && pending.detail && <p className="text-base">{pending.detail}</p>}
           <p className="max-h-20 overflow-y-auto">
-            {request.table ? `${t('pos_ui.table')} ${request.table}: ` : ''}
-            {request.items.map((item) => `${item.qty} × ${item.item_name}`).join(', ')}
+            {/* Each part keeps its own direction, or Arabic swaps the table number and the first quantity. */}
+            {request.table && (
+              <>
+                <bdi>
+                  {t('pos_ui.table')} <bdi>{request.table}</bdi>:
+                </bdi>{' '}
+              </>
+            )}
+            {request.items.map((item, index) => (
+              <Fragment key={index}>
+                {index > 0 && ', '}
+                <bdi>
+                  {item.qty} × <bdi>{item.item_name}</bdi>
+                </bdi>
+              </Fragment>
+            ))}
           </p>
           <p>{t(`unconfirmed_send.${help}`)}</p>
-          {pending.detail && <p className="text-muted-foreground">{pending.detail}</p>}
+          {!pending.refused && pending.detail && <p className="text-muted-foreground">{pending.detail}</p>}
         </div>
         {pending.refused && (
           <>

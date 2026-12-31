@@ -81,7 +81,8 @@
       "leave": "Ne pas envoyer",
       "refused": "La commande n'a pas été enregistrée. Les plats sont revenus en caisse.",
       "refused_title": "La commande n'a pas été enregistrée.",
-      "refused_help": "Ses plats ne sont pas en caisse. Remettez-les pour les modifier ou les renvoyer.",
+      "refused_help": "Remettez les plats en caisse pour les modifier ou les renvoyer.",
+      "clear_cache": "Une commande n'est pas confirmée ou n'a pas été enregistrée. Ses plats et son rappel sont aussi supprimés.",
       "put_back": "Remettre les plats",
       "open_table": "Ouvrir la table {{table}}",
       "discard": "Abandonner les plats",
@@ -538,7 +539,7 @@
   },
   "bill_split": {
     "split_not_started": "Pas de réponse : rien n'a été divisé. Vérifiez la connexion et réessayez.",
-    "split_unclear": "Pas de réponse : l'addition a peut-être été divisée. Vérifiez les additions avant de recommencer.",
+    "split_unclear": "Pas de réponse : l'addition {{invoice}} a peut-être été divisée. Vérifiez-la avant de recommencer.",
     "split_bill": "Diviser l'addition",
     "select_items": "Choisissez les articles à déplacer vers une nouvelle addition depuis {{invoice}}",
     "stays_on_bill": "Reste sur l'addition d'origine",

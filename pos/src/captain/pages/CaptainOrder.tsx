@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { t } from '../../i18n';
 import { useNavigate, useParams } from 'react-router-dom';
 import { ChevronLeft, ClipboardList, Loader2, UtensilsCrossed } from 'lucide-react';
@@ -115,6 +115,15 @@ export default function CaptainOrder() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   // Taken synchronously at the top of the send handler; `isSubmitting` lags a fast second tap.
   const [sendGuard] = useState(createSendGuard);
+  // The table this page shows; none once it was left.
+  const shownTable = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    shownTable.current = table;
+    return () => {
+      shownTable.current = undefined;
+    };
+  }, [table]);
+  const isShown = () => shownTable.current === table;
 
   // Secondary actions (PLAN.md §5/§6/§10): overflow menu state + the two
   // picker dialogs, reused as-is from the Cashier `Table.tsx` flow.
@@ -205,7 +214,8 @@ export default function CaptainOrder() {
 
   const handleSend = async () => {
     if (!table) return;
-    if (usePOSStore.getState().pendingSend || !sendGuard.tryAcquire()) return;
+    const { pendingSend, orderLoading } = usePOSStore.getState();
+    if (pendingSend || orderLoading || !sendGuard.tryAcquire()) return;
     let orderData: SyncOrderRequest | null = null;
     try {
       if (!posProfile) {
@@ -276,14 +286,15 @@ export default function CaptainOrder() {
       }
 
       if (result.kind === 'saved') {
-        clearTableOrder();
+        const stayed = isShown();
+        if (stayed) clearTableOrder();
         const notSent = itemsNotSentToKitchen(result.reply);
         if (notSent.length) {
           showToast.warning(t('success.not_sent_to_kitchen', { items: notSent.join(', ') }), { autoClose: false });
         } else {
           showToast.success(isUpdatingOrder ? 'Order updated.' : 'Order sent to kitchen.');
         }
-        navigate('/order');
+        if (stayed) navigate('/order');
         return;
       }
 
@@ -312,7 +323,8 @@ export default function CaptainOrder() {
   const send = (request: SyncOrderRequest) =>
     sendOrder(
       { request, intent: 'send', user: user?.name ?? '', at: Date.now(), unclear: false, cart: cartSnapshot() },
-      false
+      false,
+      isShown
     );
 
   const closeModeRefusal = () => {
@@ -333,8 +345,9 @@ export default function CaptainOrder() {
     }
     closeModeRefusal();
     if (result.kind !== 'saved') return;
-    clearTableOrder();
     showToast.success(refusedOrder.invoice ? 'Order updated.' : 'Order sent to kitchen.');
+    if (!isShown()) return;
+    clearTableOrder();
     navigate('/order');
   };
 
@@ -375,7 +388,7 @@ export default function CaptainOrder() {
           ? `${line.name} removed. Cancel-KOT ${kotNames || 'generated'} sent to kitchen.`
           : `${line.name} reduced to qty ${newQty}. Cancel-KOT ${kotNames || 'generated'} sent to kitchen.`
       );
-      if (table) await loadTableOrder(table);
+      if (table && isShown()) await loadTableOrder(table);
     } catch (error) {
       const parsedMessage = parseFrappeError(error) || (error instanceof Error ? error.message : null);
       if (isOrderTypeNotAllowedError(parsedMessage)) {

@@ -190,6 +190,14 @@ describe('a send with no answer yet', () => {
     expect(loadPendingSend()).toBeNull();
   });
 
+  it('keeps the table and each dish apart from the direction of the page', async () => {
+    h.syncOrder.mockRejectedValueOnce(lost);
+    open({ ...newTakeAway.state, selectedOrderType: 'Dine In', selectedTable: 'T5' });
+    fireEvent.click(screen.getByText('cart.send_to_kitchen'));
+    const parts = [...(await screen.findByRole('alert')).querySelectorAll('bdi')].map((part) => part.textContent);
+    expect(parts).toEqual(['pos_ui.table T5:', 'T5', '2 × Chicken Biryani', 'Chicken Biryani', '1 × Tea', 'Tea']);
+  });
+
   it('does not let another user repeat the send', async () => {
     h.syncOrder.mockRejectedValueOnce(lost);
     open(newTakeAway.state);
@@ -307,13 +315,57 @@ describe('a send with no answer yet', () => {
       expect(ids()).toEqual(['DAL']);
     });
 
-    it('says why when the cashier only left the page', async () => {
+    it('keeps them in the notice when the cashier only left the register, so the next table cannot take them', async () => {
       sendAndHold();
       act(() => go('/orders'));
       await act(async () => refuse(taken));
-      expect(h.toast.error).toHaveBeenCalledWith(expect.stringContaining('Table is taken'), { autoClose: false });
+      expect(screen.getByRole('alert')).toHaveTextContent('Table is taken');
+      // What a tap on another table does.
+      act(() => usePOSStore.getState().setSelectedOrderType('Dine In'));
+      expect(ids()).toEqual([]);
+      fireEvent.click(screen.getByText('unconfirmed_send.put_back'));
+      await act(async () => undefined);
       expect(ids()).toEqual(['BIRYANI', 'TEA']);
-      expect(usePOSStore.getState().pendingSend).toBeNull();
+    });
+
+    it('keeps them in the notice when the cart drawer is closed', async () => {
+      sendAndHold();
+      screen.getByLabelText('cart.view_order').style.display = 'none';
+      await act(async () => refuse(taken));
+      expect(screen.getByRole('alert')).toHaveTextContent('Table is taken');
+    });
+
+    it.each([
+      ['order note', { orderComment: 'old note' }],
+      ['guest count', { noOfPax: 4 }],
+      ['customer', { selectedCustomer: { id: 'CUST-2', name: 'Other', phone: '' } }],
+      ['dish note', { activeOrders: newTakeAway.state.activeOrders.map((line) => ({ ...line, comment: '' })) }],
+      ['dish option', { activeOrders: newTakeAway.state.activeOrders.map((line) => ({ ...line, selectedVariant: undefined })) }],
+    ])('does not take a saved copy with another %s for the order that was sent', async (_, changed) => {
+      sendAndHold();
+      act(() => usePOSStore.setState(changed as never));
+      await act(async () => refuse(taken));
+      fireEvent.click(screen.getByText('unconfirmed_send.put_back'));
+      await act(async () => undefined);
+      const { orderComment, noOfPax, selectedCustomer, activeOrders } = usePOSStore.getState();
+      expect({ orderComment, noOfPax, selectedCustomer }).toEqual({
+        orderComment: 'Ring the bell',
+        noOfPax: 1,
+        selectedCustomer: newTakeAway.state.selectedCustomer,
+      });
+      expect(activeOrders).toEqual(newTakeAway.state.activeOrders);
+    });
+
+    it('a send that is saved then does not empty the order opened since, nor leave for the payment page', async () => {
+      let save: (value: unknown) => void = () => undefined;
+      h.syncOrder.mockReturnValueOnce(new Promise((resolve) => (save = resolve)));
+      open(newTakeAway.state);
+      send();
+      act(() => usePOSStore.getState().setSelectedOrderType('Dine In'));
+      await act(async () => save({ message: { name: 'INV-9' } }));
+      expect(resetOrderState).not.toHaveBeenCalled();
+      expect(screen.queryByTestId('where')).not.toBeInTheDocument();
+      expect(h.toast.success).toHaveBeenCalled();
     });
 
     it('a repeat that is refused does not replace another order either', async () => {

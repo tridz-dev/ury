@@ -15,7 +15,7 @@ export interface PendingSend {
   at: number;
   /** False while the first send is still on its way. */
   unclear: boolean;
-  /** Nothing was saved, but the register showed another order by then: the dishes wait here. */
+  /** Nothing was saved, but the register was away or on another order by then: the dishes wait here. */
   refused?: boolean;
   /** The server's words about the last try, if it sent any. */
   detail?: string;

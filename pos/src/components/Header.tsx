@@ -344,11 +344,11 @@ const Header = () => {
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
-            <Button variant="outline" size="lg" onClick={() => setConfirmSignOut(false)}>
-              {t('unconfirmed_send.stay')}
-            </Button>
-            <Button size="lg" onClick={handleLogout}>
+            <Button variant="outline" size="lg" onClick={handleLogout}>
               {t('unconfirmed_send.sign_out')}
+            </Button>
+            <Button size="lg" onClick={() => setConfirmSignOut(false)}>
+              {t('unconfirmed_send.stay')}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -358,13 +358,16 @@ const Header = () => {
         <DialogContent>
           <DialogHeader>
             <DialogTitle>{t('header.clear_cache_title')}</DialogTitle>
-            <DialogDescription>{t('header.clear_cache_body')}</DialogDescription>
+            <DialogDescription>
+              {pendingSend && <strong>{t('unconfirmed_send.clear_cache')} </strong>}
+              {t('header.clear_cache_body')}
+            </DialogDescription>
           </DialogHeader>
           <DialogFooter>
-            <Button variant="outline" size="lg" onClick={() => setConfirmClearCache(false)}>
+            <Button variant={pendingSend ? 'default' : 'outline'} size="lg" onClick={() => setConfirmClearCache(false)}>
               {t('common.cancel')}
             </Button>
-            <Button size="lg" onClick={handleClearCache}>
+            <Button variant={pendingSend ? 'outline' : 'default'} size="lg" onClick={handleClearCache}>
               {t('header.clear_cache')}
             </Button>
           </DialogFooter>

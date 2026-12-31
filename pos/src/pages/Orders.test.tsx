@@ -758,6 +758,24 @@ describe("Orders Page", () => {
       }
     });
 
+    it("leaves the register alone when the page was left before the order arrived", async () => {
+      mockRootStoreState.selectedOrder = { ...bill, name: "ACC-PSINV-0004" } as never;
+      let arrive: (value: unknown) => void = () => undefined;
+      const fetchSpy = vi.spyOn(globalThis, "fetch").mockReturnValueOnce(new Promise((resolve) => (arrive = resolve as never)));
+      try {
+        const page = renderPage();
+        openMenu();
+        fireEvent.click(screen.getByRole("button", { name: "orders.edit_order" }));
+        page.unmount();
+        await act(async () => arrive({ ok: true, json: async () => ({ message: { name: "ACC-PSINV-0004", items: [] } }) }));
+        expect(mockPosStore.restoreOrderForEdit).not.toHaveBeenCalled();
+        expect(navigateMock).not.toHaveBeenCalled();
+      } finally {
+        fetchSpy.mockRestore();
+        mockRootStoreState.selectedOrder = null;
+      }
+    });
+
     it("hands an aggregator order to the same restore", async () => {
       mockRootStoreState.selectedOrder = { ...bill, name: "ACC-PSINV-0003" } as never;
       const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce({

@@ -1,3 +1,4 @@
+import { useOpenOrderTap } from '../../lib/register-turn';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AlertTriangle, Square } from 'lucide-react';
@@ -206,12 +207,16 @@ export default function CaptainTables() {
     [currentUser]
   );
 
+  const startTap = useOpenOrderTap();
   const handleTableTap = async (table: Table, order: ActiveTableOrder | undefined) => {
+    // A late answer must not pull the captain away from the table opened since.
+    const goOn = startTap();
     const ownership = resolveOwnership(table, order);
 
     if (ownership === 'free') {
       try {
         const orderRes = await getTableOrder(table.name);
+        if (!goOn()) return;
         const existingInvoice = orderRes?.message;
         if (
           existingInvoice &&
@@ -226,6 +231,7 @@ export default function CaptainTables() {
 
       try {
         const res = await checkTableReservation(table.name);
+        if (!goOn()) return;
         if (
           res &&
           (res.is_lock_window_active || isReservationLockWindowActive(res)) &&
@@ -238,6 +244,7 @@ export default function CaptainTables() {
       } catch (err) {
         console.error(err);
       }
+      if (!goOn()) return;
       navigate(`/order/table/${table.name}`);
       return;
     }
@@ -251,6 +258,7 @@ export default function CaptainTables() {
     if (ownership === 'occupied-unknown') {
       try {
         const orderRes = await getTableOrder(table.name);
+        if (!goOn()) return;
         const existingInvoice = orderRes?.message;
         if (
           existingInvoice &&
@@ -276,6 +284,7 @@ export default function CaptainTables() {
       // Verify no active Confirmed reservation lock window before opening table.
       try {
         const res = await checkTableReservation(table.name);
+        if (!goOn()) return;
         if (
           res &&
           (res.is_lock_window_active || isReservationLockWindowActive(res)) &&
@@ -288,6 +297,7 @@ export default function CaptainTables() {
       } catch (err) {
         console.error(err);
       }
+      if (!goOn()) return;
 
       // Any permitted Order Taker can access and take the order
       navigate(`/order/table/${table.name}`);

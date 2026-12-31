@@ -2,6 +2,7 @@ import { parseFrappeError } from '@ury/core';
 import { t } from '../i18n';
 import { syncOrder, type SyncOrderResponse } from './order-api';
 import { isClearRefusal, type PendingSend } from './pending-send';
+import { takeTurn } from './register-turn';
 import { SEND_LIMIT_MS, withTimeLimit } from './time-limit';
 import { usePOSStore, type OrderItem } from '../store/pos-store';
 
@@ -9,7 +10,7 @@ export type SendResult =
   | { kind: 'saved'; reply: SyncOrderResponse }
   /** Nothing was saved. `error` is missing when the server answered `Failure`. */
   | { kind: 'refused'; error?: unknown }
-  /** The notice above the page has it: no clear answer, or refused after the register moved on. */
+  /** The notice above the page has it: no clear answer, or refused while the register was away or on another order. */
   | { kind: 'held' };
 
 /** What the register held when the order was sent. */
@@ -24,30 +25,51 @@ export const cartSnapshot = (): Record<string, unknown> => {
   return { ...Object.fromEntries(CART_FIELDS.map((field) => [field, state[field]])), customerSource: 'manual' };
 };
 
-/** Whether the register still shows this order as it was sent, and is not about to load another. */
+/** All the cashier entered in a line. Not the price: the menu sets that again. */
+const lineKey = (line: OrderItem) =>
+  JSON.stringify([
+    line.id,
+    line.quantity,
+    line.comment ?? '',
+    line.selectedVariant?.id ?? null,
+    (line.selectedAddons ?? []).map((addon) => addon.id),
+  ]);
+
+const orderKey = (cart: Record<string, unknown>) => {
+  const { selectedCustomer, selectedAggregator, activeOrders, ...rest } = cart as Partial<
+    ReturnType<typeof usePOSStore.getState>
+  >;
+  return JSON.stringify([
+    (activeOrders ?? []).map(lineKey),
+    selectedCustomer?.id ?? null,
+    selectedAggregator?.customer ?? null,
+    rest.orderComment || '',
+    rest.noOfPax ?? null,
+    rest.selectedOrderType ?? null,
+    rest.selectedTable ?? null,
+    rest.selectedRoom ?? null,
+    rest.orderId ?? null,
+    rest.lastModifiedTime ?? null,
+  ]);
+};
+
+/** Whether the register still shows this order just as it was sent, and is not about to load another. */
 export const holdsDishes = ({ cart }: PendingSend): boolean => {
   const state = usePOSStore.getState();
-  const lines = state.activeOrders ?? [];
-  const sent = (cart.activeOrders as OrderItem[] | undefined) ?? [];
-  return (
-    !state.orderLoading &&
-    state.selectedTable === cart.selectedTable &&
-    state.orderId === cart.orderId &&
-    lines.length === sent.length &&
-    lines.every((line, index) => line.id === sent[index].id && line.quantity === sent[index].quantity)
-  );
+  return !state.orderLoading && orderKey(state as unknown as Record<string, unknown>) === orderKey(cart);
 };
 
 /** Puts the order back in the register as it was sent, with the menu that belongs to it. */
 export const putBack = ({ cart }: PendingSend) => {
-  usePOSStore.setState(cart);
+  takeTurn();
+  usePOSStore.setState({ ...cart, orderLoading: false });
   const { selectedOrderType, selectedAggregator, fetchAggregatorMenu, fetchMenuItems } = usePOSStore.getState();
   if (selectedOrderType === 'Aggregators' && selectedAggregator) void fetchAggregatorMenu(selectedAggregator.customer);
   else void fetchMenuItems();
 };
 
 /**
- * Keeps a refused order in the notice, with the reason, because the register shows something else by now.
+ * Keeps a refused order in the notice, with the reason, because the register is not on screen or shows something else by now.
  * The register stays locked until the cashier has put the dishes back or dropped them, so what it shows
  * has no changes to lose.
  */
@@ -61,9 +83,14 @@ export const holdRefused = (pending: PendingSend, error?: unknown) =>
 
 /**
  * Sends an order, for the first time or again, and keeps it until the answer is clear. While it is kept
- * the register sends nothing else.
+ * the register sends nothing else. `isShown` says whether the page it was sent from is still on screen: only
+ * then can the cashier see there why it was refused.
  */
-export async function sendOrder(pending: PendingSend, isRepeat: boolean): Promise<SendResult> {
+export async function sendOrder(
+  pending: PendingSend,
+  isRepeat: boolean,
+  isShown: () => boolean = () => true,
+): Promise<SendResult> {
   const { setPendingSend } = usePOSStore.getState();
   if (!isRepeat) setPendingSend(pending);
   // A sign-out drops the send while it is on its way: a late answer must not store it again.
@@ -76,7 +103,7 @@ export async function sendOrder(pending: PendingSend, isRepeat: boolean): Promis
     return { kind: 'held' };
   };
   const refused = (error?: unknown): SendResult => {
-    if (!isRepeat && !dropped() && !holdsDishes(pending)) {
+    if (!isRepeat && !dropped() && !(isShown() && holdsDishes(pending))) {
       holdRefused(pending, error);
       return { kind: 'held' };
     }

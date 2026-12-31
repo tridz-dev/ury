@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { takeTurn, watchTurn } from '../lib/register-turn';
 import { loadPendingSend, storePendingSend, type PendingSend } from '../lib/pending-send';
 import { v4 as uuidv4 } from 'uuid';
 import { storage, siteCurrencyCode, currencyDisplaySymbol } from '@ury/core';
@@ -399,7 +400,15 @@ const cartPricedFrom = (menuItems: MenuItem[], state: POSState): OrderItem[] => 
 const savedOrderType = ({ tableOrder, orderId, originalOrderType }: POSState) =>
   tableOrder?.message && tableOrder.message.name === orderId ? tableOrder.message.order_type : originalOrderType;
 
-export const usePOSStore = create<POSStore>((set, get) => ({
+export const usePOSStore = create<POSStore>((set, get) => {
+/** A load that is still on its way belongs to the order that was here before: it will not be written. */
+const replaceOrder = () => {
+  const isCurrent = takeTurn();
+  if (get().orderLoading) set({ orderLoading: false });
+  return isCurrent;
+};
+
+return {
   savedQtyByItem: {},
   menuItems: [],
   categories: [],
@@ -630,25 +639,19 @@ export const usePOSStore = create<POSStore>((set, get) => ({
 
   addToOrder: async (item: OrderItem, replaceUniqueId?: string) => {
     // The dishes stay as they were sent until the server has answered.
-    if (get().pendingSend) return false;
+    if (get().pendingSend || get().orderLoading) return false;
     if (get().cartError) set({ cartError: null });
     try {
       if (!get().validateQuantity(item.quantity)) {
         throw new CartError(t('cart.quantity_range', { min: MIN_QUANTITY, max: MAX_QUANTITY }));
       }
 
-      const { orderId, selectedTable, selectedOrderType } = get();
+      const sameOrder = watchTurn();
       const availability = await fetchStock(get().posProfile, item.item);
 
       // The cashier may have moved to another order during the stock lookup.
       const current = get();
-      if (
-        current.orderId !== orderId ||
-        current.selectedTable !== selectedTable ||
-        current.selectedOrderType !== selectedOrderType
-      ) {
-        return false;
-      }
+      if (!sameOrder() || current.pendingSend) return false;
       if (!fitsStock(current, availability, item.item, item.quantity, replaceUniqueId)) return false;
 
       // An edited line keeps its id: another line may already hold the same dish.
@@ -726,7 +729,10 @@ export const usePOSStore = create<POSStore>((set, get) => ({
 
       const line = get().activeOrders.find(item => item.uniqueId === uniqueId);
       if (line && quantity > line.quantity) {
+        const sameOrder = watchTurn();
         const availability = await fetchStock(get().posProfile, line.item);
+        // The same dish can be on the order that was opened meanwhile, or on the one just sent.
+        if (!sameOrder() || get().pendingSend) return;
         if (!fitsStock(get(), availability, line.item, quantity, uniqueId)) return;
       }
 
@@ -769,6 +775,7 @@ export const usePOSStore = create<POSStore>((set, get) => ({
     set({ selectedCustomer: resolveDefaultCustomer(selectedOrderType, posProfile) });
   },
   setSelectedTable: (table: string | null, room: string | null, doNotLoadOrder: boolean = false) => {
+    replaceOrder();
     const tableChanged = table !== get().selectedTable;
     // A different table is a new order context: drop the previous menu search.
     set({ selectedTable: table, selectedRoom: room, ...(tableChanged ? { searchQuery: '' } : {}) });
@@ -784,6 +791,7 @@ export const usePOSStore = create<POSStore>((set, get) => ({
     }
   },
   setSelectedOrderType: (type) => {
+    replaceOrder();
     const { fetchMenuItems, isUpdatingOrder, customerSource, posProfile } = get();
 
     // Re-resolve the default customer only while it is auto-set on a new order.
@@ -809,6 +817,7 @@ export const usePOSStore = create<POSStore>((set, get) => ({
   changeOrderTypeOnUpdate: (type) => {
     const { isUpdatingOrder, fetchMenuItems, selectedOrderType, posProfile, originalOrderType } = get();
     if (!isUpdatingOrder) return;
+    replaceOrder();
     const leavingAggregators = selectedOrderType === 'Aggregators' && type !== 'Aggregators';
     // Unlike setSelectedOrderType this keeps isUpdatingOrder/orderId so the
     // save goes to the existing invoice with the new order_type.
@@ -947,9 +956,11 @@ export const usePOSStore = create<POSStore>((set, get) => ({
   },
 
   loadTableOrder: async (table: string) => {
+    const isCurrent = replaceOrder();
     try {
       set({ orderLoading: true, error: null });
       const response = await getTableOrder(table);
+      if (!isCurrent()) return;
       const order = response.message;
       if (order && order.name && order.items && order.items.length > 0) {
         const lines = invoiceRowsToCartItems(order.items);
@@ -996,6 +1007,7 @@ export const usePOSStore = create<POSStore>((set, get) => ({
         });
       }
     } catch (error) {
+      if (!isCurrent()) return;
       set({
         error: 'Failed to load table order',
         tableOrder: null,
@@ -1009,11 +1021,12 @@ export const usePOSStore = create<POSStore>((set, get) => ({
         orderComment: '',
       });
     } finally {
-      set({ orderLoading: false });
+      if (isCurrent()) set({ orderLoading: false });
     }
   },
 
   clearTableOrder: () => {
+    replaceOrder();
     const { selectedOrderType, posProfile } = get();
     set({
       tableOrder: null,
@@ -1066,6 +1079,7 @@ export const usePOSStore = create<POSStore>((set, get) => ({
   },
 
   resetOrderState: () => {
+    replaceOrder();
     const { fetchMenuItems, posProfile } = get();
     
     set({
@@ -1101,4 +1115,5 @@ export const usePOSStore = create<POSStore>((set, get) => ({
     const state = get();
     return state.orderLoading || Boolean(state.pendingSend);
   }
-})); 
+};
+});

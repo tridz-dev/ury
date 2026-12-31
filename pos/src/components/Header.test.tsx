@@ -293,6 +293,9 @@ describe("Header", () => {
       await signOut();
       expect(screen.getByText("unconfirmed_send.sign_out_unclear")).toBeInTheDocument();
       expect(logout).not.toHaveBeenCalled();
+      const look = (key: string) => screen.getByText(key).className;
+      expect(look("unconfirmed_send.stay")).toContain("bg-foreground");
+      expect(look("unconfirmed_send.sign_out")).not.toContain("bg-foreground");
       await userEvent.click(screen.getByText("unconfirmed_send.stay"));
       expect(send.setPendingSend).not.toHaveBeenCalled();
 
@@ -312,6 +315,15 @@ describe("Header", () => {
       await userEvent.click(screen.getByText("unconfirmed_send.sign_out"));
       expect(send.setPendingSend).not.toHaveBeenCalled();
     });
+  });
+
+  it("says that clearing the cache removes an unconfirmed order", async () => {
+    send.pendingSend = { unclear: true };
+    render(<Header />, { wrapper: BrowserRouter });
+    await userEvent.click(screen.getByRole("button", { name: /Test User/i }));
+    await userEvent.click(screen.getByText("header.clear_cache"));
+    expect(screen.getByText("unconfirmed_send.clear_cache")).toBeInTheDocument();
+    send.pendingSend = null;
   });
 
   it("asks before clearing the cache", async () => {

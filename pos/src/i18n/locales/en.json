@@ -95,7 +95,8 @@
       "leave": "Do not send",
       "refused": "The order was not saved. The dishes are back in the register.",
       "refused_title": "The order was not saved.",
-      "refused_help": "Its dishes are not in the register. Put them back to change or send them again.",
+      "refused_help": "Put the dishes back to change them or send them again.",
+      "clear_cache": "An order has not been confirmed or was not saved. Its dishes and its reminder are removed as well.",
       "put_back": "Put the dishes back",
       "open_table": "Open table {{table}}",
       "discard": "Discard the dishes",
@@ -641,7 +642,7 @@
   },
   "bill_split": {
     "split_not_started": "No answer, so nothing was split. Check the connection and try again.",
-    "split_unclear": "No answer: the bill may or may not have been split. Check the bills before splitting again.",
+    "split_unclear": "No answer: bill {{invoice}} may or may not have been split. Check it before splitting again.",
     "split_bill": "Split bill",
     "select_items": "Choose items to move to a new bill from {{invoice}}",
     "stays_on_bill": "Stays on original bill",
