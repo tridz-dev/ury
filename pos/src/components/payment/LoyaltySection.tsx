@@ -7,7 +7,6 @@ import { loyaltyMissing, posLoyaltyApi, type LoyaltyMember } from '../../lib/pos
 import { usePOSStore } from '../../store/pos-store';
 import LoyaltyRedeemPanel, { type LoyaltyApplication, type LoyaltyStart } from '../LoyaltyRedeemPanel';
 import SideSheet from '../common/SideSheet';
-import { Button } from '@ury/ui';
 import type { Bill } from './bill';
 import ExtraRow, { RowAction } from './ExtraRow';
 import LoyaltyCard from './LoyaltyCard';
