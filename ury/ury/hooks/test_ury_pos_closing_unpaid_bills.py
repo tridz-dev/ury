@@ -42,7 +42,8 @@ class TestUnpaidBillsBelongToTheirShift(unittest.TestCase):
 		def drafts(doctype, filters=None, **kwargs):
 			rows = filters if isinstance(filters, list) else [
 				[key, *(value if isinstance(value, (list, tuple)) else ("=", value))] for key, value in filters.items()]
-			ok = {"=": lambda a, b: a == b, ">=": lambda a, b: a >= get_datetime(b), "<=": lambda a, b: a <= get_datetime(b)}
+			ok = {"=": lambda a, b: a == b, ">=": lambda a, b: get_datetime(a) >= get_datetime(b),
+				"<=": lambda a, b: get_datetime(a) <= get_datetime(b), "<": lambda a, b: get_datetime(a) < get_datetime(b)}
 			return [row for row in bills if all(ok[op](row[key], value) for key, op, value in rows)]
 
 		profile = frappe._dict(custom_block_closing_with_unpaid_bills=1)
@@ -60,6 +61,11 @@ class TestUnpaidBillsBelongToTheirShift(unittest.TestCase):
 		self.validate("Closed", [todays, carried, before])
 		self.assertRaisesRegex(frappe.ValidationError, "Unpaid bills: 1", self.validate, "Closed",
 			[todays, self.bill("2026-01-01 21:00:00")])
+
+	def test_the_open_shift_counts_an_older_bill_saved_again_in_it(self):
+		carried = self.bill("2025-12-31 21:00:00", posted="2026-01-01 09:10:00")
+		left = self.bill("2025-12-31 21:00:00")  # not touched: the earlier shift's
+		self.assertRaisesRegex(frappe.ValidationError, "Unpaid bills: 1", self.validate, "Open", [carried, left])
 
 	def test_an_open_shift_closed_by_hand_counts_every_bill_since_it_started(self):
 		late = self.bill("2026-01-01 22:00:30")  # made after the closing was filled in

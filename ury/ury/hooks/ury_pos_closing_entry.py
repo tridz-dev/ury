@@ -61,7 +61,12 @@ def count_unpaid_bills(pos_profile, since, until=None):
     """Draft bills of this till since `since`. With `until` (a shift that has ended), only those of that shift:
     made before its end and not posted after it, as a bill saved again in the next shift is."""
     if not until:
-        return frappe.db.count("POS Invoice", {"pos_profile": pos_profile, "docstatus": 0, "creation": (">=", since)})
+        made = frappe.db.count("POS Invoice", {"pos_profile": pos_profile, "docstatus": 0, "creation": (">=", since)})
+        # and a bill of an earlier shift that was saved again in this one: no other shift counts it
+        older = frappe.get_all("POS Invoice", filters=[["pos_profile", "=", pos_profile], ["docstatus", "=", 0],
+            ["creation", "<", since], ["posting_date", ">=", getdate(since)]], fields=["posting_date", "posting_time"])
+        since = get_datetime(since)
+        return made + sum(1 for bill in older if get_datetime(bill.posting_date) + bill.posting_time >= since)
     bills = frappe.get_all("POS Invoice", filters=[["pos_profile", "=", pos_profile], ["docstatus", "=", 0],
         ["creation", ">=", since], ["creation", "<=", until]], fields=["posting_date", "posting_time"])
     until = get_datetime(until)
