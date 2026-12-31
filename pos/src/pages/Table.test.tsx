@@ -111,7 +111,8 @@ vi.mock("@ury/core", async () => {
 });
 
 // Mock UI components
-vi.mock("@ury/ui", () => ({
+vi.mock("@ury/ui", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@ury/ui")>()),
   Spinner: () => <div data-testid="spinner">Loading...</div>,
   Button: ({ children, onClick, ...props }: any) => (
     <button onClick={onClick} {...props}>

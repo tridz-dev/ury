@@ -1,4 +1,4 @@
-import { Loader2 } from 'lucide-react';
+import { Clock, Loader2 } from 'lucide-react';
 import { Badge, Button, cn } from '@ury/ui';
 import { formatCurrency } from '@ury/core';
 import type { Table, TableReservation } from '../lib/table-api';
@@ -178,7 +178,7 @@ const TableCard = ({
       role="group"
       aria-label={title}
       className={cn(
-        'relative flex flex-col gap-2 rounded-lg border p-3',
+        'relative flex flex-col gap-2 rounded-lg border p-3 shadow-sm',
         isFree && 'min-h-[4.5rem] justify-center py-1',
         isOccupied
           ? TABLE_STATE_STYLES.occupied
@@ -231,7 +231,7 @@ const TableCard = ({
       </div>
 
       {(badges.length > 0 || seatedAt || needsAttention) && (
-        <div className="pointer-events-none relative flex flex-wrap items-center gap-1">
+        <div className="pointer-events-none relative flex flex-wrap items-center gap-1 border-t border-hair2 pt-2">
           {badges.map(({ key, label, variant }) => (
             <Badge key={key} variant={variant} className="whitespace-nowrap text-13">
               {label}
@@ -248,7 +248,8 @@ const TableCard = ({
                 {t('tables.seated_long', { minutes: minutesSeated(seatedAt, attentionNowMs) })}
               </span>
             ) : (
-              <span className="ms-auto text-sm tabular-nums text-muted-foreground">
+              <span className="ms-auto flex items-center gap-1 text-sm tabular-nums text-muted-foreground">
+                <Clock aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
                 {t('tables.seated_minutes', { minutes: minutesSeated(seatedAt, attentionNowMs) })}
               </span>
             ))}
@@ -271,7 +272,7 @@ const TableCard = ({
                 type="button"
                 variant="outline"
                 size="touch"
-                className="pointer-events-auto min-w-0 flex-[3] px-2 font-semibold"
+                className="pointer-events-auto min-w-0 flex-[3] border-hair2 bg-card px-2 font-semibold shadow-sm"
                 onClick={() => onPay?.(bill)}
               >
                 {payLabel(bill)}
@@ -282,7 +283,7 @@ const TableCard = ({
               type="button"
               variant="outline"
               size="touch"
-              className="pointer-events-auto min-w-0 flex-[2] whitespace-normal px-1 font-semibold leading-tight"
+              className="pointer-events-auto min-w-0 flex-[2] whitespace-normal border-hair2 bg-card px-1 font-semibold leading-tight shadow-sm"
               onClick={onPrint}
               disabled={isPrinting}
             >
