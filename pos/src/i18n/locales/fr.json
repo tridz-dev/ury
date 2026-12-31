@@ -205,7 +205,7 @@
     "new_order": "Nouvelle commande",
     "back_to_orders": "Retour aux commandes",
     "back_to_tables": "Retour aux tables",
-    "total_changed": "Le total a changé. Vérifiez le nouveau montant, puis encaissez.",
+    "total_now": "Le total est maintenant de {{amount}}.",
     "nothing_to_collect": "Rien à encaisser",
     "closed": "Addition clôturée",
     "includes_tax": "{{tax}} incluse",

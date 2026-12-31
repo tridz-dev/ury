@@ -1,4 +1,4 @@
-import { getPaymentTotals, type DiscountType, type PaymentTotals } from './payment-api';
+import { getPaymentTotals, type PaymentTotals } from './payment-api';
 import { t } from '../i18n';
 
 /** Removes floating point noise. No currency uses more than 3 decimals. */
@@ -30,18 +30,6 @@ export function prepaidOf(totals: Pick<PaymentTotals, 'payable' | 'paid_online'>
   if (left > 0) return { state: 'part', paidOnline, toCollect: left, toRefund: 0 };
   if (left < 0) return { state: 'over', paidOnline, toCollect: 0, toRefund: -left };
   return { state: 'covered', paidOnline, toCollect: 0, toRefund: 0 };
-}
-
-/**
- * The discount fields for a bill paid online, for both the totals and the payment. The saved discount is sent back
- * unchanged, because the server takes it off otherwise. A profile without discounts refuses any value, so there the
- * fields are left out, which keeps the amount already on the bill.
- */
-export function savedDiscountFields(
-  saved: { type: DiscountType; value: number | null },
-  discountsEnabled: boolean
-): { additionalDiscount?: number; discountType?: DiscountType } {
-  return saved.value && discountsEnabled ? { additionalDiscount: saved.value, discountType: saved.type } : {};
 }
 
 const isAmount = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0;

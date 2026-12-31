@@ -4,7 +4,6 @@
       "method": "make_invoice",
       "body": {
         "additionalDiscount": null,
-        "discountType": "percentage",
         "cashier": "cashier@x",
         "customer": "Walk-in",
         "invoice": "INV-1",
@@ -36,7 +35,6 @@
       "method": "make_invoice",
       "body": {
         "additionalDiscount": null,
-        "discountType": "percentage",
         "cashier": "cashier@x",
         "customer": "Walk-in",
         "invoice": "INV-1",
@@ -58,7 +56,6 @@
       "method": "make_invoice",
       "body": {
         "additionalDiscount": null,
-        "discountType": "percentage",
         "cashier": "cashier@x",
         "customer": "Walk-in",
         "invoice": "INV-1",
@@ -90,7 +87,6 @@
       "method": "make_invoice",
       "body": {
         "additionalDiscount": null,
-        "discountType": "percentage",
         "cashier": "cashier@x",
         "customer": "Walk-in",
         "invoice": "INV-1",
@@ -112,7 +108,6 @@
       "method": "make_invoice",
       "body": {
         "additionalDiscount": null,
-        "discountType": "percentage",
         "cashier": "cashier@x",
         "customer": "Walk-in",
         "invoice": "INV-1",
@@ -144,7 +139,6 @@
       "method": "make_invoice",
       "body": {
         "additionalDiscount": null,
-        "discountType": "percentage",
         "cashier": "cashier@x",
         "customer": "Walk-in",
         "invoice": "INV-1",
@@ -166,7 +160,6 @@
       "method": "make_invoice",
       "body": {
         "additionalDiscount": null,
-        "discountType": "percentage",
         "cashier": "cashier@x",
         "customer": "Walk-in",
         "invoice": "INV-1",
@@ -202,7 +195,6 @@
       "method": "make_invoice",
       "body": {
         "additionalDiscount": null,
-        "discountType": "percentage",
         "cashier": "cashier@x",
         "customer": "Walk-in",
         "invoice": "INV-1",
@@ -335,8 +327,7 @@
     {
       "method": "make_invoice",
       "body": {
-        "additionalDiscount": 25,
-        "discountType": "amount",
+        "additionalDiscount": null,
         "cashier": "cashier@x",
         "customer": "Walk-in",
         "invoice": "INV-1",
@@ -367,8 +358,7 @@
     {
       "method": "make_invoice",
       "body": {
-        "additionalDiscount": 25,
-        "discountType": "amount",
+        "additionalDiscount": null,
         "cashier": "cashier@x",
         "customer": "Walk-in",
         "invoice": "INV-1",
@@ -390,7 +380,6 @@
       "method": "make_invoice",
       "body": {
         "additionalDiscount": null,
-        "discountType": "percentage",
         "cashier": "cashier@x",
         "customer": "MEMBER",
         "invoice": "INV-1",
@@ -428,7 +417,6 @@
       "method": "make_invoice",
       "body": {
         "additionalDiscount": null,
-        "discountType": "percentage",
         "cashier": "cashier@x",
         "customer": "MEMBER",
         "invoice": "INV-1",
@@ -456,7 +444,6 @@
       "method": "make_invoice",
       "body": {
         "additionalDiscount": null,
-        "discountType": "percentage",
         "cashier": "cashier@x",
         "customer": "Walk-in",
         "invoice": "INV-1",
@@ -488,7 +475,6 @@
       "method": "make_invoice",
       "body": {
         "additionalDiscount": null,
-        "discountType": "percentage",
         "cashier": "cashier@x",
         "customer": "Walk-in",
         "invoice": "INV-1",

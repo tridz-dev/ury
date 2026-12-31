@@ -229,7 +229,7 @@ const CASES: Case[] = [
   },
 ];
 
-/* The requests the old payment dialog sent for these cases, recorded before it was removed. */
+/* The requests the old payment dialog sent for these cases, except that a discount the cashier did not change is no longer sent. */
 describe('sends the recorded requests', () => {
   it.each(CASES.flatMap((c) => [true, false].map((print) => ({ ...c, print, title: `${c.name}, ${print ? 'printing' : 'not printing'}` }))))(
     '$title',
@@ -355,6 +355,232 @@ describe('loyalty on a server with codes and discounts', () => {
     await openPage();
     await ready(/^Pay /);
     expect(screen.queryByTestId('loyalty-open')).toBeNull();
+  });
+});
+
+/**
+ * R18-4 to R18-6: 60.00 of dishes and a coupon, with the discount rules of the server (_prepare_invoice_for_payment)
+ * and an app that puts the coupon back on the bill when a payment is made.
+ */
+describe('a coupon on the bill', () => {
+  interface Till { allowed: boolean; base: 'Grand Total' | 'Net Total'; tax: 'none' | 'on top' | 'included' }
+  /** The bill with `discount` taken off `base`. */
+  const totalOf = (tax: Till['tax'], discount: number, base: Till['base']) => {
+    const factor = tax === 'none' ? 1 : 1.05;
+    const net = tax === 'included' ? 60 / factor : 60;
+    const total = base === 'Net Total' ? (net - discount) * factor : net * factor - discount;
+    return Math.round(total * 100) / 100;
+  };
+  const refusal = (message: string) => ({ httpStatus: 417, exc_type: 'ValidationError', _server_messages: JSON.stringify([JSON.stringify({ message })]) });
+
+  const coupon = { saved: 0, percentage: 0, app: 0, base: 'Grand Total' as Till['base'] };
+  let closedAt: number | null;
+  /** Runs when a payment arrives, before it is answered. */
+  let answer: (due: number) => void;
+
+  const useTill = (till: Till, { saved = 5, percentage = 0, app = saved, base = 'Grand Total' }: Partial<typeof coupon> = {}) => {
+    env.profile.enable_discount = till.allowed ? 1 : 0;
+    Object.assign(coupon, { saved, percentage, app, base });
+    closedAt = null;
+    answer = () => {};
+    const bill = () => Object.assign(server.bill, { discount_amount: coupon.saved, additional_discount_percentage: coupon.percentage });
+    bill();
+    const asked = (args: any) => {
+      if (args.additionalDiscount) {
+        if (!till.allowed) throw refusal('Discounts are not enabled for POS Profile Main.');
+        const gross = totalOf(till.tax, 0, till.base);
+        return args.discountType === 'amount'
+          ? { discount: args.additionalDiscount, base: till.base }
+          : { discount: (gross * args.additionalDiscount) / 100, base: 'Grand Total' as const };
+      }
+      return { discount: 'discountType' in args ? 0 : coupon.saved, base: coupon.base };
+    };
+    const read = vi.mocked(call.get).getMockImplementation()!;
+    vi.mocked(call.get).mockImplementation((async (method: string, args: any) => {
+      if (last(method) !== 'get_payment_totals') return read(method, args);
+      const { discount, base: on } = asked(args);
+      const payable = totalOf(till.tax, discount, on);
+      return { message: { subtotal: payable + discount, discount, bill_total: payable, payable, paid_online: 0 } };
+    }) as any);
+    const post = vi.mocked(call.post).getMockImplementation()!;
+    vi.mocked(call.post).mockImplementation((async (method: string, body: any) => {
+      if (last(method) !== 'make_invoice') return post(method, body);
+      await post(method, body);
+      const { discount } = asked(body);
+      const due = totalOf(till.tax, coupon.app, coupon.base);
+      const paid = body.payments.reduce((sum: number, row: any) => sum + row.amount, 0);
+      const card = body.payments.some((row: any) => row.mode_of_payment !== 'Cash');
+      answer(due);
+      if ((card && paid > due) || paid < due || (coupon.app !== discount && coupon.app !== coupon.saved)) {
+        coupon.saved = coupon.app; // the draft keeps what the app asked for
+        bill();
+        throw refusal(`${due.toFixed(2)} is due.`);
+      }
+      closedAt = due;
+      return { message: {} };
+    }) as any);
+  };
+  const byCard = async () => {
+    await ready(/^Pay /);
+    fireEvent.click(screen.getByRole('radio', { name: 'Credit Card' }));
+    noPrint();
+  };
+  const due = () => screen.getByTestId('payment-due').textContent;
+  const NONE: Till = { allowed: true, base: 'Grand Total', tax: 'none' };
+
+  it.each<[string, Till, number]>([
+    ['the profile allows no discounts', { allowed: false, base: 'Grand Total', tax: 'none' }, 55],
+    ['tax on top, discounts on Grand Total', { allowed: true, base: 'Grand Total', tax: 'on top' }, 57.75],
+    ['tax included, discounts on Net Total', { allowed: true, base: 'Net Total', tax: 'included' }, 55],
+    ['no tax', NONE, 55],
+    ['tax included, discounts on Grand Total', { allowed: true, base: 'Grand Total', tax: 'included' }, 55],
+    ['tax on top, discounts on Net Total', { allowed: true, base: 'Net Total', tax: 'on top' }, 57.75],
+  ])('asks for what the bill is, and takes a card at once: %s', async (_name, till, total) => {
+    // The coupon is worked out on the dishes: with tax on top it also takes its tax off.
+    useTill(till, { base: till.tax === 'on top' ? 'Net Total' : 'Grand Total' });
+    await openPage();
+    await byCard();
+    expect(due()).toContain(String(total));
+    await press(/^Pay /);
+    await screen.findByRole('button', { name: 'New order' });
+    expect(makeInvoice()).toHaveLength(1);
+    expect(makeInvoice()[0].payments).toEqual([{ mode_of_payment: 'Credit Card', amount: total }]);
+    expect(closedAt).toBe(total);
+  });
+
+  it.each([true, false])('keeps a percentage on the bill (profile allows discounts: %s)', async (allowed) => {
+    useTill({ ...NONE, allowed }, { saved: 6, percentage: 10 });
+    await openPage();
+    await byCard();
+    expect(due()).toContain('54');
+    await press(/^Pay /);
+    await screen.findByRole('button', { name: 'New order' });
+    expect(makeInvoice()[0]).toMatchObject({ additionalDiscount: null, payments: [{ mode_of_payment: 'Credit Card', amount: 54 }] });
+    expect(makeInvoice()[0]).not.toHaveProperty('discountType');
+  });
+
+  it('can still take the saved discount off, or change it', async () => {
+    useTill(NONE);
+    await openPage();
+    await ready(/^Pay .*55/);
+    fireEvent.click(button('Remove: Discount'));
+    await ready(/^Pay .*60/);
+    expect(vi.mocked(call.get).mock.lastCall![1]).toMatchObject({ additionalDiscount: null, discountType: 'percentage' });
+    await applyInPage('Amount', '8');
+    await ready(/^Pay .*52/);
+  });
+
+  it('after a refusal clears the cash that was typed, says the new total and records no wrong change', async () => {
+    useTill(NONE, { saved: 0, app: 5 });
+    await openPage();
+    noPrint();
+    await ready(/^Pay .*60/);
+    type(screen.getByLabelText('Cash received'), '60');
+    await press(/^Pay .*60/);
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(/55.00 is due\. The total is now .*55\.$/));
+    expect(due()).toContain('55');
+    expect(screen.getByLabelText('Cash received')).toHaveValue(55);
+    expect(screen.getByTestId('payment-discount-row')).toHaveTextContent('5');
+    // A second tap where Pay was does not pay the new amount.
+    fireEvent.click(await ready(/^Pay .*55/));
+    expect(makeInvoice()).toHaveLength(1);
+    await afterChange();
+    await press(/^Pay .*55/);
+    await screen.findByRole('button', { name: 'New order' });
+    expect(makeInvoice()[1].payments).toEqual([{ mode_of_payment: 'Cash', amount: 55 }]);
+    expect(screen.queryByTestId('payment-change-due')).toBeNull();
+  });
+
+  it('clears the amounts of a split after a refusal', async () => {
+    useTill(NONE, { saved: 0, app: 5 });
+    await openPage();
+    noPrint();
+    fireEvent.click(await ready('Split payment'));
+    type(screen.getByLabelText('Credit Card'), '40');
+    fireEvent.click(button('Rest here: Cash'));
+    await press(/^Pay /);
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(/The total is now .*55\.$/));
+    expect(screen.getByLabelText('Credit Card')).toHaveValue(null);
+    expect(screen.getByLabelText('Cash')).toHaveValue(null);
+    expect(button(/^Pay /)).toBeDisabled();
+  });
+
+  it('drops a discount the cashier typed when a refusal means that an app changed it', async () => {
+    useTill(NONE, { saved: 5, app: 5 });
+    await openPage();
+    noPrint();
+    await ready(/^Pay .*55/);
+    fireEvent.click(button('Remove: Discount'));
+    await ready(/^Pay .*60/);
+    fireEvent.click(screen.getByRole('radio', { name: 'Credit Card' }));
+    await press(/^Pay .*60/); // the app puts the coupon back, so 60 on the card is too much
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(/The total is now .*55\.$/));
+    await afterChange();
+    await press(/^Pay .*55/);
+    await screen.findByRole('button', { name: 'New order' });
+    expect(closedAt).toBe(55);
+  });
+
+  it('says the new total when the refusal itself was lost', async () => {
+    useTill(NONE, { saved: 0, app: 5 });
+    const post = vi.mocked(call.post).getMockImplementation()!;
+    vi.mocked(call.post).mockImplementation((async (method: string, body: any) => {
+      try {
+        return await post(method, body);
+      } catch {
+        throw { httpStatus: 0, message: 'Network Error' };
+      }
+    }) as any);
+    await openPage();
+    await byCard();
+    await press(/^Pay .*60/);
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(/^No answer from the server\..* The total is now .*55\.$/));
+    await afterChange();
+    await press(/^Pay .*55/);
+    await screen.findByRole('button', { name: 'New order' });
+    expect(closedAt).toBe(55);
+  });
+
+  it.each([true, false])('a second till with an old total is told before it pays (own discount typed: %s)', async (typed) => {
+    useTill(NONE, { saved: 0, app: 5 });
+    await openPage();
+    noPrint();
+    await ready(/^Pay .*60/);
+    if (typed) await applyInPage('Amount', '2');
+    await ready(typed ? /^Pay .*58/ : /^Pay .*60/);
+    type(screen.getByLabelText('Cash received'), '100');
+    // The other till was refused: the bill has the coupon now, and the server will not refuse again.
+    coupon.saved = 5;
+    Object.assign(server.bill, { discount_amount: 5 });
+    await press(/^Pay /);
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(/^The total is now .*55\.$/));
+    expect(makeInvoice()).toHaveLength(0);
+    expect(screen.getByLabelText('Cash received')).toHaveValue(55);
+    await afterChange();
+    await press(/^Pay .*55/);
+    await settle();
+    expect(closedAt).toBe(55);
+  });
+
+  it('keeps Pay disabled while the total is read again after a refusal', async () => {
+    useTill(NONE, { saved: 0, app: 5 });
+    await openPage();
+    await byCard();
+    const read = vi.mocked(call.get).getMockImplementation()!;
+    let go = () => {};
+    answer = () => {
+      vi.mocked(call.get).mockImplementation((async (method: string, args: any) => {
+        if (last(method) === 'get_payment_totals') await new Promise<void>((resolve) => (go = resolve));
+        return read(method, args);
+      }) as any);
+    };
+    await press(/^Pay .*60/);
+    await screen.findByRole('alert');
+    await waitFor(() => expect(button(/^Pay/)).toBeDisabled());
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(button(/^Pay/)).toBeDisabled();
+    go();
+    await ready(/^Pay .*55/);
   });
 });
 
@@ -690,11 +916,11 @@ describe('already paid online', () => {
     expect(sequence()).toEqual(print ? ['make_invoice', 'print', 'submit_order_invoice'] : ['make_invoice']);
     expect(makeInvoice()[0]).toEqual({
       cashier: 'cashier@x', customer: 'Walk-in', invoice: 'INV-1', owner: 'cashier@x', payments: [],
-      pos_profile: 'Main', table: null, submit_invoice: print ? 0 : 1,
+      additionalDiscount: null, pos_profile: 'Main', table: null, submit_invoice: print ? 0 : 1,
     });
   });
 
-  it('sends the saved discount back when closing', async () => {
+  it('leaves the discount on the bill as it is when closing', async () => {
     server.subtotal = 200;
     server.bill.discount_amount = 16;
     server.paid_online = 184;
@@ -702,7 +928,8 @@ describe('already paid online', () => {
     noPrint();
     await press('Close bill');
     await settle();
-    expect(makeInvoice()[0]).toMatchObject({ additionalDiscount: 16, discountType: 'amount', payments: [] });
+    expect(makeInvoice()[0]).toMatchObject({ additionalDiscount: null, payments: [] });
+    expect(makeInvoice()[0]).not.toHaveProperty('discountType');
   });
 
   it('asks for exactly the rest', async () => {
@@ -1020,7 +1247,11 @@ describe('getting in and out', () => {
       await openPage();
       noPrint();
       fireEvent.click(await ready('200'));
-      down = true;
+      const send = vi.mocked(call.post).getMockImplementation()!;
+      vi.mocked(call.post).mockImplementation(((method: string, body: any) => {
+        down = true;
+        return send(method, body);
+      }) as any);
       await press(/^Pay /);
       expect(await screen.findByRole('alert')).toBeInTheDocument();
       await press(/^Pay /);

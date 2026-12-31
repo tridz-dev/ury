@@ -184,7 +184,8 @@ const Payment = () => {
   const refreshBill = useCallback(async () => {
     try {
       const fresh = await fetchBill(invoice);
-      setBill(fresh);
+      // Read before every payment: an unchanged bill does not load its dishes again.
+      setBill((shown) => (JSON.stringify(shown) === JSON.stringify(fresh) ? shown : fresh));
       // The order list keeps its own copy of the open bill.
       const { selectedOrder } = useRootStore.getState();
       if (selectedOrder?.name === invoice) {
