@@ -43,6 +43,8 @@ export interface OrderingContext {
   /** Per-profile idle timeout (defaults to 30 server-side) — used to configure
    * idle-reset timers instead of hardcoding a value. */
   session_idle_timeout_minutes: number
+  /** Kiosks and tablets only: seconds without a touch before the page starts over. */
+  idle_timeout_seconds?: number
   /** From the server's context extras hook; absent when no app registers one. */
   portal?: PortalExtras
 }

@@ -1148,6 +1148,10 @@ def _ordering_context_response(raw_session_token, source, profile, table, layout
     if session is not None:
         from ury.ury.api import self_ordering_modes as modes
 
+        if session.get("device"):
+            from ury.ury.api.self_ordering_device import device_idle_timeout_seconds
+
+            response["idle_timeout_seconds"] = device_idle_timeout_seconds(session.device)
         response.update(modes.session_mode_context(session))
     if portal:
         response["portal"] = portal

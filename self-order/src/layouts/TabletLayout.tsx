@@ -1,6 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@ury/ui'
-import { useIdleReset } from '../hooks/useIdleReset'
+import { useMemo, useState } from 'react'
 import { useOrderingSession } from '../hooks/useOrderingSession'
 import type { MenuItem, OrderingContext } from '../lib/api'
 import CartPanel from './shared/CartPanel'
@@ -8,10 +6,9 @@ import CategoryTabs from './shared/CategoryTabs'
 import CheckoutScreen from './shared/CheckoutScreen'
 import MenuGrid from './shared/MenuGrid'
 import OrderStatusScreen from './shared/OrderStatusScreen'
+import IdleGuard from './shared/IdleGuard'
 import ProductDetail from './shared/ProductDetail'
 import SearchBar from './shared/SearchBar'
-
-const IDLE_RESET_GRACE_MS = 15000
 
 interface LayoutProps {
   initialContext?: OrderingContext
@@ -27,7 +24,7 @@ interface LayoutProps {
  * When screen === 'checkout' or 'status', the two-pane layout gives way to
  * full-screen checkout and status screens, matching MobileQRLayout's pattern.
  */
-function TabletLayout({ initialContext }: LayoutProps) {
+function TabletScreens({ session }: { session: ReturnType<typeof useOrderingSession> }) {
   const {
     context,
     menu,
@@ -56,11 +53,7 @@ function TabletLayout({ initialContext }: LayoutProps) {
     goToDetail,
     goToCheckout,
     goToStatus,
-  } = useOrderingSession(initialContext)
-
-  const [showIdleWarning, setShowIdleWarning] = useState(false)
-  const idleResetTimerRef = useRef<ReturnType<typeof setTimeout>>()
-  const idleWarnMs = (context?.session_idle_timeout_minutes ?? 30) * 60000
+  } = session
 
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null)
   const [searchTerm, setSearchTerm] = useState('')
@@ -113,26 +106,6 @@ function TabletLayout({ initialContext }: LayoutProps) {
     if (window.confirm('Start a new order? Current cart will be cleared.')) {
       resetSession()
     }
-  }
-
-  // Unattended-kiosk protection: warn after idleWarnMs of no interaction,
-  // then reset after an additional IDLE_RESET_GRACE_MS if the guest doesn't
-  // respond. Never fires mid-checkout — submitting/payingOnline gate both
-  // the warning and the reset itself.
-  useIdleReset(() => {
-    if (submitting || payingOnline) return
-    setShowIdleWarning(true)
-    idleResetTimerRef.current = setTimeout(() => {
-      setShowIdleWarning(false)
-      if (!submitting && !payingOnline) {
-        resetSession({ idle: true })
-      }
-    }, IDLE_RESET_GRACE_MS)
-  }, idleWarnMs)
-
-  function handleStillHere() {
-    clearTimeout(idleResetTimerRef.current)
-    setShowIdleWarning(false)
   }
 
   if (loading) {
@@ -298,23 +271,17 @@ function TabletLayout({ initialContext }: LayoutProps) {
           className="flex w-[32%] flex-col overflow-hidden border-l bg-background p-4"
         />
       </div>
-
-      <Dialog open={showIdleWarning} onOpenChange={(open) => !open && handleStillHere()}>
-        <DialogContent onClose={handleStillHere}>
-          <DialogHeader>
-            <DialogTitle>Still there?</DialogTitle>
-          </DialogHeader>
-          <DialogFooter>
-            <button
-              onClick={handleStillHere}
-              className="w-full rounded-md bg-primary py-3 text-base font-medium text-primary-foreground"
-            >
-              I'm still here
-            </button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
     </div>
+  )
+}
+
+function TabletLayout({ initialContext }: LayoutProps) {
+  const session = useOrderingSession(initialContext)
+  return (
+    <>
+      <TabletScreens session={session} />
+      <IdleGuard session={session} />
+    </>
   )
 }
 

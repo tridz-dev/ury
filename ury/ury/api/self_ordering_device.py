@@ -2,7 +2,8 @@
 # For license information, please see license.txt
 """Kiosk and table-tablet backend, kept out of self_ordering.py.
 
-- Per-device idle timeout (`idle_timeout_seconds`; Kiosk defaults to 90 s).
+- Per-device idle timeout (`idle_timeout_seconds`, else the profile's, else 90 s
+  for a Kiosk).
 - Per-staff PIN login on an enrolled device, with a lockout per staff user and
   device (URY Lockout, scope "Staff PIN"). Returns a short staff token bound to
   that device; it replaces the shared profile PIN for staff actions.
@@ -52,12 +53,12 @@ def device_idle_timeout_seconds(device_name):
 		seconds = cint(frappe.db.get_value("URY Ordering Device", device_name, "idle_timeout_seconds"))
 	if seconds > 0:
 		return seconds
-	device_type = frappe.db.get_value("URY Ordering Device", device_name, "device_type")
-	if device_type in DEFAULT_IDLE_SECONDS:
-		return DEFAULT_IDLE_SECONDS[device_type]
 	profile = frappe.db.get_value("URY Ordering Device", device_name, "ordering_profile")
-	minutes = cint(frappe.db.get_value("URY Self Ordering Profile", profile, "session_idle_timeout_minutes")) or 30
-	return minutes * 60
+	minutes = cint(frappe.db.get_value("URY Self Ordering Profile", profile, "session_idle_timeout_minutes"))
+	if minutes > 0:
+		return minutes * 60
+	device_type = frappe.db.get_value("URY Ordering Device", device_name, "device_type")
+	return DEFAULT_IDLE_SECONDS.get(device_type, 30 * 60)
 
 
 @frappe.whitelist(allow_guest=True)

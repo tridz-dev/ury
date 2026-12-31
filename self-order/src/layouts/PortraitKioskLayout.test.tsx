@@ -3,21 +3,12 @@ import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const useOrderingSessionMock = vi.fn()
-const useIdleResetMock = vi.fn()
 
 vi.mock("../hooks/useOrderingSession", async () => {
   const actual = await vi.importActual<typeof import("../hooks/useOrderingSession")>("../hooks/useOrderingSession")
   return {
     ...actual,
     useOrderingSession: (...args: any[]) => useOrderingSessionMock(...args),
-  }
-})
-
-vi.mock("../hooks/useIdleReset", async () => {
-  const actual = await vi.importActual<typeof import("../hooks/useIdleReset")>("../hooks/useIdleReset")
-  return {
-    ...actual,
-    useIdleReset: (...args: any[]) => useIdleResetMock(...args),
   }
 })
 
@@ -95,8 +86,6 @@ const createMockOrderingSession = (overrides = {}) => ({
 describe("PortraitKioskLayout", () => {
   beforeEach(() => {
     useOrderingSessionMock.mockReset()
-    useIdleResetMock.mockReset()
-    useIdleResetMock.mockImplementation(() => {})
   })
 
   it("shows loading state while menu is loading", () => {

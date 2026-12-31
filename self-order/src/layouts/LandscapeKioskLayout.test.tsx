@@ -4,14 +4,9 @@ import LandscapeKioskLayout from "./LandscapeKioskLayout"
 import type { OrderingContext, MenuItem, CustomerOrder, OrderStatus } from "../lib/api"
 
 const useOrderingSessionMock = vi.fn()
-const useIdleResetMock = vi.fn()
 
 vi.mock("../hooks/useOrderingSession", () => ({
   useOrderingSession: () => useOrderingSessionMock(),
-}))
-
-vi.mock("../hooks/useIdleReset", () => ({
-  useIdleReset: (callback: Function, timeout: number) => useIdleResetMock(callback, timeout),
 }))
 
 vi.mock("@ury/ui", () => ({
@@ -182,7 +177,6 @@ describe("LandscapeKioskLayout", () => {
 
   beforeEach(() => {
     useOrderingSessionMock.mockReset()
-    useIdleResetMock.mockReset()
     useOrderingSessionMock.mockReturnValue(defaultSessionMock)
   })
 
@@ -325,33 +319,4 @@ describe("LandscapeKioskLayout", () => {
     expect(resetSession).not.toHaveBeenCalled()
   })
 
-  it("registers idle reset hook", () => {
-    render(<LandscapeKioskLayout />)
-
-    expect(useIdleResetMock).toHaveBeenCalled()
-  })
-
-  it("does not call resetSession during idle warning when submitting", () => {
-    const mockResetSession = vi.fn()
-    useOrderingSessionMock.mockReturnValue({
-      ...defaultSessionMock,
-      submitting: true,
-      resetSession: mockResetSession,
-    })
-
-    let idleCallback: (() => void) | null = null
-    useIdleResetMock.mockImplementation((callback: () => void) => {
-      idleCallback = callback
-    })
-
-    render(<LandscapeKioskLayout />)
-
-    // Trigger idle callback - should do nothing when submitting
-    if (idleCallback) {
-      idleCallback()
-    }
-
-    // Warning should not appear when submitting
-    expect(screen.queryByTestId("dialog")).not.toBeInTheDocument()
-  })
 })
