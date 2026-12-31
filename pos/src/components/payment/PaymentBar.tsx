@@ -40,7 +40,7 @@ const PaymentBar = ({ payment, narrow }: { payment: Payment; narrow: boolean }) 
         : t('orders.pay');
 
   return (
-    <div className="shrink-0 border-t border-border bg-card">
+    <div className="shrink-0 border-t border-hair2 bg-card">
       <div className={cn('mx-auto w-full px-page-x', narrow ? 'max-w-screen-sm' : 'max-w-screen-xl')}>
         {(error || payment.totalsFailed) && (
           <div className="pt-3">

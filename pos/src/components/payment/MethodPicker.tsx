@@ -6,7 +6,8 @@ import { t } from '../../i18n';
 import { CustomerPicker } from '../CustomerPicker';
 import SideSheet from '../common/SideSheet';
 import { nextNotes } from './bill';
-import ExtraRow, { RowAction } from './ExtraRow';
+import { RowAction } from './ExtraRow';
+import SectionTitle from '../common/SectionTitle';
 import type { Payment } from './usePayment';
 
 const ICONS: Array<[RegExp, LucideIcon]> = [
@@ -15,6 +16,21 @@ const ICONS: Array<[RegExp, LucideIcon]> = [
   [/upi|qr|phone|mobile|pay/i, Smartphone],
 ];
 const iconFor = (mode: string, cash: boolean) => cash ? Banknote : ICONS.find(([pattern]) => pattern.test(mode))?.[1] ?? Wallet;
+
+/** One method for all of it, or an amount for each. */
+const SplitAction = ({ payment }: { payment: Payment }) => {
+  const { paymentModes, split } = payment;
+  if (paymentModes.length < 2) return null;
+  return (
+    <RowAction
+      onClick={() => payment.setSplit(!split)}
+      disabled={!payment.totals || payment.working !== null}
+      label={split ? undefined : t('payment.split')}
+    >
+      {split ? t('payment.single_method') : t('payment.split_action')}
+    </RowAction>
+  );
+};
 
 /** Stays selected under the pointer: the outline button changes colour on hover. */
 const SELECTED = `${selectedClass} hover:border-primary hover:bg-primary-tint hover:text-primary`;
@@ -40,7 +56,10 @@ const MethodPicker = ({ payment }: { payment: Payment }) => {
   const amount = `\u2068${formatCurrency(payment.remaining).replace(/ /g, '\u00a0')}\u2069`;
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-2 xl:space-y-3">
+      <SectionTitle icon={Wallet} action={<SplitAction payment={payment} />}>
+        {t('payment.payment_methods')}
+      </SectionTitle>
       {split ? (
         <div className="space-y-2" data-testid="payment-split">
           {paymentModes.map((id, i) => (
@@ -90,7 +109,7 @@ const MethodPicker = ({ payment }: { payment: Payment }) => {
                 disabled={disabled}
                 onClick={() => payment.chooseMode(id)}
                 className={cn(
-                  'h-16 justify-start gap-3 whitespace-normal bg-card px-3 text-start text-sm font-semibold leading-tight',
+                  'h-14 justify-start gap-3 whitespace-normal border-hair2 bg-card px-3 text-start text-sm font-semibold leading-tight',
                   selected && SELECTED
                 )}
               >
@@ -216,23 +235,6 @@ const MethodPicker = ({ payment }: { payment: Payment }) => {
         />
       </SideSheet>
     </div>
-  );
-};
-
-/** One method for all of it, or an amount for each. */
-export const SplitRow = ({ payment }: { payment: Payment }) => {
-  const { paymentModes, split } = payment;
-  if (paymentModes.length < 2) return null;
-  return (
-    <ExtraRow label={t('payment.split')}>
-      <RowAction
-        onClick={() => payment.setSplit(!split)}
-        disabled={!payment.totals || payment.working !== null}
-        label={split ? undefined : t('payment.split')}
-      >
-        {split ? t('payment.single_method') : t('payment.split_action')}
-      </RowAction>
-    </ExtraRow>
   );
 };
 

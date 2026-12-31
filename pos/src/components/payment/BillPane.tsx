@@ -1,7 +1,8 @@
 import { useState, type ReactNode } from 'react';
-import { ChevronDown } from 'lucide-react';
+import { ChevronDown, ReceiptText } from 'lucide-react';
 import { formatCurrency } from '@ury/core';
-import { Button, cn } from '@ury/ui';
+import { Button, cn, surfaceClass } from '@ury/ui';
+import SectionTitle from '../common/SectionTitle';
 import { t } from '../../i18n';
 import { roundMoney } from '../../lib/prepaid';
 import type { BillLines } from './bill';
@@ -13,18 +14,22 @@ const Row = ({
   strong,
   tone,
   testId,
+  className,
 }: {
   label: string;
   children: ReactNode;
   strong?: boolean;
   tone?: 'success';
   testId?: string;
+  className?: string;
 }) => (
   <div
     className={cn(
       'flex justify-between gap-4 text-sm',
       strong && 'text-lg font-bold',
-      tone === 'success' && 'text-success-700'
+      tone === 'success' && 'text-success-700',
+      !strong && !tone && 'text-muted-foreground',
+      className
     )}
     data-testid={testId}
   >
@@ -73,12 +78,15 @@ const BillPane = ({ lines, payment, full = false }: { lines: BillLines | null; p
   return (
     <section
       aria-label={t('payment.bill_heading')}
-      className={cn('flex min-h-0 flex-col overflow-hidden rounded-lg border border-border bg-card shadow', !full && 'lg:h-full')}
+      className={cn(surfaceClass, 'flex min-h-0 flex-col overflow-hidden', !full && 'lg:h-full')}
     >
-      <h2 className={cn('px-panelX pt-panelY flex items-baseline justify-between gap-3 text-lg font-semibold', !full && 'hidden lg:flex')}>
+      <SectionTitle
+        icon={ReceiptText}
+        className={cn('border-b border-hair px-panelX py-2', !full && 'hidden lg:flex')}
+        action={lines && <span className="text-13 text-muted-foreground">{itemCount}</span>}
+      >
         {t('payment.bill_heading')}
-        {lines && <span className="text-sm font-normal text-muted-foreground">{itemCount}</span>}
-      </h2>
+      </SectionTitle>
       <Button
         variant="ghost"
         className={cn('h-12 justify-between px-panelX text-sm lg:hidden', full && 'hidden')}
@@ -93,14 +101,16 @@ const BillPane = ({ lines, payment, full = false }: { lines: BillLines | null; p
         <ul className="min-h-0 flex-1 overflow-y-auto px-panelX py-2" data-testid="payment-items">
           {items.map((item) => (
             <li key={item.name} className="flex gap-3 py-1.5 text-sm">
-              <span className="min-w-8 shrink-0 tabular-nums text-muted-foreground" dir="ltr">{item.qty} x</span>
-              <span className="min-w-0 flex-1 break-words">{item.item_name}</span>
-              <span className="shrink-0 tabular-nums" dir="ltr">{formatCurrency(item.amount)}</span>
+              <span className="flex h-6 min-w-6 shrink-0 items-center justify-center rounded-md bg-muted px-1 text-13 font-semibold tabular-nums" dir="ltr">
+                {item.qty}
+              </span>
+              <span className="min-w-0 flex-1 break-words font-medium leading-6">{item.item_name}</span>
+              <span className="shrink-0 font-semibold leading-6 tabular-nums" dir="ltr">{formatCurrency(item.amount)}</span>
             </li>
           ))}
         </ul>
         {totals && (
-          <div className="space-y-1.5 border-t border-border bg-rail px-panelX py-panelY">
+          <div className="space-y-1.5 border-t border-hair2 bg-rail px-panelX py-panelY">
             {(taxesAddUp || discountShown > 0 || adjustment !== 0) && (
               <Row label={t('payment.subtotal')} testId="payment-subtotal">
                 {formatCurrency(taxesAddUp && lines ? lines.subtotal : totals.subtotal)}
@@ -144,7 +154,7 @@ const BillPane = ({ lines, payment, full = false }: { lines: BillLines | null; p
               </Row>
             )}
             {prepaid?.state !== 'over' && (
-              <Row label={t('payment.total_to_pay')} strong testId="payment-to-pay">
+              <Row label={t('payment.total_to_pay')} strong testId="payment-to-pay" className="[&:not(:first-child)]:border-t [&:not(:first-child)]:border-hair2 [&:not(:first-child)]:pt-2">
                 {formatCurrency(payment.due)}
               </Row>
             )}
