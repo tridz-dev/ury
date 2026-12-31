@@ -6,6 +6,8 @@ from ury.ury.utils.online_payments import (
     is_settling,
     money_on,
     online_rows,
+    paid_by_payment_request,
+    paid_online,
     take_off_refunds,
 )
 from ury.ury.utils.pay_online import check_answered
@@ -101,6 +103,14 @@ def before_cancel(doc, method):
     doc.custom_cancelled_on = now_datetime()
     # cancel_order submits an open bill only to cancel it.
     doc.custom_cancelled_after_payment = 0 if doc.flags.ury_cancel_order else 1
+
+
+def before_discard(doc, method):
+    """Desk's Discard runs no cancel events, so nobody would be asked to give the money back. Read from the saved bill."""
+    if paid_online(frappe.get_doc("POS Invoice", doc.name)) > 0 or paid_by_payment_request(doc.name) > 0:
+        frappe.throw(
+            _("Money was paid online for this order, so it cannot be discarded. Use Cancel Order in the POS, which also asks for the refund.")
+        )
 
 
 def set_handled_by(doc):

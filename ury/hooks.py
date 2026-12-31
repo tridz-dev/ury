@@ -336,6 +336,7 @@ doc_events = {
         ],
         "on_update": "ury.ury.hooks.ury_pos_invoice.on_update",
         "before_cancel": "ury.ury.hooks.ury_pos_invoice.before_cancel",
+        "before_discard": "ury.ury.hooks.ury_pos_invoice.before_discard",
         "on_cancel": [
             "ury.loyalty.invoice.on_cancel",
             "ury.ury.hooks.ury_pos_invoice.on_trash",
