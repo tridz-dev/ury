@@ -13,6 +13,7 @@ from ury.ury.api.test_self_ordering_session_endpoints import SelfOrderPlacingFix
 from ury.ury.doctype.ury_order.ury_order import (
 	merge_tables_batch,
 	table_transfer,
+	unmerge_tables,
 )
 
 
@@ -105,3 +106,19 @@ class TestOpenBill(SelfOrderPlacingFixtures):
 		merge_tables_batch(self.table, [self.other])
 
 		self.assertEqual(frappe.db.get_value("URY Table", self.table, "merged_with"), self.other)
+
+	def test_no_unmerge_while_a_printed_bill_is_open(self):
+		merge_tables_batch(self.table, [self.other])
+		self.bill(printed=True)
+
+		with self.assertRaisesRegex(frappe.ValidationError, "Cannot unmerge"):
+			unmerge_tables(self.table)
+
+		self.assertEqual(frappe.db.get_value("URY Table", self.table, "merged_with"), self.other)
+
+	def test_unmerge_without_a_bill(self):
+		merge_tables_batch(self.table, [self.other])
+
+		unmerge_tables(self.table)
+
+		self.assertFalse(frappe.db.get_value("URY Table", self.table, "merged_with"))

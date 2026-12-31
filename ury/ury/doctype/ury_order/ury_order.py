@@ -521,9 +521,7 @@ def unmerge_tables(table):
             _("Table is not merged.")
         )
 
-    if _has_open_pos_invoices_for_cluster(
-        cluster
-    ):
+    if any(_invoices_holding_table(member) for member in cluster):
         frappe.throw(
             _("Cannot unmerge active tables.")
         )
