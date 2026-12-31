@@ -39,7 +39,8 @@ const setPending = (pending: PendingSend | null) => usePOSStore.getState().setPe
 export async function sendOrder(pending: PendingSend, isRepeat: boolean): Promise<SendResult> {
   if (!isRepeat) setPending(pending);
   const unclear = (error?: unknown): SendResult => {
-    const detail = error ? parseFrappeError(error, '') : '';
+    // Only the server's words: a dropped connection has none worth showing.
+    const detail = (error as { _server_messages?: unknown } | undefined)?._server_messages ? parseFrappeError(error, '') : '';
     setPending({ ...pending, unclear: true, detail });
     return { kind: 'unclear' };
   };
