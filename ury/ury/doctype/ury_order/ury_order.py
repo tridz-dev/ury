@@ -2183,7 +2183,7 @@ def _with_request_memos(fn):
 # How long a send waits for another send on the same table/order to finish.
 SYNC_ORDER_LOCK_TIMEOUT = 15
 # A request id replays its first result this long (covers a retry after a lost response).
-SYNC_REQUEST_REPLAY_TTL = 300
+SYNC_REQUEST_REPLAY_TTL = 86400
 # A table-less order with the same content from the same user replays within this window.
 SYNC_DUPLICATE_WINDOW = 10
 
