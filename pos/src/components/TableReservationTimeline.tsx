@@ -304,6 +304,8 @@ export default function TableReservationTimeline({
             {positionedReservations.items.map((item) => {
               const res = item.reservation;
               const isHovered = hoveredId === res.name;
+              // A card of an hour or so has no room for everything: it keeps the time range, not the start twice.
+              const isShort = item.durationMinutes < 105;
               const resTable = res.reserved_table || (res as any).table || 'Table';
               const isCancelled = res.status === 'Cancelled' || (res.status as string) === 'Canceled';
 
@@ -338,13 +340,15 @@ export default function TableReservationTimeline({
                       {resTable}
                     </span>
 
-                    <span
-                      className={`text-xs font-bold truncate flex items-center gap-1 ${isCancelled ? 'text-red-900' : 'text-gray-800'
-                        }`}
-                    >
-                      <Clock className="w-3 h-3 shrink-0 opacity-60" />
-                      {item.timeStr}
-                    </span>
+                    {!isShort && (
+                      <span
+                        className={`text-xs font-bold truncate flex items-center gap-1 ${isCancelled ? 'text-red-900' : 'text-gray-800'
+                          }`}
+                      >
+                        <Clock className="w-3 h-3 shrink-0 opacity-60" />
+                        {item.timeStr}
+                      </span>
+                    )}
 
                     <div className="shrink-0 text-[10px] scale-90 origin-right">
                       {getStatusBadge(res.status)}
@@ -374,7 +378,7 @@ export default function TableReservationTimeline({
                     <span dir="ltr" className={`shrink-0 whitespace-nowrap text-[10px] ${isCancelled ? 'text-red-800' : 'text-gray-600'}`}>
                       {item.timeStr} - {item.endTimeStr}
                     </span>
-                    {res.customer_phone && (
+                    {!isShort && res.customer_phone && (
                       <span className="flex items-center gap-0.5 opacity-70 truncate text-[10px]">
                         <Phone className="w-2.5 h-2.5 shrink-0" />
                         {res.customer_phone}

@@ -215,6 +215,8 @@ export default function Orders() {
   const [cancelDialogOpen, setCancelDialogOpen] = React.useState(false);
   const [cancelReason, setCancelReason] = React.useState('');
   const [cancelLoading, setCancelLoading] = React.useState(false);
+  // What a cancelled bill leaves to be refunded, while the cashier is being told.
+  const [refundNotice, setRefundNotice] = React.useState(0);
   const [editLoading, setEditLoading] = React.useState(false);
   const [showSplitDialog, setShowSplitDialog] = React.useState(false);
   const [showMergeDialog, setShowMergeDialog] = React.useState(false);
@@ -352,8 +354,8 @@ export default function Orders() {
     navigate(`/orders/${encodeURIComponent(order.name)}/pay`, { state: { from: '/orders' } });
   };
 
-  // Who refunds is undecided, so a bill paid online is not cancelled, split or merged. The row on screen may be old:
-  // ask again before acting.
+  // A bill paid online is not split or merged: who holds which part of the money would be lost. Cancelling is the
+  // server's call: it asks a manager for the refund, or refuses. The row on screen may be old: ask again before acting.
   async function refusePaidOnline(order: POSInvoice) {
     const paidOnline = await getPaidOnline(order.name, order.restaurant_table);
     if (paidOnline <= 0) return;
@@ -370,9 +372,10 @@ export default function Orders() {
     }
     setCancelLoading(true);
     try {
-      await refusePaidOnline(selectedOrder);
-      await cancelOrder(selectedOrder.name, cancelReason);
-      showToast.success(t('success.order_cancelled'));
+      const refundDue = await cancelOrder(selectedOrder.name, cancelReason);
+      // A refund stays on screen until it is read; a toast would be gone before the guest is told.
+      if (refundDue > 0) setRefundNotice(refundDue);
+      else showToast.success(t('success.order_cancelled'));
       setCancelDialogOpen(false);
       setCancelReason('');
       closeOrder();
@@ -974,6 +977,17 @@ export default function Orders() {
           onConfirm={handleSplitBill}
         />
       )}
+      <Dialog open={refundNotice > 0} onOpenChange={(open) => !open && setRefundNotice(0)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t('success.order_cancelled')}</DialogTitle>
+            <DialogDescription>{t('paid_online.refund_task', { amount: formatCurrency(refundNotice) })}</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button size="lg" onClick={() => setRefundNotice(0)}>{t('common.ok')}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 };

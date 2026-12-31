@@ -10,10 +10,16 @@ import {
   TablePickerDialog,
   UserPickerDialog,
   ConfirmDialog,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
   EmptyState,
   showToast,
 } from '@ury/ui'
-import { createSendGuard, itemsNotSentToKitchen } from '@ury/core'
+import { createSendGuard, formatCurrency, itemsNotSentToKitchen } from '@ury/core'
 import { useServeStore } from '../store/serve-store'
 import { useRootStore, type RootState } from '../store/root-store'
 import {
@@ -141,6 +147,8 @@ function OrderScreen({ onRetry }: { onRetry: () => void }) {
   const [openLine, setOpenLine] = useState<string | null>(null)
   /** What the last tap could not do; it stays above the main button until the next try. */
   const [notice, setNotice] = useState<string | null>(null)
+  // What a cancelled bill leaves to be refunded, while the captain is being told.
+  const [refundDue, setRefundDue] = useState(0)
   const loadError = useServeStore((state) => state.error)
   const footerRef = useRef<HTMLDivElement>(null)
   const initializedTable = useRef<string | null>(null)
@@ -282,9 +290,16 @@ function OrderScreen({ onRetry }: { onRetry: () => void }) {
         ]
   )
 
+  const leaveCancelledOrder = () => {
+    setRefundDue(0)
+    clearTableOrder()
+    navigate('/')
+  }
+
   /**
-   * Cancelling or splitting a bill the guest already paid online leaves money without a bill, so the
-   * server is asked first, as the POS does. When it cannot say, the action waits too.
+   * Splitting a bill the guest already paid online leaves money without a bill, so the server is asked
+   * first, as the POS does. When it cannot say, the split waits too. Cancelling is the server's call:
+   * it asks a manager for the refund, or refuses with its reason.
    */
   const isPaidOnlineClear = async (): Promise<boolean> => {
     setNotice(null)
@@ -1023,8 +1038,9 @@ function OrderScreen({ onRetry }: { onRetry: () => void }) {
               }}
               isPrintingBill={isPrintingBill}
               showCancel={showCancelAction}
-              onCancel={async () => {
-                if (await isPaidOnlineClear()) setCancelOpen(true)
+              onCancel={() => {
+                setNotice(null)
+                setCancelOpen(true)
               }}
               cancelDisabled={submitting}
               showSplit={showSplitAction}
@@ -1201,15 +1217,15 @@ function OrderScreen({ onRetry }: { onRetry: () => void }) {
           if (!invoiceId || submitting) return
           setSubmitting(true)
           try {
-            // The guest may have paid while the dialog was open.
-            if (!(await isPaidOnlineClear())) {
+            const due = await cancelOrder(invoiceId, 'Cancelled from Serve')
+            if (due > 0) {
+              // The captain reads what is owed before the order leaves the screen.
               setCancelOpen(false)
+              setRefundDue(due)
               return
             }
-            await cancelOrder(invoiceId, 'Cancelled from Serve')
-            clearTableOrder()
             showToast.success(t('serve.order_cancelled'))
-            navigate('/')
+            leaveCancelledOrder()
           } catch (e) {
             setCancelOpen(false)
             setNotice(apiErrorMessage(e, t('serve.cancel_failed')))
@@ -1218,6 +1234,18 @@ function OrderScreen({ onRetry }: { onRetry: () => void }) {
           }
         }}
       />
+
+      <Dialog open={refundDue > 0} onOpenChange={(open) => !open && leaveCancelledOrder()}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t('serve.order_cancelled')}</DialogTitle>
+            <DialogDescription>{t('paid_online.refund_task', { amount: formatCurrency(refundDue) })}</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button size="touch" onClick={leaveCancelledOrder}>{t('common.close')}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {invoiceId && (
         <SplitOrderDialog

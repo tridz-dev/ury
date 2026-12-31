@@ -1,5 +1,6 @@
 {
   "common": {
+    "ok": "OK",
     "loading": "Chargement...",
     "cancel": "Annuler",
     "save": "Enregistrer",
@@ -863,6 +864,7 @@
     "keep": "Garder la commande"
   },
   "paid_online": {
+    "refund_task": "{{amount}} payés en ligne. Une tâche de remboursement a été créée pour un responsable.",
     "over_help": "{{paid}} ont été payés en ligne et l’addition est de {{total}}. Demandez d’abord à un responsable de rembourser la différence.",
     "refund": "Rembourser {{refund}}",
     "badge": "Payé en ligne",

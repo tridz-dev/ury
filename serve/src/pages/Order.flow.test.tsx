@@ -1388,9 +1388,7 @@ describe('Order page flow', () => {
     })
 
     it.each([
-      ['Cancel', 184, 'Not available: this bill was paid online.'],
       ['Split', 184, 'Not available: this bill was paid online.'],
-      ['Cancel', new Error('offline'), 'Could not check what was paid online. Do not take payment yet.'],
       ['Split', new Error('offline'), 'Could not check what was paid online. Do not take payment yet.'],
     ])('refuses %s (%s)', async (action, paid, message) => {
       const user = userEvent.setup()
@@ -1398,20 +1396,42 @@ describe('Order page flow', () => {
       render(<OrderPage />)
       await user.click(await screen.findByRole('button', { name: action }))
       await waitFor(() => expect(screen.getAllByText(message).length).toBeGreaterThan(0))
-      expect(screen.queryByTestId('confirm-dialog')).not.toBeInTheDocument()
       expect(splitDialogState.open).toBe(false)
     })
 
-    it('refuses the cancel when the guest pays while the dialog is open', async () => {
-      const user = userEvent.setup()
-      openBill(0, { cancelAllowed: true })
+    const cancelBill = async (user: ReturnType<typeof userEvent.setup>) => {
       render(<OrderPage />)
       await user.click(await screen.findByRole('button', { name: 'Cancel' }))
-      await screen.findByTestId('confirm-dialog')
-      getPaidOnline.mockResolvedValue(184)
-      await user.click(screen.getByRole('button', { name: 'Confirm cancel' }))
-      expect(await screen.findByText('Not available: this bill was paid online.')).toBeInTheDocument()
-      expect(cancelOrder).not.toHaveBeenCalled()
+      await user.click(await screen.findByRole('button', { name: 'Confirm cancel' }))
+    }
+
+    it('cancels a bill paid online and says that a manager has to refund it', async () => {
+      const user = userEvent.setup()
+      openBill(184, { cancelAllowed: true })
+      cancelOrder.mockResolvedValueOnce(184)
+      await cancelBill(user)
+
+      expect(
+        await screen.findByText('₹184 was paid online. A refund task was created for a manager.')
+      ).toBeInTheDocument()
+      expect(showToastSuccess).not.toHaveBeenCalled()
+      const [close] = screen.getAllByRole('button', { name: 'Close' }).reverse()
+      await user.click(close)
+      await waitFor(() =>
+        expect(screen.queryByText(/A refund task was created/)).not.toBeInTheDocument()
+      )
+    })
+
+    it('says why the server refused to cancel', async () => {
+      const user = userEvent.setup()
+      openBill(184, { cancelAllowed: true })
+      cancelOrder.mockRejectedValueOnce({
+        _server_messages: JSON.stringify([JSON.stringify({ message: 'No refund task can be created.' })]),
+      })
+      await cancelBill(user)
+
+      expect(await screen.findByText('No refund task can be created.')).toBeInTheDocument()
+      expect(screen.queryByText(/A refund task was created/)).not.toBeInTheDocument()
     })
   })
 })

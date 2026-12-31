@@ -19,7 +19,7 @@ interface OrderActionsMenuProps {
   onRemoveSent?: () => void;
   showCancel?: boolean;
   onCancel?: () => void;
-  /** Already translated. When set, split, merge and cancel are disabled and this says why. */
+  /** Already translated. When set, split and merge are disabled and this says why. */
   blockedReason?: string;
 }
 
@@ -72,7 +72,7 @@ const OrderActionsMenu = ({
     { show: showMergeBill, icon: GitMerge, label: t('bill_merge.merge_bill'), run: onMergeBill, disabled: blocked },
     { show: showReprintKOT, icon: Printer, label: t('cart.reprint_kot'), run: onReprintKOT },
     { show: showRemoveSent, icon: MinusCircle, label: t('orders.remove_sent'), run: onRemoveSent },
-    { show: showCancel, icon: XCircle, label: t('orders.cancel_order'), run: onCancel, disabled: blocked, destructive: true },
+    { show: showCancel, icon: XCircle, label: t('orders.cancel_order'), run: onCancel, destructive: true },
   ].filter((action) => action.show);
 
   if (actions.length === 0) {

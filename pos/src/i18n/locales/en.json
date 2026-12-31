@@ -1,5 +1,6 @@
 {
   "common": {
+    "ok": "OK",
     "loading": "Loading...",
     "cancel": "Cancel",
     "save": "Save",
@@ -1074,6 +1075,7 @@
     "keep": "Keep current order"
   },
   "paid_online": {
+    "refund_task": "{{amount}} was paid online. A refund task was created for a manager.",
     "over_help": "{{paid}} was paid online and the bill is {{total}}. Ask a manager to refund the difference first.",
     "refund": "Refund {{refund}}",
     "badge": "Paid online",
