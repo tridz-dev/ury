@@ -31,8 +31,9 @@ const MethodPicker = ({ payment }: { payment: Payment }) => {
   const { paymentModes, cashModes, mode, split, due } = payment;
   const disabled = !payment.totals || payment.working !== null;
   const [choosing, setChoosing] = useState(false);
-  // Named here as who owes the rest, unless loyalty has put another customer on the bill since.
-  const owes = payment.picked && payment.picked.id === payment.customer ? payment.picked : null;
+  const { owes } = payment;
+  // The picker shows the chosen one only while the bill is still theirs.
+  const chosen = payment.picked?.id === payment.customer ? payment.picked : null;
   // Points on the bill belong to its customer.
   const fixed = (payment.totals?.loyalty ?? 0) > 0;
   const amount = `\u2068${formatCurrency(payment.remaining)}\u2069`;
@@ -182,7 +183,7 @@ const MethodPicker = ({ payment }: { payment: Payment }) => {
             {payment.partNeedsCustomer
               ? t('payment.part_needs_customer', { amount })
               : owes
-                ? t('payment.part_owed_by', { amount, name: `\u2068${owes.name}\u2069` })
+                ? t('payment.part_owed_by', { amount, name: `\u2068${owes}\u2069` })
                 : t('payment.part_left_open', { amount })}
           </p>
           {!fixed && (payment.partNeedsCustomer || owes) && (
@@ -201,7 +202,7 @@ const MethodPicker = ({ payment }: { payment: Payment }) => {
       )}
       <SideSheet open={choosing} onClose={() => setChoosing(false)} title={t('payment.choose_customer')}>
         <CustomerPicker
-          value={payment.picked}
+          value={chosen}
           onChange={(next) => {
             payment.pickCustomer(next);
             if (next) setChoosing(false);

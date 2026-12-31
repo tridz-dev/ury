@@ -54,7 +54,7 @@ interface LoyaltyRedeemPanelProps {
   /** What the provider supports (frappe.boot.ury_pos_loyalty.capabilities); every unsupported step is hidden. */
   capabilities?: LoyaltyCapabilities;
   /** The member's customer is put on the bill so the sale earns points. */
-  onCustomer: (customer: string) => void;
+  onCustomer: (customer: string, name?: string | null) => void;
   /** Discount the server put on the draft invoice (0 = removed). May reload the invoice; the panel waits for it. */
   onDiscount: (amount: number) => void | Promise<void>;
   /** The customer the bill is for now: an answer that comes after it changed is dropped. */
@@ -204,7 +204,7 @@ const LoyaltyRedeemPanel: React.FC<LoyaltyRedeemPanelProps> = ({
     if (!start.member) return setStep('phone');
     setMember(start.member);
     setMemberPhone(number);
-    if (start.member.customer) onCustomer(start.member.customer);
+    if (start.member.customer) onCustomer(start.member.customer, start.member.name);
     setStep('member');
     // One tap is enough where nothing is left to ask. After points were taken off the cashier chooses again.
     if (start.member.has_points && !needsCode) void openPoints(start.member, number);
@@ -350,7 +350,7 @@ const LoyaltyRedeemPanel: React.FC<LoyaltyRedeemPanelProps> = ({
     }
     setMember(found);
     setMemberPhone(clean);
-    if (found.customer) onCustomer(found.customer);
+    if (found.customer) onCustomer(found.customer, found.name);
     setNeedsNewCode(false);
     setStep('member');
   };
@@ -373,7 +373,7 @@ const LoyaltyRedeemPanel: React.FC<LoyaltyRedeemPanelProps> = ({
     }
     setMember(m);
     setMemberPhone(clean);
-    if (done.customer) onCustomer(done.customer);
+    if (done.customer) onCustomer(done.customer, m.name);
     setNotFound(false);
     setNeedsNewCode(false);
     setStep('member');

@@ -134,7 +134,12 @@ export function usePayment({ bill, openedByTap, refreshBill, onPaid }: Options) 
   const [loyaltyDiscount, setLoyaltyDiscount] = useState(false);
   const [loyaltyActive, setLoyaltyActive] = useState(false);
   const [reloadingBill, setReloadingBill] = useState(false);
-  const [customer, setCustomer] = useState(bill.customer);
+  // With the name, so that the page can say who owes a part left open.
+  const [guest, setGuest] = useState({ id: bill.customer, name: bill.customer_name || bill.customer });
+  const customer = guest.id;
+  const billGuest = { id: bill.customer, name: bill.customer_name || bill.customer };
+  const setCustomer = (id: string, name?: string | null) =>
+    setGuest(id === bill.customer ? billGuest : { id, name: name || id });
   /** The customer the cashier chose on this page; loyalty goes back to them, not to the bill's. */
   const [picked, setPicked] = useState<Customer | null>(null);
   const [panelPayload, setPanelPayload] = useState<Record<string, unknown>>({});
@@ -546,7 +551,7 @@ export function usePayment({ bill, openedByTap, refreshBill, onPaid }: Options) 
     picked,
     pickCustomer: (next: Customer | null) => {
       setPicked(next);
-      setCustomer(next?.id ?? bill.customer);
+      setGuest(next ?? billGuest);
     },
     overWithoutCash,
     change,
@@ -581,7 +586,10 @@ export function usePayment({ bill, openedByTap, refreshBill, onPaid }: Options) 
     loyaltyOpen,
     customer,
     setCustomer,
-    resetCustomer: () => setCustomer(picked?.id ?? bill.customer),
+    resetCustomer: () => setGuest(picked ?? billGuest),
+    customerName: guest.name,
+    /** The customer the bill will go to, when the cashier has put another than the saved one on it. */
+    owes: customer === bill.customer ? null : guest.name,
     setLoyaltyActive,
     handlePanelDiscount,
     handlePanelPayload,

@@ -361,6 +361,36 @@ describe('no part payment for the unnamed customer (R22-3)', () => {
     expect(button(/^Pay /)).toBeDisabled();
   });
 
+  it('names a member found or added for the bill as the one who owes the rest', async () => {
+    withLoyalty();
+    allowPart();
+    server.bill.mobile_number = '0500000000';
+    server.bill.customer = 'OTHER';
+    server.bill.customer_name = 'Omar';
+    env.profile.order_type_customer_map = { 'Take Away': { customer: 'OTHER' } };
+    await openPage();
+    type(await screen.findByLabelText('Cash received'), '60');
+    fireEvent.click(await screen.findByTestId('loyalty-add'));
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Asha');
+    expect(screen.getByTestId('payment-part')).toHaveTextContent(/65.* stays open.*Asha.* owes it/);
+    expect(screen.getByTestId('payment-customer')).toHaveTextContent('Change');
+  });
+
+  it('names a member found in the sheet, also after it is closed', async () => {
+    withLoyalty();
+    allowPart();
+    await openPage();
+    type(await screen.findByLabelText('Cash received'), '60');
+    fireEvent.click(await screen.findByTestId('loyalty-open'));
+    type(screen.getByLabelText(/phone/i), '501234567');
+    fireEvent.click(screen.getByRole('button', { name: 'Find' }));
+    await screen.findByTestId('loyalty-use-points');
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Asha');
+    expect(screen.getByTestId('payment-part')).toHaveTextContent(/Asha.* owes it/);
+  });
+
   it('checks the chosen customer for membership, and Cancel loyalty goes back to them', async () => {
     withLoyalty();
     allowPart();

@@ -52,7 +52,7 @@ describe('LoyaltyRedeemPanel', () => {
   it('looks up the member and sets the bill customer', async () => {
     const { onCustomer } = setup();
     await toMember();
-    expect(onCustomer).toHaveBeenCalledWith('CUST-1');
+    expect(onCustomer.mock.calls[0][0]).toBe('CUST-1');
     fireEvent.click(screen.getByTestId('loyalty-send-code'));
     expect(await screen.findByText(/"channel":"WhatsApp"/)).toBeTruthy();
     expect(screen.getByTestId('loyalty-tier').textContent).toBe('Gold');
@@ -225,7 +225,7 @@ describe('LoyaltyRedeemPanel', () => {
     fireEvent.click(screen.getByTestId('loyalty-enrol-submit'));
     await screen.findByTestId('loyalty-member');
     expect(api.enrol).toHaveBeenCalledWith('9876543210', 'Ravi');
-    expect(onCustomer).toHaveBeenCalledWith('CUST-NEW');
+    expect(onCustomer).toHaveBeenCalledWith('CUST-NEW', 'Ravi');
     expect(screen.getByTestId('loyalty-earn-only')).toBeTruthy();
     expect(screen.queryByTestId('loyalty-send-code')).toBeNull();
   });
