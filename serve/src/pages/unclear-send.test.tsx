@@ -230,6 +230,8 @@ describe('an unclear send', () => {
     const saved = (await screen.findByText('On the saved order')).closest('section')!
     expect(within(saved).getByText('Soup')).toBeInTheDocument()
     expect(screen.getByText('Sending, not confirmed')).toBeInTheDocument()
+    const titles = [...screen.getByTestId('order-items-scroll').querySelectorAll('h2')].map((title) => title.textContent)
+    expect(titles).toEqual(['Sending, not confirmed', 'On the saved order'])
     expect(server.sends).toHaveLength(1)
 
     await user.click(await button('Send again'))

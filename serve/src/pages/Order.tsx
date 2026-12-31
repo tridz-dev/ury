@@ -672,9 +672,48 @@ function OrderScreen({ onRetry }: { onRetry: () => void }) {
         </div>
       )
     }
+    const newSection = newOrChangedLines.length > 0 && (
+      <OrderSection title={pendingSend ? t('serve.unconfirmed_items') : t('serve.new_items')}>
+        {newOrChangedLines.map((line) => (
+          <CaptainOrderLine
+            key={`n-${line.uniqueId}`}
+            line={line}
+            variant="delta"
+            {...lineState(`n-${line.uniqueId}`, line.id)}
+            onIncrement={() => updateQuantity(line.uniqueId, line.curQty + 1)}
+            onDecrement={() => {
+              if (line.curQty <= 1) removeFromOrder(line.uniqueId)
+              else updateQuantity(line.uniqueId, line.curQty - 1)
+            }}
+            onRemove={() => {
+              // Unsent line: drop it. Sent line increased: revert only the unsent increase.
+              if (line.baseQty === 0) removeFromOrder(line.uniqueId)
+              else updateQuantity(line.uniqueId, line.baseQty)
+            }}
+            onEditNote={() => setNoteLine(line)}
+          />
+        ))}
+      </OrderSection>
+    )
     return (
       <>
-        {alreadyOrderedLines.length > 0 && (
+        {/* First, so the dishes to check are in view. The saved order replaces the older list of sent dishes. */}
+        {pendingSend?.unclear && newSection}
+        {savedItems && (
+          <OrderSection title={t('serve.saved_items')}>
+            {savedItems.length === 0 && <p className="px-4 py-2 text-base text-foreground">{t('serve.nothing_saved')}</p>}
+            {savedItems.map((item) => (
+              <div key={item.name} className="flex items-start gap-3 px-4 py-2 text-base text-foreground">
+                <span className="w-7 shrink-0 font-semibold tabular-nums">{item.qty}</span>
+                <span className="min-w-0 flex-1 break-words">
+                  {item.item_name}
+                  {item.comment && <span className="block text-sm text-muted-foreground">{item.comment}</span>}
+                </span>
+              </div>
+            ))}
+          </OrderSection>
+        )}
+        {!savedItems && alreadyOrderedLines.length > 0 && (
           <OrderSection title={t('serve.sent')}>
             {alreadyOrderedLines.map((line) => (
               <CaptainOrderLine
@@ -695,43 +734,7 @@ function OrderScreen({ onRetry }: { onRetry: () => void }) {
             ))}
           </OrderSection>
         )}
-        {savedItems && (
-          <OrderSection title={t('serve.saved_items')}>
-            {savedItems.length === 0 && <p className="px-4 py-2 text-base text-foreground">{t('serve.nothing_saved')}</p>}
-            {savedItems.map((item) => (
-              <div key={item.name} className="flex items-start gap-3 px-4 py-2 text-base text-foreground">
-                <span className="w-7 shrink-0 font-semibold tabular-nums">{item.qty}</span>
-                <span className="min-w-0 flex-1 break-words">
-                  {item.item_name}
-                  {item.comment && <span className="block text-sm text-muted-foreground">{item.comment}</span>}
-                </span>
-              </div>
-            ))}
-          </OrderSection>
-        )}
-        {newOrChangedLines.length > 0 && (
-          <OrderSection title={pendingSend ? t('serve.unconfirmed_items') : t('serve.new_items')}>
-            {newOrChangedLines.map((line) => (
-              <CaptainOrderLine
-                key={`n-${line.uniqueId}`}
-                line={line}
-                variant="delta"
-                {...lineState(`n-${line.uniqueId}`, line.id)}
-                onIncrement={() => updateQuantity(line.uniqueId, line.curQty + 1)}
-                onDecrement={() => {
-                  if (line.curQty <= 1) removeFromOrder(line.uniqueId)
-                  else updateQuantity(line.uniqueId, line.curQty - 1)
-                }}
-                onRemove={() => {
-                  // Unsent line: drop it. Sent line increased: revert only the unsent increase.
-                  if (line.baseQty === 0) removeFromOrder(line.uniqueId)
-                  else updateQuantity(line.uniqueId, line.baseQty)
-                }}
-                onEditNote={() => setNoteLine(line)}
-              />
-            ))}
-          </OrderSection>
-        )}
+        {!pendingSend?.unclear && newSection}
         {reductionPendingLines.length > 0 && (
           <OrderSection title={t('serve.to_remove')}>
             {reductionPendingLines.map((line) => (
