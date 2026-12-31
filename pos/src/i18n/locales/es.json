@@ -1,5 +1,6 @@
 {
   "common": {
+    "ok": "Aceptar",
     "loading": "Cargando...",
     "cancel": "Cancelar",
     "save": "Guardar",
@@ -870,6 +871,7 @@
     "keep": "Mantener el pedido"
   },
   "paid_online": {
+    "refund_task": "Se pagaron {{amount}} en línea. Se creó una tarea de reembolso para el gerente.",
     "over_help": "Se pagaron {{paid}} en línea y la cuenta es de {{total}}. Pide primero a un gerente que reembolse la diferencia.",
     "refund": "Reembolsar {{refund}}",
     "badge": "Pagado en línea",

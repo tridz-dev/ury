@@ -361,26 +361,32 @@ describe("Orders Page", () => {
       expect(screen.getAllByText("paid_online.refund_first").length).toBeGreaterThan(0);
     });
 
-    it("disables cancel on a bill paid online, and says why", async () => {
-      show({ ...bill, paid_online: 184 });
+    const cancel = async () => {
       openMenu();
-      expect(await screen.findByRole("button", { name: "orders.cancel_order" })).toBeDisabled();
-      expect(screen.getByText("paid_online.action_blocked")).toBeInTheDocument();
-    });
-
-    it("does not cancel when the money arrived after the list was read", async () => {
-      vi.mocked(getPaidOnline).mockResolvedValueOnce(184);
-      show(bill);
-      await waitFor(() => expect(screen.getByRole("button", { name: "order.order_actions" })).toBeInTheDocument());
-      openMenu();
-      await waitFor(() => screen.getByRole("button", { name: "orders.cancel_order" }));
-      fireEvent.click(screen.getByRole("button", { name: "orders.cancel_order" }));
+      fireEvent.click(await screen.findByRole("button", { name: "orders.cancel_order" }));
       fireEvent.change(screen.getByPlaceholderText("order.enter_cancel_reason"), { target: { value: "left" } });
       const confirm = screen.getAllByRole("button", { name: "orders.cancel_order" });
       fireEvent.click(confirm[confirm.length - 1]);
+    };
 
-      await waitFor(() => expect(showToast.error).toHaveBeenCalledWith("paid_online.action_blocked"));
-      expect(cancelOrder).not.toHaveBeenCalled();
+    it("cancels a bill paid online and says that a manager has to refund it", async () => {
+      vi.mocked(cancelOrder).mockResolvedValueOnce(184);
+      show({ ...bill, paid_online: 184 });
+      await cancel();
+
+      expect(await screen.findByText("paid_online.refund_task")).toBeInTheDocument();
+      expect(showToast.success).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole("button", { name: "common.ok" }));
+      await waitFor(() => expect(screen.queryByText("paid_online.refund_task")).not.toBeInTheDocument());
+    });
+
+    it("says why the server refused to cancel", async () => {
+      vi.mocked(cancelOrder).mockRejectedValueOnce(new Error("no refund task can be created"));
+      show({ ...bill, paid_online: 184 });
+      await cancel();
+
+      await waitFor(() => expect(showToast.error).toHaveBeenCalledWith("no refund task can be created"));
+      expect(screen.queryByText("paid_online.refund_task")).not.toBeInTheDocument();
     });
   });
 

@@ -238,16 +238,19 @@ function reprintErrorMessage(error: unknown): string {
   return fallback;
 }
 
+/** Cancels the bill. Returns what was paid online and now has to be refunded by a manager, 0 for none. */
 export async function cancelOrder(
   invoice_id: string,
   reason: string
-): Promise<void> {
-  await changingStock(() =>
-    call.post('ury.ury.doctype.ury_order.ury_order.cancel_order', {
-      invoice_id,
-      reason,
-    }),
+): Promise<number> {
+  const response = await changingStock(
+    () =>
+      call.post('ury.ury.doctype.ury_order.ury_order.cancel_order', {
+        invoice_id,
+        reason,
+      }) as Promise<{ message?: { refund_due?: number } | null } | undefined>,
   );
+  return Number(response?.message?.refund_due) || 0;
 }
 
 export interface ReduceOrderItemQtyResponse {
