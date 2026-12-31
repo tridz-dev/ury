@@ -66,6 +66,7 @@ def drop_redemption(invoice):
 def before_validate(doc, method=None):
 	if doc.get("is_return"):
 		_set_return_redemption(doc)
+		_add_return_payment_row(doc)
 		_return_keeps_system(doc)
 		return
 	if modes.off_for(doc):
@@ -181,8 +182,6 @@ def _set_return_redemption(doc):
 		return
 	# The same figures with a minus sign: ERPNext counts them as paid and books the reverse of the redemption, also on
 	# the consolidated credit note.
-	if not doc.get("payments"):
-		_add_zero_payment(doc)
 	doc.redeem_loyalty_points = 1
 	doc.loyalty_points = -cint(original.loyalty_points)
 	doc.loyalty_amount = -flt(original.loyalty_amount)
@@ -194,14 +193,23 @@ def _set_return_redemption(doc):
 	)
 
 
-def _add_zero_payment(doc):
-	"""A bill paid wholly with points has no payment row left (ERPNext drops the zero one), and ERPNext refuses a
-	return without one."""
+def _add_return_payment_row(doc):
+	"""A return of a bill on which no money was taken (paid wholly with points of either system, or coming to nothing)
+	starts without a payment row. A bill that did take money keeps ERPNext's refusal."""
+	if doc.doctype != "POS Invoice" or doc.get("payments") or not doc.get("return_against"):
+		return
+	if not frappe.db.exists("Sales Invoice Payment", {"parenttype": doc.doctype, "parent": doc.return_against}):
+		add_zero_payment(doc)
+
+
+def add_zero_payment(doc):
+	"""ERPNext drops zero payment rows when a POS bill is submitted, and then refuses a return of it, or the invoice
+	that merges it at shift close, for having none. A row of 0 books nothing."""
 	modes_of_payment = frappe.get_all(
 		"POS Payment Method",
 		filters={"parenttype": "POS Profile", "parent": doc.get("pos_profile")},
 		pluck="mode_of_payment",
-		order_by="`default` desc, idx asc",
+		order_by="default desc, idx asc",
 		limit=1,
 	)
 	if modes_of_payment:

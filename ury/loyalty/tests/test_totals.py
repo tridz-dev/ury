@@ -10,12 +10,34 @@ from unittest.mock import MagicMock, patch
 import frappe
 from erpnext.accounts.doctype.pos_invoice.pos_invoice import POSInvoice
 from erpnext.accounts.doctype.sales_invoice.sales_invoice import SalesInvoice
+from frappe.database.query import Engine
+from pypika import Table
 
 from ury.loyalty import invoice as loyalty_invoice
 from ury.loyalty.tests.utils import FakeDoc
+from ury.ury.class_overrides import pos_invoice_merge_log as merge_log
 from ury.ury.doctype.ury_order import ury_order
 from ury.ury.hooks import ury_pos_invoice
 from ury.ury.utils.totals import amount_due, loyalty_amount, payable_total
+
+
+def real_order_by(order_by):
+	"""Frappe's own check of an `order_by`, so that a stubbed query cannot pass what the database layer refuses."""
+	engine = Engine.__new__(Engine)
+	engine.doctype, engine.table, engine.db_query_compat = "POS Payment Method", Table("tabPOS Payment Method"), False
+	engine.function_aliases, engine.field_aliases = set(), set()
+	engine.check_filter_field_permission = lambda *a, **k: None
+	return engine._validate_order_by(order_by)
+
+
+def payment_modes(*_args, **kwargs):
+	real_order_by(kwargs["order_by"])
+	return ["Cash"]
+
+
+def payment_rows(original):
+	"""The database as far as "has this bill a payment row" goes."""
+	return MagicMock(exists=lambda *_a, **_k: bool(original.get("payments")))
 
 
 BALANCE = "erpnext.accounts.doctype.loyalty_program.loyalty_program.get_loyalty_program_details_with_points"
@@ -269,10 +291,48 @@ class TestReturns(unittest.TestCase):
 		ret.payments, ret.pos_profile = [], "Till"
 		original = self.original(loyalty_redemption_cost_center="Main")
 		with patch.object(loyalty_invoice.frappe, "get_doc", return_value=original), patch.object(
-			loyalty_invoice.frappe, "get_all", return_value=["Cash"]
-		):
+			loyalty_invoice.frappe, "get_all", side_effect=payment_modes
+		), patch.object(loyalty_invoice.frappe, "db", payment_rows(original)):
 			loyalty_invoice.before_validate(ret)
 		self.assertEqual([(p.mode_of_payment, p.amount) for p in ret.payments], [("Cash", 0)])
+
+	def return_of(self, original):
+		"""A return without payment rows of a bill whose points are not ERPNext's (an external provider's, or none)."""
+		ret = self.ret()
+		ret.payments, ret.pos_profile = [], "Till"
+		ret.redeem_loyalty_points = ret.loyalty_points = ret.loyalty_amount = 0
+		ret.loyalty_program = None
+		with (
+			patch.object(loyalty_invoice.frappe, "get_doc", return_value=original),
+			patch.object(loyalty_invoice.frappe, "get_all", side_effect=payment_modes),
+			patch.object(loyalty_invoice.modes, "ury_till", return_value=None),
+			patch.object(loyalty_invoice.frappe, "db", payment_rows(original)),
+		):
+			loyalty_invoice.before_validate(ret)
+		return ret
+
+	def test_a_return_of_a_bill_that_took_no_money_gets_a_zero_row(self):
+		ret = self.return_of(bill(name="POS-ORIG", grand_total=0.0))
+		self.assertEqual([(p.mode_of_payment, p.amount) for p in ret.payments], [("Cash", 0)])
+		self.assertEqual((ret.redeem_loyalty_points, ret.loyalty_points), (0, 0))  # the provider gives its own back
+
+	def test_a_return_of_a_bill_that_took_money_still_needs_its_refund_row(self):
+		paid = bill(name="POS-ORIG", payments=[frappe._dict(mode_of_payment="Cash", amount=100)])
+		self.assertEqual(self.return_of(paid).payments, [])
+
+	def merged(self, payments):
+		invoice = bill(name=None, payments=payments)
+		with patch.object(merge_log.POSInvoiceMergeLog, "merge_pos_invoice_into", lambda self, doc, data: doc), patch.object(
+			loyalty_invoice.frappe, "get_all", side_effect=payment_modes
+		):
+			log = merge_log.CustomPOSInvoiceMergeLog.__new__(merge_log.CustomPOSInvoiceMergeLog)
+			return [(p.mode_of_payment, p.amount) for p in log.merge_pos_invoice_into(invoice, []).payments]
+
+	def test_a_shift_with_only_points_bills_merges_with_a_row_of_nothing(self):
+		self.assertEqual(self.merged([]), [("Cash", 0)])
+
+	def test_a_merged_bill_with_money_is_left_as_it_is(self):
+		self.assertEqual(self.merged([frappe._dict(mode_of_payment="Card", amount=40)]), [("Card", 40)])
 
 	def test_a_partial_return_draft_carries_nothing(self):
 		ret = self.ret(-40.0)

@@ -21,13 +21,13 @@ class URYLoyaltySettings(Document):
 		change of system or of accounts would look saved and not be."""
 		guarded = [f for f in self.meta.fields if f.permlevel and f.fieldtype not in ("HTML", "Section Break", "Column Break")
 			and not f.get("is_virtual")]
-		sent = {f.fieldname: _plain(self.get(f.fieldname)) for f in guarded}
+		sent = {f.fieldname: self.get(f.fieldname) for f in guarded}
 		super().validate_higher_perm_levels()
 		dropped = [
 			_(f.label) for f in guarded
-			if _plain(self.get(f.fieldname)) != sent[f.fieldname]
-			# a user who may not read the field sends nothing for it
-			and (sent[f.fieldname] or self.has_permlevel_access_to(f.fieldname, permission_type="read"))
+			if _plain(self.get(f.fieldname)) != _plain(sent[f.fieldname])
+			# a user who may not read the field sends nothing for it; an explicit 0 is a change like any other
+			and (sent[f.fieldname] not in (None, "") or self.has_permlevel_access_to(f.fieldname, permission_type="read"))
 		]
 		if dropped:
 			frappe.throw(

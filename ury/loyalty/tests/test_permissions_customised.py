@@ -21,7 +21,7 @@ class TestRefused(unittest.TestCase):
 		"""`before` is what the user sent, `after` what Frappe leaves once it has reset what they may not write."""
 		doc = module.URYLoyaltySettings.__new__(module.URYLoyaltySettings)
 		values = dict(before)
-		meta = MagicMock(fields=[field("provider", 1), field("redemption_account", 2, "Link"), field("earn_mode", 0)])
+		meta = MagicMock(fields=[field("provider", 1), field("redemption_account", 2, "Link"), field("earn_mode", 0), field("enabled", 1, "Check")])
 		object.__setattr__(doc, "get", lambda key, default=None: values.get(key, default))
 		with patch.object(Document, "validate_higher_perm_levels", lambda self: values.update(after)), patch.object(
 			module.URYLoyaltySettings, "meta", meta, create=True
@@ -35,6 +35,12 @@ class TestRefused(unittest.TestCase):
 			self.save({"provider": "engine"}, {"provider": "erpnext"})
 		with self.assertRaises(frappe.PermissionError):
 			self.save({"redemption_account": "X"}, {"redemption_account": None}, readable=False)
+
+	def test_an_unticked_box_of_a_field_that_cannot_be_read_is_refused(self):
+		with self.assertRaises(frappe.PermissionError):
+			self.save({"enabled": 0}, {"enabled": 1}, readable=False)
+		self.save({"enabled": None}, {"enabled": 1}, readable=False)  # nothing sent
+		self.save({"enabled": 0}, {"enabled": 0}, readable=False)
 
 	def test_an_unchanged_or_unseen_value_is_not(self):
 		self.save({"provider": "engine", "redemption_account": ""}, {"redemption_account": None})

@@ -4,6 +4,8 @@ import frappe
 from frappe.utils import getdate, get_time
 from erpnext.accounts.doctype.pos_invoice_merge_log.pos_invoice_merge_log import POSInvoiceMergeLog
 
+from ury.loyalty.invoice import add_zero_payment
+
 class CustomPOSInvoiceMergeLog(POSInvoiceMergeLog):
 	def validate(self):
 		super().validate()
@@ -11,6 +13,13 @@ class CustomPOSInvoiceMergeLog(POSInvoiceMergeLog):
 
 	def before_submit(self):
 		self.move_earlier_days_to_own_logs()
+
+	def merge_pos_invoice_into(self, invoice, data):
+		invoice = super().merge_pos_invoice_into(invoice, data)
+		# every bill merged here was paid wholly with points, or came to nothing
+		if not invoice.get("payments"):
+			add_zero_payment(invoice)
+		return invoice
 
 	def move_earlier_days_to_own_logs(self):
 		"""Merge the bills of each sale day into their own Sales Invoice.
