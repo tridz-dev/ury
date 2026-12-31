@@ -57,6 +57,8 @@ interface LoyaltyRedeemPanelProps {
   onCustomer: (customer: string) => void;
   /** Discount the server put on the draft invoice (0 = removed). May reload the invoice; the panel waits for it. */
   onDiscount: (amount: number) => void | Promise<void>;
+  /** The customer the bill is for now: an answer that comes after it changed is dropped. */
+  customer?: string;
   /** Points paid as a payment line on the draft (0 = removed): the dialog reads the amount due again. */
   onTender?: (amount: number) => void | Promise<void>;
   /** Data for make_invoice's extension_payload (undefined clears the key, null tells the server to drop any hold). */
@@ -138,6 +140,7 @@ const LoyaltyRedeemPanel: React.FC<LoyaltyRedeemPanelProps> = ({
   onPayload,
   onActiveChange,
   onCancel,
+  customer,
   sheet,
 }) => {
   const [step, setStep] = useState<Step>('closed');
@@ -145,6 +148,11 @@ const LoyaltyRedeemPanel: React.FC<LoyaltyRedeemPanelProps> = ({
   // Phone of the member the captain attached in Serve (status().phone): the panel starts with it filled in.
   const [billPhone, setBillPhone] = useState('');
   const [member, setMember] = useState<LoyaltyMember | null>(null);
+  /** The number the member was asked for, whatever is in the box now. */
+  const [memberPhone, setMemberPhone] = useState('');
+  // What the page shows now, for an answer that comes later.
+  const now = useRef({ phone, invoice, customer });
+  now.current = { phone, invoice, customer };
   const [sentVia, setSentVia] = useState<{ channel?: string | null; expires_in?: number | null } | null>(null);
   const [code, setCode] = useState<string[]>(Array(CODE_LENGTH).fill(''));
   const [wallet, setWallet] = useState<LoyaltyWallet | null>(null);
@@ -185,7 +193,8 @@ const LoyaltyRedeemPanel: React.FC<LoyaltyRedeemPanelProps> = ({
     }
     if (!['closed', 'phone', 'enrol'].includes(step)) return; // go on where the cashier left
     setError(null);
-    if (start.phone && start.member !== kept) setPhone(start.phone);
+    const number = start.member && start.member === kept ? memberPhone : start.phone;
+    if (number) setPhone(number);
     if (start.mode === 'enrol') {
       setEnrolName(start.name);
       setStep('enrol');
@@ -193,10 +202,11 @@ const LoyaltyRedeemPanel: React.FC<LoyaltyRedeemPanelProps> = ({
     }
     if (!start.member) return setStep('phone');
     setMember(start.member);
+    setMemberPhone(number);
     if (start.member.customer) onCustomer(start.member.customer);
     setStep('member');
     // One tap is enough where nothing is left to ask. After points were taken off the cashier chooses again.
-    if (start.member.has_points && !needsCode) void openPoints(start.member, start.member === kept ? phone : start.phone);
+    if (start.member.has_points && !needsCode) void openPoints(start.member, number);
     // Only when it opens: finishing or cancelling closes it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [start]);
@@ -206,10 +216,8 @@ const LoyaltyRedeemPanel: React.FC<LoyaltyRedeemPanelProps> = ({
   useEffect(() => onBusy?.(busy), [busy, onBusy]);
   useEffect(() => onApplied?.(applied), [applied, onApplied]);
   useEffect(() => {
-    onMember?.(current, phone);
-    // Not while a number is typed: it belongs to the member only once they are found.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [current, onMember]);
+    onMember?.(current, memberPhone);
+  }, [current, memberPhone, onMember]);
 
   // Reopening the dialog: points may already be on this bill. Restore them (with Remove) instead of starting over.
   useEffect(() => {
@@ -230,6 +238,7 @@ const LoyaltyRedeemPanel: React.FC<LoyaltyRedeemPanelProps> = ({
           found: true, customer: s.customer, member_id: s.member_id, name: s.name, tier_name: s.tier_name, has_points: true,
         };
         setMember(restored);
+        setMemberPhone(s.phone || '');
         const app: LoyaltyApplication = {
           points: Number(s.points) || 0,
           amount: Number(s.amount) || 0,
@@ -319,16 +328,27 @@ const LoyaltyRedeemPanel: React.FC<LoyaltyRedeemPanelProps> = ({
     sheet?.onDone();
   };
 
+  /** For an answer about `asked`: false once the number, the bill or its customer is another one. */
+  const stillAsked = (asked: string) => {
+    const before = now.current;
+    return () =>
+      now.current.phone.replace(/[^\d+]/g, '') === asked &&
+      now.current.invoice === before.invoice &&
+      now.current.customer === before.customer;
+  };
+
   const lookup = async () => {
     const clean = phone.replace(/[^\d+]/g, '');
     if (clean.length < 6 || busy) return;
+    const valid = stillAsked(clean);
     const found = await run(() => api.lookup(clean));
-    if (!found) return;
+    if (!found || !valid()) return;
     if (!found.found) {
       setNotFound(true);
       return;
     }
     setMember(found);
+    setMemberPhone(clean);
     if (found.customer) onCustomer(found.customer);
     setNeedsNewCode(false);
     setStep('member');
@@ -338,17 +358,20 @@ const LoyaltyRedeemPanel: React.FC<LoyaltyRedeemPanelProps> = ({
     const name = enrolName.trim();
     if (!name || (caps.consent_required && !consent) || busy) return;
     const clean = phone.replace(/[^\d+]/g, '');
+    const valid = stillAsked(clean);
     const done = await run(() => api.enrol(clean, name));
-    if (!done) return;
+    if (!done || !valid()) return;
     let m: LoyaltyMember = {
       found: true, customer: done.customer, member_id: done.member_id, name, tier_name: done.tier_name, has_points: false,
     };
     if (done.already_member) {
       // Already enrolled (e.g. through the app): look them up again so points can be used.
       const again = await run(() => api.lookup(clean));
+      if (!valid()) return;
       if (again?.found) m = again;
     }
     setMember(m);
+    setMemberPhone(clean);
     if (done.customer) onCustomer(done.customer);
     setNotFound(false);
     setNeedsNewCode(false);
@@ -603,6 +626,7 @@ const LoyaltyRedeemPanel: React.FC<LoyaltyRedeemPanelProps> = ({
               dir="ltr"
               placeholder={t('loyalty.phone_placeholder')}
               value={phone}
+              readOnly={busy}
               onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
                 setPhone(e.target.value);
                 setError(null);

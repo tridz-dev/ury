@@ -81,6 +81,7 @@ const LoyaltySection = ({ payment, bill }: { payment: Payment; bill: Bill }) => 
       {createPortal(
         <LoyaltyRedeemPanel
           invoice={bill.name}
+          customer={payment.customer}
           currency={payment.currency}
           billTotal={
             loyalty.capabilities.redeem_mode === 'tender'
