@@ -470,6 +470,7 @@
     "hide_password": "Hide password"
   },
   "paid_online": {
+    "refund_task": "{{amount}} was paid online. A refund task was created for a manager.",
     "badge": "Paid online",
     "part_badge": "Part paid online",
     "nothing_to_collect": "Paid online, {{amount}}. Nothing to collect.",
