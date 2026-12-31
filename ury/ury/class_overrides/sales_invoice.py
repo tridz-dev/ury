@@ -5,9 +5,10 @@ from frappe import _
 from frappe.utils import flt
 
 from ury.loyalty import booking
+from ury.loyalty.bill_points import ErpnextPoints
 
 
-class CustomSalesInvoice(SalesInvoice):
+class CustomSalesInvoice(ErpnextPoints, SalesInvoice):
 	def before_submit(self):
 		parent_before_submit = getattr(super(), "before_submit", None)
 		if parent_before_submit:

@@ -70,7 +70,7 @@ class Site:
 			"_require_erpnext": self._require,
 			"_pairs": lambda customer, company: [(company, "LP")],
 			"_lock_customer": lambda customer: self.locked.append(customer),
-			"_live_rows": lambda customer, pairs: [
+			"_live_rows": lambda customer, pairs, day=None: [
 				frappe._dict(r) for r in self.rows if r.expiry_date >= TODAY
 			],
 			"_insert_entry": self._insert,
@@ -79,11 +79,37 @@ class Site:
 			"_undo_of": self._undo_of,
 			"_give_terms": lambda customer, program: (dt.date(2027, 11, 3), "Gold"),
 			"_open_bills": lambda customer: [],
+			"_row": self._row,
+			"_set_row": self._set_row,
+			"_earn_row": self._earn_row,
+			"_bill_records": lambda customer: [r for r in self.records.values() if r.status == "Posted"],
+			"_used": lambda name: (
+				-sum(r.points for r in self.rows if r.redeem_against == name and r.points < 0)
+			),
+			"_note_refund": lambda name, points, note: self.records[name].update(
+				not_collected=points, refund_note=note
+			),
 		}
 		for name, fn in names.items():
-			p = patch.object(adjust, name, fn)
+			p = patch.object(adjust, name, fn, create=True)
 			p.start()
 			test.addCleanup(p.stop)
+
+	def _row(self, name):
+		return next((r for r in self.rows if r.name == name), None)
+
+	def _set_row(self, name, points, redeem_against):
+		self._row(name).update(points=points, redeem_against=redeem_against)
+
+	def _earn_row(self, doctype, bill):
+		return next(
+			(
+				r
+				for r in self.rows
+				if r.invoice == bill and r.invoice_type == doctype and r.points >= 0 and not r.redeem_against
+			),
+			None,
+		)
 
 	def _require(self):
 		if self.mode_error:

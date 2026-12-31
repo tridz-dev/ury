@@ -9,6 +9,7 @@ from erpnext.accounts.doctype.pos_invoice.pos_invoice import (
 from frappe import _
 from frappe.utils import flt
 
+from ury.loyalty.bill_points import ErpnextPoints
 from ury.ury.api.ury_stock_check import get_available_stock
 from ury.ury.class_overrides.pos_opening_check import (
 	outdated_opening_check_enabled,
@@ -115,7 +116,7 @@ def set_packed_item_warehouses(doc):
 			packed.projected_qty = flt(bin_data.projected_qty) if bin_data else 0
 
 
-class CustomPOSInvoice(POSInvoice):
+class CustomPOSInvoice(ErpnextPoints, POSInvoice):
 	def validate_pos_opening_entry(self):
 		# POS Profile "Validate Outdated POS Opening Entry" off: allow orders on an
 		# opening entry started on an earlier date (e.g. sessions running past midnight).

@@ -20,7 +20,8 @@
   "undo_of",
   "section_result",
   "points_moved",
-  "bills_locked",
+  "not_collected",
+  "refund_note",
   "open_bills",
   "entries"
  ],
@@ -138,12 +139,20 @@
    "no_copy": 1
   },
   {
-   "fieldname": "bills_locked",
-   "fieldtype": "Small Text",
-   "label": "Bills That Can No Longer Be Returned",
-   "depends_on": "bills_locked",
+   "fieldname": "not_collected",
+   "fieldtype": "Int",
+   "label": "Points a Refund Had Already Removed",
    "read_only": 1,
-   "no_copy": 1
+   "no_copy": 1,
+   "depends_on": "not_collected"
+  },
+  {
+   "fieldname": "refund_note",
+   "fieldtype": "Small Text",
+   "label": "Refunds",
+   "read_only": 1,
+   "no_copy": 1,
+   "depends_on": "refund_note"
   },
   {
    "fieldname": "open_bills",

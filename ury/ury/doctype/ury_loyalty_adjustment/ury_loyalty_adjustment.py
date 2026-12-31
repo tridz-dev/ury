@@ -10,8 +10,9 @@ RESULT_FIELDS = (
 	"posted_on",
 	"points_moved",
 	"entries",
-	"bills_locked",
 	"open_bills",
+	"not_collected",
+	"refund_note",
 )
 
 

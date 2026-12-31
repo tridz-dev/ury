@@ -9,8 +9,11 @@ added. Rights, checked here and not on screen:
 
 A gift is written as a "POS Invoice" row: ERPNext lets a bill spend only rows of its own type. A take back is written
 against the rows it draws from (`redeem_against`), as ERPNext does for a redemption, so no balance can go below zero
-now or after a row expires. It follows that ERPNext refuses to return or cancel a bill whose earned points were taken
-back; rows without a bill are drawn first, and the record names any bill affected.
+now or after a row expires.
+
+A take back never blocks a refund. When the bill those points came from is returned or cancelled, the row is cut to
+what the bill still earns (`settle_bill`) and the record says how much could no longer be taken; an undo of the take
+back follows the same row. Redemption (`redeem`) draws only what is really left in each row.
 """
 
 import json
@@ -34,7 +37,7 @@ BILLS = ("POS Invoice", "Sales Invoice")
 # ---- pure ---------------------------------------------------------------------------------------------------------
 
 
-def plan_take(rows, points, company, only=None):
+def plan_take(rows, points, company, only=None, order=None):
 	"""Which entries a take back draws from: ([(entry, points)], points that are not there).
 
 	`rows`: the customer's unexpired Loyalty Point Entries of the programme(s), with `points`. `only` limits the draw
@@ -52,7 +55,7 @@ def plan_take(rows, points, company, only=None):
 
 	sources = sorted(
 		(r for r in rows if r.points > 0 and (only is None or r.name in only)),
-		key=lambda r: (r.company != company, bill(r), getdate(r.expiry_date), r.name),
+		key=order or (lambda r: (r.company != company, bill(r), getdate(r.expiry_date), r.name)),
 	)
 	plan = []
 	for source in sources:
@@ -141,7 +144,7 @@ def _lock_customer(customer):
 	frappe.db.sql("select name from `tabCustomer` where name=%s for update", customer)
 
 
-def _live_rows(customer, pairs):
+def _live_rows(customer, pairs, day=None):
 	"""Unexpired entries, read with a lock so that a change committed just before this one is seen."""
 	out = []
 	for company, program in pairs:
@@ -152,7 +155,7 @@ def _live_rows(customer, pairs):
 				from `tabLoyalty Point Entry`
 				where customer=%s and loyalty_program=%s and company=%s and expiry_date>=%s and posting_date<=%s
 				for update""",
-				(customer, program, company, today(), today()),
+				(customer, program, company, day or today(), day or today()),
 				as_dict=True,
 			)
 		)
@@ -179,6 +182,53 @@ def _insert_entry(values):
 	doc.flags.ignore_permissions = True
 	doc.insert()
 	return doc.name
+
+
+def _row(name):
+	return frappe.db.get_value(
+		"Loyalty Point Entry", name, ["name", "loyalty_points as points"], as_dict=True, for_update=True
+	)
+
+
+def _set_row(name, points, redeem_against):
+	frappe.db.set_value(
+		"Loyalty Point Entry", name, {"loyalty_points": points, "redeem_against": redeem_against}
+	)
+
+
+def _used(name):
+	"""Points already drawn from a row."""
+	rows = frappe.db.sql(
+		"""select coalesce(sum(-loyalty_points), 0) from `tabLoyalty Point Entry`
+		where redeem_against=%s and loyalty_points<0 for update""",
+		name,
+	)
+	return cint(rows[0][0])
+
+
+def _earn_row(doctype, bill):
+	"""The row holding what the bill earns now."""
+	rows = frappe.db.sql(
+		"""select name, loyalty_points as points from `tabLoyalty Point Entry`
+		where invoice_type=%s and invoice=%s and loyalty_points>=0 and ifnull(redeem_against, '')=''
+		for update""",
+		(doctype, bill),
+		as_dict=True,
+	)
+	return rows[0] if rows else None
+
+
+def _bill_records(customer):
+	return frappe.get_all(
+		DOCTYPE,
+		filters={"customer": customer, "status": POSTED},
+		fields=["name", "undo_of", "entries"],
+		order_by="creation, name",
+	)
+
+
+def _note_refund(name, points, note):
+	frappe.db.set_value(DOCTYPE, name, {"not_collected": points, "refund_note": note})
 
 
 def _load(name):
@@ -324,23 +374,25 @@ def _entry_values(doc, company, program, points, expiry, tier, against=None):
 
 
 def _give(doc, pairs, original):
-	"""New points, or the points an undone take back removed, each with the expiry it had."""
+	"""New points, or what an undone take back still holds, each part with the expiry it had."""
 	if original:
-		parts = [
-			(e["company"], e["program"], e["points"], getdate(e["expiry_date"]), e.get("tier"))
-			for e in json.loads(original.entries)
-			if getdate(e["expiry_date"]) >= _today()
-		]
+		parts = []
+		for e in json.loads(original.entries):
+			held = -cint(_row(e["entry"]).points)  # less than was taken when a refund removed some
+			if held > 0 and getdate(e["expiry_date"]) >= _today():
+				source = {"restores": e["entry"], "bill": e.get("bill"), "doctype": e.get("doctype")}
+				expiry = getdate(e["expiry_date"])
+				parts.append((e["company"], e["program"], held, expiry, e.get("tier"), source))
 		if not parts:
-			frappe.throw(_("Those points have expired since they were taken back."))
+			frappe.throw(_("Nothing to give back: those points have expired, or a refund has removed them."))
 	else:
 		program = next(program for company, program in pairs if company == doc.company)
 		expiry, tier = _give_terms(doc.customer, program)
-		parts = [(doc.company, program, cint(doc.points), expiry, tier)]
+		parts = [(doc.company, program, cint(doc.points), expiry, tier, {})]
 	out = []
-	for company, program, points, expiry, tier in parts:
+	for company, program, points, expiry, tier, source in parts:
 		name = _insert_entry(_entry_values(doc, company, program, points, expiry, tier))
-		out.append(_line(name, company, program, points, expiry, tier))
+		out.append({**_line(name, company, program, points, expiry, tier), **source})
 	return out
 
 
@@ -367,19 +419,17 @@ def _take(doc, pairs, original):
 				against=source.name,
 			)
 		)
-		out.append(
-			_line(
-				name,
-				source.company,
-				source.loyalty_program,
-				points,
-				source.expiry_date,
-				source.loyalty_program_tier,
-			)
+		line = _line(
+			name,
+			source.company,
+			source.loyalty_program,
+			points,
+			source.expiry_date,
+			source.loyalty_program_tier,
 		)
-	doc.bills_locked = ", ".join(
-		sorted({s.invoice for s, _p in plan if s.invoice and s.invoice_type in BILLS})
-	)
+		if source.invoice and source.invoice_type in BILLS:
+			line.update(bill=source.invoice, doctype=source.invoice_type)
+		out.append(line)
 	doc.open_bills = ", ".join(_open_bills(doc.customer))
 	return out
 
@@ -405,3 +455,102 @@ def reject(name):
 	doc.status = REJECTED
 	_save(doc)
 	return doc
+
+
+# ---- bills --------------------------------------------------------------------------------------------------------
+
+
+def settle_bill(doctype, bill, customer, gone=False):
+	"""Cut the take backs of this bill's points to what the bill still earns, and their undo rows with them.
+
+	Called before ERPNext removes the bill's earn row (`gone`) and again after it writes a new one. The figures start
+	from what each record first wrote, so cancelling a return puts them back."""
+
+	def of_this_bill(e):
+		return (e.get("bill"), e.get("doctype")) == (bill, doctype)
+
+	records = [(r, json.loads(r.entries or "[]")) for r in _bill_records(customer)]
+	records = [(r, lines) for r, lines in records if any(map(of_this_bill, lines))]
+	if not records:
+		return
+	_lock_customer(customer)
+	earn = None if gone else _earn_row(doctype, bill)
+	left = cint(earn.points) if earn else 0
+	held = {}
+	takes = [(r, lines) for r, lines in records if not r.undo_of]
+	for _record, lines in takes:
+		for e in filter(of_this_bill, lines):
+			held[e["entry"]] = amount = min(cint(e["points"]), left)
+			left -= amount
+			_set_row(e["entry"], -amount, earn.name if earn else None)
+	for record, lines in records:
+		if record.undo_of:
+			for e in lines:
+				if e.get("restores") in held:
+					# never below what the guest has already used of it
+					_set_row(e["entry"], max(held[e["restores"]], _used(e["entry"])), None)
+	for record, lines in takes:
+		_record_difference(record.name, lines)
+
+
+def _record_difference(name, lines):
+	gone = {}
+	for e in lines:
+		if e.get("bill"):
+			short = cint(e["points"]) + cint(_row(e["entry"]).points)
+			gone[e["bill"]] = gone.get(e["bill"], 0) + short
+	note = "\n".join(
+		_("Bill {0} was returned or cancelled: {1} of the points taken back had gone with it.").format(
+			bill, points
+		)
+		for bill, points in gone.items()
+		if points
+	)
+	_note_refund(name, sum(gone.values()), note)
+
+
+def redeem(bill):
+	"""Write a bill's redemption rows, drawing only what is left in each row.
+
+	ERPNext adds the points already used back onto a row instead of subtracting them, so a second redemption can draw
+	a spent row again and the points return when it expires."""
+	_lock_customer(bill.customer)
+	for source, points in _redemption_plan(bill):
+		_insert_entry(
+			{
+				"company": bill.company,
+				"loyalty_program": bill.loyalty_program,
+				"loyalty_program_tier": source.loyalty_program_tier,
+				"customer": bill.customer,
+				"invoice_type": bill.doctype,
+				"invoice": bill.name,
+				"redeem_against": source.name,
+				"loyalty_points": -points,
+				"purchase_amount": bill.grand_total,
+				"expiry_date": source.expiry_date,
+				"posting_date": bill.posting_date,
+			}
+		)
+
+
+def check_redemption(bill):
+	_redemption_plan(bill)
+
+
+def _redemption_plan(bill):
+	rows = _live_rows(bill.customer, [(bill.company, bill.loyalty_program)], bill.posting_date)
+	# as ERPNext: a bill spends only rows of its own type, and not its own
+	usable = {r.name for r in rows if r.invoice_type == bill.doctype and r.invoice != bill.name}
+	plan, short = plan_take(
+		rows,
+		bill.loyalty_points,
+		bill.company,
+		only=usable,
+		order=lambda r: (getdate(r.expiry_date), r.name),
+	)
+	if short:
+		frappe.throw(
+			_("Only {0} points are available to redeem.").format(cint(bill.loyalty_points) - short),
+			title=_("Loyalty"),
+		)
+	return plan
