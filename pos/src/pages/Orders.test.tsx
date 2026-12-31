@@ -8,7 +8,8 @@ import { MemoryRouter } from "react-router-dom";
 import { printOrder } from "../lib/print";
 
 // Mock UI components first
-vi.mock("@ury/ui", () => ({
+vi.mock("@ury/ui", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@ury/ui")>()),
   Spinner: () => <div data-testid="spinner">Loading...</div>,
   Button: ({ children, onClick, ...props }: any) => (
     <button onClick={onClick} {...props}>

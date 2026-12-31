@@ -1,10 +1,12 @@
 import React, { useEffect, useMemo, useRef } from 'react';
 import { isUnnamedCustomer } from '../lib/unnamed-customer';
-import { Printer } from 'lucide-react';
+import { Printer, ReceiptText, UtensilsCrossed } from 'lucide-react';
+import SectionTitle from '../components/common/SectionTitle';
 import DangerButton from '../components/common/DangerButton';
 import { Badge, Button, Card, CardContent, cn } from '@ury/ui';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@ury/ui';
-import { showToast, selectedClass } from '@ury/ui';
+import { showToast, accentBarClass, surfaceClass } from '@ury/ui';
+import { useTillAlerts } from '../store/till-alerts';
 import OrderStatusSidebar from '../components/OrderStatusSidebar';
 import { useRootStore } from '../store/root-store';
 import { formatCurrency, normalizeFrappeTime } from '@ury/core';
@@ -54,7 +56,13 @@ import {
   formatFrappeDatetime,
   type PrintWarningInput,
 } from '../lib/invoice-print-warning';
-import { orderTypeLabel, type OrderStatusType } from '../data/order-types';
+import { ORDER_TYPES, orderTypeLabel, type OrderStatusType } from '../data/order-types';
+
+/** The icon the register shows for the same order type. */
+function TypeIcon({ type }: { type?: string }) {
+  const Icon = ORDER_TYPES.find((entry) => entry.value === type)?.icon ?? ReceiptText;
+  return <Icon className="h-5 w-5" />;
+}
 
 const ORDER_STATUSES: string[] = ['Draft', 'Unbilled', 'Recently Paid', 'Paid', 'Consolidated', 'Return'];
 
@@ -381,7 +389,10 @@ export default function Orders() {
     try {
       const refundDue = await cancelOrder(selectedOrder.name, cancelReason);
       // A refund stays on screen until it is read; a toast would be gone before the guest is told.
-      if (refundDue > 0) setRefundNotice(refundDue);
+      if (refundDue > 0) {
+        setRefundNotice(refundDue);
+        useTillAlerts.getState().add(t('paid_online.refund_task', { amount: formatCurrency(refundDue) }));
+      }
       else showToast.success(t('success.order_cancelled'));
       setCancelDialogOpen(false);
       setCancelReason('');
@@ -486,7 +497,9 @@ export default function Orders() {
         await selectOrder(printed);
       }
     } catch (err: any) {
-      showToast.error(t('errors.print_failed', { reason: err?.message || String(err) }));
+      const failed = t('errors.print_failed', { reason: err?.message || String(err) });
+      showToast.error(failed);
+      useTillAlerts.getState().add(failed);
     } finally {
       setIsPrinting(false);
     }
@@ -501,7 +514,9 @@ export default function Orders() {
       showToast.success(t('success.kot_reprinted'));
     } catch (error) {
       console.error('Failed to reprint KOT:', error);
-      showToast.error(error instanceof Error ? error.message : t('orders.reprint_kot_failed'));
+      const failed = error instanceof Error ? error.message : t('orders.reprint_kot_failed');
+      showToast.error(failed);
+      useTillAlerts.getState().add(`${selectedOrder.name}: ${failed}`);
     }
   }
 
@@ -524,7 +539,9 @@ export default function Orders() {
       if (!isUnanswered(error)) throw error;
       // The server cannot tell a second try from a new split, so none is offered: the dialog closes and the
       // bills are read again for the cashier to check.
-      showToast.warning(t('bill_split.split_unclear', { invoice: order.name }), { autoClose: false });
+      const unclear = t('bill_split.split_unclear', { invoice: order.name });
+      showToast.warning(unclear, { autoClose: false });
+      useTillAlerts.getState().add(unclear);
       closeOrder();
       void fetchOrders();
       return;
@@ -673,17 +690,28 @@ export default function Orders() {
                     <Card
                       key={order.name}
                       className={cn(
-                        'overflow-hidden p-0',
-                        selected ? selectedClass : 'bg-card hover:bg-accent',
+                        surfaceClass,
+                        'overflow-hidden p-0 transition-shadow',
+                        selected ? cn(accentBarClass, 'border-primary-tint-border bg-primary-tint') : 'hover:border-hair2 hover:shadow',
                       )}
                     >
                       <CardContent className="flex items-center p-0">
                         <button
                           type="button"
                           aria-current={selected ? 'true' : undefined}
-                          className="flex min-h-[70px] min-w-0 flex-1 flex-col justify-center gap-1 px-3 py-2.5 text-start"
+                          className="flex min-h-[70px] min-w-0 flex-1 items-center gap-3 px-3 py-2.5 text-start"
                           onClick={() => openOrder(order)}
                         >
+                          <span
+                            className={cn(
+                              'flex h-10 w-10 shrink-0 items-center justify-center rounded-lg',
+                              selected ? 'bg-card text-primary' : 'bg-muted text-muted-foreground',
+                            )}
+                            aria-hidden="true"
+                          >
+                            <TypeIcon type={order.order_type} />
+                          </span>
+                          <span className="flex min-w-0 flex-1 flex-col gap-1">
                           <span className="flex w-full items-start justify-between gap-2">
                             <span dir="auto" className="min-w-0 line-clamp-2 break-words text-base font-semibold text-foreground">
                               {billTitle(order)}
@@ -721,6 +749,7 @@ export default function Orders() {
                           {action === null && (
                             <span className="text-13 text-muted-foreground">{t('paid_online.refund_first')}</span>
                           )}
+                          </span>
                         </button>
                         {actionColumn && (
                           <div className="me-3 w-28 shrink-0">
@@ -728,7 +757,7 @@ export default function Orders() {
                               <Button
                                 variant="outline"
                                 size="touch"
-                                className="h-auto min-h-11 w-full whitespace-normal px-2 text-foreground"
+                                className="h-auto min-h-11 w-full whitespace-normal border-hair2 bg-card px-2 font-semibold text-foreground"
                                 onClick={() => (printFirst ? handlePrintOrder(order) : openPayment(order))}
                                 disabled={printFirst && isPrinting}
                               >
@@ -767,8 +796,11 @@ export default function Orders() {
         {/* Order details: part of the layout, so it never covers the bottom bar */}
         <div className="flex w-80 shrink-0 flex-col border-s border-border bg-card xl:w-96">
           {!selectedOrder ? (
-            <div className="flex h-full items-center justify-center p-6 text-center text-muted-foreground">
-              <p className="text-lg font-medium">{t('orders.choose_order')}</p>
+            <div className="flex h-full flex-col items-center justify-center p-6 text-center text-muted-foreground">
+              <span className="mb-3 flex h-14 w-14 items-center justify-center rounded-full bg-muted" aria-hidden="true">
+                <ReceiptText className="h-6 w-6 text-text-tertiary" />
+              </span>
+              <p className="text-base font-medium">{t('orders.choose_order')}</p>
             </div>
           ) : selectedOrderLoading ? (
             <div className="flex items-center justify-center h-full">
@@ -784,7 +816,7 @@ export default function Orders() {
           ) : (
             <>
               {/* Fixed Header */}
-              <div className="border-b border-border px-4 py-3">
+              <div className="border-b border-hair px-4 py-3 shadow-sm">
                 <div className="flex items-center justify-between gap-2">
                   <div className="min-w-0 flex-1">
                     <h2 dir="auto" className="line-clamp-2 break-words text-lg font-semibold text-foreground">{orderTitle(selectedOrder)}</h2>
@@ -895,14 +927,14 @@ export default function Orders() {
 
                 {/* Order Items */}
                 <div>
-                  <h3 className="mb-1 text-base font-semibold text-foreground">{t('order.items_title')}</h3>
+                  <SectionTitle icon={UtensilsCrossed} className="mb-1">{t('order.items_title')}</SectionTitle>
                   {shownItems.map((item) => {
                     const discountPercentage = item.rate < item.price_list_rate
                       ? Math.round(((item.price_list_rate - item.rate) / item.price_list_rate) * 100)
                       : null;
                     return (
-                      <div key={item.name} className="flex min-h-11 items-center gap-2 border-b border-border py-2">
-                        <span className="w-7 shrink-0 text-sm font-semibold text-foreground tabular-nums">{item.qty}</span>
+                      <div key={item.name} className="flex min-h-11 items-center gap-3 border-b border-hair py-2">
+                        <span className="flex h-6 min-w-6 shrink-0 items-center justify-center rounded-md bg-muted px-1 text-13 font-semibold text-foreground tabular-nums">{item.qty}</span>
                         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
                           <p dir="auto" className="text-sm font-medium text-foreground">{item.item_name}</p>
                           {discountPercentage !== null && (
@@ -921,7 +953,7 @@ export default function Orders() {
               </div>
 
               {/* Total, then Print and Pay */}
-              <div className="shrink-0 border-t border-border bg-muted p-4">
+              <div className="shrink-0 border-t border-hair2 bg-rail p-4">
                 <div className="mb-2 space-y-1 text-sm">
                   {/* A merged bill's net covers only one of the two, so no subtotal there. */}
                   {!isMergedBill(selectedOrder) && selectedOrderTaxes.length > 0 && Number(selectedOrder.net_total) > 0 && (
@@ -932,15 +964,15 @@ export default function Orders() {
                   ))}
                   {paidOnline > 0 && <SummaryRow label={t('paid_online.badge')} amount={paidOnline} deducted />}
                 </div>
-                <div className="mb-3 flex items-baseline justify-between gap-2">
-                  <span className="text-sm text-muted-foreground">
+                <div className="mb-3 flex items-baseline justify-between gap-2 border-t border-hair2 pt-2">
+                  <span className="text-base font-semibold text-foreground">
                     {owing
                       ? t('payment.total_to_pay')
                       : isMergedBill(selectedOrder)
                         ? t('bill_merge.combined_total')
                         : t('payment.total')}
                   </span>
-                  <span className="whitespace-nowrap text-xl font-bold text-foreground tabular-nums">
+                  <span className="whitespace-nowrap text-28 font-bold leading-none text-foreground tabular-nums">
                     {formatCurrency(
                       owing
                         ? prepaidFor(selectedOrder).toCollect
@@ -954,7 +986,7 @@ export default function Orders() {
                   <Button
                     variant="outline"
                     size="xl"
-                    className={cn(!(editable && canSettle) && 'flex-1')}
+                    className={cn('min-w-0 whitespace-normal bg-card px-4 leading-tight', !(editable && canSettle) && 'flex-1')}
                     onClick={() => handlePrintOrder()}
                     disabled={isPrinting}
                   >
@@ -966,7 +998,7 @@ export default function Orders() {
                     {t('order.print')}
                   </Button>
                   {editable && canSettle && payLabel(selectedOrder) && (
-                    <Button size="xl" className="flex-1" onClick={() => openPayment(selectedOrder)}>
+                    <Button size="xl" className="min-w-0 flex-1 whitespace-normal px-3 leading-tight" onClick={() => openPayment(selectedOrder)}>
                       {payLabel(selectedOrder)}
                     </Button>
                   )}

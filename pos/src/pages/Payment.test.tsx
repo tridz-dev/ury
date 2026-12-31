@@ -63,6 +63,8 @@ const sequence = () => server.posts.map((p) => p.method);
 
 beforeEach(() => {
   vi.clearAllMocks();
+  // A queued one-time answer must not outlive a test that failed before using it.
+  vi.mocked(searchCustomers).mockReset();
   forgetMembers();
   Object.assign(server, { subtotal: 125, paid_online: 0, points: 0, posts: [] });
   server.bill = {
@@ -330,6 +332,15 @@ describe('a part of the bill (UB-236)', () => {
 });
 
 describe('no part payment for the unnamed customer (R22-3)', () => {
+  /**
+   * The loyalty sheet ignores Close while its panel is busy, and hears that the panel is idle one effect after
+   * the panel shows it. A tap cannot come in between; a test can, so let the effect run first.
+   */
+  const closeSheet = async () => {
+    await act(async () => {});
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  };
   const chooseSara = async () => {
     fireEvent.click(screen.getByTestId('payment-customer'));
     type(screen.getByPlaceholderText(/search/i), 'Sara');
@@ -394,8 +405,7 @@ describe('no part payment for the unnamed customer (R22-3)', () => {
     type(screen.getByLabelText(/phone/i), '501234567');
     fireEvent.click(screen.getByRole('button', { name: 'Find' }));
     await screen.findByTestId('loyalty-use-points');
-    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await closeSheet();
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Asha');
     expect(screen.getByTestId('payment-part')).toHaveTextContent(/Asha.* owes it/);
   });
@@ -431,8 +441,7 @@ describe('no part payment for the unnamed customer (R22-3)', () => {
     await card('member');
     fireEvent.click(screen.getByTestId('loyalty-open'));
     await screen.findByTestId('loyalty-balance');
-    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await closeSheet();
     await choose('Omar');
     expect(await card('not_member')).not.toHaveTextContent('Asha');
     noPrint();

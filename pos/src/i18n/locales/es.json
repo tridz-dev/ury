@@ -52,7 +52,21 @@
     "clear_cache_body": "Se borran los datos guardados en este dispositivo y la aplicación se recarga."
   },
   "menu": {
-    "special_items": "Artículos especiales"
+    "special_items": "Artículos especiales",
+    "all_dishes": "Todos",
+    "filter": "Mostrar platos"
+  },
+  "alerts": {
+    "title": "Avisos",
+    "title_count": "Avisos: {{count}}",
+    "clear": "Borrar todo"
+  },
+  "roles": {
+    "owner": "Propietario",
+    "admin": "Administrador",
+    "manager": "Gerente",
+    "cashier": "Cajero",
+    "captain": "Capitán"
   },
   "pos_sidebar": {
     "categories": "Categorías",
@@ -93,6 +107,7 @@
       "sign_out": "Cerrar sesión"
   },
   "cart": {
+    "each": "{{price}} c/u",
     "empty_title": "Toca un plato para empezar",
     "options": "Opciones",
     "one_less": "Uno menos",
@@ -764,7 +779,11 @@
     "col_period_start": "Inicio del turno",
     "col_pos_profile": "Perfil de POS",
     "no_sessions": "No hay turnos abiertos ahora",
-    "error_load": "No se pudieron cargar los turnos abiertos"
+    "error_load": "No se pudieron cargar los turnos abiertos",
+    "since": "Desde ⁨{{time}}⁩",
+    "since_for": "Desde ⁨{{time}}⁩, ⁨{{duration}}⁩",
+    "hours": "{{count}} h",
+    "minutes": "{{count}} min"
   },
   "dashboard": {
     "title": "Panorama del turno",

@@ -4,6 +4,7 @@ import { Loader2, TriangleAlert } from 'lucide-react';
 import { Button, showToast } from '@ury/ui';
 import { itemsNotSentToKitchen, parseFrappeError } from '@ury/core';
 import { t } from '../i18n';
+import { useTillAlerts } from '../store/till-alerts';
 import { usePOSStore } from '../store/pos-store';
 import { paymentPath, type PaymentRouteState } from '../lib/payment-route';
 import { isExpired, pendingSendStep, storePendingSend, type PendingSend } from '../lib/pending-send';
@@ -63,18 +64,22 @@ export default function UnconfirmedSend() {
         putBack(sent);
       }
       const reason = result.error ? parseFrappeError(result.error, '') : '';
-      showToast.error([t('unconfirmed_send.refused'), reason].filter(Boolean).join(' '), { autoClose: false });
+      const refused = [t('unconfirmed_send.refused'), reason].filter(Boolean).join(' ');
+      showToast.error(refused, { autoClose: false });
+      useTillAlerts.getState().add(refused);
       if (!captain) navigate('/register');
     }
     if (result.kind !== 'saved') return;
     if (holdsDishes(sent)) store.resetOrderState();
     const notSent = itemsNotSentToKitchen(result.reply);
     const bill = (result.reply as { name?: string }).name;
+    const warning = notSent.length ? t('success.not_sent_to_kitchen', { items: notSent.join(', ') }) : null;
+    if (warning) useTillAlerts.getState().add(warning);
     if (sent.intent === 'pay' && bill && !captain) {
       // The payment page names the dishes no kitchen received.
       navigate(paymentPath(bill), { state: { from: '/register', notSentToKitchen: notSent } satisfies PaymentRouteState });
-    } else if (notSent.length) {
-      showToast.warning(t('success.not_sent_to_kitchen', { items: notSent.join(', ') }), { autoClose: false });
+    } else if (warning) {
+      showToast.warning(warning, { autoClose: false });
     } else {
       showToast.success(sent.request.invoice ? t('success.order_updated') : t('success.order_created'));
     }

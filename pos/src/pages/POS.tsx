@@ -4,6 +4,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { Button, Spinner } from '@ury/ui';
 import { formatCurrency } from '@ury/core';
 import Sidebar from '../components/Sidebar';
+import DishTabs from '../components/DishTabs';
 import OrderPanel from '../components/OrderPanel';
 import ProductDialog from '../components/ProductDialog';
 import SavedBillButton from '../components/SavedBillButton';
@@ -122,6 +123,7 @@ export default function POS() {
     <div className="relative flex flex-1 h-full min-h-0 overflow-hidden">
       <Sidebar disabled={isMenuInteractionDisabled()} />
       <div className="flex-1 min-w-0 flex flex-col h-full min-h-0 overflow-hidden">
+        <DishTabs disabled={isMenuInteractionDisabled()} />
         <MenuList onItemClick={handleItemClick} onItemOptions={handleItemOptions} />
         <CartBar open={isCartOpen} onOpen={() => setIsCartOpen(true)} savedBill={savedBill} />
       </div>

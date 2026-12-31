@@ -1,8 +1,8 @@
 import { FC, ReactNode, useEffect, useId, useRef, useState } from 'react';
-import { cn } from '@ury/ui';
+import { cn, surfaceClass } from '@ury/ui';
 import type { DishView } from '../lib/register-display';
 import { formatCurrency } from '@ury/core';
-import { t } from '../i18n';
+import { t, tData } from '../i18n';
 import {
   getAvailabilityMessage,
   getItemAvailability,
@@ -120,10 +120,13 @@ const MenuCard: FC<MenuCardProps> = ({
 
   const nameText = (
     <span
+      // A name in another script than the screen is cut at its own end.
+      dir="auto"
       className={cn(
+        'text-start rtl:text-right',
         inList
           ? 'me-auto truncate text-base font-medium'
-          : cn('min-h-10 text-sm font-semibold leading-5', view === 'no-pictures' ? 'line-clamp-3' : 'line-clamp-2'),
+          : 'line-clamp-2 break-words text-sm font-semibold leading-5',
       )}
     >
       {name}
@@ -145,8 +148,9 @@ const MenuCard: FC<MenuCardProps> = ({
         'relative flex w-full touch-manipulation select-none overflow-hidden bg-card text-start text-card-foreground transition-colors active:bg-primary-tint [-webkit-touch-callout:none]',
         inList
           ? cn('items-center gap-2 border-b border-e border-border px-3 hover:bg-muted', compact ? 'h-11' : 'h-12')
-          : 'rounded-lg border border-border hover:border-hair2',
-        !inList && (large ? cn('flex-col', compact ? 'h-40' : 'h-48') : !compact && 'min-h-20'),
+          // No resting shadow: on hundreds of cards it is paint work with every dish added.
+          : cn(surfaceClass, 'shadow-none hover:border-hair2 hover:shadow'),
+        !inList && (large ? cn('flex-col', compact ? 'min-h-40' : 'min-h-48') : compact ? 'min-h-16' : 'min-h-20'),
         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
         isUnavailable && 'bg-transparent text-muted-foreground',
       )}
@@ -192,35 +196,39 @@ const MenuCard: FC<MenuCardProps> = ({
           loading="lazy"
           className={cn(
             'flex-shrink-0 bg-muted object-cover',
-            large ? 'h-0 w-full flex-1' : 'h-auto w-14 self-stretch lg:w-16',
+            large ? cn('w-full', compact ? 'h-20' : 'h-28') : cn('self-stretch [contain:size]', compact ? 'w-16' : 'w-18'),
             isUnavailable && 'opacity-50 grayscale',
           )}
           onError={() => setImageFailed(true)}
         />
       )}
       {/* A quiet surface where the photo would be, so names line up across a row. */}
-      {large && !showPhoto && <span aria-hidden className="h-0 w-full flex-1 bg-secondary" />}
+      {large && !showPhoto && <span aria-hidden className={cn('w-full bg-secondary', compact ? 'h-20' : 'h-28')} />}
       {inList ? (
         <>
           {nameText}
           <span id={detailsId} className="flex flex-shrink-0 items-center gap-2 text-sm">
             {lowText}
             {count}
-            <span className="min-w-16 text-end text-base tabular-nums text-muted-foreground">{priceText}</span>
+            <span className="min-w-16 text-end text-base font-semibold tabular-nums text-foreground">{priceText}</span>
           </span>
         </>
       ) : (
         <span
           className={cn(
             'flex min-w-0 flex-col justify-between',
-            compact ? 'py-1' : 'py-2',
-            view === 'no-pictures' ? 'px-2' : 'px-3',
-            large ? 'w-full flex-shrink-0' : 'flex-1',
+            large ? 'py-1' : 'py-px',
+            'px-2.5',
+            large ? 'w-full flex-1' : 'flex-1',
           )}
         >
-          {nameText}
-          <span id={detailsId} className="flex h-5 items-center gap-2 text-sm text-muted-foreground">
-            <span className="me-auto truncate tabular-nums">{priceText}</span>
+          <span className="block min-w-0">
+            {nameText}
+            {/* The card cuts a long one: a clip of its own would cost a paint layer on every card. */}
+            {course && !compact && <span className="block whitespace-nowrap text-xs text-text-tertiary">{tData(course)}</span>}
+          </span>
+          <span id={detailsId} className="flex min-h-5 flex-shrink-0 items-center gap-2 text-sm text-muted-foreground">
+            <span className={cn('me-auto truncate tabular-nums', !isUnavailable && 'font-semibold text-foreground')}>{priceText}</span>
             {lowText}
             {count}
           </span>

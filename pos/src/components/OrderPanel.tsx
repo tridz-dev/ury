@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Loader2, Minus, Plus, X } from 'lucide-react';
+import { Loader2, MessageSquare, Minus, Plus, ShoppingBag, SlidersHorizontal, Trash2, X } from 'lucide-react';
 import { usePOSStore } from '../store/pos-store';
-import { cn } from '@ury/ui';
+import { accentBarClass, cn } from '@ury/ui';
 import {
   call,
   createSendGuard,
@@ -32,6 +32,7 @@ import type { RootState } from '../store/root-store';
 import { showToast } from '@ury/ui';
 import { DINE_IN, orderTypeLabel } from '../data/order-types';
 import { t } from '../i18n';
+import { useTillAlerts } from '../store/till-alerts';
 import { useCartAvailability, cartQtyForItem, remainingHeadroom } from '../lib/cart-capacity';
 
 const KOT_BADGE: Record<KotItemState, { label: string; variant: 'cancelled' | 'warning' | 'info' | 'success' }> = {
@@ -57,6 +58,13 @@ interface OrderPanelProps {
   /** An order was saved for later, or (null) the next one has started. */
   onSavedBill?: (bill: string | null) => void;
 }
+
+// Made once: the same element again is not drawn again, and the cart redraws with every dish.
+const NOTE_ICON = <MessageSquare className="mt-0.5 h-3.5 w-3.5 flex-shrink-0 text-text-tertiary" aria-hidden />;
+const OPTIONS_ICON = <SlidersHorizontal className="h-4 w-4 text-muted-foreground" aria-hidden />;
+const REMOVE_ICON = <Trash2 className="h-4 w-4 text-muted-foreground" aria-hidden />;
+const ADD_NOTE_ICON = <MessageSquare className="h-4 w-4" aria-hidden />;
+const CLEAR_ICON = <Trash2 className="h-4 w-4" aria-hidden />;
 
 const OrderPanel = ({ open = false, onClose, savedBill, onSavedBill }: OrderPanelProps) => {
   const { 
@@ -223,6 +231,9 @@ const OrderPanel = ({ open = false, onClose, savedBill, onSavedBill }: OrderPane
     setStaleOrder(null);
     onClose?.();
     const notSent = itemsNotSentToKitchen(saved);
+    // Kept for the bell on every way out: the payment page's own notice goes when the cashier leaves it.
+    const warning = notSent.length ? t('success.not_sent_to_kitchen', { items: notSent.join(', ') }) : null;
+    if (warning) useTillAlerts.getState().add(warning);
     if (intent === 'pay' && bill && stayed) {
       // The payment page names the dishes no kitchen received.
       navigate(paymentPath(bill), {
@@ -230,9 +241,7 @@ const OrderPanel = ({ open = false, onClose, savedBill, onSavedBill }: OrderPane
       });
       return;
     }
-    if (notSent.length) {
-      showToast.warning(t('success.not_sent_to_kitchen', { items: notSent.join(', ') }), { autoClose: false });
-    }
+    if (warning) showToast.warning(warning, { autoClose: false });
     if (intent === 'later' && bill && stayed) {
       onSavedBill?.(bill);
     } else if (!notSent.length) {
@@ -408,6 +417,9 @@ const OrderPanel = ({ open = false, onClose, savedBill, onSavedBill }: OrderPane
 
   const EmptyCartUI = () => (
     <div className="flex-1 min-h-0 overflow-y-auto flex flex-col items-center justify-center p-6 text-center">
+      <span aria-hidden className="mb-3 flex h-14 w-14 items-center justify-center rounded-full bg-muted text-text-tertiary">
+        <ShoppingBag className="h-6 w-6" />
+      </span>
       <h3 className="text-base font-semibold text-foreground">{t('cart.empty_title')}</h3>
       <p className="mt-1 max-w-xs text-sm text-muted-foreground">{t('cart.empty_hint')}</p>
       {savedBill && <SavedBillButton bill={savedBill} className="mt-6" />}
@@ -460,7 +472,7 @@ const OrderPanel = ({ open = false, onClose, savedBill, onSavedBill }: OrderPane
       ref={panel}
       aria-label={t('cart.view_order')}
       className={cn(
-        'min-h-0 flex-col border-s border-border bg-card lg:static lg:z-auto lg:flex lg:w-order-panel lg:flex-shrink-0 lg:shadow-none',
+        'min-h-0 flex-col border-s border-hair2 bg-card lg:static lg:z-auto lg:flex lg:w-order-panel lg:flex-shrink-0 lg:shadow-none',
         open ? 'absolute inset-y-0 end-0 z-30 flex w-full max-w-md shadow-xl' : 'hidden',
       )}
     >
@@ -470,7 +482,7 @@ const OrderPanel = ({ open = false, onClose, savedBill, onSavedBill }: OrderPane
           <X className="w-5 h-5" />
         </Button>
       </div>
-      <div className="grid flex-shrink-0 grid-cols-2 gap-2 border-b border-border px-4 pb-1 pt-3 max-lg:pt-0">
+      <div className="grid flex-shrink-0 grid-cols-2 gap-2 border-b border-hair px-4 pb-1 pt-2 shadow-sm max-lg:pt-0">
         <OrderTypeSelect disabled={isInteractionDisabled} />
         {dineIn && (
           <div className="flex h-11 items-center justify-between rounded-md border border-hair2">
@@ -539,8 +551,8 @@ const OrderPanel = ({ open = false, onClose, savedBill, onSavedBill }: OrderPane
                   ref={isOpen ? openLineRef : undefined}
                   data-testid="cart-line"
                   className={cn(
-                    'border-b border-border',
-                    isOpen && 'bg-primary-tint',
+                    'border-b border-hair',
+                    isOpen && cn(accentBarClass, 'bg-rail'),
                     isInteractionDisabled && 'opacity-50',
                   )}
                 >
@@ -554,27 +566,40 @@ const OrderPanel = ({ open = false, onClose, savedBill, onSavedBill }: OrderPane
                     onClick={() => setOpenLine(isOpen ? null : item.uniqueId ?? null)}
                     disabled={isInteractionDisabled}
                   >
-                    <span className="min-w-6 flex-shrink-0 text-base font-semibold tabular-nums text-foreground">
+                    <span className="flex h-6 min-w-6 flex-shrink-0 items-center justify-center rounded-md bg-muted px-1 text-13 font-semibold tabular-nums text-foreground">
                       {item.quantity}
                     </span>
                     <span className="min-w-0 flex-1">
-                      <span className="block text-base font-medium text-foreground">{item.name}</span>
-                      {options && <span className="block text-sm text-muted-foreground">{options}</span>}
-                      {item.comment && <span className="block text-sm text-muted-foreground">{item.comment}</span>}
+                      <span dir="auto" className="block break-words text-start text-sm font-semibold leading-6 text-foreground rtl:text-right">{item.name}</span>
+                      {options && <span className="block text-13 text-muted-foreground">{options}</span>}
+                      {item.comment && (
+                        <span className="flex items-start gap-1.5 text-13 text-muted-foreground">
+                          {NOTE_ICON}
+                          <span className="min-w-0 break-words">{item.comment}</span>
+                        </span>
+                      )}
                       {kot && (
                         <Badge size="sm" variant={KOT_BADGE[kot].variant} className="mt-1" data-testid="kot-status-badge">
                           {t(KOT_BADGE[kot].label)}
                         </Badge>
                       )}
                     </span>
-                    <span className="flex-shrink-0 text-base font-medium tabular-nums text-foreground">
-                      {formatCurrency(calculateItemTotal(item))}
+                    <span className="flex-shrink-0 text-end tabular-nums">
+                      <span className="block text-sm font-semibold leading-6 text-foreground">
+                        {formatCurrency(calculateItemTotal(item))}
+                      </span>
+                      {/* What one costs, where the line holds more or less than one. */}
+                      {item.quantity !== 1 && (
+                        <span className="block text-xs text-text-tertiary">
+                          {t('cart.each', { price: formatCurrency(calculateItemTotal(item) / item.quantity) })}
+                        </span>
+                      )}
                     </span>
                   </button>
 
                   {isOpen && (
                     <div className="flex gap-2 px-4 pb-3">
-                      <div className="flex h-11 items-center rounded-md border border-hair2 bg-card">
+                      <div className="flex h-11 items-center rounded-md border border-hair2 bg-card shadow-sm">
                         <Button
                           onClick={() => {
                             const newQuantity = Math.max(0, Math.round((item.quantity - 1) * 1000) / 1000);
@@ -589,7 +614,7 @@ const OrderPanel = ({ open = false, onClose, savedBill, onSavedBill }: OrderPane
                           aria-label={`${t('cart.one_less')}: ${item.name}`}
                           disabled={isInteractionDisabled}
                         >
-                          <Minus className="h-5 w-5" />
+                          <Minus className="h-4 w-4" />
                         </Button>
                         <span className="min-w-10 text-center text-base font-semibold tabular-nums" aria-live="polite">
                           {item.quantity}
@@ -602,7 +627,7 @@ const OrderPanel = ({ open = false, onClose, savedBill, onSavedBill }: OrderPane
                           disabled={isInteractionDisabled || atCapacity}
                           title={atCapacity ? t('cart.insufficient_capacity') : undefined}
                         >
-                          <Plus className="h-5 w-5" />
+                          <Plus className="h-4 w-4" />
                         </Button>
                       </div>
                       <Button
@@ -613,6 +638,7 @@ const OrderPanel = ({ open = false, onClose, savedBill, onSavedBill }: OrderPane
                         aria-label={`${t('cart.options')}: ${item.name}`}
                         disabled={isInteractionDisabled}
                       >
+                        {OPTIONS_ICON}
                         {t('cart.options')}
                       </Button>
                       <Button
@@ -623,6 +649,7 @@ const OrderPanel = ({ open = false, onClose, savedBill, onSavedBill }: OrderPane
                         aria-label={`${t('common.remove')}: ${item.name}`}
                         disabled={isInteractionDisabled}
                       >
+                        {REMOVE_ICON}
                         {t('common.remove')}
                       </Button>
                     </div>
@@ -630,14 +657,15 @@ const OrderPanel = ({ open = false, onClose, savedBill, onSavedBill }: OrderPane
                 </div>
               );
             })}
-            <div className="flex justify-between px-1 py-1">
+            <div className="flex flex-wrap justify-between px-1 py-1">
               <Button
                 onClick={() => setShowCommentDialog(true)}
                 variant="ghost"
                 size="touch"
-                className="px-3 text-muted-foreground"
+                className="px-2 text-muted-foreground"
                 disabled={isInteractionDisabled}
               >
+                {ADD_NOTE_ICON}
                 {orderComment ? t('cart.edit_comment') : t('cart.add_comment')}
               </Button>
               <Button
@@ -647,22 +675,30 @@ const OrderPanel = ({ open = false, onClose, savedBill, onSavedBill }: OrderPane
                 }}
                 variant="ghost"
                 size="touch"
-                className="px-3 text-muted-foreground"
+                className="ms-auto px-2 text-muted-foreground"
                 disabled={isInteractionDisabled}
               >
+                {CLEAR_ICON}
                 {t('cart.clear_cart')}
               </Button>
             </div>
           </div>
 
-          <div className="flex-shrink-0 border-t border-border bg-card px-4 pb-4 pt-3">
-            {orderComment && <p className="mb-2 line-clamp-2 text-sm text-muted-foreground">{orderComment}</p>}
-            <div className="flex items-baseline justify-between gap-3">
-              <span className="text-sm text-muted-foreground">
-                <span className="sr-only">{t('cart.total')} </span>
-                {t(itemCount === 1 ? 'common.item_count_one' : 'common.item_count_other', { count: itemCount })}
+          <div className="flex-shrink-0 border-t border-hair2 bg-rail px-4 pb-4 pt-3">
+            {orderComment && (
+              <p className="mb-3 flex items-start gap-2 rounded-md border border-hair bg-card px-3 py-2 text-13 text-muted-foreground">
+                {NOTE_ICON}
+                <span className="line-clamp-2 min-w-0 break-words">{orderComment}</span>
+              </p>
+            )}
+            <div className="flex items-center justify-between gap-3">
+              <span className="leading-tight">
+                <span className="block text-base font-semibold text-foreground">{t('cart.total')}</span>
+                <span className="block text-13 text-muted-foreground">
+                  {t(itemCount === 1 ? 'common.item_count_one' : 'common.item_count_other', { count: itemCount })}
+                </span>
               </span>
-              <span className="text-2xl font-bold tabular-nums">{formatCurrency(total)}</span>
+              <span className="text-28 font-bold tabular-nums">{formatCurrency(total)}</span>
             </div>
             {saveError && !stale && (
               <p role="alert" className="mt-3 rounded-md border border-destructive-tint-border bg-destructive-tint px-3 py-2 text-sm text-foreground">

@@ -1,4 +1,3 @@
-import { useEffect, useState } from 'react';
 import {
   Apple,
   Banana,
@@ -122,24 +121,6 @@ const CATEGORY_ICONS: Record<string, LucideIcon> = {
   Wine,
 };
 
-const iconCache = new Map<string, LucideIcon | undefined>();
-
-async function importLucideIcon(name: string): Promise<LucideIcon | undefined> {
-  if (iconCache.has(name)) {
-    return iconCache.get(name);
-  }
-
-  try {
-    const module = await import('lucide-react');
-    const icon = (module as Record<string, unknown>)[name] as LucideIcon | undefined;
-    iconCache.set(name, icon);
-    return icon;
-  } catch {
-    iconCache.set(name, undefined);
-    return undefined;
-  }
-}
-
 export function fuzzyMatchIcon(courseName?: string): string | undefined {
   if (!courseName) return undefined;
 
@@ -249,7 +230,7 @@ export function fuzzyMatchIcon(courseName?: string): string | undefined {
     [/\bshopping[- ]?bags?\b/, 'ShoppingBag'],
     [/\bbuffets?\b/, 'HandPlatter'],
     [/\bstarters?\b/, 'EggFried'],
-    [/\bmain\b/, 'Utensils'],
+    [/\bmains?\b/, 'Utensils'],
     [/\bcourses?\b/, 'Utensils'],
     [/\bseasonal\b/, 'LeafyGreen'],
     [/\bblenders?\b/, 'Blend'],
@@ -273,39 +254,12 @@ interface CategoryIconProps {
   className?: string;
 }
 
+/**
+ * A small fixed set: the whole icon library is not downloaded for a few category icons. A name outside
+ * the set is matched on the course name instead.
+ */
 export function CategoryIcon({ name, courseName, className }: CategoryIconProps) {
-  const [ResolvedIcon, setResolvedIcon] = useState<LucideIcon | undefined>(() => {
-    if (name) return CATEGORY_ICONS[name] ?? undefined;
-    const fallback = fuzzyMatchIcon(courseName);
-    return fallback ? CATEGORY_ICONS[fallback] ?? undefined : undefined;
-  });
-
-  useEffect(() => {
-    let cancelled = false;
-
-    async function resolveIcon() {
-      const iconName = name?.trim() || fuzzyMatchIcon(courseName);
-      if (!iconName) {
-        if (!cancelled) setResolvedIcon(undefined);
-        return;
-      }
-
-      if (CATEGORY_ICONS[iconName]) {
-        if (!cancelled) setResolvedIcon(CATEGORY_ICONS[iconName]);
-        return;
-      }
-
-      const dynamicIcon = await importLucideIcon(iconName);
-      if (!cancelled) setResolvedIcon(dynamicIcon);
-    }
-
-    resolveIcon();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [name, courseName]);
-
-  const IconComponent = ResolvedIcon || UtensilsCrossed;
+  const fallback = fuzzyMatchIcon(courseName);
+  const IconComponent = CATEGORY_ICONS[name?.trim() ?? ''] ?? (fallback ? CATEGORY_ICONS[fallback] : undefined) ?? UtensilsCrossed;
   return <IconComponent className={className} />;
 }

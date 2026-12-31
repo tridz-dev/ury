@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { AlertTriangle, ArrowLeft, CheckCircle2, X } from 'lucide-react';
 import { formatCurrency, parseFrappeError } from '@ury/core';
-import { Button, cn, Spinner } from '@ury/ui';
+import { Button, cn, Spinner, surfaceClass } from '@ury/ui';
 import { getActiveDirection, t } from '../i18n';
 import { orderTypeLabel } from '../data/order-types';
 import { useRootStore } from '../store/root-store';
@@ -11,7 +11,7 @@ import ErrorState from '../components/common/ErrorState';
 import BillPane from '../components/payment/BillPane';
 import DiscountRow from '../components/payment/DiscountRow';
 import LoyaltySection from '../components/payment/LoyaltySection';
-import MethodPicker, { SplitRow } from '../components/payment/MethodPicker';
+import MethodPicker from '../components/payment/MethodPicker';
 import OtherPanels from '../components/payment/OtherPanels';
 import PaymentBar from '../components/payment/PaymentBar';
 import PrintNotice from '../components/payment/PrintNotice';
@@ -30,8 +30,8 @@ const Shell = ({ title, invoice, onBack, backDisabled, narrow = false, children 
   narrow?: boolean;
   children: ReactNode;
 }) => (
-  <div className="flex min-h-0 flex-1 flex-col bg-background text-foreground">
-    <header className="shrink-0 border-b border-border bg-card">
+  <div className="flex min-h-0 flex-1 flex-col bg-muted text-foreground">
+    <header className="shrink-0 border-b border-hair2 bg-card shadow-sm">
       <div className={cn('mx-auto flex h-14 w-full items-center gap-grid-gap px-page-x', narrow ? 'max-w-screen-sm' : 'max-w-screen-xl')}>
         <Button variant="ghost" size="touch" className="-ms-3" onClick={onBack} disabled={backDisabled}>
           <ArrowLeft className="h-5 w-5 rtl:rotate-180" aria-hidden="true" />
@@ -130,26 +130,29 @@ const OpenBill = ({ bill, openedByTap, notSent, onDismissNotSent, refreshBill, o
             <div className="min-h-0 lg:col-span-5">{billPane}</div>
             <section
               aria-label={t('payment.pay_heading')}
-              className="min-h-0 rounded-lg border border-border bg-card px-panelX py-panelY shadow lg:col-span-7 lg:h-full lg:overflow-y-auto"
+              className={cn(surfaceClass, 'min-h-0 px-panelX py-panelY lg:col-span-7 lg:h-full lg:overflow-y-auto')}
             >
               {notice}
-              <p className="text-sm font-medium text-muted-foreground">{t('payment.amount_due')}</p>
-              {payment.nothingDue ? (
-                <p className="mb-4 mt-1 text-2xl font-semibold" data-testid="payment-due">{t('payment.nothing_to_collect')}</p>
-              ) : (
-                <p className="mb-4 mt-1 text-5xl font-bold leading-none tabular-nums" data-testid="payment-due">
-                  <span dir="ltr">{payment.totals ? formatCurrency(payment.due) : '...'}</span>
-                </p>
-              )}
+              <div className="mb-3 flex flex-wrap items-baseline gap-x-4 gap-y-1 border-b border-hair pb-3">
+                <p className="text-sm font-medium text-muted-foreground">{t('payment.amount_due')}</p>
+                {payment.nothingDue ? (
+                  <p className="text-2xl font-semibold" data-testid="payment-due">{t('payment.nothing_to_collect')}</p>
+                ) : (
+                  <p className="text-5xl font-bold leading-none tabular-nums" data-testid="payment-due">
+                    <span dir="ltr">{payment.totals ? formatCurrency(payment.due) : '...'}</span>
+                  </p>
+                )}
+              </div>
               {payment.mayBill && (
-                <div className="space-y-3">
+                <div className="space-y-2 xl:space-y-3">
                   <LoyaltySection key={payment.choice} payment={payment} bill={bill} />
                   <PrintNotice payment={payment} />
                   {!payment.nothingDue && <MethodPicker payment={payment} />}
-                  <div className="grid gap-x-8 border-t border-border sm:auto-cols-fr sm:grid-flow-col">
-                    {!payment.nothingDue && <SplitRow payment={payment} />}
-                    {payment.discountAllowed && <DiscountRow payment={payment} />}
-                  </div>
+                  {payment.discountAllowed && (
+                    <div className="rounded-lg border border-hair bg-rail px-3">
+                      <DiscountRow payment={payment} />
+                    </div>
+                  )}
                   <OtherPanels payment={payment} invoice={bill.name} />
                 </div>
               )}

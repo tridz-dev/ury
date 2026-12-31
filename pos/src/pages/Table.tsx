@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Layout, Square } from 'lucide-react';
+import { Layout, Square, Armchair } from 'lucide-react';
 import { usePOSStore } from '../store/pos-store';
 import { useOpenOrderTap } from '../lib/register-turn';
 import { useRootStore } from '../store/root-store';
@@ -20,7 +20,9 @@ import {
   type BranchReservationSettings,
 } from '../lib/table-api';
 import { getMergeGroupMembers, formatMergedTableLabelFromGroup, getTableRenderGroups, sortTablesByMergeGroups, isReservationLockWindowActive, filterOperationalTables } from '../lib/table-utils';
-import { Spinner } from '@ury/ui';
+import { Spinner, cn, raisedSelectedClass } from '@ury/ui';
+import { useTillAlerts } from '../store/till-alerts';
+import SectionTitle from '../components/common/SectionTitle';
 import { Button } from '@ury/ui';
 import { DINE_IN } from '../data/order-types';
 import { captainTransfer, getTableOrder, tableTransfer } from '../lib/order-api';
@@ -503,7 +505,9 @@ const TableView = () => {
       showToast.success(t('tables.printed_successfully'));
       await loadTables(table.restaurant_room, { useCache: false });
     } catch (error) {
-      showToast.error(t('errors.print_failed', { reason: error instanceof Error ? error.message : String(error) }));
+      const failed = t('errors.print_failed', { reason: error instanceof Error ? error.message : String(error) });
+      showToast.error(failed);
+      useTillAlerts.getState().add(`${table.name}: ${failed}`);
     } finally {
       setPrintingTable(null);
     }
@@ -771,17 +775,18 @@ const TableView = () => {
 
   return (
     <div className="flex flex-col h-full">
-      <div className="border-b border-border bg-card px-4 py-2">
+      <div className="border-b border-hair2 bg-card px-4 py-2 shadow-sm">
         <div className="mx-auto flex max-w-screen-xl items-start justify-between gap-4">
-          <div className="flex min-w-0 flex-wrap gap-2">
+          <div className={cn('flex min-w-0 flex-wrap gap-1 rounded-lg', hasRooms && 'bg-muted p-0.5')}>
             {rooms.map((room) => (
               <Button
                 key={room.name}
-                variant="tab"
+                variant="ghost"
                 size="touch"
                 data-selected={selectedRoom === room.name}
                 aria-pressed={selectedRoom === room.name}
                 onClick={() => handleRoomChange(room.name)}
+                className={selectedRoom === room.name ? cn(raisedSelectedClass, 'font-semibold hover:bg-card hover:text-primary') : 'text-muted-foreground'}
               >
                 <span dir="auto">{room.name}</span>
               </Button>
@@ -789,9 +794,9 @@ const TableView = () => {
           </div>
 
           <Button
-            variant="tab"
+            variant="outline"
             size="touch"
-            className="shrink-0 gap-2"
+            className="shrink-0 gap-2 border-hair2 bg-card"
             onClick={() => handleLayoutView()}
             disabled={!selectedRoom}
           >
@@ -834,7 +839,7 @@ const TableView = () => {
               {busyCards.length > 0 && <div className={gridClass}>{busyCards.map(renderTableCard)}</div>}
               {freeCards.length > 0 && (
                 <section aria-label={t('tables.available')} className="flex flex-col gap-2">
-                  <h2 className="text-13 font-semibold text-muted-foreground">{t('tables.available')}</h2>
+                  <SectionTitle icon={Armchair} className="border-b border-hair2">{t('tables.available')}</SectionTitle>
                   <div className={gridClass}>{freeCards.map(renderTableCard)}</div>
                 </section>
               )}

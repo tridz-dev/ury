@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Percent } from 'lucide-react';
 import { formatCurrency } from '@ury/core';
 import { Button, Input, SegmentedControl } from '@ury/ui';
 import { t } from '../../i18n';
@@ -40,7 +41,7 @@ const DiscountRow = ({ payment }: { payment: Payment }) => {
 
   return (
     <>
-      <ExtraRow label={t('payment.discount')} testId="payment-discount-row">
+      <ExtraRow label={t('payment.discount')} icon={Percent} testId="payment-discount-row">
         {panelOwnsDiscount ? (
           <span className="text-sm text-muted-foreground">
             {payment.loyaltyDiscount ? t('payment.discount_by_loyalty') : <span dir="ltr">-{formatCurrency(payment.panelDiscount)}</span>}

@@ -9,7 +9,7 @@ export default function CartCount({ id }: { id: string }) {
   return (
     <span
       data-testid="tile-count"
-      className="flex h-6 min-w-6 flex-shrink-0 items-center justify-center rounded-full bg-primary px-1.5 text-sm font-semibold tabular-nums text-primary-foreground"
+      className="flex min-h-5 min-w-5 flex-shrink-0 items-center justify-center rounded-full bg-primary px-1.5 text-sm font-semibold tabular-nums text-primary-foreground"
     >
       {count}
     </span>

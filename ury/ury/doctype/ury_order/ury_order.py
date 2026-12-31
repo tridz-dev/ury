@@ -3904,8 +3904,11 @@ def check_profile_kept_in_branch(invoice):
 
 
 def _refuse_debt_of_another_customer(invoice, own_customer):
-    """What a part payment leaves is owed by the customer of the bill, so a payment that names another one must pay all."""
-    if not own_customer or invoice.customer == own_customer:
+    """What a part payment leaves is owed by the customer of the bill, so a payment that names another one must pay all.
+
+    The customer used when nobody is named has no debt to keep: naming one is what a part payment asks for.
+    """
+    if not own_customer or invoice.customer == own_customer or _is_unnamed(invoice.pos_profile, own_customer):
         return
     paid = sum(flt(row.amount) for row in invoice.payments) + flt(invoice.get("write_off_amount"))
     if flt(amount_due(invoice) - paid, invoice.precision("grand_total")) > 0:

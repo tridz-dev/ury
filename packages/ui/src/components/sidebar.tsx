@@ -1,81 +1,64 @@
-import * as React from "react";
-import { cva, type VariantProps } from "class-variance-authority";
-import { cn } from "../lib/cn";
+import * as React from 'react';
+import { cn } from '../lib/cn';
+import { accentBarClass, surfaceClass } from '../lib/surface';
 
-export const sidebarItemVariants = cva(
-  [
-    "w-full flex items-center justify-between px-3 py-2.5 text-sm font-medium",
-    "transition-all duration-200 group relative rounded-md text-start",
-    "select-none touch-manipulation",
-    "[&_svg]:pointer-events-none [&_svg]:shrink-0",
-  ],
-  {
-    variants: {
-      active: {
-        true: "bg-white text-gray-900 shadow-sm font-semibold hover:bg-accent hover:text-accent-foreground",
-        false: "text-gray-700 hover:bg-white/60 hover:text-gray-900",
-      },
-    },
-    defaultVariants: {
-      active: false,
-    },
-  }
-);
-
-export interface SidebarContainerProps extends React.HTMLAttributes<HTMLDivElement> {
-  disabled?: boolean;
+export interface NavPanelProps extends React.HTMLAttributes<HTMLDivElement> {
+  /** The small heading of the list. */
+  title: string;
+  titleClassName?: string;
 }
 
-export const SidebarContainer = React.forwardRef<HTMLDivElement, SidebarContainerProps>(
-  ({ className, disabled, children, ...props }, ref) => (
-    <div
+/** A contained list of places to go to: categories of a menu, states of an order. */
+export const NavPanel = React.forwardRef<HTMLDivElement, NavPanelProps>(
+  ({ title, titleClassName, className, children, ...props }, ref) => (
+    <div ref={ref} className={cn(surfaceClass, 'flex min-h-0 flex-col overflow-hidden', className)} {...props}>
+      <h2 aria-hidden className={cn('flex-shrink-0 truncate px-3 pb-2 pt-3 text-xs font-semibold uppercase tracking-wide text-text-tertiary', titleClassName)}>
+        {title}
+      </h2>
+      {children}
+    </div>
+  ),
+);
+NavPanel.displayName = 'NavPanel';
+
+export interface NavPanelItemProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
+  icon?: React.ReactNode;
+  label: string;
+  /** How many there are behind it. Left out where that is not known; zero is a number. */
+  count?: number;
+  active: boolean;
+}
+
+export const NavPanelItem = React.forwardRef<HTMLButtonElement, NavPanelItemProps>(
+  ({ icon, label, count, active, className, ...props }, ref) => {
+    const countId = React.useId();
+    return (
+    <button
       ref={ref}
+      type="button"
+      aria-pressed={active}
+      // The name stays the label; how many there are is said after it.
+      aria-describedby={count === undefined ? undefined : countId}
       className={cn(
-        "w-64 bg-white border-e border-gray-200 h-full flex flex-col shrink-0",
-        disabled && "opacity-50 pointer-events-none",
-        className
+        'flex min-h-11 w-full select-none touch-manipulation items-center gap-1.5 rounded-md px-2 py-1.5 text-start text-13 leading-tight transition-colors lg:gap-2 lg:text-sm',
+        'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50',
+        '[&_svg]:pointer-events-none [&_svg]:h-4 [&_svg]:w-4 [&_svg]:shrink-0',
+        active ? cn(accentBarClass, 'bg-primary-tint font-semibold text-primary') : 'font-medium text-muted-foreground hover:bg-muted hover:text-foreground',
+        className,
       )}
       {...props}
     >
-      {children}
-    </div>
-  )
-);
-SidebarContainer.displayName = "SidebarContainer";
-
-export const SidebarCard = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivElement>>(
-  ({ className, children, ...props }, ref) => (
-    <div
-      ref={ref}
-      className={cn("bg-gray-50 border border-gray-200 rounded-lg p-4", className)}
-      {...props}
-    >
-      {children}
-    </div>
-  )
-);
-SidebarCard.displayName = "SidebarCard";
-
-export const SidebarActiveIndicator = () => (
-  <div className="absolute start-0 top-1/2 -translate-y-1/2 w-1 h-6 bg-blue-600 rounded-e-full" />
-);
-
-export interface SidebarItemProps
-  extends React.ButtonHTMLAttributes<HTMLButtonElement>,
-    VariantProps<typeof sidebarItemVariants> {
-  isActive?: boolean;
-}
-
-export const SidebarItem = React.forwardRef<HTMLButtonElement, SidebarItemProps>(
-  ({ className, isActive, children, ...props }, ref) => (
-    <button
-      ref={ref}
-      className={cn(sidebarItemVariants({ active: isActive }), className)}
-      {...props}
-    >
-      {isActive && <SidebarActiveIndicator />}
-      {children}
+      {icon}
+      <span data-label className="min-w-0 flex-1 break-words">
+        {label}
+      </span>
+      {count !== undefined && (
+        <span id={countId} data-count aria-hidden className={cn('flex-shrink-0 text-xs font-normal tabular-nums', active ? 'text-primary' : 'text-muted-foreground')}>
+          {count}
+        </span>
+      )}
     </button>
-  )
+    );
+  },
 );
-SidebarItem.displayName = "SidebarItem";
+NavPanelItem.displayName = 'NavPanelItem';

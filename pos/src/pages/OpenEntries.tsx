@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Button, Spinner } from '@ury/ui';
+import { Clock, Store, UserRound, Wallet } from 'lucide-react';
+import { Button, cn, Spinner, surfaceClass } from '@ury/ui';
 import { usePOSStore } from '../store/pos-store';
 import { useRootStore } from '../store/root-store';
 import { getOpenPosOpeningEntries, type OpenPosOpeningEntry } from '../lib/pos-closing-api';
@@ -62,6 +63,7 @@ export default function OpenEntries() {
       <Button
         variant="outline"
         size="touch"
+        className="border-hair2 bg-card font-semibold"
         // The own shift closes through the shift gate, which then rechecks it.
         onClick={() => (own ? setShowVoluntaryClosing(true) : setClosingEntry(entry.name))}
       >
@@ -73,7 +75,12 @@ export default function OpenEntries() {
   return (
     <div className="h-full overflow-y-auto bg-muted p-4">
       <div className="mx-auto max-w-3xl">
-        <h1 className="mb-4 text-2xl font-semibold text-foreground">{t('open_entries.title')}</h1>
+        <div className="mb-3 flex items-center gap-3 border-b border-hair2 pb-3">
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-card text-primary shadow-sm" aria-hidden="true">
+            <Wallet className="h-5 w-5" />
+          </span>
+          <h1 className="text-2xl font-semibold text-foreground">{t('open_entries.title')}</h1>
+        </div>
 
         {error ? (
           <ErrorState title={error} onRetry={() => void fetchEntries()} />
@@ -90,15 +97,24 @@ export default function OpenEntries() {
             {entries.map((entry) => (
               <li
                 key={entry.name}
-                className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border border-border bg-card p-4"
+                className={cn(surfaceClass, 'flex flex-wrap items-center gap-x-4 gap-y-2 p-4')}
               >
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary-tint text-primary" aria-hidden="true">
+                  <UserRound className="h-5 w-5" />
+                </span>
                 <div className="min-w-0 flex-1">
-                  <p dir="auto" className="break-words text-base font-semibold text-foreground">
+                  <p dir="auto" className="break-words text-start text-base font-semibold text-foreground rtl:text-right">
                     {personName(entry)}
                   </p>
-                  <p className="text-sm text-muted-foreground">{openFor(entry)}</p>
+                  <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
+                    <Clock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    {openFor(entry)}
+                  </p>
                 </div>
-                <p className="text-sm text-muted-foreground">{entry.pos_profile}</p>
+                <p className="flex items-center gap-1.5 rounded-md bg-muted px-2 py-1 text-13 text-muted-foreground">
+                  <Store className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  {entry.pos_profile}
+                </p>
                 {closeButton(entry)}
               </li>
             ))}

@@ -148,7 +148,7 @@ const MenuList: React.FC<MenuListProps> = ({ onItemClick, onItemOptions }) => {
 
   return (
     <div ref={scroller} className="flex-1 min-h-0 overflow-y-auto bg-muted">
-      <div className="p-3">
+      <div className="px-2 py-1 lg:px-3 xl:py-2">
         {menuLoading ? (
           <div className="h-96">
             <Spinner message={t('common.loading_menu_items')} />
@@ -170,10 +170,11 @@ const MenuList: React.FC<MenuListProps> = ({ onItemClick, onItemOptions }) => {
             )}
           </div>
         ) : (
+          // A paint layer of its own: a change in the cart then does not rebuild the layers of hundreds of cards.
           <div ref={grid} data-testid="dishes" className={cn(
-            'grid',
+            'grid will-change-transform',
             COLUMNS[view],
-            view === 'list' ? 'overflow-hidden rounded-lg border border-border bg-card' : compact ? 'gap-1.5' : 'gap-2',
+            view === 'list' ? 'overflow-hidden rounded-lg border border-border bg-card' : compact ? 'gap-1' : 'gap-1 xl:gap-1.5',
             isInteractionDisabled && "opacity-50 pointer-events-none"
           )}>
             {filteredItems.map((item) => (

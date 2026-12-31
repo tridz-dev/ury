@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { usePOSStore } from '../store/pos-store';
 import { useRootStore } from '../store/root-store';
-import { Button, cn, selectedClass } from '@ury/ui';
+import { Button, cn, raisedSelectedClass } from '@ury/ui';
 import ClearCartDialog from './common/ClearCartDialog';
 import TableSelectionDialog from './TableSelectionDialog';
 import { DEFAULT_ORDER_TYPE, DINE_IN, ORDER_TYPES, orderTypeLabel, type OrderType} from '../data/order-types';
@@ -13,6 +13,9 @@ import { t } from '../i18n';
 interface OrderTypeSelectProps {
   disabled?: boolean;
 }
+
+// Made once: the same element again is not drawn again, and this control redraws with every dish.
+const TYPE_ICONS = new Map(ORDER_TYPES.map(({ value, icon: Icon }) => [value, <Icon key={value} className="h-4 w-4" aria-hidden />]));
 
 const OrderTypeSelect = ({ disabled }: OrderTypeSelectProps) => {
   const {
@@ -95,7 +98,7 @@ const OrderTypeSelect = ({ disabled }: OrderTypeSelectProps) => {
   return (
     <div className="contents">
       {/* One control: every type in one row, each as wide as its name needs, so none wraps or scrolls away. */}
-      <div className="col-span-2 flex rounded-lg bg-muted p-1">
+      <div className="col-span-2 flex flex-wrap gap-0.5 rounded-lg bg-muted p-1">
         {ORDER_TYPES.map(({ value }) => {
           const isDineIn = value === DINE_IN;
           const lockedWhileUpdating = isUpdatingOrder && !canEditExistingOrderType;
@@ -109,14 +112,15 @@ const OrderTypeSelect = ({ disabled }: OrderTypeSelectProps) => {
               variant="ghost"
               aria-pressed={selected}
               className={cn(
-                'h-12 flex-auto whitespace-normal border border-transparent px-1 text-center font-semibold leading-tight',
-                selected ? cn(selectedClass, 'hover:bg-primary-tint hover:text-primary') : 'text-muted-foreground',
+                'min-h-12 flex-auto flex-col gap-0.5 whitespace-normal px-1 text-center text-xs font-semibold leading-tight',
+                selected ? cn(raisedSelectedClass, 'hover:bg-card hover:text-primary') : 'text-muted-foreground',
                 // The type of a locked order is still the one thing here worth reading.
                 selected && lockedWhileUpdating && 'disabled:opacity-100',
               )}
               disabled={isDisabled}
               title={isDineIn && isRestrictedFromTableOrders ? t('errors.dine_in_restricted') || 'Dine In is not available for your role' : undefined}
             >
+              {TYPE_ICONS.get(value)}
               {orderTypeLabel(value)}
             </Button>
           );
