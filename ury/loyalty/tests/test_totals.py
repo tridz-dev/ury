@@ -222,6 +222,12 @@ class TestSplitAndCancel(unittest.TestCase):
 
 
 class TestReturns(unittest.TestCase):
+	def setUp(self):
+		# reads the database; covered by test_followups_pure
+		patcher = patch.object(loyalty_invoice, "refuse_if_points_moved")
+		patcher.start()
+		self.addCleanup(patcher.stop)
+
 	def original(self, **values):
 		return bill(
 			name="POS-ORIG",

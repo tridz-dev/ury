@@ -214,6 +214,9 @@ def run_due(day=None):
 			continue
 		as_of = getdate(add_days(day if row.posting == "Daily" else day.replace(day=1), -1))
 		try:
+			# opened part-way through this period: the journal of a later date already holds it
+			if any(other > as_of for other in _journal_dates(row.company)):
+				continue
 			out = run(row.company, as_of)
 			if out["status"] == "stopped":
 				frappe.log_error(title="ury loyalty: points liability not posted", message=out["message"])

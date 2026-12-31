@@ -3,7 +3,8 @@ frappe.ui.form.on("URY Loyalty Settings", {
 		frappe
 			.call("ury.ury.doctype.ury_loyalty_settings.ury_loyalty_settings.get_status")
 			.then((r) => {
-				const { choices = [], lines = [] } = r.message || {};
+				const { choices = [], lines = [], no_access } = r.message || {};
+				if (no_access) frm.page.set_indicator(__("No access"), "gray"); // not "Disabled"
 				frm.set_df_property("mode", "options", choices);
 				frm.refresh_field("mode");
 				const html = lines

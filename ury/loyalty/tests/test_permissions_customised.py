@@ -122,7 +122,7 @@ class TestPatch(unittest.TestCase):
 		for r in ("System Manager", "URY Admin", "Auditor") for level in (0, 1, 2)]
 
 	def test_the_missing_levels_are_added_to_the_roles_the_site_kept(self):
-		added, log = self.run_patch([{"role": "URY Admin", "permlevel": 0}, {"role": "URY Admin", "permlevel": 2}], self.standard)
+		added, log = self.run_patch([{"role": "URY Admin", "permlevel": 0, "write": 1}, {"role": "URY Admin", "permlevel": 2}], self.standard)
 		self.assertEqual(sorted(added), [("System Manager", 1, 1), ("System Manager", 2, 1), ("URY Admin", 1, 1)])
 		log.assert_called_once()
 

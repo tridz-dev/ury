@@ -121,4 +121,8 @@ def left_behind(mode):
 @frappe.whitelist()
 def get_status():
 	frappe.has_permission("URY Loyalty Settings", "read", throw=True)
+	if not frappe.get_doc("URY Loyalty Settings").has_permlevel_access_to("enabled", permission_type="read"):
+		# the form would show the unreadable fields as empty, which reads as "off"
+		return {"no_access": 1, "choices": [], "lines": [{"ok": False, "text": _(
+			"No access: your roles may not see the loyalty system. Check Role Permission Manager.")}]}
 	return {"choices": status.choices(), "lines": status.lines()}

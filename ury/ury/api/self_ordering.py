@@ -1123,6 +1123,11 @@ def _resolve_session(session_token, read_only=False, extend=True):
 # Bootstrap
 # ---------------------------------------------------------------------------
 
+def _use_till_currency(invoice, profile):
+    """A new document takes the site's default currency; a bill is in the currency of its POS Profile."""
+    invoice.currency = _profile_currency(profile) or invoice.currency
+
+
 def _profile_currency(profile):
     """Currency the orders of `profile` are billed in."""
     if profile.get("pos_profile"):
@@ -1584,6 +1589,7 @@ def _sanitize_invoice_for_customer(invoice, min_total=None, with_charges=False):
             for row in invoice.items
         ],
         "grand_total": invoice.grand_total,
+        "rounded_total": invoice.rounded_total,
         "amount_due": _known_amount_due(invoice),
         "billed": bool(invoice.invoice_printed),
     }
@@ -2056,6 +2062,7 @@ def _add_customer_items(session, items, idempotency_key=None, table_pin=None):
             frappe.throw(_("Too many items in one order"), frappe.ValidationError)
 
         invoice.pos_profile = profile.pos_profile
+        _use_till_currency(invoice, profile)
         invoice.custom_order_source = session.source
         invoice.custom_ordering_session = session.name
         if session.device:

@@ -139,6 +139,11 @@ def on_submit(doc, method=None):
 		provider.on_invoice_submit(doc)
 
 
+def before_cancel(doc, method=None):
+	if not doc.get("is_return"):
+		refuse_if_points_moved(doc.doctype, doc.name)
+
+
 def on_cancel(doc, method=None):
 	if doc.get("is_return"):
 		_on_return(doc, cancelled=True)
@@ -225,6 +230,8 @@ def _write_system(doc):
 
 
 def before_submit(doc, method=None):
+	if doc.get("is_return") and doc.get("return_against"):
+		refuse_if_points_moved(doc.doctype, doc.return_against)
 	if not doc.get("is_return"):
 		_write_system(doc)
 		return
@@ -267,6 +274,16 @@ def _on_return(doc, cancelled):
 		original.delete_loyalty_point_entry()
 	if provider:
 		provider.on_invoice_cancel(original)
+
+
+def refuse_if_points_moved(doctype, bill):
+	"""Points of `bill` used at another company of a shared program are moved by a pair of entries. ERPNext refuses the
+	return or cancel with an entry's id in place of a bill number."""
+	earned = frappe.get_all("Loyalty Point Entry", filters={"invoice_type": doctype, "invoice": bill}, pluck="name")
+	if earned and frappe.db.exists("Loyalty Point Entry",
+			{"redeem_against": ["in", earned], "invoice_type": "Loyalty Point Entry"}):
+		frappe.throw(_("The points bill {0} earned have been used at another company, so it cannot be returned or "
+			"cancelled.").format(bill), title=_("Loyalty"))
 
 
 def _refuse_if_points_spent(original):

@@ -439,9 +439,12 @@ def validate_invoice(doc, method):
         return
     remove_items = frappe.db.get_value("POS Profile", doc.pos_profile, "remove_items")
     
-    if doc.invoice_printed == 1 and remove_items == 0:
+    # A copy is not saved yet: an amendment keeps the items of the bill it replaces, a duplicate is a new bill
+    saved = doc.amended_from if doc.is_new() else doc.name
+
+    if doc.invoice_printed == 1 and remove_items == 0 and saved:
         # Get the original items from db
-        original_doc = frappe.get_doc("POS Invoice", doc.name)
+        original_doc = frappe.get_doc("POS Invoice", saved)
         
         # Create dictionaries to store both quantities and names
         original_items = {

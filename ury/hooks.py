@@ -335,7 +335,7 @@ doc_events = {
             "ury.ury.api.fire_gate.on_invoice_submit",
         ],
         "on_update": "ury.ury.hooks.ury_pos_invoice.on_update",
-        "before_cancel": "ury.ury.hooks.ury_pos_invoice.before_cancel",
+        "before_cancel": ["ury.ury.hooks.ury_pos_invoice.before_cancel", "ury.loyalty.invoice.before_cancel"],
         "before_discard": "ury.ury.hooks.ury_pos_invoice.before_discard",
         "on_cancel": [
             "ury.loyalty.invoice.on_cancel",
@@ -357,6 +357,7 @@ doc_events = {
         "validate": "ury.ury.hooks.ury_sales_invoice.validate",
         "before_insert": "ury.ury.hooks.ury_sales_invoice.before_insert",
         "on_update":"ury.ury.hooks.ury_sales_invoice.on_update",
+        "before_cancel": "ury.loyalty.invoice.before_cancel",
         "on_submit": [
             # Close out URY stock reservations at the consolidated Sales
             # Invoice submit -- the single point at which a POS session's
