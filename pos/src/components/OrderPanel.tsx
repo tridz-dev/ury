@@ -7,7 +7,6 @@ import {
   call,
   createSendGuard,
   formatCurrency,
-  isServerAnswer,
   itemsNotSentToKitchen,
   parseFrappeError,
 } from '@ury/core';
@@ -18,7 +17,8 @@ import CommentDialog from './CommentDialog';
 import { Button, Badge } from '@ury/ui';
 import { getOrderKotStatus, type KotItemState } from '../lib/kot-status-api';
 import { Spinner } from '@ury/ui';
-import { syncOrder, type POSInvoice, type SyncOrderRequest, type SyncOrderResponse } from '../lib/order-api';
+import type { POSInvoice, SyncOrderRequest, SyncOrderResponse } from '../lib/order-api';
+import { cartSnapshot, sendOrder } from '../lib/send-order';
 import SavedBillButton from './SavedBillButton';
 import { paymentPath, type PaymentRouteState } from '../lib/payment-route';
 import { useCompact } from '../lib/register-display';
@@ -230,7 +230,7 @@ const OrderPanel = ({ open = false, onClose, savedBill, onSavedBill }: OrderPane
   };
 
   const handleSubmit = async (intent: SaveIntent) => {
-    if (!sendGuard.tryAcquire()) return;
+    if (usePOSStore.getState().pendingSend || !sendGuard.tryAcquire()) return;
     let orderData: SyncOrderRequest | null = null;
     try {
       if (!posProfile) {
@@ -294,25 +294,24 @@ const OrderPanel = ({ open = false, onClose, savedBill, onSavedBill }: OrderPane
         comments: orderComment || undefined
       };
 
-      const result = await syncOrder({ ...orderData, request_id: sendGuard.requestIdFor(orderData) });
-      // The server answered (accepted or rejected): the next send is a new request.
-      sendGuard.settle();
-
-      // sync_order returns { status: 'Failure' } instead of throwing when the
-      // write is rejected (stale last_modified_time, table already occupied,
-      // or the invoice was already billed by another user).
-      if (result?.message && typeof result.message === 'object' && 'status' in result.message && result.message.status === 'Failure') {
+      const result = await send({ ...orderData, request_id: newRequestId(orderData) }, intent);
+      if (result.kind === 'saved') {
+        afterSave(result.reply, orderData, intent);
+        return;
+      }
+      // The notice above the page holds an unclear send until the server has answered.
+      if (result.kind === 'unclear') return;
+      const { error } = result;
+      // sync_order answers { status: 'Failure' } when the write is rejected (stale last_modified_time, table
+      // already occupied, or the invoice was already billed by another user).
+      if (!error) {
         // The panel itself says an edited order has to be reloaded.
         if (isUpdatingOrder) setStaleOrder(orderId);
         else setSaveError(t('errors.order_sync_failed'));
         return;
       }
-
-      afterSave(result?.message, orderData, intent);
-    } catch (error) {
-      if (isServerAnswer(error)) sendGuard.settle();
       const refusal = parseServiceModeRefusal(error);
-      if (refusal && orderData) {
+      if (refusal) {
         setRefusedOrder({ order: orderData, intent });
         setModeRefusal(refusal);
         return;
@@ -322,14 +321,25 @@ const OrderPanel = ({ open = false, onClose, savedBill, onSavedBill }: OrderPane
         setStaleOrder(orderId);
         return;
       }
-      // No status, or a proxy that gave up: nothing came back from the server.
-      const noAnswer = typeof (error as { httpStatus?: unknown } | null)?.httpStatus === 'number' && !isServerAnswer(error);
-      setSaveError(noAnswer ? t('errors.not_saved_no_connection') : parseFrappeError(error, t('errors.failed_process_order')));
+      setSaveError(parseFrappeError(error, t('errors.failed_process_order')));
+    } catch (error) {
+      console.error('Failed to sync order:', error);
+      setSaveError(parseFrappeError(error, t('errors.failed_process_order')));
     } finally {
       sendGuard.release();
       setSending(null);
     }
   };
+
+  /** Each new send gets its own id; only the notice for an unclear send repeats one. */
+  const newRequestId = (order: SyncOrderRequest) => {
+    const id = sendGuard.requestIdFor(order);
+    sendGuard.settle();
+    return id;
+  };
+
+  const send = (request: SyncOrderRequest, intent: SaveIntent) =>
+    sendOrder({ request, intent, user: user?.name ?? '', at: Date.now(), unclear: false, cart: cartSnapshot() }, false);
 
   const closeModeRefusal = () => {
     setModeRefusal(null);
@@ -339,21 +349,16 @@ const OrderPanel = ({ open = false, onClose, savedBill, onSavedBill }: OrderPane
   // Resend the refused order with the override reason; the server checks the
   // role again and logs the reason on the POS Invoice.
   const handleModeOverride = async (reason: string) => {
-    if (!refusedOrder) return;
-    let result;
-    try {
-      const overrideData = { ...refusedOrder.order, mode_override_reason: reason };
-      result = await syncOrder({ ...overrideData, request_id: sendGuard.requestIdFor(overrideData) });
-      sendGuard.settle();
-    } catch (error) {
-      if (isServerAnswer(error)) sendGuard.settle();
-      throw new Error(parseFrappeError(error, t('service_mode_refusal.override_failed')));
-    }
-    if (result?.message && typeof result.message === 'object' && 'status' in result.message && result.message.status === 'Failure') {
-      throw new Error(t('errors.order_sync_failed'));
+    if (!refusedOrder || usePOSStore.getState().pendingSend) return;
+    const overrideData = { ...refusedOrder.order, mode_override_reason: reason };
+    const result = await send({ ...overrideData, request_id: newRequestId(overrideData) }, refusedOrder.intent);
+    if (result.kind === 'refused') {
+      throw new Error(
+        result.error ? parseFrappeError(result.error, t('service_mode_refusal.override_failed')) : t('errors.order_sync_failed'),
+      );
     }
     closeModeRefusal();
-    afterSave(result?.message, refusedOrder.order, refusedOrder.intent);
+    if (result.kind === 'saved') afterSave(result.reply, refusedOrder.order, refusedOrder.intent);
   };
 
   /** Reads the saved order again and drops the changes made here. */

@@ -84,6 +84,17 @@
     "compact": "Compact",
     "reset": "Reset to default"
   },
+  "unconfirmed_send": {
+      "title": "The order was sent, but there is no answer yet.",
+      "check_help": "Check again before doing anything else. The same order is asked about, not sent twice.",
+      "look_help": "Look for it in Orders first. Send it again only if it is not there.",
+      "stop_help": "Do not send it again. Look for it in Orders.",
+      "check_again": "Check again",
+      "send_again": "Send again",
+      "open_orders": "Open orders",
+      "leave": "Do not send",
+      "refused": "The order was not saved. The dishes are back in the register."
+  },
   "cart": {
     "empty_title": "Tap a dish to start",
     "options": "Options",
@@ -373,8 +384,7 @@
       "load_failed": "Could not check the shift. Try again."
     },
     "payment_no_answer": "No answer from the server. The payment may have gone through. Tap Pay to check the bill and try again.",
-    "no_connection": "No connection. Check the network, then try again.",
-    "not_saved_no_connection": "Not saved. No connection. Try again."
+    "no_connection": "No connection. Check the network, then try again."
   },
   "success": {
     "order_cancelled": "Order cancelled successfully",

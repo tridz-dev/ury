@@ -27,7 +27,7 @@ vi.mock("../hooks/useTableOrderContext", () => ({
 }));
 
 vi.mock("../../store/pos-store", () => ({
-  usePOSStore: () => ({
+  usePOSStore: Object.assign(() => ({
     activeOrders: [],
     removeFromOrder: vi.fn(),
     updateQuantity: vi.fn(),
@@ -47,7 +47,7 @@ vi.mock("../../store/pos-store", () => ({
     isOrderInteractionDisabled: () => false,
     setSelectedOrderType: vi.fn(),
     ...h.store,
-  }),
+  }), { getState: () => ({ pendingSend: null, setPendingSend: () => {} }) }),
 }));
 
 vi.mock("../../store/root-store", () => ({

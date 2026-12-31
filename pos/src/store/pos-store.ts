@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { loadPendingSend, storePendingSend, type PendingSend } from '../lib/pending-send';
 import { v4 as uuidv4 } from 'uuid';
 import { storage, siteCurrencyCode, currencyDisplaySymbol } from '@ury/core';
 import { showToast } from '@ury/ui';
@@ -247,6 +248,9 @@ interface POSStore extends POSState {
    */
   updateItemComment: (uniqueId: string, comment: string) => void;
   clearCartError: () => void;
+  /** A sent order without a clear answer. The register changes and sends nothing while there is one. */
+  pendingSend: PendingSend | null;
+  setPendingSend: (pending: PendingSend | null) => void;
   /** Puts back the lines of a cart that was just cleared. */
   restoreCart: (lines: OrderItem[]) => void;
   /** Opens a saved POS Invoice (as `frappe.client.get` returns it) for editing on the register. */
@@ -625,6 +629,8 @@ export const usePOSStore = create<POSStore>((set, get) => ({
   },
 
   addToOrder: async (item: OrderItem, replaceUniqueId?: string) => {
+    // The dishes stay as they were sent until the server has answered.
+    if (get().pendingSend) return false;
     if (get().cartError) set({ cartError: null });
     try {
       if (!get().validateQuantity(item.quantity)) {
@@ -1024,6 +1030,11 @@ export const usePOSStore = create<POSStore>((set, get) => ({
   },
 
   clearCartError: () => set({ cartError: null }),
+  pendingSend: loadPendingSend(),
+  setPendingSend: (pendingSend) => {
+    storePendingSend(pendingSend);
+    set({ pendingSend });
+  },
   restoreCart: (lines) => set({ activeOrders: lines }),
   restoreOrderForEdit: (invoice) => {
     get().resetOrderState();
@@ -1088,6 +1099,6 @@ export const usePOSStore = create<POSStore>((set, get) => ({
 
   isOrderInteractionDisabled: () => {
     const state = get();
-    return state.orderLoading;
+    return state.orderLoading || Boolean(state.pendingSend);
   }
 })); 

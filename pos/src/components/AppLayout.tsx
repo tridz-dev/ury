@@ -1,6 +1,7 @@
 import { Outlet, useMatch } from 'react-router-dom';
 import Header from './Header';
 import Footer from './Footer';
+import UnconfirmedSend from './UnconfirmedSend';
 import { PAYMENT_ROUTE } from '../lib/payment-route';
 
 const AppLayout = () => {
@@ -9,6 +10,7 @@ const AppLayout = () => {
   return (
     <div className="flex flex-col h-screen bg-gray-100">
       <Header />
+      <UnconfirmedSend />
       <div className="flex-1 overflow-hidden flex flex-col min-h-0">
         <Outlet />
       </div>

@@ -70,6 +70,17 @@
     "compact": "Compact",
     "reset": "Réinitialiser"
   },
+  "unconfirmed_send": {
+      "title": "La commande a été envoyée, mais sans réponse pour l'instant.",
+      "check_help": "Vérifiez à nouveau avant toute autre chose. La même commande est vérifiée, pas envoyée deux fois.",
+      "look_help": "Cherchez-la d'abord dans les commandes. Renvoyez-la seulement si elle n'y est pas.",
+      "stop_help": "Ne la renvoyez pas. Cherchez-la dans les commandes.",
+      "check_again": "Vérifier à nouveau",
+      "send_again": "Renvoyer",
+      "open_orders": "Ouvrir les commandes",
+      "leave": "Ne pas envoyer",
+      "refused": "La commande n'a pas été enregistrée. Les plats sont revenus en caisse."
+  },
   "cart": {
     "empty_title": "Touchez un plat pour commencer",
     "options": "Options",
@@ -285,8 +296,7 @@
       "load_failed": "Impossible de vérifier le service. Veuillez réessayer."
     },
     "payment_no_answer": "Pas de réponse du serveur. Le paiement a peut-être été enregistré. Touchez Payer pour vérifier l'addition et réessayer.",
-    "no_connection": "Pas de connexion. Vérifiez le réseau, puis réessayez.",
-    "not_saved_no_connection": "Non enregistré. Pas de connexion. Réessayez."
+    "no_connection": "Pas de connexion. Vérifiez le réseau, puis réessayez."
   },
   "success": {
     "order_cancelled": "Commande annulée avec succès",

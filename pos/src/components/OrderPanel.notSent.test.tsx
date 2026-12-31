@@ -13,7 +13,7 @@ vi.mock("../lib/kot-status-api", () => ({ getOrderKotStatus: vi.fn() }));
 vi.mock("../lib/order-api", () => ({ syncOrder: h.syncOrder }));
 vi.mock("../store/root-store", () => ({ useRootStore: (select: (state: unknown) => unknown) => select({ user: { name: "user1" } }) }));
 vi.mock("../store/pos-store", () => ({
-  usePOSStore: () => ({
+  usePOSStore: Object.assign(() => ({
     activeOrders: [{ uniqueId: "u1", item: "PANEER", name: "Paneer", price: 240, quantity: 1 }],
     removeFromOrder: vi.fn(),
     updateQuantity: vi.fn(),
@@ -36,7 +36,7 @@ vi.mock("../store/pos-store", () => ({
     noOfPax: 2,
     setNoOfPax: vi.fn(),
     lastModifiedTime: null,
-  }),
+  }), { getState: () => ({ pendingSend: null, setPendingSend: () => {} }) }),
 }));
 vi.mock("@ury/ui", async () => ({
   ...(await vi.importActual<typeof import("@ury/ui")>("@ury/ui")),

@@ -3,13 +3,12 @@ import { t } from '../../i18n';
 import { useNavigate, useParams } from 'react-router-dom';
 import { ChevronLeft, ClipboardList, Loader2, UtensilsCrossed } from 'lucide-react';
 import { Button, Spinner, cn, showToast } from '@ury/ui';
-import { createSendGuard, formatCurrency, isServerAnswer, itemsNotSentToKitchen } from '@ury/core';
+import { createSendGuard, formatCurrency, itemsNotSentToKitchen } from '@ury/core';
 import { usePOSStore } from '../../store/pos-store';
 import { useRootStore, RootState } from '../../store/root-store';
 import {
   captainTransfer,
   reprintKot,
-  syncOrder,
   SyncOrderRequest,
   tableTransfer,
   reduceOrderItemQty,
@@ -29,6 +28,7 @@ import ProductDialog from '../../components/ProductDialog';
 import CommentDialog from '../../components/CommentDialog';
 import ServiceModeRefusalDialog from '../../components/ServiceModeRefusalDialog';
 import { parseServiceModeRefusal, type ServiceModeRefusal } from '../../lib/service-mode-refusal';
+import { cartSnapshot, sendOrder } from '../../lib/send-order';
 import TableTransferDialog from '../../components/TableTransferDialog';
 import CaptainTransferDialog from '../../components/CaptainTransferDialog';
 import { CustomerSelect } from '../../components/CustomerSelect';
@@ -205,7 +205,7 @@ export default function CaptainOrder() {
 
   const handleSend = async () => {
     if (!table) return;
-    if (!sendGuard.tryAcquire()) return;
+    if (usePOSStore.getState().pendingSend || !sendGuard.tryAcquire()) return;
     let orderData: SyncOrderRequest | null = null;
     try {
       if (!posProfile) {
@@ -262,11 +262,11 @@ export default function CaptainOrder() {
         comments: orderComment || undefined,
       };
 
-      const result = await syncOrder({ ...orderData, request_id: sendGuard.requestIdFor(orderData) });
-      // The server answered (accepted or rejected): the next send is a new request.
-      sendGuard.settle();
+      const result = await send({ ...orderData, request_id: newRequestId(orderData) });
+      // The notice above the page holds an unclear send until the server has answered.
+      if (result.kind === 'unclear') return;
 
-      if (result?.message && typeof result.message === 'object' && 'status' in result.message && result.message.status === 'Failure') {
+      if (result.kind === 'refused' && !result.error) {
         showToast.error(
           isUpdatingOrder
             ? 'This order was modified by someone else. Please reopen the table and try again.'
@@ -275,45 +275,45 @@ export default function CaptainOrder() {
         return;
       }
 
-      clearTableOrder();
-      const notSent = itemsNotSentToKitchen(result?.message);
-      if (notSent.length) {
-        showToast.warning(t('success.not_sent_to_kitchen', { items: notSent.join(', ') }), { autoClose: false });
-      } else {
-        showToast.success(isUpdatingOrder ? 'Order updated.' : 'Order sent to kitchen.');
+      if (result.kind === 'saved') {
+        clearTableOrder();
+        const notSent = itemsNotSentToKitchen(result.reply);
+        if (notSent.length) {
+          showToast.warning(t('success.not_sent_to_kitchen', { items: notSent.join(', ') }), { autoClose: false });
+        } else {
+          showToast.success(isUpdatingOrder ? 'Order updated.' : 'Order sent to kitchen.');
+        }
+        navigate('/order');
+        return;
       }
-      navigate('/order');
-    } catch (error) {
-      if (isServerAnswer(error)) sendGuard.settle();
+
+      const { error } = result;
       const refusal = parseServiceModeRefusal(error);
-      if (refusal && orderData) {
+      if (refusal) {
         setRefusedOrder(orderData);
         setModeRefusal(refusal);
         return;
       }
       console.error('Failed to sync order:', error);
-      const serverMessages =
-        error && typeof error === 'object' && '_server_messages' in error
-          ? (error as { _server_messages?: unknown })._server_messages
-          : undefined;
-      if (typeof serverMessages === 'string') {
-        try {
-          const messages = JSON.parse(serverMessages);
-          const messageObj = JSON.parse(messages[0]);
-          showToast.error(messageObj.message || t('captain.api_error'));
-        } catch {
-          showToast.error(t('captain.api_error'));
-        }
-      } else if (error instanceof Error) {
-        showToast.error(error.message);
-      } else {
-        showToast.error(t('captain.send_failed'));
-      }
+      showToast.error(parseFrappeError(error) || t('captain.send_failed'));
     } finally {
       sendGuard.release();
       setIsSubmitting(false);
     }
   };
+
+  /** Each new send gets its own id; only the notice for an unclear send repeats one. */
+  const newRequestId = (order: SyncOrderRequest) => {
+    const id = sendGuard.requestIdFor(order);
+    sendGuard.settle();
+    return id;
+  };
+
+  const send = (request: SyncOrderRequest) =>
+    sendOrder(
+      { request, intent: 'send', user: user?.name ?? '', at: Date.now(), unclear: false, cart: cartSnapshot() },
+      false
+    );
 
   const closeModeRefusal = () => {
     setModeRefusal(null);
@@ -323,20 +323,16 @@ export default function CaptainOrder() {
   // Resend the refused order with the override reason; the server checks the
   // role again and logs the reason on the POS Invoice.
   const handleModeOverride = async (reason: string) => {
-    if (!refusedOrder) return;
-    let result;
-    try {
-      const overrideData = { ...refusedOrder, mode_override_reason: reason };
-      result = await syncOrder({ ...overrideData, request_id: sendGuard.requestIdFor(overrideData) });
-      sendGuard.settle();
-    } catch (error) {
-      if (isServerAnswer(error)) sendGuard.settle();
-      throw new Error(parseFrappeError(error) || t('service_mode_refusal.override_failed'));
-    }
-    if (result?.message && typeof result.message === 'object' && 'status' in result.message && result.message.status === 'Failure') {
-      throw new Error(t('captain.send_failed'));
+    if (!refusedOrder || usePOSStore.getState().pendingSend) return;
+    const overrideData = { ...refusedOrder, mode_override_reason: reason };
+    const result = await send({ ...overrideData, request_id: newRequestId(overrideData) });
+    if (result.kind === 'refused') {
+      throw new Error(
+        result.error ? parseFrappeError(result.error) || t('service_mode_refusal.override_failed') : t('captain.send_failed')
+      );
     }
     closeModeRefusal();
+    if (result.kind !== 'saved') return;
     clearTableOrder();
     showToast.success(refusedOrder.invoice ? 'Order updated.' : 'Order sent to kitchen.');
     navigate('/order');

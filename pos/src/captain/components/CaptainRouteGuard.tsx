@@ -2,6 +2,7 @@ import React from 'react';
 import { Spinner } from '@ury/ui';
 import { useCaptainContext } from '../hooks/useCaptainContext';
 import ServiceRequestPanel from './ServiceRequestPanel';
+import UnconfirmedSend from '../../components/UnconfirmedSend';
 import { t } from '../../i18n';
 
 interface Props {
@@ -67,6 +68,7 @@ const CaptainRouteGuard: React.FC<Props> = ({ children }) => {
 
   return (
     <>
+      <UnconfirmedSend />
       {children}
       <ServiceRequestPanel branch={branch} />
     </>

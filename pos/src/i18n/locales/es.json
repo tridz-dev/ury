@@ -70,6 +70,17 @@
     "compact": "Compacto",
     "reset": "Restablecer"
   },
+  "unconfirmed_send": {
+      "title": "El pedido se envió, pero aún no hay respuesta.",
+      "check_help": "Vuelve a comprobar antes de hacer otra cosa. Se consulta el mismo pedido, no se envía dos veces.",
+      "look_help": "Búscalo primero en Pedidos. Envíalo de nuevo solo si no está.",
+      "stop_help": "No lo envíes de nuevo. Búscalo en Pedidos.",
+      "check_again": "Comprobar de nuevo",
+      "send_again": "Enviar de nuevo",
+      "open_orders": "Abrir pedidos",
+      "leave": "No enviar",
+      "refused": "El pedido no se guardó. Los platos han vuelto a la caja."
+  },
   "cart": {
     "empty_title": "Toca un plato para empezar",
     "options": "Opciones",
@@ -346,8 +357,7 @@
       "load_failed": "No se pudo verificar el turno. Inténtalo de nuevo."
     },
     "payment_no_answer": "El servidor no respondió. Es posible que el pago se haya realizado. Toque Pagar para comprobar la cuenta e intentarlo de nuevo.",
-    "no_connection": "Sin conexión. Compruebe la red e inténtelo de nuevo.",
-    "not_saved_no_connection": "No se guardó. Sin conexión. Inténtelo de nuevo."
+    "no_connection": "Sin conexión. Compruebe la red e inténtelo de nuevo."
   },
   "success": {
     "order_cancelled": "Pedido cancelado correctamente",
