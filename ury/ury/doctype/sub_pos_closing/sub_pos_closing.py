@@ -40,7 +40,8 @@ class SubPOSClosing(Document):
             "POS Invoice",
             filters={
                 "docstatus": 1,
-                "status":"Paid",
+                # A bill that was partly returned is no longer "Paid", and the return has its own status.
+                "status": ["in", ["Paid", "Credit Note Issued", "Return"]],
                 "posting_date": ["between", [self.period_start_date, self.period_end_date]],
                 "cashier":self.user
             },

@@ -322,7 +322,8 @@
     "given_back_by": "Refunds given by {{name}}",
     "cancelled_bills": "Cancelled bills",
     "cancelled_after_payment": "Cancelled after payment",
-    "cancelled_unpaid": "Not paid"
+    "cancelled_before_closing": "Cancelled before closing",
+    "cancelled_not_included": "Not in the amounts above."
   },
   "checklist": {
     "title_opening": "Opening Checklist",

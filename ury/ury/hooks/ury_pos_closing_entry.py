@@ -143,6 +143,17 @@ def get_shift_people(pos_opening_entry):
         fields=["name", "grand_total", "rounded_total", "custom_cancelled_by", "custom_cancelled_after_payment"],
         order_by="custom_cancelled_on",
     )
+    # A bill paid by card never touched the drawer.
+    methods = {}
+    paid = [bill.name for bill in cancelled if bill.custom_cancelled_after_payment]
+    if paid:
+        for row in frappe.get_all(
+            "Sales Invoice Payment",
+            filters={"parenttype": "POS Invoice", "parent": ["in", paid], "amount": ["!=", 0]},
+            fields=["parent", "mode_of_payment"],
+            order_by="idx",
+        ):
+            methods.setdefault(row.parent, {})[row.mode_of_payment] = True
 
     def full_name(user):
         return frappe.get_cached_value("User", user, "full_name") or user
@@ -166,6 +177,7 @@ def get_shift_people(pos_opening_entry):
                 "amount": flt(bill.rounded_total) or flt(bill.grand_total),
                 "full_name": full_name(bill.custom_cancelled_by),
                 "after_payment": cint(bill.custom_cancelled_after_payment),
+                "methods": list(methods.get(bill.name, [])),
             }
             for bill in cancelled
         ],

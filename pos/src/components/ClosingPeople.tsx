@@ -40,6 +40,7 @@ const ClosingPeople = ({ people, hideAmounts }: { people: ShiftPeople | null; hi
       {people.cancelled.length > 0 && (
         <section aria-label={t('pos_closing.cancelled_bills')} className="mt-3 border-t border-border pt-3 text-sm tabular-nums">
           <h3 className="font-medium text-foreground">{t('pos_closing.cancelled_bills')}</h3>
+          <p className="text-muted-foreground">{t('pos_closing.cancelled_not_included')}</p>
           <ul className="mt-1 space-y-1">
             {people.cancelled.map((bill) => (
               <li key={bill.name} className="flex flex-wrap justify-between gap-x-4">
@@ -47,7 +48,8 @@ const ClosingPeople = ({ people, hideAmounts }: { people: ShiftPeople | null; hi
                   <bdi>{bill.name}</bdi>{comma}<bdi>{bill.full_name}</bdi>
                 </span>
                 <span className={cn('font-medium', bill.after_payment ? 'text-warning-700' : 'text-muted-foreground')}>
-                  {t(bill.after_payment ? 'pos_closing.cancelled_after_payment' : 'pos_closing.cancelled_unpaid')}
+                  {t(bill.after_payment ? 'pos_closing.cancelled_after_payment' : 'pos_closing.cancelled_before_closing')}
+                  {bill.methods.map((method) => <Fragment key={method}>{comma}<bdi>{method}</bdi></Fragment>)}
                   {!hideAmounts && <> <bdi>{formatCurrency(bill.amount)}</bdi></>}
                 </span>
               </li>

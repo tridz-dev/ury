@@ -6,9 +6,12 @@ from ury.ury.utils.online_payments import (
     is_settling,
     money_on,
     online_rows,
+    paid_by_payment_request,
+    paid_online,
     take_off_refunds,
 )
 from ury.ury.utils.pay_online import check_answered
+from ury.ury.utils.refund_access import check_refund_access
 from ury.ury.utils.totals import amount_due, payable_total
 from ury.ury.utils.branch_settings import (
     get_branch_order_type_menu,
@@ -22,6 +25,7 @@ from ury.ury.doctype.ury_order.ury_order import (
     TABLE_OCCUPANCY_RELEASE_FIELDS,
     _check_billing_access,
     _check_left_to_collect,
+    _get_closing_user,
     _get_table_group,
     _payable_total,
     release_tables_without_open_order,
@@ -30,7 +34,18 @@ from ury.ury.doctype.staff_discount_policy.staff_discount_policy import get_appl
 from ury.ury.api.realtime import publish_to_branch
 
 
+# A return is about the dishes of the bill. The table may have new guests, and the bill merged with it is not returned.
+NOT_ON_A_RETURN = {
+    "invoice_printed": 0,
+    "restaurant_table": None,
+    "custom_merged_tables": None,
+    "custom_merged_pos_invoice": None,
+}
+
+
 def before_insert(doc, method):
+    if doc.get("is_return"):
+        doc.update(NOT_ON_A_RETURN)
     pos_invoice_naming(doc, method)
     order_type_update(doc, method)
     restrict_existing_order(doc, method)
@@ -40,6 +55,9 @@ def before_validate(doc, method):
     if doc.docstatus == 1 and is_settling(doc):
         check_answered(doc)
         take_off_refunds(doc)
+    if doc.docstatus == 1 and doc.get("is_return"):
+        # The money leaves the drawer now, so it counts in the shift that is open now.
+        doc.set_posting_time = 0
 
 
 def validate(doc, method):
@@ -53,6 +71,8 @@ def validate(doc, method):
 
 
 def before_submit(doc, method):
+    if doc.get("is_return"):
+        check_refund_access(doc)
     calculate_and_set_times(doc, method)
     validate_invoice_print(doc, method)
     check_payment(doc)
@@ -60,14 +80,37 @@ def before_submit(doc, method):
     set_commission_attribution(doc, method)
     apply_disposable_items(doc, method)
     set_handled_by(doc)
+    if doc.get("is_return"):
+        doc.flags.ury_return_owner = _open_shift_user(doc)
+
+
+def _open_shift_user(doc):
+    """Whose closing a return made now belongs to. ERPNext closes a shift only with the bills its own user owns."""
+    user = _get_closing_user(frappe.get_cached_doc("POS Profile", doc.pos_profile))
+    if not user or not frappe.db.exists(
+        "POS Opening Entry", {"pos_profile": doc.pos_profile, "user": user, "status": "Open", "docstatus": 1}
+    ):
+        frappe.throw(_("Open a shift on {0} first. The refund counts in that shift.").format(doc.pos_profile))
+    return user
 
 
 def before_cancel(doc, method):
     """Cancelling a paid bill lowers the cash a shift must hold, so the closing screen names who did it."""
+    if not doc.flags.ury_cancel_order:
+        # Also from Desk. cancel_order has checked an open bill with online money itself.
+        check_refund_access(doc)
     doc.custom_cancelled_by = frappe.session.user
     doc.custom_cancelled_on = now_datetime()
     # cancel_order submits an open bill only to cancel it.
     doc.custom_cancelled_after_payment = 0 if doc.flags.ury_cancel_order else 1
+
+
+def before_discard(doc, method):
+    """Desk's Discard runs no cancel events, so nobody would be asked to give the money back. Read from the saved bill."""
+    if paid_online(frappe.get_doc("POS Invoice", doc.name)) > 0 or paid_by_payment_request(doc.name) > 0:
+        frappe.throw(
+            _("Money was paid online for this order, so it cannot be discarded. Use Cancel Order in the POS, which also asks for the refund.")
+        )
 
 
 def set_handled_by(doc):
@@ -130,7 +173,8 @@ def apply_disposable_items(doc, method=None):
     Runs once per submit; skips re-adding if disposable lines already exist
     (e.g. on a resubmit of a doc that already went through this).
     """
-    if not doc.get("items"):
+    # On a return, only the packaging that was on the bill goes back.
+    if not doc.get("items") or doc.get("is_return"):
         return
 
     if any(item.get("is_disposable") for item in doc.items):
@@ -527,6 +571,8 @@ def ro_reload_submit(doc, method):
 
 
 def validate_price_list(doc, method):
+    if doc.get("is_return"):
+        return  # it keeps the one of its bill, also without the table
     branch = doc.branch or (
         frappe.db.get_value("POS Profile", doc.pos_profile, "branch") if doc.pos_profile else None
     )
@@ -827,6 +873,10 @@ def on_update(doc, method):
 
 def on_submit(doc, method):
     check_final_total(doc)
+    if doc.flags.ury_return_owner and doc.owner != doc.flags.ury_return_owner:
+        # Not before: Frappe refuses a save that changes the owner.
+        frappe.db.set_value("POS Invoice", doc.name, "owner", doc.flags.ury_return_owner, update_modified=False)
+        doc.owner = doc.flags.ury_return_owner
     sync_merged_invoice(doc)
     release_merged_tables(doc)
 

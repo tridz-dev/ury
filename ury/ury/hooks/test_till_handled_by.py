@@ -25,7 +25,7 @@ class Case(unittest.TestCase):
 
 class TestNames(Case):
 	def setUp(self):
-		self.start(*(patch.object(hooks, name) for name in OTHER_STEPS))
+		self.start(*(patch.object(hooks, name) for name in (*OTHER_STEPS, "_open_shift_user", "check_refund_access")))
 
 	def submit(self, user, payments=(("Cash", 60, None),), **values):
 		doc = frappe._dict(
@@ -135,10 +135,10 @@ class TestShiftPeople(Case):
 			self.read(cancelled=[
 				row | dict(name="A", grand_total=60, custom_cancelled_after_payment=1),
 				row | dict(name="B", grand_total=20.4, rounded_total=20, custom_cancelled_after_payment=0),
-			])["cancelled"],
+			], rows=[paid("A", "Card", 60), paid("B", "Cash", 20)])["cancelled"],
 			[
-				{"name": "A", "amount": 60, "full_name": "Omar", "after_payment": 1},
-				{"name": "B", "amount": 20, "full_name": "Omar", "after_payment": 0},
+				{"name": "A", "amount": 60, "full_name": "Omar", "after_payment": 1, "methods": ["Card"]},
+				{"name": "B", "amount": 20, "full_name": "Omar", "after_payment": 0, "methods": []},
 			],
 		)
 

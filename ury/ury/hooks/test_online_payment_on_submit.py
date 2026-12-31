@@ -156,6 +156,7 @@ class TestSubmit(unittest.TestCase):
 
 	def test_cancelling_a_draft_and_returning_a_bill_are_not_checked(self):
 		self.held, self.roles = 184, ["URY Captain"]
+		self.start(patch.object(hooks, "check_refund_access"))  # its own test: test_refund_access
 		for values in ({"flags": frappe._dict(ury_cancel_order=True)}, {"is_return": 1}):
 			self.submit(bill([row("Cash", 184.0)], **values), bill([row(*PAID)]))
 

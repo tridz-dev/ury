@@ -336,6 +336,7 @@ doc_events = {
         ],
         "on_update": "ury.ury.hooks.ury_pos_invoice.on_update",
         "before_cancel": "ury.ury.hooks.ury_pos_invoice.before_cancel",
+        "before_discard": "ury.ury.hooks.ury_pos_invoice.before_discard",
         "on_cancel": [
             "ury.loyalty.invoice.on_cancel",
             "ury.ury.hooks.ury_pos_invoice.on_trash",
@@ -765,6 +766,7 @@ fixtures = [
                     "POS Profile-transfer_role_permissions",
                     "POS Profile-role_allowed_for_table_transfer",
                     "POS Profile-role_allowed_for_billing",
+                    "POS Profile-role_allowed_to_refund",
                     "POS Profile-column_break_bvzw2",
                     "POS Profile-role_restricted_for_table_order",
                     "POS Profile-role_masked_for_amounts",

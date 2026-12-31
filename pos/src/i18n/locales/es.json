@@ -295,7 +295,8 @@
     "given_back_by": "Reembolsos hechos por {{name}}",
     "cancelled_bills": "Cuentas canceladas",
     "cancelled_after_payment": "Cancelada después del pago",
-    "cancelled_unpaid": "Sin pagar"
+    "cancelled_before_closing": "Cancelada antes del cobro",
+    "cancelled_not_included": "No están en los importes de arriba."
   },
   "checklist": {
     "title_opening": "Lista de apertura",
