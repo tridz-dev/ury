@@ -4210,7 +4210,7 @@ def cancel_kot(invoice_id):
     for item in kot_list:
         kot_doc = frappe.get_doc("URY KOT", item.name)
         kot_doc.docstatus = 2
-        # cancel_order() has authorised the bill; a manager has no cancel right on tickets.
+        # cancel_order() has checked the right to cancel tickets already.
         kot_doc.flags.ignore_permissions = True
         kot_doc.save()
 

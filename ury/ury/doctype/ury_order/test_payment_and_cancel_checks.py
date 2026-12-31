@@ -130,6 +130,14 @@ class TestCancelPaidBill(FrappeTestCase):
 		has_permission.side_effect = lambda doctype, *a, **k: doctype != "URY KOT"
 		self.assertIs(self.offered(_bill(), "Accounts Manager"), False)
 
+	def test_a_listed_role_without_the_cancel_right_is_not_offered_cancel(self, has_permission, *mocks):
+		mocks[3].return_value = {"Shift Lead"}  # refund_roles
+		self.assertIs(self.offered(_bill(), "Shift Lead"), True)
+		for missing in ("POS Invoice", "URY KOT"):
+			has_permission.side_effect = lambda doctype, *a, **k: doctype != missing
+			self.assertIs(self.offered(_bill(), "Shift Lead"), False)
+			self.assert_refused(_bill(), ["Shift Lead"])
+
 	def test_cancel_is_not_offered_in_another_branch(self, _perm, may_use_branch, *_):
 		may_use_branch.return_value = False
 		self.assertIs(self.offered(_bill(), "URY Manager"), False)
@@ -144,7 +152,7 @@ class TestCancelTickets(FrappeTestCase):
 	@patch(f"{ORDER}.process_items_for_cancel_kot")
 	@patch(f"{ORDER}.frappe.db.get_list", return_value=[frappe._dict(name="KOT-001")])
 	@patch(f"{ORDER}.frappe.db.exists", return_value=True)
-	def test_tickets_are_cancelled_for_a_manager_without_ticket_rights(self, _exists, _list, _process):
+	def test_tickets_are_cancelled_without_asking_for_rights_again(self, _exists, _list, _process):
 		bill, profile, kot = _bill(docstatus=0), MagicMock(custom_kot_naming_series="KOT-"), MagicMock()
 		bill.items = []
 		kot.flags = frappe._dict()

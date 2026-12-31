@@ -1,6 +1,7 @@
 """Only a role on the POS Profile's list gives money back; without a list, a manager (DECISIONS_PLAN R3)."""
 
 import csv
+import json
 import unittest
 from unittest.mock import MagicMock, patch
 
@@ -178,6 +179,11 @@ class TestRefundAccess(unittest.TestCase):
 			"The customer can only be changed when the bill is paid in full. The rest is owed by {0}.",
 			"Money was paid online for this order, so it cannot be discarded. Use Cancel Order in the POS, which also asks for the refund."):
 			self.assertIn(text, known)
+
+	def test_the_setting_says_that_a_cancel_needs_the_right_too(self):
+		with open(frappe.get_app_path("ury", "fixtures", "custom_field.json"), encoding="utf-8") as file:
+			field = next(row for row in json.load(file) if row["name"] == "POS Profile-role_allowed_to_refund")
+		self.assertIn("also needs the Cancel permission on POS Invoice and URY KOT", field["description"])
 
 	def test_a_till_without_a_branch_is_not_a_ury_till(self):
 		with self.signed_in(), patch.object(frappe, "get_cached_doc", return_value=frappe._dict()):

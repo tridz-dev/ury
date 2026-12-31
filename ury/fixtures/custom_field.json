@@ -16687,7 +16687,7 @@
   "columns": 0,
   "default": null,
   "depends_on": null,
-  "description": "Users with any of these roles can make a return, and cancel an order that was paid. Empty: URY Manager, Restaurant Manager, Accounts Manager and URY Admin.",
+  "description": "Users with any of these roles can make a return, and cancel an order that was paid. Empty: URY Manager, Restaurant Manager, Accounts Manager and URY Admin. To cancel, a role also needs the Cancel permission on POS Invoice and URY KOT; of these four only URY Manager has both by default. Without it, Cancel is not shown.",
   "docstatus": 0,
   "doctype": "Custom Field",
   "dt": "POS Profile",
