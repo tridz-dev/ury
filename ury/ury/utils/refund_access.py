@@ -3,14 +3,17 @@
 import frappe
 from frappe import _
 
-from ury.ury.utils.branch_access import check_permitted_branches, is_administrator
+from ury.ury.utils.branch_access import is_administrator, may_use_branch
 
-DEFAULT_ROLES = {"URY Manager"}
+# Who may when the POS Profile names no role.
+PAID_CANCEL_ROLES = frozenset(
+	{"URY Manager", "Restaurant Manager", "Accounts Manager", "URY Admin", "System Manager", "Administrator"}
+)
 
 
 def refund_roles(pos_profile):
 	rows = frappe.get_cached_doc("POS Profile", pos_profile).get("role_allowed_to_refund")
-	return {row.role for row in rows or []} or DEFAULT_ROLES
+	return {row.role for row in rows or []} or PAID_CANCEL_ROLES
 
 
 def _tills(invoice):
@@ -25,22 +28,28 @@ def _tills(invoice):
 	return list(tills)
 
 
-def check_refund_access(invoice):
-	"""Only a role in the POS Profile's "Roles Allowed To Refund", in one of the user's branches. Empty: URY Manager.
+def refund_refusal(invoice):
+	"""Why the session user may not give the money of this bill back, or None.
 
-	Administrator, which server jobs run as, and System Manager pass.
+	Allowed: a role in the POS Profile's "Roles Allowed To Refund", in one of the user's branches. Empty: the managers of
+	PAID_CANCEL_ROLES. Administrator, which server jobs run as, and System Manager pass.
 	"""
 	if is_administrator():
-		return
+		return None
 	for pos_profile, branch in _tills(invoice):
 		if not branch:
 			continue  # Not a URY till.
-		check_permitted_branches([branch])
+		if not may_use_branch(branch):
+			return _("You don't have access to this branch")
 		allowed = refund_roles(pos_profile)
 		if not allowed & set(frappe.get_roles()):
-			frappe.throw(
-				_("You are not allowed to refund or cancel a paid order. Ask someone with one of these roles: {0}.").format(
-					", ".join(sorted(allowed))
-				),
-				frappe.PermissionError,
+			return _("You are not allowed to refund or cancel a paid order. Ask someone with one of these roles: {0}.").format(
+				", ".join(sorted(allowed))
 			)
+	return None
+
+
+def check_refund_access(invoice):
+	refusal = refund_refusal(invoice)
+	if refusal:
+		frappe.throw(refusal, frappe.PermissionError)

@@ -140,7 +140,7 @@ class TestOrderLists(Case):
 
 
 class TestTakePayment(Case):
-	def pay(self, doc, payments, target=None, extension=None):
+	def pay(self, doc, payments, target=None, extension=None, customer="CUST-1"):
 		with (
 			patch.object(ury_order, "_prepare_invoice_for_payment", return_value=(doc, target)),
 			patch.object(ury_order, "_get_closing_user", return_value="cashier@example.com"),
@@ -151,7 +151,7 @@ class TestTakePayment(Case):
 			patch.object(frappe, "get_cached_value", side_effect=lambda dt, mode, field: "Cash" if mode == "Cash" else "Bank"),
 			patch.object(ury_order, "_run_make_invoice_extensions", side_effect=extension or (lambda i, p: None)),
 		):
-			return ury_order.make_invoice("CUST-1", payments, "cashier", "Till 1", "owner", invoice="POS-1")
+			return ury_order.make_invoice(customer, payments, "cashier", "Till 1", "owner", invoice="POS-1")
 
 	def cash(self, amount):
 		return [{"mode_of_payment": "Cash", "amount": amount}]
@@ -224,6 +224,18 @@ class TestTakePayment(Case):
 		doc = bill(payments=[row("Card", 184.0)])
 		self.pay(doc, [{"mode_of_payment": "Card", "amount": 184}, *self.cash(16)])
 		self.assertEqual(rows(doc), [("Card", 184, None), ("Cash", 16, None)])
+
+	def test_a_part_payment_does_not_put_the_debt_on_another_customer(self):
+		doc = bill(payments=[], customer="Walk-in")
+		with self.assertRaisesRegex(frappe.ValidationError, "owed by Walk-in"):
+			self.pay(doc, self.cash(100), customer="Sara")
+		doc = bill(payments=[], customer="Walk-in")
+		self.pay(doc, self.cash(184), customer="Sara")  # a loyalty member put on the bill
+		self.assertEqual(doc.customer, "Sara")
+		for same in ("Walk-in", None):
+			doc = bill(payments=[], customer="Walk-in")
+			self.pay(doc, self.cash(100), customer=same)
+			self.assertEqual(doc.customer, "Walk-in")
 
 	def test_each_merged_bill_keeps_its_own_online_payment(self):
 		doc = bill(204.0)
