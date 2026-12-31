@@ -28,6 +28,8 @@ from ury.ury.doctype.ury_order.ury_order import (
     _get_closing_user,
     _get_table_group,
     _payable_total,
+    check_profile_kept_in_branch,
+    guard_paid_cancel,
     release_tables_without_open_order,
 )
 from ury.ury.doctype.staff_discount_policy.staff_discount_policy import get_applicable_policy
@@ -61,6 +63,7 @@ def before_validate(doc, method):
 
 
 def validate(doc, method):
+    check_profile_kept_in_branch(doc)
     check_online_rows_kept(doc)
     validate_invoice(doc, method)
     validate_customer(doc, method)
@@ -96,13 +99,14 @@ def _open_shift_user(doc):
 
 def before_cancel(doc, method):
     """Cancelling a paid bill lowers the cash a shift must hold, so the closing screen names who did it."""
+    guard_paid_cancel(doc)
     if not doc.flags.ury_cancel_order:
-        # Also from Desk. cancel_order has checked an open bill with online money itself.
+        # A return, cancelled the standard way. cancel_order has checked its bill itself.
         check_refund_access(doc)
     doc.custom_cancelled_by = frappe.session.user
     doc.custom_cancelled_on = now_datetime()
     # cancel_order submits an open bill only to cancel it.
-    doc.custom_cancelled_after_payment = 0 if doc.flags.ury_cancel_order else 1
+    doc.custom_cancelled_after_payment = 0 if doc.flags.ury_cancel_unpaid else 1
 
 
 def before_discard(doc, method):

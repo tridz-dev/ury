@@ -58,7 +58,7 @@ from ury.ury.api.ury_kot_notification import create_system_notification, get_use
 from frappe import cache
 from ury.ury.api.realtime import publish_to_branch
 from ury.ury.utils.branch_access import check_permitted_branches, is_administrator
-from ury.ury.utils.refund_access import check_refund_access
+from ury.ury.utils.refund_access import refund_refusal
 
 
 def is_request_for(fn):
@@ -3349,6 +3349,77 @@ def customer_favourite_item(customer_name):
     )
 
 
+def _cancel_refusal(pos_invoice, held_online):
+    """Why the session user may not cancel this bill, or None. `held_online`: online money still held on an open one."""
+    if not frappe.has_permission("POS Invoice", "cancel", doc=pos_invoice):
+        return _("You do not have permission to cancel this invoice.")
+
+    # The invoice must belong to one of the session user's branches.
+    if frappe.session.user != "Administrator" and not may_use_branch(pos_invoice.branch):
+        return _("You are not allowed to cancel an invoice from another branch.")
+
+    if pos_invoice.docstatus == 1:
+        return refund_refusal(pos_invoice) or _closed_shift_refusal(pos_invoice)
+    if held_online > 0:
+        return refund_refusal(pos_invoice)
+
+
+def _closed_shift_refusal(pos_invoice):
+    # Consolidation can run in the background, so also look for the closing entry.
+    if pos_invoice.consolidated_invoice or frappe.db.exists(
+        "POS Invoice Reference",
+        {"pos_invoice": pos_invoice.name, "parenttype": "POS Closing Entry", "docstatus": 1},
+    ):
+        return _("The shift of this bill is closed. Make a return instead.")
+    # Frappe refuses these two as well, but late and with a technical text.
+    if frappe.db.exists(
+        "Sub POS Invoices", {"pos_invoice": pos_invoice.name, "parenttype": "Sub POS Closing", "docstatus": 1}
+    ):
+        return _("This bill is in a cashier closing already. Make a return instead.")
+    if frappe.db.exists("POS Invoice", {"return_against": pos_invoice.name, "docstatus": 1}):
+        return _("This bill has a return, so it cannot be cancelled.")
+
+
+def guard_paid_cancel(invoice):
+    """Refuse a cancel that does not come through cancel_order().
+
+    Any other route skips the reason, branch and ticket checks and leaves the
+    kitchen tickets open.
+    """
+    # Set by cancel_order() on its own document; Frappe drops flags sent in a request.
+    if invoice.flags.get("ury_cancel_order"):
+        return
+    # A return has no tickets, and ERPNext cancels returns itself. Read the saved
+    # value: a request can send its own is_return.
+    if frappe.db.get_value("POS Invoice", invoice.name, "is_return"):
+        return
+    frappe.throw(
+        _("Open this bill and use its Cancel button, so the reason is recorded and its kitchen tickets are cancelled."),
+        frappe.PermissionError,
+        title=_("Bill not cancelled"),
+    )
+
+
+@frappe.whitelist()
+def can_cancel_order(invoice_id):
+    """Whether cancel_order() would let the session user cancel this bill, for the screens."""
+    pos_invoice = frappe.get_doc("POS Invoice", invoice_id)
+    if pos_invoice.docstatus == 2 or not frappe.has_permission("URY KOT", "cancel"):
+        return False
+    try:
+        held_online = _held_online(pos_invoice)
+    except frappe.ValidationError:
+        # Not known, so cancel_order() would refuse. The screen only hides the button.
+        frappe.clear_last_message()
+        return False
+    return not _cancel_refusal(pos_invoice, held_online)
+
+
+def _held_online(pos_invoice):
+    """Online money still held on an open bill. Throws when the app that took it cannot tell."""
+    return paid_online(pos_invoice) if pos_invoice.docstatus == 0 else 0
+
+
 @frappe.whitelist()
 @plain_when_busy
 def cancel_order(invoice_id, reason):
@@ -3360,13 +3431,11 @@ def cancel_order(invoice_id, reason):
 
     pos_invoice = frappe.get_doc("POS Invoice", invoice_id)
 
-    # Authorization gate: the session user must hold cancel rights on this
-    # specific invoice before any mutation happens.
-    if not frappe.has_permission("POS Invoice", "cancel", doc=pos_invoice):
-        frappe.throw(
-            _("You do not have permission to cancel this invoice."),
-            frappe.PermissionError,
-        )
+    # Checked before any mutation.
+    refund_due = _held_online(pos_invoice)
+    refusal = _cancel_refusal(pos_invoice, refund_due)
+    if refusal:
+        frappe.throw(refusal, frappe.PermissionError)
 
     # cancel_kot() cancels the submitted KOTs after it has inserted the CNCL-
     # KOT, so a user without cancel rights on URY KOT would fail half way.
@@ -3377,12 +3446,8 @@ def cancel_order(invoice_id, reason):
             frappe.PermissionError,
         )
 
-    # Branch scoping: the invoice must belong to one of the session user's branches.
-    if frappe.session.user != "Administrator" and not may_use_branch(pos_invoice.branch):
-        frappe.throw(
-            _("You are not allowed to cancel an invoice from another branch."),
-            frappe.PermissionError,
-        )
+    if not (reason or "").strip():
+        frappe.throw(_("Enter a reason for cancelling the bill."))
 
     # Refuse before anything below starts changing tables, tickets or stock.
     if pos_invoice.docstatus == 2:
@@ -3390,14 +3455,8 @@ def cancel_order(invoice_id, reason):
 
     # Money taken online is not handed back here: a bill that holds some is cancelled only together with a task to
     # refund it. paid_online() throws when it cannot check, which also refuses the cancel.
-    refund_due = 0
     no_refund_task = _("This bill was paid online and no refund task can be created for it, so it cannot be cancelled.")
-    if pos_invoice.docstatus == 1:
-        check_refund_access(pos_invoice)
     if pos_invoice.docstatus == 0:
-        refund_due = paid_online(pos_invoice)
-        if refund_due > 0:
-            check_refund_access(pos_invoice)
         if paid_by_payment_request(invoice_id) > 0:
             frappe.throw(
                 _("Money was paid online for bill {0}, so it cannot be cancelled. Settle it, collecting anything "
@@ -3470,13 +3529,16 @@ def cancel_order(invoice_id, reason):
     # A merged pair link each other, which would block cancelling a paid one.
     _detach_merged_bill(pos_invoice)
 
+    # Lets validate_invoice_print() and guard_paid_cancel() through.
+    pos_invoice.flags.ury_cancel_unpaid = pos_invoice.docstatus == 0
+    pos_invoice.flags.ury_cancel_order = True
+
     # Draft invoice: submit first so it can follow standard document lifecycle cancellation.
     # The submit is only a step towards docstatus=2, not a settlement, so the
     # print-before-submit rule (validate_invoice_print) must not apply: a table
     # order is normally cancelled before its bill is printed.
     if pos_invoice.docstatus == 0:
         pos_invoice.flags.ignore_mandatory = True
-        pos_invoice.flags.ury_cancel_order = True
         _fill_full_payment(pos_invoice)
         pos_invoice.submit()
 
@@ -3790,6 +3852,67 @@ def _check_billing_access(invoice, pos_profile=None):
             frappe.throw(_("You are not allowed to take payment on this POS Profile."), frappe.PermissionError)
 
 
+def _check_payment_profile(pos_profile, invoice):
+    """The profile decides the payment rules and which shift gets the money,
+    so it must belong to the bill's branch. The till may have moved to
+    another branch since it showed this bill.
+    """
+    # The loaded bill can carry the session user's branch, so read the saved one.
+    bill_branch = (
+        frappe.db.get_value("POS Invoice", invoice.name, "branch") if invoice.name else invoice.branch
+    )
+    if bill_branch and frappe.db.get_value("POS Profile", pos_profile, "branch") != bill_branch:
+        frappe.throw(
+            _("POS Profile {0} does not belong to branch {1}.").format(pos_profile, bill_branch),
+            frappe.PermissionError,
+        )
+
+
+def check_profile_kept_in_branch(invoice):
+    """Validate: a save may not put a bill under a POS Profile of another branch, whose shift and rules it would get.
+
+    Only what this save changes is judged. A bill that already has another branch's profile (migrated data, a profile
+    moved to another branch) can be edited and closed as it is, moved back to its own branch, split and returned.
+    Server jobs, self-ordering among them, run as Administrator and are not checked.
+    """
+    if is_administrator() or not invoice.get("pos_profile"):
+        return
+    profile = invoice.pos_profile
+    before = invoice.get_doc_before_save()
+    if before:
+        if (profile, invoice.get("branch")) == (before.pos_profile, before.get("branch")):
+            return
+        own_branch = before.get("branch") or frappe.db.get_value("POS Profile", before.pos_profile, "branch")
+    else:
+        own_branch = None
+        for field in ("return_against", "custom_split_from", "amended_from"):
+            source = invoice.get(field) and frappe.db.get_value(
+                "POS Invoice", invoice.get(field), ["pos_profile", "branch"], as_dict=True
+            )
+            if source and (source.pos_profile, source.branch) == (profile, invoice.get("branch")):
+                return
+    profile_branch = frappe.db.get_value("POS Profile", profile, "branch")
+    if not before and not profile_branch:
+        return  # Not a URY till.
+    profile_changed = before and profile != before.pos_profile
+    for branch in (own_branch if profile_changed else None, invoice.get("branch")):
+        if branch and branch != profile_branch:
+            frappe.throw(
+                _("POS Profile {0} does not belong to branch {1}.").format(profile, branch), frappe.PermissionError
+            )
+
+
+def _refuse_debt_of_another_customer(invoice, own_customer):
+    """What a part payment leaves is owed by the customer of the bill, so a payment that names another one must pay all."""
+    if not own_customer or invoice.customer == own_customer:
+        return
+    paid = sum(flt(row.amount) for row in invoice.payments) + flt(invoice.get("write_off_amount"))
+    if flt(amount_due(invoice) - paid, invoice.precision("grand_total")) > 0:
+        frappe.throw(
+            _("The customer can only be changed when the bill is paid in full. The rest is owed by {0}.").format(own_customer)
+        )
+
+
 def _refuse_settled(invoice, docstatus):
     """Refuse to settle a bill that is already submitted or cancelled."""
     if docstatus == 1:
@@ -3814,9 +3937,8 @@ def _prepare_invoice_for_payment(pos_profile, additionalDiscount=None, table=Non
         _refuse_settled(invoice, docstatus)
 
     invoice = get_order_invoice(table, invoice, order_type, "Payments")
+    _check_payment_profile(pos_profile, invoice)
 
-    # The till may have moved to another branch since it showed this bill.
-    _refuse_other_branch_profile(invoice, pos_profile)
     invoice.pos_profile = pos_profile
     
     pos_prof = frappe.get_cached_doc("POS Profile", pos_profile)
@@ -3917,7 +4039,9 @@ def make_invoice(customer, payments, cashier, pos_profile, owner, additionalDisc
         _refuse_moved_order(invoice, table)
     invoice, target = _prepare_invoice_for_payment(pos_profile, additionalDiscount, table, invoice, discountType)
     _check_billing_access(invoice, pos_profile)
-    invoice.customer = customer
+    # The payment dialog may have put a loyalty member on the bill.
+    own_customer = invoice.customer
+    invoice.customer = customer or own_customer
     closing_user = _get_closing_user(frappe.get_cached_doc("POS Profile", pos_profile))
 
     payments = payments or []
@@ -3966,6 +4090,7 @@ def make_invoice(customer, payments, cashier, pos_profile, owner, additionalDisc
             }
             frappe.db.after_rollback.add(lambda: _set_draft_discount(name, discount))
         raise
+    _refuse_debt_of_another_customer(invoice, own_customer)
     invoice.set_paid_amount()
     invoice.save()
 
@@ -4098,6 +4223,8 @@ def cancel_kot(invoice_id):
     for item in kot_list:
         kot_doc = frappe.get_doc("URY KOT", item.name)
         kot_doc.docstatus = 2
+        # cancel_order() has checked the right to cancel tickets already.
+        kot_doc.flags.ignore_permissions = True
         kot_doc.save()
 
 

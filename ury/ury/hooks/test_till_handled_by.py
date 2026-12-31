@@ -62,8 +62,8 @@ class TestNames(Case):
 		return doc.custom_cancelled_by, doc.custom_cancelled_on, doc.custom_cancelled_after_payment
 
 	def test_a_cancelled_bill_names_who_when_and_whether_it_was_paid(self):
-		self.assertEqual(self.cancel(), (OMAR, datetime(2026, 12, 31, 20), 1))
-		self.assertEqual(self.cancel(ury_cancel_order=True), (OMAR, datetime(2026, 12, 31, 20), 0))
+		self.assertEqual(self.cancel(ury_cancel_order=True), (OMAR, datetime(2026, 12, 31, 20), 1))
+		self.assertEqual(self.cancel(ury_cancel_order=True, ury_cancel_unpaid=True), (OMAR, datetime(2026, 12, 31, 20), 0))
 
 	def test_the_closing_names_who_counted(self):
 		main, sub = frappe._dict(user=ASHA, custom_counted_by=ASHA), frappe._dict(user=ASHA)

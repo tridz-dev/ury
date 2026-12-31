@@ -27,6 +27,7 @@ import unittest
 import frappe
 from frappe.tests.utils import FrappeTestCase
 
+from ury.ury.doctype.ury_order.ury_order import cancel_order
 from ury.ury.tests.factories import make_branch, make_customer, make_item
 
 TEST_BRANCH = "_Test POS Stock Bypass Branch"
@@ -264,9 +265,8 @@ class TestPOSAlwaysAvailableStockBypass(FrappeTestCase):
 		for invoice in frappe.get_all(
 			"POS Invoice", filters={"pos_profile": TEST_POS_PROFILE}, pluck="name"
 		):
-			doc = frappe.get_doc("POS Invoice", invoice)
-			if doc.docstatus == 1:
-				doc.cancel()
+			if frappe.db.get_value("POS Invoice", invoice, "docstatus") == 1:
+				cancel_order(invoice, "Test cleanup")
 			frappe.delete_doc("POS Invoice", invoice, ignore_permissions=True, force=1)
 
 		for name in frappe.get_all(

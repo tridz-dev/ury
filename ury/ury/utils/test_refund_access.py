@@ -1,6 +1,7 @@
-"""Only a role on the POS Profile's list gives money back; without a list, a URY Manager (DECISIONS_PLAN R3)."""
+"""Only a role on the POS Profile's list gives money back; without a list, a manager (DECISIONS_PLAN R3)."""
 
 import csv
+import json
 import unittest
 from unittest.mock import MagicMock, patch
 
@@ -25,7 +26,7 @@ class TestRefundAccess(unittest.TestCase):
 		profile = lambda dt, name: frappe._dict(  # noqa: E731
 			name=name, branch=None if name == "Shop" else "Creek", role_allowed_to_refund=[
 				frappe._dict(role=role) for role in (CASHIER if name == "Kiosk" else self.allowed)])
-		self.saved = {}
+		self.saved, self.is_return, self.shift_closed = {}, 1, False
 		others = ("calculate_and_set_times", "validate_invoice_print", "check_payment", "ro_reload_submit",
 			"set_commission_attribution", "apply_disposable_items", "_open_shift_user")
 		for patcher in (
@@ -34,7 +35,9 @@ class TestRefundAccess(unittest.TestCase):
 			patch.object(frappe, "get_cached_doc", side_effect=profile),
 			patch.object(frappe, "get_all", side_effect=lambda *a, **k: self.listed),
 			patch.object(frappe, "has_permission", return_value=True),
-			patch.object(frappe, "db", MagicMock(get_value=lambda dt, name, *a, **k: self.saved.get(name))),
+			patch.object(frappe, "db", MagicMock(
+				get_value=lambda dt, name, field, **k: self.is_return if field == "is_return" else self.saved.get(name),
+				exists=lambda *a, **k: self.shift_closed)),
 			patch.object(branch_access, "get_permitted_documents", return_value=[]),
 			patch.object(hooks, "now_datetime"),
 			patch.object(ury_order, "paid_online", side_effect=lambda bill: self.online),
@@ -59,7 +62,7 @@ class TestRefundAccess(unittest.TestCase):
 		with self.signed_in():
 			hooks.before_submit(self.bill(is_return=1, docstatus=1, **values), None)
 
-	def cancel_in_desk(self, **values):
+	def cancel_return(self, **values):
 		with self.signed_in():
 			hooks.before_cancel(self.bill(docstatus=2, **values), None)
 
@@ -74,9 +77,9 @@ class TestRefundAccess(unittest.TestCase):
 		self.online = 40
 		self.refused(self.cancel_order)
 
-	def test_a_cashier_makes_no_return_and_cancels_no_closed_bill_in_desk(self):
+	def test_a_cashier_makes_no_return_and_cancels_none(self):
 		self.refused(self.give_back)
-		self.refused(self.cancel_in_desk)
+		self.refused(self.cancel_return)
 
 	def all_of_them(self):
 		for paid in (dict(docstatus=1), dict(docstatus=0)):
@@ -84,11 +87,28 @@ class TestRefundAccess(unittest.TestCase):
 			with self.assertRaises(WentOn):
 				self.cancel_order(**paid)
 		self.give_back()
-		self.cancel_in_desk()
+		self.cancel_return()
 
 	def test_a_manager_may_when_there_is_no_list(self):
-		self.roles = MANAGER
-		self.all_of_them()
+		for role in ("URY Manager", "Restaurant Manager", "Accounts Manager", "URY Admin"):
+			self.roles = [role]
+			self.all_of_them()
+
+	def test_a_paid_bill_is_cancelled_by_cancel_order_only(self):
+		self.is_return = 0
+		for roles in (CASHIER, MANAGER, ["System Manager"]):
+			self.roles = roles
+			self.refused(self.cancel_return, "use its Cancel button", is_return=1)  # what a request says does not count
+
+	def test_a_bill_of_a_closed_shift_is_not_cancelled(self):
+		self.roles, self.shift_closed = MANAGER, True
+		self.refused(self.cancel_order, "Make a return instead", docstatus=1)
+
+	def test_a_cancel_needs_a_reason(self):
+		for reason in ("", " ", None):
+			with self.signed_in(), patch.object(frappe, "get_doc", return_value=self.bill()):
+				with self.assertRaisesRegex(frappe.ValidationError, "Enter a reason"):
+					ury_order.cancel_order("S1", reason)
 
 	def test_a_cashier_may_when_listed(self):
 		self.allowed = ["URY Cashier", "URY Manager"]
@@ -101,7 +121,7 @@ class TestRefundAccess(unittest.TestCase):
 	def test_a_manager_of_another_branch(self):
 		self.roles, self.listed = MANAGER, ["Marina"]
 		self.refused(self.give_back, "access to this branch")
-		self.refused(self.cancel_in_desk, "access to this branch")
+		self.refused(self.cancel_return, "access to this branch")
 		self.refused(self.cancel_order, "another branch", docstatus=1)
 
 	def test_system_manager_and_server_jobs(self):
@@ -128,7 +148,7 @@ class TestRefundAccess(unittest.TestCase):
 
 	def test_a_cancel_follows_the_saved_bill(self):
 		self.saved["S1"] = frappe._dict(pos_profile="Till 1", branch="Creek")
-		self.refused(self.cancel_in_desk, pos_profile="Kiosk")
+		self.refused(self.cancel_return, pos_profile="Kiosk")
 
 	def discard(self, online=0, requested=0):
 		# The document sent has no payment; the saved one counts.
@@ -153,8 +173,18 @@ class TestRefundAccess(unittest.TestCase):
 			known = {row[0] for row in csv.reader(file) if len(row) > 1 and row[1]}
 		for text in ("You don't have access to this branch",
 			"You are not allowed to refund or cancel a paid order. Ask someone with one of these roles: {0}.",
+			"Open this bill and use its Cancel button, so the reason is recorded and its kitchen tickets are cancelled.",
+			"Bill not cancelled", "This bill is in a cashier closing already. Make a return instead.",
+			"This bill has a return, so it cannot be cancelled.", "The shift of this bill is closed. Make a return instead.", "Enter a reason for cancelling the bill.",
+			"POS Profile {0} does not belong to branch {1}.",
+			"The customer can only be changed when the bill is paid in full. The rest is owed by {0}.",
 			"Money was paid online for this order, so it cannot be discarded. Use Cancel Order in the POS, which also asks for the refund."):
 			self.assertIn(text, known)
+
+	def test_the_setting_says_that_a_cancel_needs_the_right_too(self):
+		with open(frappe.get_app_path("ury", "fixtures", "custom_field.json"), encoding="utf-8") as file:
+			field = next(row for row in json.load(file) if row["name"] == "POS Profile-role_allowed_to_refund")
+		self.assertIn("also needs the Cancel permission on POS Invoice and URY KOT", field["description"])
 
 	def test_a_till_without_a_branch_is_not_a_ury_till(self):
 		with self.signed_in(), patch.object(frappe, "get_cached_doc", return_value=frappe._dict()):

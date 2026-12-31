@@ -39,10 +39,11 @@ def setUpModule():
     patcher = patch("ury.ury.doctype.ury_order.ury_order.may_use_branch", side_effect=_in_mocked_branch)
     patcher.start()
     unittest.addModuleCleanup(patcher.stop)
-    # Reads the profile's real branch; test_two_branches covers it.
-    profile_check = patch("ury.ury.doctype.ury_order.ury_order._refuse_other_branch_profile")
-    profile_check.start()
-    unittest.addModuleCleanup(profile_check.stop)
+    # They read the profile's real branch; test_two_branches and test_payment_and_cancel_checks cover them.
+    for name in ("_refuse_other_branch_profile", "_check_payment_profile"):
+        profile_check = patch(f"ury.ury.doctype.ury_order.ury_order.{name}")
+        profile_check.start()
+        unittest.addModuleCleanup(profile_check.stop)
 
 
 def _branch_settings(**overrides):
@@ -228,6 +229,7 @@ class TestURYOrder(FrappeTestCase):
         mock_invoice.branch = "Test Branch"
         mock_invoice.restaurant_table = None
         mock_invoice.docstatus = 1
+        mock_invoice.consolidated_invoice = None
         mock_get_doc.return_value = mock_invoice
         mock_has_permission.return_value = True
         mock_cancel_kot.side_effect = Exception("kot cancellation failed")
@@ -254,6 +256,7 @@ class TestURYOrder(FrappeTestCase):
         mock_invoice.branch = "Test Branch"
         mock_invoice.restaurant_table = None
         mock_invoice.docstatus = 1
+        mock_invoice.consolidated_invoice = None
         mock_get_doc.return_value = mock_invoice
         mock_has_permission.return_value = True
 

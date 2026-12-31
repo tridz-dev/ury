@@ -128,7 +128,7 @@ vi.mock("@ury/core", () => ({
   parseFrappeError: (err: any, fallback?: string) => err?.message || fallback,
   isServerAnswer: (err: any) => err?.httpStatus >= 400 && err?.httpStatus <= 500,
   call: {
-    get: vi.fn().mockResolvedValue({ message: { has_permission: true } }),
+    get: vi.fn().mockResolvedValue({ message: true }),
   },
 }));
 
