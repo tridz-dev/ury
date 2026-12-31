@@ -149,6 +149,13 @@ def merge_tables_batch(anchor_table, tables):
             )
         )
 
+    # Printing clears `occupied`; the bill is open until it is settled.
+    for target in targets:
+        if _invoices_holding_table(target):
+            frappe.throw(
+                _("Table {0} has an open bill. Settle it before merging the table.").format(target)
+            )
+
     cluster = sorted(cluster)
 
     # Make relationships symmetric
@@ -2959,6 +2966,12 @@ def table_transfer(table, newTable, invoice):
 
     if new_table.occupied == 1:
         frappe.throw(f"Table {new_table.name} is already occupied")
+
+    # Printing clears `occupied`; the bill is open until it is settled.
+    if _invoices_holding_table(new_table.name, exclude=[pos_invoice.name]):
+        frappe.throw(
+            _("Table {0} has an open bill. Settle it before moving an order there.").format(new_table.name)
+        )
 
     from ury.ury.api.table_reservation import check_table_reservation, parse_to_datetime
     active_res = check_table_reservation(new_table.name)
