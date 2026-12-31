@@ -142,6 +142,8 @@ export function usePayment({ bill, openedByTap, refreshBill, onPaid }: Options) 
     setGuest(id === bill.customer ? billGuest : { id, name: name || id });
   /** The customer the cashier chose on this page; loyalty goes back to them, not to the bill's. */
   const [picked, setPicked] = useState<Customer | null>(null);
+  /** Counts the choices made: loyalty starts again after each, so that it holds nobody from before. */
+  const [choice, setChoice] = useState(0);
   const [panelPayload, setPanelPayload] = useState<Record<string, unknown>>({});
   const panelOwnsDiscount = panelDiscount > 0;
 
@@ -549,8 +551,10 @@ export function usePayment({ bill, openedByTap, refreshBill, onPaid }: Options) 
     partPayment,
     partNeedsCustomer,
     picked,
+    choice,
     pickCustomer: (next: Customer | null) => {
       setPicked(next);
+      setChoice((n) => n + 1);
       setGuest(next ?? billGuest);
     },
     overWithoutCash,

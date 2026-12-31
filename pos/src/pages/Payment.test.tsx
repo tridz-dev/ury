@@ -8,6 +8,7 @@ import { TillContext } from '../components/till-context';
 import recorded from '../test/payment-bodies.json';
 import { printOrder } from '../lib/print';
 import { forgetMembers } from '../lib/member-check';
+import { searchCustomers } from '../lib/customer-api';
 
 /* A small stand-in for the server: one bill, its discount, its points and what was paid online. */
 const server = vi.hoisted(() => ({
@@ -389,6 +390,47 @@ describe('no part payment for the unnamed customer (R22-3)', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Asha');
     expect(screen.getByTestId('payment-part')).toHaveTextContent(/Asha.* owes it/);
+  });
+
+  it('drops the member of the customer chosen before, and checks the new one', async () => {
+    const card = (state: string) =>
+      waitFor(() => {
+        expect(screen.getByTestId('loyalty-card')).toHaveAttribute('data-state', state);
+        return screen.getByTestId('loyalty-card');
+      });
+    withLoyalty();
+    allowPart();
+    const rows = (name: string, id: string, phone: string) => [
+      { name: id, content: `Customer Name : ${name} | Mobile Number : ${phone}` },
+    ];
+    vi.mocked(searchCustomers)
+      .mockResolvedValueOnce(rows('Asha', 'MEMBER', '0551111111'))
+      .mockResolvedValueOnce(rows('Omar', 'CUST-2', '0552222222'));
+    const usual = vi.mocked(call.post).getMockImplementation()!;
+    vi.mocked(call.post).mockImplementation((async (method: string, body: any) =>
+      last(method) === 'lookup' && body.phone === '0552222222' ? { message: { found: false } } : usual(method, body)) as any);
+    const choose = async (name: string) => {
+      fireEvent.click(screen.getByTestId('payment-customer'));
+      const change = within(screen.getByRole('dialog')).queryByRole('button', { name: 'Change' });
+      if (change) fireEvent.click(change);
+      type(screen.getByPlaceholderText(/search/i), name);
+      fireEvent.mouseDown(await screen.findByText(name, { selector: 'div' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    };
+    await openPage();
+    type(await screen.findByLabelText('Cash received'), '60');
+    await choose('Asha');
+    await card('member');
+    fireEvent.click(screen.getByTestId('loyalty-open'));
+    await screen.findByTestId('loyalty-balance');
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await choose('Omar');
+    expect(await card('not_member')).not.toHaveTextContent('Asha');
+    noPrint();
+    await press(/^Take part payment/);
+    await settle();
+    expect(makeInvoice()[0].customer).toBe('CUST-2');
   });
 
   it('checks the chosen customer for membership, and Cancel loyalty goes back to them', async () => {
