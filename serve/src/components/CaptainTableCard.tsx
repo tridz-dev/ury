@@ -32,6 +32,8 @@ export interface CaptainTableCardProps {
   canUnmerge?: boolean
   /** Why the last bill print for this table failed. */
   printError?: string | null
+  /** Dishes typed here that the kitchen does not have. */
+  hasUnsent?: boolean
 }
 
 /**
@@ -56,6 +58,7 @@ export default function CaptainTableCard({
   showCaptainTransfer = false,
   canUnmerge = false,
   printError,
+  hasUnsent = false,
 }: CaptainTableCardProps) {
   const isOccupied = table.occupied === 1
   const isBilled = Boolean(order?.invoicePrinted)
@@ -98,7 +101,7 @@ export default function CaptainTableCard({
     <div
       role="button"
       tabIndex={0}
-      aria-label={`${table.name}, ${status}`}
+      aria-label={[table.name, status, hasUnsent && t('serve.unsent_badge')].filter(Boolean).join(', ')}
       onClick={onTap}
       onKeyDown={(event) => {
         if (event.key === 'Enter' || event.key === ' ') {
@@ -157,8 +160,9 @@ export default function CaptainTableCard({
       )}
       {facts && <p className="break-words text-13">{facts}</p>}
 
-      {(needsAttention || isBilled || (due && due.state !== 'none')) && (
+      {(hasUnsent || needsAttention || isBilled || (due && due.state !== 'none')) && (
         <div className="mt-1 flex flex-wrap gap-1">
+          {hasUnsent && <CardBadge variant="tagWarning">{t('serve.unsent_badge')}</CardBadge>}
           {needsAttention && <CardBadge variant="tagDestructive">{t('serve.needs_attention')}</CardBadge>}
           {isBilled && <CardBadge variant="tagAccent">{t('serve.bill_printed')}</CardBadge>}
           {due?.state === 'part' && <CardBadge variant="tagSuccess">{t('paid_online.part_badge')}</CardBadge>}

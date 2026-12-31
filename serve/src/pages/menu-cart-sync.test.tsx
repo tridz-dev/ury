@@ -210,6 +210,7 @@ describe('Order page (phone) cart -> menu qty sync', () => {
       selectedRoom: 'Hall A',
       selectedOrderType: 'Dine In',
       activeOrders: [],
+      selectedTable: 'T-101',
       draftTable: 'T-101',
     } as never)
   })

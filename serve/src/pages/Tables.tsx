@@ -55,6 +55,7 @@ import { useBillPrintFailures } from '../lib/bill-print-failures'
 import { BILL_PRINT_RESULT_EVENT } from '../lib/bill-print-events'
 import CaptainTableCard, { type CaptainTableOwnership } from '../components/CaptainTableCard'
 import { Notice } from '../components/Notice'
+import { DiscardDialog } from '../components/DiscardDialog'
 import { PageMessage } from '../components/PageMessage'
 import { ServiceRequestsButton } from '../components/ServiceRequests'
 import { useToastsAbove } from '../hooks/useScreen'
@@ -657,7 +658,7 @@ export default function TablesPage() {
           </div>
         )}
 
-        {refusedSend && (
+        {unsentDestination && !pendingSend && (
           <Notice
             tone="warning"
             action={{
@@ -667,10 +668,10 @@ export default function TablesPage() {
             secondary={{ label: t('serve.discard_dishes'), onClick: () => setDiscardOpen(true) }}
           >
             <strong className="block font-semibold">
-              {t('serve.refused_title', { order: draftLabel(unsentDestination) })}
+              {t(refusedSend ? 'serve.refused_title' : 'serve.unsent_title', { order: draftLabel(unsentDestination) })}
             </strong>
-            <span className="block">{refusedSend.detail || t('serve.refused_no_reason')}</span>
-            {t('serve.refused_help')}
+            {refusedSend && <span className="block">{refusedSend.detail || t('serve.refused_no_reason')}</span>}
+            {t(refusedSend ? 'serve.refused_help' : 'serve.unsent_help')}
           </Notice>
         )}
         {pendingSend?.unclear && !notice && (
@@ -741,6 +742,7 @@ export default function TablesPage() {
                   key={table.name}
                   printError={printFailure?.reason}
                   table={table}
+                  hasUnsent={table.name === unsentDestination && !pendingSend}
                   order={order}
                   ownership={ownership}
                   ownerName={ownership === 'mine' ? undefined : ownerNames.get(order?.waiter ?? '')}
@@ -944,19 +946,7 @@ export default function TablesPage() {
         }}
       />
 
-      <ConfirmDialog
-        open={discardOpen && Boolean(refusedSend)}
-        onOpenChange={setDiscardOpen}
-        title={t('serve.draft_title')}
-        description={t('serve.discard_help', { order: draftLabel(unsentDestination) })}
-        confirmVariant="danger"
-        confirmLabel={t('serve.discard_dishes')}
-        cancelLabel={t('common.cancel')}
-        onConfirm={() => {
-          setDiscardOpen(false)
-          discardDraft()
-        }}
-      />
+      <DiscardDialog open={discardOpen} onOpenChange={setDiscardOpen} order={draftLabel(unsentDestination)} />
 
       <ConfirmDialog
         open={logoutConfirmOpen}

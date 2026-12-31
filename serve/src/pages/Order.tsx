@@ -56,6 +56,7 @@ import { usePaidOnline } from '../hooks/usePaidOnline'
 import { billPayable } from '../lib/prepaid'
 import { t } from '../i18n'
 import { Notice } from '../components/Notice'
+import { DiscardDialog } from '../components/DiscardDialog'
 import { PageMessage } from '../components/PageMessage'
 import { ServiceRequestsButton } from '../components/ServiceRequests'
 import { useIsWide, useToastsAbove } from '../hooks/useScreen'
@@ -90,23 +91,37 @@ export default function OrderPage() {
   const navigate = useNavigate()
   const pendingSend = useServeStore((state) => state.pendingSend)
   const refusedSend = useServeStore((state) => state.refusedSend)
-  // Only the page it belongs to can settle an unclear or refused send. Any other one would replace its cart.
+  const draft = useServeStore((state) => state.getDraftDestination())
+  const [discardOpen, setDiscardOpen] = useState(false)
+  // Only the page of an unsent, unclear or refused order may open. Any other one would replace its cart.
   const held = pendingSend ?? refusedSend
-  const pending = held && sendDestination(held.request)
+  const pending = held ? sendDestination(held.request) : draft
   const here = isDelivery ? 'delivery' : table || 'takeaway'
   if (pending && pending !== here) {
-    const isTable = Boolean(held.request.table)
+    const isTable = pending !== 'takeaway' && pending !== 'delivery'
     const order = isTable ? t('serve.table', { table: pending }) : t(`serve.${pending}`)
+    const [title, text] = pendingSend
+      ? [t('serve.unclear_elsewhere', { order })]
+      : refusedSend
+        ? [
+            t('serve.refused_title', { order }),
+            `${refusedSend.detail || t('serve.refused_no_reason')} ${t('serve.refused_help')}`,
+          ]
+        : [t('serve.unsent_title', { order }), t('serve.unsent_help')]
     return (
-      <PageMessage
-        title={refusedSend ? t('serve.refused_title', { order }) : t('serve.unclear_elsewhere', { order })}
-        text={refusedSend && `${refusedSend.detail || t('serve.refused_no_reason')} ${t('serve.refused_help')}`}
-        action={{
-          label: t('serve.open_unclear', { order }),
-          onClick: () => navigate(isTable ? `/table/${encodeURIComponent(pending)}` : `/${pending}`),
-        }}
-        secondary={{ label: t('common.back'), onClick: () => navigate('/') }}
-      />
+      <>
+        <PageMessage
+          title={title}
+          text={text}
+          action={{
+            label: t('serve.open_unclear', { order }),
+            onClick: () => navigate(isTable ? `/table/${encodeURIComponent(pending)}` : `/${pending}`),
+          }}
+          secondary={pendingSend ? undefined : { label: t('serve.discard_dishes'), onClick: () => setDiscardOpen(true) }}
+          back={{ label: t('common.back'), onClick: () => navigate('/') }}
+        />
+        <DiscardDialog open={discardOpen} onOpenChange={setDiscardOpen} order={order} />
+      </>
     )
   }
   // A new table is a new page: nothing that is still running for the last one can act on it.
@@ -857,7 +872,7 @@ function OrderScreen({ onRetry }: { onRetry: () => void }) {
         title={t('serve.table_not_permitted')}
         text={t('serve.ask_manager_access')}
         action={back}
-        secondary={leave ?? (refusedSend ? leaveOrder : undefined)}
+        secondary={leave ?? (refusedSend || hasUnsentDraft() ? leaveOrder : undefined)}
       />
     )
   }
@@ -897,6 +912,16 @@ function OrderScreen({ onRetry }: { onRetry: () => void }) {
   const isBrowsing = canModify && !isWide && mode === 'menu'
   const hasLines = activeOrders.length > 0 || Boolean(invoiceId)
 
+  // The dishes were typed on an older order than the table has now. The server refuses to mix them; say so first.
+  const isOutdated =
+    !isTakeaway &&
+    !pendingSend &&
+    !refusedSend &&
+    Boolean(context) &&
+    hasUnsentDraft() &&
+    ((context?.order?.name ?? null) !== orderId ||
+      Boolean(lastModifiedTime && context?.order?.modified && context.order.modified !== lastModifiedTime))
+
   const reloadAction = { label: t('serve.reload_order'), onClick: askReload, disabled: submitting }
   const leaveAction = { label: t('serve.leave_order'), onClick: leaveWithoutSending, disabled: submitting }
   const [pendingText, pendingAction] =
@@ -934,6 +959,12 @@ function OrderScreen({ onRetry }: { onRetry: () => void }) {
         >
           {refusedSend.detail && <strong className="block font-semibold">{refusedSend.detail}</strong>}
           {isTakeaway ? t('serve.send_failed_takeaway') : t('serve.send_failed')}
+        </Notice>
+      )}
+      {isOutdated && (
+        <Notice tone="warning" action={reloadAction}>
+          <strong className="block font-semibold">{t('serve.outdated_title')}</strong>
+          {t('serve.outdated_help')}
         </Notice>
       )}
       {notice && (

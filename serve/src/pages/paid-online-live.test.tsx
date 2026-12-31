@@ -122,7 +122,7 @@ const newOrder = () => {
   const current = h.context.current as { context: { order: unknown }; alreadyOrderedLines: unknown[] }
   current.context.order = null
   current.alreadyOrderedLines = []
-  useServeStore.setState({ orderId: null, isUpdatingOrder: false, activeOrders: [] } as never)
+  useServeStore.setState({ orderId: null, isUpdatingOrder: false, activeOrders: [], selectedTable: 'T1' } as never)
 }
 const card = () => screen.findByRole('button', { name: /^T1,/ })
 const wait = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)))
