@@ -46,10 +46,11 @@ def doc(*lines, **values):
 
 
 class TestAccounting(unittest.TestCase):
-	def check(self, settings_doc, tills=("A",)):
+	def check(self, settings_doc, tills=("A",), programs=()):
 		with (
 			patch.object(accounting.frappe, "db", MagicMock(get_value=MagicMock(side_effect=account))),
 			patch.object(accounting.frappe, "get_cached_value", return_value="INR"),
+			patch.object(accounting.frappe, "get_all", return_value=list(programs)),
 			patch.object(accounting.frappe, "throw", side_effect=lambda m, *a, **k: (_ for _ in ()).throw(ValueError(m))),
 			patch.object(accounting, "_", side_effect=str),
 			patch.object(accounting.status, "till_profiles", return_value=[frappe._dict(company=c) for c in tills]),
@@ -87,8 +88,9 @@ class TestAccounting(unittest.TestCase):
 		self.refused("inter-company", doc(owed(), program_companies=[row("A", "P", is_owner=1), row("B", "Q")]))
 		self.refused("inter-company", doc(owed(), provider="engine"), tills=("A", "B"))
 
-	def test_liability_is_not_accepted_while_nothing_posts_it(self):
-		self.refused("not available yet", doc(owed()))
+	def test_liability_is_saved_when_it_can_be_posted(self):
+		self.check(doc(owed()))
+		self.refused("another liability account", doc(owed()), programs=["LP"])
 
 	def test_nature_is_noted_and_never_blocks(self):
 		for nature in ("Purchase reward", "Default", "Goodwill gift"):

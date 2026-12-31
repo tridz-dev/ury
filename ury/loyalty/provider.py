@@ -311,6 +311,11 @@ class LoyaltyProvider(ABC):
 		"""Names of draft bills that hold points of this provider."""
 		return []
 
+	def outstanding_points(self, company, as_of) -> dict:
+		"""{members, points, value, currency}: the points members of `company` still hold as of `as_of`, totals only.
+		Raises LoyaltyError when it cannot tell."""
+		raise LoyaltyError(NOT_SUPPORTED, f"{self.title or self.name} cannot report the points outstanding.")
+
 	def awards_through_erpnext(self) -> bool:
 		"""True when earning runs through ERPNext's Loyalty Point Entry (the double-award guard allows it)."""
 		return False

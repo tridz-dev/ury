@@ -474,6 +474,10 @@ scheduler_events = {
 		"0 0 * * *":[
 			"ury.ury.api.ury_expiry_wastage.run",
 		],
+		# Points liability journals, for the companies that chose them (off by default)
+		"30 1 * * *":[
+			"ury.loyalty.liability.run_due",
+		],
 		"*/5 * * * *":[
 			"ury.ury.services.food_cost_alerts.notify_high_food_cost"
 		],

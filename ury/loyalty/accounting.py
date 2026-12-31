@@ -3,7 +3,8 @@
 - Discount when used (default): the bill is booked net of the points, like any discount. Nothing to set up.
 - Own account when used: the guest's total and the tax are the same, and the points' share of the discount gets its own
   ledger line (ury.loyalty.booking).
-- Liability when earned: the settings are checked, but nothing posts it yet, so it cannot be saved.
+- Liability when earned: the bill stays as above; a journal brings a liability account to the value of the points
+  outstanding (ury.loyalty.liability).
 """
 
 import frappe
@@ -86,6 +87,7 @@ def _check_liability(settings, row):
 	if not 0 < flt(row.get("expected_use_share")) <= 100:
 		_refuse(row, _("The expected use share is between 0 and 100 percent."))
 	_check_cost_center(row)
+	_check_program_accounts(row)
 	if _crosses_companies(settings):
 		_refuse(
 			row,
@@ -94,7 +96,12 @@ def _check_liability(settings, row):
 				"accounting does not support that yet."
 			),
 		)
-	_refuse(row, _("Liability accounting is not available yet: nothing would post it. Choose another method."))
+
+
+def _check_program_accounts(row):
+	"""ERPNext books used points to its program's expense account; on the liability account they would count twice."""
+	if frappe.get_all("Loyalty Program", {"company": row.company, "expense_account": row.liability_account}, limit=1):
+		_refuse(row, _("A Loyalty Program books used points to {0}. Choose another liability account.").format(row.liability_account))
 
 
 def _crosses_companies(settings):

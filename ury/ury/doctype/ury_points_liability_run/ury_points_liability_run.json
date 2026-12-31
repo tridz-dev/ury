@@ -1,0 +1,190 @@
+{
+ "actions": [],
+ "creation": "2026-12-31 00:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "company",
+  "as_of",
+  "posting_date",
+  "opening",
+  "loyalty_system",
+  "liability_account",
+  "points",
+  "members",
+  "value",
+  "currency",
+  "share",
+  "target",
+  "ledger_before",
+  "posted_before",
+  "posted",
+  "journal_entry",
+  "programs",
+  "members_digest"
+ ],
+ "fields": [
+  {
+   "fieldname": "company",
+   "fieldtype": "Link",
+   "label": "Company",
+   "read_only": 1,
+   "options": "Company",
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "as_of",
+   "fieldtype": "Date",
+   "label": "As Of",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "posting_date",
+   "fieldtype": "Date",
+   "label": "Posting Date",
+   "read_only": 1
+  },
+  {
+   "fieldname": "opening",
+   "fieldtype": "Check",
+   "label": "Opening Balance",
+   "read_only": 1
+  },
+  {
+   "fieldname": "loyalty_system",
+   "fieldtype": "Data",
+   "label": "Loyalty System",
+   "read_only": 1
+  },
+  {
+   "fieldname": "liability_account",
+   "fieldtype": "Link",
+   "label": "Liability Account",
+   "read_only": 1,
+   "options": "Account"
+  },
+  {
+   "fieldname": "points",
+   "fieldtype": "Int",
+   "label": "Points Outstanding",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "members",
+   "fieldtype": "Int",
+   "label": "Members",
+   "read_only": 1
+  },
+  {
+   "fieldname": "value",
+   "fieldtype": "Currency",
+   "label": "Value",
+   "read_only": 1,
+   "options": "currency"
+  },
+  {
+   "fieldname": "currency",
+   "fieldtype": "Link",
+   "label": "Currency",
+   "read_only": 1,
+   "options": "Currency"
+  },
+  {
+   "fieldname": "share",
+   "fieldtype": "Percent",
+   "label": "Expected Use %",
+   "read_only": 1
+  },
+  {
+   "fieldname": "target",
+   "fieldtype": "Currency",
+   "label": "Target",
+   "read_only": 1,
+   "options": "currency",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "ledger_before",
+   "fieldtype": "Currency",
+   "label": "Ledger Balance Before",
+   "read_only": 1,
+   "options": "currency"
+  },
+  {
+   "fieldname": "posted_before",
+   "fieldtype": "Currency",
+   "label": "Posted by Earlier Runs",
+   "read_only": 1,
+   "options": "currency"
+  },
+  {
+   "fieldname": "posted",
+   "fieldtype": "Currency",
+   "label": "Change Posted",
+   "read_only": 1,
+   "options": "currency",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "journal_entry",
+   "fieldtype": "Link",
+   "label": "Journal Entry",
+   "read_only": 1,
+   "options": "Journal Entry",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "programs",
+   "fieldtype": "Code",
+   "label": "Points by Program",
+   "read_only": 1
+  },
+  {
+   "fieldname": "members_digest",
+   "fieldtype": "Data",
+   "label": "Member Balances Digest",
+   "read_only": 1
+  }
+ ],
+ "in_create": 1,
+ "links": [],
+ "modified": "2026-12-31 00:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "URY",
+ "name": "URY Points Liability Run",
+ "owner": "Administrator",
+ "autoname": "hash",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "report": 1,
+   "export": 1
+  },
+  {
+   "role": "Accounts Manager",
+   "read": 1,
+   "report": 1,
+   "export": 1
+  },
+  {
+   "role": "Accounts User",
+   "read": 1,
+   "report": 1,
+   "export": 1
+  },
+  {
+   "role": "Auditor",
+   "read": 1,
+   "report": 1,
+   "export": 1
+  }
+ ],
+ "read_only": 1,
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": []
+}

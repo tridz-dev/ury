@@ -436,6 +436,18 @@ def get_custom_fields():
 				}
 				],
 
+		"Journal Entry": [
+			{
+				# Marks the points liability journals of ury.loyalty.liability: the date the figure is as of
+				"fieldname": "ury_points_liability",
+				"fieldtype": "Date",
+				"label": "Points Liability As Of",
+				"insert_after": "user_remark",
+				"read_only": 1,
+				"print_hide": 1,
+			},
+		],
+
 		"POS Profile": [
 			{
 				# The till's own loyalty switch, see ury.loyalty.modes. URY Loyalty Settings is the master.

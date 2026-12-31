@@ -12,6 +12,8 @@
 - Enrol: sets the Customer's `loyalty_program` (creating the Customer when the phone is new).
 """
 
+import hashlib
+
 import frappe
 from frappe import _
 from frappe.utils import cint, flt, today
@@ -95,6 +97,30 @@ class ERPNextLoyaltyProvider(LoyaltyProvider):
 				row = out.setdefault(entry.invoice, {"used": 0, "value": 0.0, "earned": 0})
 				row["earned"] += cint(entry.loyalty_points)
 		return out
+
+	def outstanding_points(self, company, as_of):
+		# ERPNext's own balance: a redemption carries the expiry date of the points it used
+		rows = frappe.db.sql(
+			"""select customer, loyalty_program, sum(loyalty_points) as points from `tabLoyalty Point Entry`
+			where company = %s and posting_date <= %s and expiry_date >= %s group by customer, loyalty_program""",
+			(company, as_of, as_of),
+			as_dict=True,
+		)
+		held = [row for row in rows if flt(row.points) > 0]
+		programs = {}
+		for row in held:
+			program = programs.setdefault(row.loyalty_program, {"points": 0, "point_value": self.conversion_factor(row.loyalty_program)})
+			program["points"] += cint(row.points)
+		lines = sorted(f"{row.customer}|{row.loyalty_program}|{cint(row.points)}" for row in held)
+		return {
+			"programs": programs,
+			# proves the member balances behind the total without keeping them
+			"members_digest": hashlib.sha256("\n".join(lines).encode()).hexdigest(),
+			"members": len({row.customer for row in held}),
+			"points": sum(cint(row.points) for row in held),
+			"value": flt(sum(flt(row.points) * self.conversion_factor(row.loyalty_program) for row in held), 6),
+			"currency": frappe.get_cached_value("Company", company, "default_currency"),
+		}
 
 	def open_bills(self):
 		return frappe.get_all(

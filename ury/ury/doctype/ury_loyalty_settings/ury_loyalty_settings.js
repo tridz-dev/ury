@@ -14,6 +14,10 @@ frappe.ui.form.on("URY Loyalty Settings", {
 					.join("");
 				frm.get_field("status_html").$wrapper.html(html);
 			});
+		const owed = (frm.doc.company_accounting || []).filter((row) => row.method === "Liability when earned");
+		if (owed.length && !frm.is_dirty()) {
+			frm.add_custom_button(__("Post Points Liability"), () => post_liability(owed.map((row) => row.company)));
+		}
 	},
 	mode(frm) {
 		const mode = frm.doc.mode;
@@ -31,3 +35,43 @@ frappe.ui.form.on("URY Loyalty Company Accounting", {
 		frappe.show_alert({ message: __("Suggested accounting: {0}. Your accountant decides.", [method]), indicator: "blue" });
 	},
 });
+
+// preview first, then one explicit action: the opening balance, or a re-opening after a change of loyalty system
+function post_liability(companies) {
+	const method = "ury.loyalty.liability.";
+	const esc = (value) => frappe.utils.escape_html(String(value ?? ""));
+	frappe.prompt(
+		[
+			{ fieldname: "company", label: __("Company"), fieldtype: "Select", options: companies, default: companies[0], reqd: 1 },
+			{ fieldname: "as_of", label: __("Balance As Of"), fieldtype: "Date", default: frappe.datetime.get_today(), reqd: 1 },
+			{
+				fieldname: "opening_account",
+				label: __("Charge the Balance To"),
+				fieldtype: "Link",
+				options: "Account",
+				description: __("Empty: the row's Charged When Earned account. Your accountant may prefer an equity account."),
+			},
+		],
+		(values) =>
+			frappe.call(method + "preview", values).then(({ message: out }) => {
+				if (out.status !== "preview") {
+					frappe.msgprint(esc(out.message));
+					return;
+				}
+				const lines = out.lines
+					.map((line) => `<tr><td>${esc(line.account)}</td><td>${esc(line.debit)}</td><td>${esc(line.credit)}</td></tr>`)
+					.join("");
+				const text = __("{0} points of {1} members, worth {2}. On the liability: {3}, posted before: {4}.", [
+					out.points, out.members, out.value, out.target, out.posted,
+				]);
+				const table = `<table class="table table-bordered"><tr><th>${__("Account")}</th><th>${__("Debit")}</th><th>${__("Credit")}</th></tr>${lines}</table>`;
+				frappe.confirm(text + table, () =>
+					frappe
+						.call({ method: method + "post_opening", args: values, freeze: true })
+						.then(({ message }) => frappe.msgprint(esc(message.journal_entry || message.message || message.status)))
+				);
+			}),
+		__("Post Points Liability"),
+		__("Preview")
+	);
+}
