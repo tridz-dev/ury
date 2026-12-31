@@ -129,6 +129,7 @@ export default function TablesPage() {
     lastSend.current = send
   }, [pendingSend, refusedSend, setNotice])
   const [discardOpen, setDiscardOpen] = useState(false)
+  const [updateFirst, setUpdateFirst] = useState<{ table: string; action: 'move' | 'hand_over' } | null>(null)
   const [mergeSource, setMergeSource] = useState<Table | null>(null)
   const [unmergeSource, setUnmergeSource] = useState<Table | null>(null)
   const [unmergeSubmitting, setUnmergeSubmitting] = useState(false)
@@ -434,8 +435,16 @@ export default function TablesPage() {
     navigate(`/table/${destination}`)
   }
 
-  /** Where the unsent dishes belong; a refused order counts also when its cart equals the saved one. */
+  /** Where the unsent changes belong; a refused order counts also when its cart equals the saved one. */
   const unsentDestination = refusedSend ? sendDestination(refusedSend.request) : getDraftDestination()
+
+  /** Moving the order would leave its unsent changes behind. */
+  const isHeldForUpdate = (table: Table, action: 'move' | 'hand_over') => {
+    if (table.name !== unsentDestination) return false
+    if (pendingSend) setNotice(t('serve.unclear_elsewhere', { order: draftLabel(table.name) }))
+    else setUpdateFirst({ table: table.name, action })
+    return true
+  }
 
   const openDestination = (destination: string) => {
     setNotice(null)
@@ -502,6 +511,7 @@ export default function TablesPage() {
       setNotice(t('serve.unmerge_first'))
       return
     }
+    if (isHeldForUpdate(table, 'move')) return
     if (!branch) {
       setNotice(t('serve.table_move_failed'))
       return
@@ -529,6 +539,7 @@ export default function TablesPage() {
   const handleOpenCaptainTransfer = (table: Table) => {
     setMenuOpenForTable(null)
     setNotice(null)
+    if (isHeldForUpdate(table, 'hand_over')) return
     try {
       const order = validateActiveOrder(activeOrders.get(table.name))
       if (!order.waiter) {
@@ -665,7 +676,7 @@ export default function TablesPage() {
               label: t('serve.open_unclear', { order: draftLabel(unsentDestination) }),
               onClick: () => navigateToDestination(unsentDestination!),
             }}
-            secondary={{ label: t('serve.discard_dishes'), onClick: () => setDiscardOpen(true) }}
+            secondary={{ label: t('serve.discard_changes'), onClick: () => setDiscardOpen(true) }}
           >
             <strong className="block font-semibold">
               {t(refusedSend ? 'serve.refused_title' : 'serve.unsent_title', { order: draftLabel(unsentDestination) })}
@@ -943,6 +954,18 @@ export default function TablesPage() {
           const next = pendingDestination
           setPendingDestination(null)
           if (next) navigateToDestination(next)
+        }}
+      />
+
+      <ConfirmDialog
+        open={Boolean(updateFirst)}
+        onOpenChange={(open) => !open && setUpdateFirst(null)}
+        title={t('serve.unsent_title', { order: draftLabel(updateFirst?.table ?? null) })}
+        description={updateFirst ? t(`serve.${updateFirst.action}_update_first`) : ''}
+        confirmLabel={t('serve.open_unclear', { order: draftLabel(updateFirst?.table ?? null) })}
+        cancelLabel={t('common.cancel')}
+        onConfirm={() => {
+          if (updateFirst) navigateToDestination(updateFirst.table)
         }}
       />
 

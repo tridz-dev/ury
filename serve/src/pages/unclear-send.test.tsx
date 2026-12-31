@@ -123,7 +123,7 @@ vi.mock('../operations', () => ({
 vi.mock('../hooks/useCaptainContext', () => {
   const value = {
     context: { user: 'me', pos_profile: { name: 'POS', remove_items: true } },
-    capabilities: { canTakeTableOrders: true, canTakeawayOrder: true, canAccessOtherCaptainsTables: true },
+    capabilities: { canTakeTableOrders: true, canTakeawayOrder: true, canAccessOtherCaptainsTables: true, canTransferTable: true, canTransferCaptain: true },
     branch: 'Main', rooms: [{ name: 'Hall', branch: 'Main' }], isLoading: false, error: null, refetch: vi.fn(),
   }
   return { useCaptainContext: () => value }
@@ -136,8 +136,8 @@ vi.mock('../lib/table-api', async (original) => ({
   ...(await original<object>()),
   getVacantTablesForBranch: vi.fn().mockResolvedValue([{ name: 'T2', restaurant_room: 'Hall' }]),
   getRooms: vi.fn().mockResolvedValue([{ name: 'Hall', branch: 'Main' }]),
-  getTables: vi.fn().mockResolvedValue(
-    ['T1', 'T2'].map((name) => ({ name, occupied: 0, latest_invoice_time: null, is_take_away: 0, restaurant_room: 'Hall', table_shape: 'Square' }))
+  getTables: vi.fn(async () =>
+    ['T1', 'T2'].map((name) => ({ name, occupied: server.orders.some((order) => order.table === name) ? 1 : 0, latest_invoice_time: null, is_take_away: 0, restaurant_room: 'Hall', table_shape: 'Square' }))
   ),
 }))
 
@@ -348,7 +348,7 @@ describe('after a browser reload', () => {
   const unclearTakeaway = async () => {
     Object.assign(h, { params: {}, path: '/takeaway' })
     const page = await open(dish('Soup', 1))
-    act(() => store().setSelectedCustomer({ id: 'C1', name: 'Ada', phone: '555' }))
+    act(() => store().setSelectedCustomer({ id: 'C1', name: 'Ada', phone: '555-x' }))
     server.next = ['answer lost']
     await send()
     await button('Check again')
@@ -357,7 +357,7 @@ describe('after a browser reload', () => {
 
   it('an unclear takeaway is shown on Tables and on its own page, and is not made twice', async () => {
     await unclearTakeaway()
-    expect(JSON.stringify(localStorage)).not.toContain('555')
+    expect(JSON.stringify(localStorage)).not.toContain('555-x')
     reload('me')
     const tables = render(<TablesPage />)
     expect(await screen.findByText(/Takeaway: we could not confirm/)).toBeInTheDocument()
@@ -431,7 +431,7 @@ it('sign-out warns about unsent dishes, and removes them and the unclear send', 
   act(() => useRootStore.setState({ logoutUser }))
   await user.click(await button('Log out'))
   const dialog = await screen.findByRole('dialog')
-  expect(dialog).toHaveTextContent('Table T1 has dishes that were not sent or not confirmed. They are removed.')
+  expect(dialog).toHaveTextContent('Table T1 has changes that were not sent or not confirmed. They are removed.')
   await user.click(within(dialog).getByRole('button', { name: 'Log out' }))
   await waitFor(() => expect(logoutUser).toHaveBeenCalled())
   expect(store().pendingSend).toBeNull()
@@ -583,7 +583,7 @@ describe('a refusal that comes after the captain has left', () => {
 
     render(<TablesPage />)
     await user.click(await button(/^T2,/))
-    expect(await screen.findByRole('dialog')).toHaveTextContent('Table T1 has items you did not send')
+    expect(await screen.findByRole('dialog')).toHaveTextContent('Table T1 has changes you did not send')
     expectAllBack()
   })
 
@@ -611,10 +611,10 @@ describe('a refusal that comes after the captain has left', () => {
   it('can be discarded on Tables, after a question', async () => {
     await (await sendAndLeave())()
     render(<TablesPage />)
-    await user.click(await button('Discard the dishes'))
+    await user.click(await button('Discard the changes'))
     const dialog = await screen.findByRole('dialog')
     expectAllBack()
-    await user.click(within(dialog).getByRole('button', { name: 'Discard the dishes' }))
+    await user.click(within(dialog).getByRole('button', { name: 'Discard the changes' }))
     expect(cart()).toEqual([])
     expect(screen.queryByText(reason)).not.toBeInTheDocument()
   })
@@ -738,7 +738,7 @@ describe('what is kept on the tablet', () => {
   const unclear = async () => {
     const page = await open(dish('Soup', 2))
     act(() => {
-      store().setSelectedCustomer({ id: 'C1', name: 'Ada Lovelace', phone: '555' })
+      store().setSelectedCustomer({ id: 'C1', name: 'Ada Lovelace', phone: '555-x' })
       store().setOrderComment('window seat')
     })
     server.next = ['request lost']
@@ -750,7 +750,7 @@ describe('what is kept on the tablet', () => {
   it('has no name or phone, and the note only in the request', async () => {
     await unclear()
     const kept = JSON.stringify(localStorage)
-    expect(kept).not.toMatch(/Ada|555/)
+    expect(kept).not.toMatch(/Ada|555-x/)
     expect(kept.match(/window seat/g)).toHaveLength(1)
     reload('me')
     expect(store()).toMatchObject({ orderComment: 'window seat', selectedCustomer: { id: 'C1', name: 'C1', phone: '' } })
@@ -786,7 +786,7 @@ describe('dishes that were typed and not sent', () => {
   const typeAndLeave = async () => {
     const page = await open(dish('Soup', 2))
     act(() => {
-      store().setSelectedCustomer({ id: 'C1', name: 'Ada Lovelace', phone: '555' })
+      store().setSelectedCustomer({ id: 'C1', name: 'Ada Lovelace', phone: '555-x' })
       store().updateItemComment(store().activeOrders[0].uniqueId!, 'ALLERGY: nuts')
       store().setOrderComment('window seat')
       store().setNoOfPax(9)
@@ -803,7 +803,7 @@ describe('dishes that were typed and not sent', () => {
     await typeAndLeave()
     go(path)
     render(<OrderPage />)
-    expect(await screen.findByText('Table T1 has unsent dishes.')).toBeInTheDocument()
+    expect(await screen.findByText('Table T1 has unsent changes.')).toBeInTheDocument()
     expectAllBack()
     await user.click(await button('Open Table T1'))
     expect(h.navigate).toHaveBeenLastCalledWith('/table/T1')
@@ -814,9 +814,9 @@ describe('dishes that were typed and not sent', () => {
     await typeAndLeave()
     go('/table/T2')
     render(<OrderPage />)
-    await user.click(await button('Discard the dishes'))
+    await user.click(await button('Discard the changes'))
     expectAllBack()
-    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Discard the dishes' }))
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Discard the changes' }))
     await button('Update order')
     expect(cart()).toEqual([['Rice', 3]])
     expect(entries()).toEqual([])
@@ -825,20 +825,20 @@ describe('dishes that were typed and not sent', () => {
   it('are shown on Tables, on the card too, never as sent', async () => {
     await typeAndLeave()
     render(<TablesPage />)
-    expect(await screen.findByText('Table T1 has unsent dishes.')).toBeInTheDocument()
+    expect(await screen.findByText('Table T1 has unsent changes.')).toBeInTheDocument()
     expect(screen.getByText(en.serve.unsent_help)).toBeInTheDocument()
     expect(await button('T1, Free, Not sent')).toBeInTheDocument()
     expect(await button('T2, Free')).toBeInTheDocument()
     expect(server.sends).toHaveLength(0)
-    await user.click(await button('Discard the dishes'))
-    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Discard the dishes' }))
-    expect(screen.queryByText('Table T1 has unsent dishes.')).not.toBeInTheDocument()
+    await user.click(await button('Discard the changes'))
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Discard the changes' }))
+    expect(screen.queryByText('Table T1 has unsent changes.')).not.toBeInTheDocument()
     expect(cart()).toEqual([])
   })
 
   it('come back after a browser reload, for the same user only, without a name or phone', async () => {
     await typeAndLeave()
-    expect(JSON.stringify(localStorage)).not.toMatch(/Ada|555/)
+    expect(JSON.stringify(localStorage)).not.toMatch(/Ada|555-x/)
     reload('other')
     expect(cart()).toEqual([])
     expect(store().getDraftDestination()).toBeNull()
@@ -896,6 +896,77 @@ describe('dishes that were typed and not sent', () => {
     expect(await screen.findByText(/The order was not sent/)).toBeInTheDocument()
     expect(server.orders[0].items.map((item) => item.item)).toEqual(['Rice'])
     expect(cart()).toContainEqual(['Soup', 2])
+  })
+
+  it.each([
+    ['Move to another table', en.serve.move_update_first],
+    ['Give to another captain', en.serve.hand_over_update_first],
+  ])('are not left behind by "%s"', async (action, message) => {
+    server.orders.push({ name: 'INV-1', table: 'T1', items: [row('Soup', 2)], version: 1 })
+    const page = render(<OrderPage />)
+    await button('Order')
+    await user.click(await button('Order'))
+    const choose = async () => {
+      await user.click(await button('More'))
+      await user.click(await button(action))
+    }
+    // Without changes the order can be moved.
+    await choose()
+    expect(await screen.findByRole('dialog')).toBeInTheDocument()
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    await act(() => store().addToOrder(dish('Tea', 1) as never))
+    await choose()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(cart()).toEqual([['Soup', 2], ['Tea', 1]])
+    const notice = (await screen.findByText(message)).closest('[role]') as HTMLElement
+    await user.click(within(notice).getByRole('button', { name: 'Update order' }))
+    await waitFor(() => expect(server.orders[0].items.map((item) => item.item)).toEqual(['Soup', 'Tea']))
+    expect(server.sends).toHaveLength(1)
+    page.unmount()
+  })
+
+  it.each([
+    ['Move to another table', en.serve.move_update_first],
+    ['Give to another captain', en.serve.hand_over_update_first],
+  ])('are not left behind by "%s" on Tables', async (action, message) => {
+    server.orders.push({ name: 'INV-1', table: 'T1', items: [row('Soup', 2)], version: 1 })
+    const page = await open(dish('Tea', 1))
+    page.unmount()
+    render(<TablesPage />)
+    await button(/^T1, .*Not sent/)
+    await user.click((await screen.findAllByRole('button', { name: en.serve.table_actions }))[0])
+    await user.click(await screen.findByText(action))
+    const dialog = await screen.findByRole('dialog')
+    expect(dialog).toHaveTextContent(message)
+    await user.click(within(dialog).getByRole('button', { name: 'Open Table T1' }))
+    expect(h.navigate).toHaveBeenLastCalledWith('/table/T1')
+    expect(cart()).toEqual([['Soup', 2], ['Tea', 1]])
+  })
+
+  it.each([
+    ['T1', '/table/T1', 'Table T1'],
+    ['takeaway', '/takeaway', 'Takeaway'],
+    ['delivery', '/delivery', 'Delivery'],
+  ])('keep a note without dishes on %s, also over a reload', async (destination, path, label) => {
+    go(path)
+    const page = render(<OrderPage />)
+    await user.click(await button('Order'))
+    act(() => store().setOrderComment('birthday'))
+    page.unmount()
+    reload('me')
+    expect(store().getDraftDestination()).toBe(destination)
+    go('/table/T2')
+    const other = render(<OrderPage />)
+    expect(await screen.findByText(`${label} has unsent changes.`)).toBeInTheDocument()
+    other.unmount()
+    go(path)
+    render(<OrderPage />)
+    await user.click(await button('Order'))
+    expect(await screen.findByText('birthday')).toBeInTheDocument()
+    act(() => store().setOrderComment(''))
+    expect(store().getDraftDestination()).toBeNull()
+    expect(entries()).toEqual([])
   })
 
   it('added after a refusal are kept over a reload too', async () => {
