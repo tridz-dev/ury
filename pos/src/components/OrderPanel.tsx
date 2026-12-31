@@ -709,9 +709,9 @@ const OrderPanel = ({ open = false, onClose, savedBill, onSavedBill }: OrderPane
                     key={intent}
                     onClick={() => handleSubmit(intent)}
                     variant={index === 0 ? 'default' : 'chrome'}
-                    size={index === 0 ? 'lg' : 'touch'}
+                    size={index === 0 ? 'xl' : 'touch'}
                     className={cn(
-                      'h-12 min-w-0 whitespace-normal px-2 leading-tight',
+                      'h-14 min-w-0 whitespace-normal px-2 leading-tight',
                       index === 0 ? 'flex-[3]' : 'flex-[2]',
                     )}
                     title={buttons.length > 1 ? t('cart.both_send_kitchen') : undefined}

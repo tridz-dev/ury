@@ -33,8 +33,8 @@ export default function DishTabs({ disabled }: { disabled?: boolean }) {
   ];
 
   return (
-    <div role="group" aria-label={t('menu.filter')} className="flex flex-shrink-0 border-b border-hair2 bg-muted px-2 py-2 lg:px-3">
-      <div className="flex max-w-full gap-1 rounded-lg bg-hair p-0.5">
+    <div role="group" aria-label={t('menu.filter')} className="flex flex-shrink-0 bg-muted px-2 pt-1.5 lg:px-3">
+      <div className="flex max-w-full gap-1 rounded-lg bg-hair">
         {tabs.map(({ key, label, Icon, active, onClick }) => (
           <Button
             key={key}

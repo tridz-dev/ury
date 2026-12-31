@@ -10,6 +10,7 @@ export default function TillAlerts() {
   const clear = useTillAlerts((s) => s.clear);
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
+  const bell = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     const outside = (event: MouseEvent) => {
@@ -20,10 +21,28 @@ export default function TillAlerts() {
   }, []);
 
   return (
-    <div ref={box} className="relative h-11 w-11 flex-shrink-0" onKeyDown={(e) => e.key === 'Escape' && setOpen(false)}>
+    <div
+      ref={box}
+      tabIndex={-1}
+      className="relative h-11 w-11 flex-shrink-0 focus:outline-none"
+      onKeyDown={(e) => {
+        if (!open || e.key !== 'Escape') return;
+        setOpen(false);
+        bell.current?.focus();
+      }}
+      // The list covers part of the screen, so it closes as soon as the cashier goes elsewhere.
+      onBlur={(e) => {
+        if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) setOpen(false);
+      }}
+    >
+      {/* Always there, so that a warning added to it is read out. */}
+      <span role="status" className="sr-only">
+        {alerts[0] && `${t('alerts.title')}: ${alerts[0].message}`}
+      </span>
       {alerts.length > 0 && (
         <>
           <Button
+            ref={bell}
             variant="ghost"
             size="icon"
             className="relative text-muted-foreground hover:text-foreground"
@@ -48,6 +67,8 @@ export default function TillAlerts() {
                   size="touch"
                   className="text-muted-foreground"
                   onClick={() => {
+                    // The bell goes with the list: keep the keyboard where it was.
+                    box.current?.focus();
                     clear();
                     setOpen(false);
                   }}

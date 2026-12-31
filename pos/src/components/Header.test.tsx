@@ -371,8 +371,14 @@ describe("Header, who and what", () => {
     show();
     expect(screen.queryByRole("button", { name: "alerts.title_count" })).toBeNull();
     act(() => useTillAlerts.getState().add("Grill did not get the ticket"));
-    await userEvent.click(screen.getByRole("button", { name: "alerts.title_count" }));
-    expect(screen.getByText("Grill did not get the ticket")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Grill did not get the ticket");
+    const bell = screen.getByRole("button", { name: "alerts.title_count" });
+    await userEvent.click(bell);
+    expect(screen.getByRole("dialog")).toHaveTextContent("Grill did not get the ticket");
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(bell).toHaveFocus();
+    await userEvent.click(bell);
     await userEvent.click(screen.getByRole("button", { name: "alerts.clear" }));
     expect(screen.queryByRole("button", { name: "alerts.title_count" })).toBeNull();
   });

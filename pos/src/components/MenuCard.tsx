@@ -126,7 +126,7 @@ const MenuCard: FC<MenuCardProps> = ({
         'text-start rtl:text-right',
         inList
           ? 'me-auto truncate text-base font-medium'
-          : cn('break-words text-sm font-semibold leading-5', view === 'no-pictures' ? 'line-clamp-3' : 'line-clamp-2'),
+          : 'line-clamp-2 break-words text-sm font-semibold leading-5',
       )}
     >
       {name}
@@ -149,7 +149,7 @@ const MenuCard: FC<MenuCardProps> = ({
         inList
           ? cn('items-center gap-2 border-b border-e border-border px-3 hover:bg-muted', compact ? 'h-11' : 'h-12')
           : cn(surfaceClass, 'transition-shadow hover:border-hair2 hover:shadow'),
-        !inList && (large ? cn('flex-col', compact ? 'h-44' : 'h-52') : compact ? 'min-h-20' : 'min-h-24'),
+        !inList && (large ? cn('flex-col', compact ? 'h-40' : 'h-48') : compact ? 'h-16' : 'h-20'),
         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
         isUnavailable && 'bg-transparent text-muted-foreground',
       )}
@@ -195,7 +195,7 @@ const MenuCard: FC<MenuCardProps> = ({
           loading="lazy"
           className={cn(
             'flex-shrink-0 bg-muted object-cover',
-            large ? 'h-0 w-full flex-1' : cn('ms-1.5 self-center rounded-md', compact ? 'h-16 w-16' : 'h-18 w-18'),
+            large ? 'h-0 w-full flex-1' : cn('ms-1 self-center rounded-md', compact ? 'h-14 w-14' : 'h-18 w-18'),
             isUnavailable && 'opacity-50 grayscale',
           )}
           onError={() => setImageFailed(true)}
@@ -216,7 +216,7 @@ const MenuCard: FC<MenuCardProps> = ({
         <span
           className={cn(
             'flex min-w-0 flex-col justify-between',
-            compact ? 'py-1' : 'py-2',
+            large ? 'py-1' : 'py-px',
             'px-2.5',
             large ? 'w-full flex-shrink-0' : 'flex-1',
           )}
@@ -225,7 +225,7 @@ const MenuCard: FC<MenuCardProps> = ({
             {nameText}
             {course && !compact && <span className="block truncate text-xs text-text-tertiary">{tData(course)}</span>}
           </span>
-          <span id={detailsId} className="flex h-6 items-center gap-2 text-sm text-muted-foreground">
+          <span id={detailsId} className="flex h-5 flex-shrink-0 items-center gap-2 text-sm text-muted-foreground">
             <span className={cn('me-auto truncate tabular-nums', !isUnavailable && 'font-semibold text-foreground')}>{priceText}</span>
             {lowText}
             {count}
