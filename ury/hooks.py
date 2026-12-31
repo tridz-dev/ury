@@ -424,7 +424,7 @@ doc_events = {
     },
     "AI Provider": {"on_update": "ury.ury.ai_tools.agent_seeding.on_ai_provider_update"},
     "Stock Reconciliation": {"validate": "ury.ury.utils.stock_reconciliation_guards.validate"},
-    "Customer": {"validate": "ury.ury.hooks.ury_customer.validate"},
+    "Customer": {"validate": ["ury.ury.hooks.ury_customer.validate", "ury.loyalty.phone.set_key"]},
     "BOM": {
         "before_validate": "ury.ury.hooks.ury_bom.apply_yield_back_calculation",
         # Redis recipe cache (ury_recipe_cache): a submitted BOM only goes
@@ -634,6 +634,7 @@ fixtures = [
                 "in",
                 {
                     "Customer-mobile_number",
+                    "Customer-custom_phone_e164",
                     "POS Invoice-mobile_number",
                     "POS Invoice-order_info",
                     "POS Invoice-order_type",

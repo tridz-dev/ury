@@ -4,6 +4,7 @@ from frappe import _
 from datetime import date, datetime, timedelta
 from frappe.utils import flt, validate_phone_number
 
+from ury.loyalty.phone import country_code
 from ury.ury_pos.default_customer import get_default_customer_config
 from ury.ury.api.ury_business_day import get_business_day_hours
 from ury.ury.utils.branch_access import check_permitted_branches, may_use_branch
@@ -1105,6 +1106,7 @@ def create_customer(customer_name, mobile_number=None, customer_group="Individua
         except Exception:
             pass
 
+    own_country = country  # of the till; the site's own is no proof of where the number belongs
     if not country:
         country = frappe.db.get_single_value("System Settings", "country")
 
@@ -1129,6 +1131,7 @@ def create_customer(customer_name, mobile_number=None, customer_group="Individua
             "customer_group": customer_group,
             "territory": territory
         })
+        customer.flags.phone_country = country_code(own_country)
         customer.insert(ignore_permissions=False)
         frappe.db.commit()
 

@@ -6,7 +6,9 @@ import frappe
 import phonenumbers
 
 MIN_DIGITS = 6
-FIELDS = ("mobile_no", "mobile_number")
+# The till writes and shows `mobile_number`, so it counts; ERPNext's `mobile_no` only when that one is empty.
+FIELDS = ("mobile_number", "mobile_no")
+KEY = "custom_phone_e164"
 
 
 def digits(raw):
@@ -25,26 +27,34 @@ def normalise(raw):
 
 
 def region(company=None):
-	"""The country a number without a country code belongs to: the company's, else the site's. "AE", or None."""
+	"""How a number typed at a till of this company is read: in the company's country, else the site's. "AE", or None."""
 	country = frappe.get_cached_value("Company", company, "country") if company else None
-	country = country or frappe.db.get_single_value("System Settings", "country")
+	return country_code(country or frappe.db.get_single_value("System Settings", "country"))
+
+
+def country_code(country):
 	code = frappe.get_cached_value("Country", country, "code") if country else None
 	return code.upper() if code else None
 
 
+def is_international(raw):
+	return (normalise(raw) or "").startswith("+")
+
+
 def key(raw, country=None):
-	"""One spelling for every way to write a number: 050 123 4567, 971501234567 and +971-50-1234567 are the same in AE.
-	A number that cannot be read is compared by its digits only."""
+	"""The number in international form: 050 123 4567, 971501234567 and +971-50-1234567 are the same in "AE".
+	None when it cannot be read, and also when it has no country code and `country` is not known: no match, no guess."""
 	norm = normalise(raw)
 	if not norm:
 		return None
-	if norm.startswith("+"):
-		return _parsed(norm, None, phonenumbers.is_possible_number) or norm
+	if is_international(raw):
+		return _parsed(norm, None, phonenumbers.is_possible_number)
+	if not country:
+		return None
 	return (
 		_parsed(norm, country, phonenumbers.is_valid_number)
 		or _parsed("+" + norm, None, phonenumbers.is_valid_number)
 		or _parsed(norm, country, phonenumbers.is_possible_number)
-		or norm
 	)
 
 
@@ -57,18 +67,71 @@ def _parsed(text, country, accept):
 
 
 def find_customers(raw, company=None):
-	"""Every enabled Customer with this phone, the oldest first. The till saves it in `mobile_number`, ERPNext in `mobile_no`."""
-	country = region(company)
-	wanted = key(raw, country)
+	"""Every enabled Customer with this phone, the oldest first. Reads only the index on KEY."""
+	wanted = key(raw, region(company))
 	if not wanted:
 		return []
-	# The end of the number, whatever is written between the digits; `key` then decides.
-	pattern = "%" + "%".join(digits(raw)[-7:]) + "%"
-	rows = frappe.get_all(
-		"Customer",
-		filters={"disabled": 0},
-		or_filters=[[field, "like", pattern] for field in FIELDS],
-		fields=["name", *FIELDS],
-		order_by="creation asc, name asc",
+	return frappe.get_all(
+		"Customer", filters={KEY: wanted, "disabled": 0}, pluck="name", order_by="creation asc, name asc"
 	)
-	return [row.name for row in rows if wanted in {key(row.get(field), country) for field in FIELDS}]
+
+
+def phone_of(customer):
+	return next((customer.get(field) for field in FIELDS if customer.get(field)), None)
+
+
+def home_countries(customers):
+	"""{customer: country code or None}: where a number saved without a country code belongs. The country of the site's
+	companies when they share one, else that of the companies the customer has bills with. Several, or none: not known."""
+	companies = {row.name: row.country for row in frappe.get_all("Company", fields=["name", "country"])}
+	shared = _only(companies.values())
+	if shared:
+		return dict.fromkeys(customers, country_code(shared))
+	used = {}
+	for doctype in ("POS Invoice", "Sales Invoice"):
+		for row in frappe.get_all(
+			doctype,
+			filters={"customer": ["in", list(customers)], "docstatus": ["<", 2]},
+			fields=["customer", "company"],
+			distinct=True,
+		):
+			used.setdefault(row.customer, set()).add(companies.get(row.company))
+	return {name: country_code(_only(used.get(name, ()))) for name in customers}
+
+
+def _only(countries):
+	countries = set(countries)
+	return countries.pop() if len(countries) == 1 else None
+
+
+def set_key(doc, method=None):
+	"""Customer validate: keep KEY in step with the phone. A caller that knows where the number was typed says so in
+	`flags.phone_country` (a country code); a later save of something else does not read the number again."""
+	phone, before = phone_of(doc), doc.get_doc_before_save()
+	known = before.get(KEY) if before and phone_of(before) == phone else None
+	if not phone or known:
+		doc.set(KEY, known if phone else None)
+		return
+	country = doc.flags.get("phone_country")
+	if not country and not is_international(phone):
+		country = home_countries([doc.name])[doc.name]
+	doc.set(KEY, key(phone, country))
+
+
+def fill_keys(batch=1000):
+	"""Existing customers without a KEY. Saved batch by batch, so a stopped run goes on where it was."""
+	last = ""
+	while rows := frappe.get_all(
+		"Customer",
+		filters={"name": [">", last], KEY: ["is", "not set"]},
+		fields=["name", *FIELDS],
+		order_by="name asc",
+		limit=batch,
+	):
+		last = rows[-1].name
+		numbers = {row.name: phone for row in rows if (phone := phone_of(row))}
+		countries = home_countries(list(numbers)) if numbers else {}
+		found = {name: {KEY: value} for name, phone in numbers.items() if (value := key(phone, countries[name]))}
+		if found:
+			frappe.db.bulk_update("Customer", found, chunk_size=200, update_modified=False)
+		frappe.db.commit()

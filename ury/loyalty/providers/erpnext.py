@@ -301,7 +301,7 @@ class ERPNextLoyaltyProvider(LoyaltyProvider):
 		if not customer:
 			if len(customers) > 1:
 				raise self._shared_phone()
-			customer = customers[0] if customers else self._create_customer(phone, name)
+			customer = customers[0] if customers else self._create_customer(phone, name, ctx.company)
 		if not already:
 			frappe.db.set_value("Customer", customer, "loyalty_program", program)
 		info = self._member_info(customer, ctx)
@@ -315,11 +315,12 @@ class ERPNextLoyaltyProvider(LoyaltyProvider):
 		)
 
 	@staticmethod
-	def _create_customer(phone, name):
+	def _create_customer(phone, name, company=None):
 		doc = frappe.new_doc("Customer")
 		doc.customer_name = (str(name or "").strip() or phones.normalise(phone))[:140]
 		doc.customer_type = "Individual"
 		doc.mobile_no = doc.mobile_number = phones.normalise(phone)  # the till searches and requires the second one
+		doc.flags.phone_country = phones.region(company)
 		doc.flags.ignore_permissions = True
 		doc.insert()
 		return doc.name

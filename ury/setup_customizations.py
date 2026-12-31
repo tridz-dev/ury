@@ -684,6 +684,21 @@ def get_custom_fields():
 				"translatable": 0,
 				"reqd": 0
 			},
+			{
+				# Written by ury.loyalty.phone.set_key, to find a customer by phone. Level 1: not shown to more roles.
+				"fieldname": "custom_phone_e164",
+				"fieldtype": "Data",
+				"label": "Phone (International)",
+				"insert_after": "mobile_number",
+				"hidden": 1,
+				"read_only": 1,
+				"permlevel": 1,
+				"search_index": 1,
+				"no_copy": 1,
+				"print_hide": 1,
+				"report_hide": 1,
+				"translatable": 0,
+			},
 		],
 
 		"POS Invoice Iten": [
