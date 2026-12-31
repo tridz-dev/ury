@@ -17,7 +17,7 @@ import frappe
 from frappe import _
 from frappe.utils import add_to_date, now_datetime
 
-from ury.ury.api.self_ordering import _elevated, _resolve_session, _throw, bill_to_ask_about
+from ury.ury.api.self_ordering import _elevated, _resolve_session, _throw, bill_to_ask_about, table_of_guests
 from ury.ury.doctype.ury_order_profile.ury_order_profile import settings_for
 
 ASSISTANCE = "Assistance"
@@ -85,10 +85,12 @@ def _pack_request_type():
 
 
 def _open_request(session, request_type, cooldown_seconds, invoice=None):
+	invoice = invoice or session.invoice
 	with _elevated():
+		table = table_of_guests(session, invoice)
 		existing = frappe.db.get_value(
 			"URY Service Request",
-			{"table": session.table, "request_type": request_type, "status": ["in", OPEN_STATUSES]},
+			{"table": table, "request_type": request_type, "status": ["in", OPEN_STATUSES]},
 			"name",
 		)
 		if existing:
@@ -96,7 +98,7 @@ def _open_request(session, request_type, cooldown_seconds, invoice=None):
 		if cooldown_seconds and frappe.db.exists(
 			"URY Service Request",
 			{
-				"table": session.table,
+				"table": table,
 				"request_type": request_type,
 				"status": "Resolved",
 				"resolved_at": [">", add_to_date(now_datetime(), seconds=-cooldown_seconds)],
@@ -110,8 +112,8 @@ def _open_request(session, request_type, cooldown_seconds, invoice=None):
 		req = frappe.get_doc({
 			"doctype": "URY Service Request",
 			"request_type": request_type,
-			"table": session.table,
-			"invoice": invoice or session.invoice,
+			"table": table,
+			"invoice": invoice,
 			"session": session.name,
 			"status": "Open",
 			"requested_at": now_datetime(),
