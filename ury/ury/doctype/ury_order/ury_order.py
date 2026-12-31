@@ -59,6 +59,30 @@ from ury.ury.api.realtime import publish_to_branch
 from ury.ury.utils.branch_access import check_permitted_branches, is_administrator
 
 
+def is_request_for(fn):
+    """True when the HTTP request being served calls `fn` itself, not some other code that uses it."""
+    return frappe.form_dict.get("cmd") == f"{fn.__module__}.{fn.__name__}"
+
+
+def plain_when_busy(fn):
+    """Answer a deadlock or a lock wait that ran out with a sentence, not with the database's text.
+
+    Only for the request's own endpoint: other callers (jobs, other apps) retry on the database error.
+    """
+    @functools.wraps(fn)
+    def wrapper(*args, **kwargs):
+        try:
+            return fn(*args, **kwargs)
+        except (frappe.QueryDeadlockError, frappe.QueryTimeoutError):
+            if not is_request_for(wrapper):
+                raise
+        # Thrown outside the handler: the database's text must not travel with it as the exception's context.
+        frappe.db.rollback()
+        frappe.throw(_("Someone else is changing this table. Try again."))
+
+    return wrapper
+
+
 class URYOrder(Document):
     pass
 
@@ -416,29 +440,6 @@ def lock_tables(tables=(), invoice=None, commit=None, then=None):
         wanted |= now
 
 
-def is_request_for(fn):
-    """True when the HTTP request being served calls `fn` itself, not some other code that uses it."""
-    return frappe.form_dict.get("cmd") == f"{fn.__module__}.{fn.__name__}"
-
-
-def plain_when_busy(fn):
-    """Answer a deadlock or a lock wait that ran out with a sentence, not with the database's text.
-
-    Only for the request's own endpoint: other callers (jobs, other apps) retry on the database error.
-    """
-    @functools.wraps(fn)
-    def wrapper(*args, **kwargs):
-        try:
-            return fn(*args, **kwargs)
-        except (frappe.QueryDeadlockError, frappe.QueryTimeoutError):
-            if not is_request_for(wrapper):
-                raise
-            frappe.db.rollback()
-            frappe.throw(_("Someone else is changing this table. Try again."))
-
-    return wrapper
-
-
 def lock_bill(invoice):
     """Row lock on a bill, for a `lock_tables` caller: tables are always locked before bills."""
     frappe.db.sql("select name from `tabPOS Invoice` where name = %s for update", invoice)
@@ -746,6 +747,8 @@ def split_bill(source_invoice, items_to_move, customer=None):
     if isinstance(items_to_move, str):
         items_to_move = json.loads(items_to_move)
 
+    # The tables first, as a move takes them: the new bill goes to the table this one is on now.
+    lock_tables(invoice=source_invoice, then=lambda: lock_bill(source_invoice))
     source = frappe.get_doc("POS Invoice", source_invoice)
 
     if not frappe.has_permission("POS Invoice", "write", doc=source):

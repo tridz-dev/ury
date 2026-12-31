@@ -1619,8 +1619,8 @@ class TestAskingForTheTablesBill(TableFixtures):
 		frappe.db.set_value("URY Table", guests_at, "occupied", 0)
 		merge_tables_batch(bill_at, [guests_at])
 
-	def second_table(self):
-		name = f"{self.a['table']} next door"
+	def second_table(self, where="next door"):
+		name = f"{self.a['table']} {where}"
 		if not frappe.db.exists("URY Table", name):
 			doc = frappe.copy_doc(frappe.get_doc("URY Table", self.a["table"]))
 			doc.name = name
@@ -1663,6 +1663,45 @@ class TestAskingForTheTablesBill(TableFixtures):
 		self.assertTrue(all(times()))
 		unmerge_tables(other)
 		self.assertEqual(times(), [None, None])
+
+	def test_a_third_table_joining_a_merged_pair(self):
+		second, third = self.second_table(), self.second_table("by the window")
+		scan = lambda table: get_ordering_context(token=generate_qr_token(self.a["profile"], table))["session"]
+		self.place(self.open_real_session()[0])
+		self.merge(second, self.a["table"])
+		first_time = frappe.db.get_value("URY Table", second, "merged_at")
+		at_second, at_third = scan(second), scan(third)
+		self.merge(third, self.a["table"])
+
+		# The pair keeps its time, so a guest who scanned between the two merges is not asked again.
+		self.assertEqual(frappe.db.get_value("URY Table", second, "merged_at"), first_time)
+		self.assertEqual(request_bill(at_second)["status"], "Requested")
+		frappe.db.delete("URY Service Request", {"table": second})
+		self.assert_refused(at_third, "scan the table code again", "TABLE_SCAN_AGAIN")
+		self.assertEqual(request_bill(scan(third))["status"], "Requested")
+
+	def test_tables_merged_before_the_time_was_recorded_get_the_migrate_time(self):
+		from ury.patches.v16_0.set_merged_at import execute
+
+		other = self.second_table()
+		self.place(self.open_real_session()[0])
+		self.merge(other, self.a["table"])
+		frappe.db.set_value("URY Table", {"name": ["in", [other, self.a["table"]]]}, "merged_at", None)
+		scan = lambda: get_ordering_context(token=generate_qr_token(self.a["profile"], other))["session"]
+		before = scan()
+		self.assert_refused(before, "scan the table code again", "TABLE_SCAN_AGAIN")
+
+		execute()
+
+		times = [frappe.db.get_value("URY Table", t, "merged_at") for t in (other, self.a["table"])]
+		self.assertTrue(all(times))
+		self.assert_refused(before, "scan the table code again", "TABLE_SCAN_AGAIN")
+		self.assertEqual(request_bill(scan())["status"], "Requested")
+		# A second run, and tables that are not merged, are left alone.
+		execute()
+		self.assertEqual(frappe.db.get_value("URY Table", other, "merged_at"), times[0])
+		free = self.second_table("by the window")
+		self.assertIsNone(frappe.db.get_value("URY Table", free, "merged_at"))
 
 	def move_bill(self, bill, to):
 		"""The till's own move of a bill to a free table."""

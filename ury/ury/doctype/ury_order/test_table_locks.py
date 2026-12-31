@@ -74,6 +74,9 @@ try:
 			# as the till's request arrives: only then may the cancel commit before it locks
 			frappe.local.form_dict.cmd = "ury.ury.doctype.ury_order.ury_order.cancel_order"
 			ury_order.cancel_order(p["invoice"], "test")
+		elif action == "split":
+			row = frappe.db.get_value("POS Invoice Item", {"parent": p["invoice"]}, "name")
+			result["new"] = ury_order.split_bill(p["invoice"], [{"name": row, "qty": 1}])["new_invoice"]
 		elif action == "print":
 			ury_print.qz_print_update(p["invoice"])
 		elif action == "print_job":
@@ -106,6 +109,46 @@ except Exception as e:
 	frappe.db.rollback()
 	result = {"error": type(e).__name__, "message": str(e)}
 print("RESULT " + json.dumps(result))
+"""
+
+# A guest's request_bill through the web application, deadlocked by a second database session: that one holds
+# the session row and then asks for the table, which the request holds while it waits for the session.
+HTTP_DEADLOCK = """
+import json, sys, threading, time
+import frappe
+from werkzeug.test import Client
+
+args = json.loads(sys.argv[1])
+frappe.init(site=args["site"], sites_path=args["sites_path"])
+frappe.connect()
+# It has written more than the request, so InnoDB rolls the request back, not this one.
+for _ in range(50):
+	frappe.db.sql("update `tabURY Ordering Session` set modified = now(6) where name = %s", args["name"])
+frappe.db.sql("select name from `tabURY Ordering Session` where name = %s for update", args["name"])
+
+import frappe.app
+
+frappe.app._sites_path = args["sites_path"]
+answer = {}
+
+def request():
+	response = Client(frappe.app.application).post(
+		"/api/method/ury.ury.api.self_ordering.request_bill", data={"session": args["session"]},
+		headers={"Accept": "application/json", "X-Frappe-Site-Name": args["site"]},
+	)
+	answer.update(status=response.status_code, body=response.get_data(as_text=True))
+
+thread = threading.Thread(target=request)
+thread.start()
+time.sleep(5)
+try:
+	frappe.db.sql("select name from `tabURY Table` where name = %s for update", args["table"])
+	answer["other_side_won"] = True
+except frappe.QueryDeadlockError:
+	answer["other_side_won"] = False
+frappe.db.rollback()
+thread.join(120)
+print("RESULT " + json.dumps(answer))
 """
 
 DATABASE_ERRORS = ("QueryDeadlockError", "QueryTimeoutError", "OperationalError", "InternalError")
@@ -412,6 +455,44 @@ class TestTableLocks(test_open_bill.TestOpenBill):
 			self.assert_tables_right(results)
 
 		self.both_isolations(case)
+
+	def test_split_and_move_of_one_bill(self):
+		def case(isolation):
+			session = self.open_real_session(table=True)[0]
+			self.place(session)
+			invoice = self.place(session)["invoice"]  # a second line, to split off
+			results = self.run_pair(
+				isolation, (*self.move(invoice, self.other), "after"),
+				("split", self.params(invoice=invoice), None),
+			)
+			self.assertEqual([r.get("error") for r in results], [None, None], results)
+			self.assertEqual(
+				(self.on_table(invoice), self.on_table(results[1]["new"])), (self.other, self.other), results
+			)
+
+		self.both_isolations(case)
+
+	def test_a_real_deadlock_over_http_is_answered_with_a_sentence(self):
+		session = self.open_real_session(table=True)[0]
+		self.place(session)
+		name = self.session_doc(session).name
+		frappe.db.commit()
+		args = json.dumps({
+			"site": frappe.local.site, "sites_path": os.path.abspath(frappe.local.sites_path),
+			"session": session, "name": name, "table": self.table,
+		})
+		done = subprocess.run(
+			[sys.executable, "-c", HTTP_DEADLOCK, args], capture_output=True, text=True, timeout=180,
+			env=dict(os.environ, PYTHONPATH=os.pathsep.join(filter(None, sys.path))),
+		)
+		lines = [line for line in done.stdout.splitlines() if line.startswith("RESULT ")]
+		self.assertTrue(lines, done.stderr[-2000:])
+		answer = json.loads(lines[-1][7:])
+		self.assertTrue(answer["other_side_won"], answer)  # so it was the request the database gave up on
+		self.assertEqual(answer["status"], 417, answer)
+		self.assertIn("Someone else is changing this table. Try again.", answer["body"])
+		for raw in ("Deadlock", "1213", "1020"):
+			self.assertNotIn(raw, answer["body"])
 
 	def busy(self, error, cmd):
 		"""Unmerge as the request `cmd`, with the table lock failing with `error`."""

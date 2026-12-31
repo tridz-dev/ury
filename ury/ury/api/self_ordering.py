@@ -2453,7 +2453,7 @@ def bill_to_ask_about(session):
         _refuse_bill_request("TABLE_BILL_PRINTED", _("The bill for this table is already printed. Please ask our staff."))
     since = _on_table_since(bill.name)
     if bill.restaurant_table != session.table:
-        # A merge made before merged_at was recorded has no time: refused until the tables are merged again.
+        # No time means the tables were never merged (the migrate gave older merges one).
         merged_at = frappe.db.get_value("URY Table", session.table, "merged_at")
         since = max(since, merged_at) if merged_at else None
     if not since or session.opened_at <= since:
