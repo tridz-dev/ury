@@ -220,6 +220,7 @@ function TabletScreens({ session }: { session: ReturnType<typeof useOrderingSess
         <main className="w-[68%] overflow-y-auto">
           {screen === 'detail' && currentMenuItem ? (
             <ProductDetail
+              currency={context?.currency}
               session={context!.session}
               itemCode={detailItemCode!}
               menuItem={currentMenuItem}
@@ -246,6 +247,7 @@ function TabletScreens({ session }: { session: ReturnType<typeof useOrderingSess
                 imageClassName="h-32 w-full object-cover"
                 branch={context?.branch}
                 company={context?.company}
+                currency={context?.currency}
               />
             </div>
           )}

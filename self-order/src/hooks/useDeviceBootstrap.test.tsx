@@ -124,6 +124,20 @@ describe('useDeviceBootstrap', () => {
     expect(result.current.deviceError).toBe('device credential revoked')
   })
 
+  it('shows the reason when the server refuses to open a session', async () => {
+    localStorage.setItem(DEVICE_ID_KEY, 'device-1')
+    localStorage.setItem(DEVICE_CREDENTIAL_KEY, 'cred-1')
+    bootstrapDeviceMock.mockRejectedValue({
+      httpStatus: 417,
+      _server_messages: JSON.stringify([JSON.stringify({ message: 'Too many devices are ordering at this table. Please ask staff.' })]),
+    })
+
+    const { result } = renderHook(() => useDeviceBootstrap())
+
+    await waitFor(() => expect(result.current.deviceLoading).toBe(false))
+    expect(result.current.deviceError).toBe('Too many devices are ordering at this table. Please ask staff.')
+  })
+
   it('falls back to a generic error message when bootstrapDevice rejects with a non-Error value', async () => {
     localStorage.setItem(DEVICE_ID_KEY, 'device-1')
     localStorage.setItem(DEVICE_CREDENTIAL_KEY, 'cred-1')

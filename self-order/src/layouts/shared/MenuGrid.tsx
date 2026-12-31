@@ -24,7 +24,7 @@ interface MenuGridProps {
   /** Company for the V3-44 availability lookup (from OrderingContext.company);
    * when unset, availability is not checked and every item renders as normal. */
   company?: string
-  /** Portal currency shown next to prices. */
+  /** Currency shown next to prices. */
   currency?: string | null
 }
 

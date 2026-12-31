@@ -3,6 +3,7 @@
 """Kiosk and table-tablet backend, kept out of self_ordering.py.
 
 - Per-device idle timeout (`idle_timeout_seconds`; Kiosk defaults to 90 s).
+- A device has one guest at a time: a new session closes its earlier one.
 - Per-staff PIN login on an enrolled device, with a lockout per staff user and
   device (URY Lockout, scope "Staff PIN"). Returns a short staff token bound to
   that device; it replaces the shared profile PIN for staff actions.
@@ -22,6 +23,7 @@ from frappe.utils.password import get_decrypted_password, passlibctx, set_encryp
 
 from ury.ury.api import self_ordering as so
 from ury.ury.doctype.ury_lockout import ury_lockout
+from ury.ury.utils import pay_online
 
 DEFAULT_IDLE_SECONDS = {"Kiosk": 90}
 PERSONAL_IDLE_SECONDS = None
@@ -71,6 +73,44 @@ def get_device_config(device_id, device_credential):
 		"table": table,
 		"idle_timeout_seconds": device_idle_timeout_seconds(device_name),
 	}
+
+
+# ---------------------------------------------------------------------------
+# One guest at a time
+# ---------------------------------------------------------------------------
+
+def close_earlier_sessions(device_name):
+	"""Before a device opens a session for the next guest: close the live ones it
+	opened before, which no page uses any more and which would fill the table's
+	cap. Sessions of other devices and of phones are left alone, and so is one
+	with an unfinished online payment; that one ends by its idle timeout."""
+	names = frappe.get_all("URY Ordering Session", filters={
+		"device": device_name, "status": "Active", "expires_at": [">", now_datetime()],
+	}, pluck="name")
+	for name in names:
+		# Commit, then lock: an order still being placed there is waited for and
+		# its bill is seen. One row at a time, before the table is locked.
+		frappe.db.commit()
+		row = frappe.db.sql(
+			"select invoice from `tabURY Ordering Session` where name = %s and status = 'Active' for update", name,
+		)
+		if row and not _payment_unfinished(row[0][0]):
+			so._close_sessions({"name": name})
+	if names:
+		frappe.db.commit()
+
+
+def _payment_unfinished(invoice):
+	"""True while the guest may still pay the last online request for `invoice`."""
+	if not invoice or so._settled(invoice):
+		return False
+	if pay_online.unanswered(invoice):
+		return True
+	status = frappe.db.get_value(
+		"Payment Request", {"reference_doctype": "POS Invoice", "reference_name": invoice}, "status",
+		order_by="creation desc",
+	)
+	return bool(status) and status not in ("Paid", "Failed", "Cancelled") and not so._is_paid_online(invoice)
 
 
 # ---------------------------------------------------------------------------

@@ -182,6 +182,19 @@ describe("PortraitKioskLayout", () => {
     expect(screen.getByText(/2 items/)).toBeInTheDocument()
   })
 
+  it.each([
+    ["AED", "300 AED", "250 AED"],
+    [undefined, "300", "250"],
+  ])("shows prices in the currency of the branch (%s)", (currency, total, price) => {
+    const session = createMockOrderingSession({ menu: mockMenuItems, cartCount: 2, cartTotal: 300 })
+    useOrderingSessionMock.mockReturnValue({ ...session, context: { ...session.context, currency } })
+
+    const { container } = render(<PortraitKioskLayout />)
+    expect(screen.getByText(total)).toBeInTheDocument()
+    expect(screen.getByText(price)).toBeInTheDocument()
+    expect(container).not.toHaveTextContent("₹")
+  })
+
   it("hides cart bar when no items in cart", () => {
     useOrderingSessionMock.mockReturnValue(
       createMockOrderingSession({ 

@@ -60,6 +60,7 @@ from ury.ury.api.self_ordering import (
 	WEB_ORDER_TYPES,
 	add_customer_items,
 	create_payment_request,
+	enroll_device,
 	_lock_session,
 	_sign,
 	generate_qr_token,
@@ -2514,6 +2515,90 @@ class TestPayOnline(PayOnlineFixtures):
 		self.assertEqual({r.get("amount") for r in results}, {120}, results)
 		self.assertEqual(len({r["payment_request"] for r in results}), 1, results)
 		self.assertEqual(self.requests(out["invoice"], status=["!=", ""]), [120])
+
+
+class TestDeviceRounds(PayOnlineFixtures):
+	"""One guest after another on a table tablet or kiosk."""
+
+	def setUp(self):
+		super().setUp()
+		profile = {"enable_kiosk_ordering": 1, "max_open_sessions_per_table": 8}
+		before = frappe.db.get_value("URY Self Ordering Profile", self.a["profile"], list(profile), as_dict=True)
+		self.addCleanup(frappe.db.commit)
+		self.addCleanup(frappe.db.set_value, "URY Self Ordering Profile", self.a["profile"], before)
+		frappe.db.set_value("URY Self Ordering Profile", self.a["profile"], profile)
+		self.tablet = self.device("SelfOrd Tablet 1")
+		frappe.db.commit()
+
+	def device(self, name, kiosk=False):
+		if not frappe.db.exists("URY Ordering Device", {"device_id": name}):
+			frappe.get_doc({
+				"doctype": "URY Ordering Device", "name": name, "device_id": name, "device_name": name, "enabled": 1,
+				"device_type": "Kiosk" if kiosk else "Table Tablet", "layout": "Portrait Kiosk" if kiosk else "Tablet",
+				"ordering_profile": self.a["profile"], "branch": self.a["branch"],
+				"table_mode": "None" if kiosk else "Fixed", "fixed_table": None if kiosk else self.a["table"],
+			}).insert(ignore_permissions=True)
+		out = enroll_device(frappe.db.get_value("URY Ordering Device", {"device_id": name}, "name"))
+		return {"device_id": out["device_id"], "device_credential": out["credential"]}
+
+	def status(self, raw):
+		return self.session_doc(raw).status
+
+	def test_a_new_round_closes_the_one_before_and_never_fills_the_table(self):
+		guest, _ = self.open_real_session()
+		other = get_ordering_context(**self.device("SelfOrd Tablet 2"))["session"]
+		rounds = [get_ordering_context(**self.tablet)["session"] for _i in range(10)]
+		self.assertEqual([self.status(raw) for raw in rounds], ["Closed"] * 9 + ["Active"])
+		self.assertEqual((self.status(guest), self.status(other)), ("Active", "Active"))
+		with self.assertRaises(frappe.PermissionError):
+			get_customer_menu(rounds[0])
+
+	def test_a_kiosk_and_an_unpaid_order_too(self):
+		kiosk = self.device("SelfOrd Kiosk 1", kiosk=True)
+		raw = get_ordering_context(**kiosk)["session"]
+		out, _kot = self.order(raw)
+		get_ordering_context(**kiosk)
+		self.assertEqual(self.status(raw), "Closed")
+		self.assertEqual(self.invoice(out).docstatus, 0, "the order itself stays")
+
+	def test_phones_still_count_for_the_cap(self):
+		for _i in range(8):
+			self.open_real_session()
+		with self.assertRaises(frappe.ValidationError) as refused:
+			get_ordering_context(**self.tablet)
+		self.assertEqual(refused.exception.code, "SESSION_FULL")
+
+	def test_a_session_with_an_unfinished_payment_stays(self):
+		kiosk = self.device("SelfOrd Kiosk 1", kiosk=True)
+		raw = get_ordering_context(**kiosk)["session"]
+		self.order(raw)
+		request = self.pay(raw)["payment_request"]
+		get_ordering_context(**kiosk)
+		self.assertEqual(self.status(raw), "Active")
+		self.assertEqual(get_payment_status(raw)["status"], "Requested")
+
+		frappe.db.set_value("Payment Request", request, {"status": "Paid", "outstanding_amount": 0})
+		get_ordering_context(**kiosk)
+		self.assertEqual(self.status(raw), "Closed")
+
+	def test_a_payment_the_gateway_never_answered_is_unfinished(self):
+		kiosk = self.device("SelfOrd Kiosk 1", kiosk=True)
+		raw = get_ordering_context(**kiosk)["session"]
+		self.order(raw)
+		with patch("ury.ury.utils.pay_online.unanswered", return_value="PR-1"):
+			get_ordering_context(**kiosk)
+		self.assertEqual(self.status(raw), "Active")
+
+	def test_the_page_is_told_the_currency_of_the_bill(self):
+		before = frappe.db.get_value("POS Profile", self.a["pos_profile"], "currency")
+		self.addCleanup(frappe.db.set_value, "POS Profile", self.a["pos_profile"], "currency", before)
+		frappe.db.set_value("POS Profile", self.a["pos_profile"], "currency", "USD")
+		self.assertEqual(get_ordering_context(**self.tablet)["currency"], "USD")
+		frappe.db.set_value("POS Profile", self.a["pos_profile"], "currency", None)
+		self.assertEqual(
+			get_ordering_context(**self.tablet)["currency"],
+			frappe.db.get_value("Company", self.company, "default_currency"),
+		)
 
 
 class TestOrderCaps(HookFixtures):

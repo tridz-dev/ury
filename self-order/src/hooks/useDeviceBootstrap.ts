@@ -1,4 +1,5 @@
 import { createContext, useCallback, useEffect, useState } from 'react'
+import { parseFrappeError } from '@ury/core'
 import { bootstrapDevice, getMenu, getStoredContext, type OrderingContext } from '../lib/api'
 import { loadPendingOrder } from '../lib/idempotency'
 import { nav } from '../lib/nav'
@@ -108,7 +109,9 @@ export function useDeviceBootstrap() {
         setResumed(!!unanswered)
         setDeviceContext(unanswered ?? (await bootstrapDevice(device.id, device.credential)))
       } catch (err) {
-        setDeviceError(err instanceof Error ? err.message : 'Unable to bootstrap this device.')
+        const fallback = 'Unable to bootstrap this device.'
+        // A refusal by the server is a plain object with the reason in it.
+        setDeviceError(err instanceof Error ? err.message : typeof err === 'object' ? parseFrappeError(err, fallback) : fallback)
       } finally {
         setDeviceLoading(false)
       }

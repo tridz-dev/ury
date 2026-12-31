@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { formatCurrency } from '@ury/core'
+import { formatMoney } from '../lib/cartLine'
 import { useOrderingSession } from '../hooks/useOrderingSession'
 import type { MenuItem, OrderingContext } from '../lib/api'
 import SearchBar from './shared/SearchBar'
@@ -155,6 +155,7 @@ function PortraitKioskScreens({ session }: { session: ReturnType<typeof useOrder
         </header>
 
         <ProductDetail
+          currency={context?.currency}
           session={context!.session}
           itemCode={detailItemCode!}
           menuItem={detailItem}
@@ -181,6 +182,7 @@ function PortraitKioskScreens({ session }: { session: ReturnType<typeof useOrder
         </header>
 
         <CartPage
+          currency={context?.currency}
           cartItems={cartItems}
           cartCount={cartCount}
           cartTotal={cartTotal}
@@ -355,6 +357,7 @@ function PortraitKioskScreens({ session }: { session: ReturnType<typeof useOrder
           imageClassName="h-48 w-full object-cover"
           branch={context?.branch}
           company={context?.company}
+          currency={context?.currency}
         />
       </div>
 
@@ -398,7 +401,7 @@ function PortraitKioskScreens({ session }: { session: ReturnType<typeof useOrder
               <span className="text-base font-semibold">
                 {cartCount} item{cartCount > 1 ? 's' : ''}
               </span>
-              <span className="text-base font-semibold tabular-nums">{formatCurrency(cartTotal)}</span>
+              <span className="text-base font-semibold tabular-nums">{formatMoney(cartTotal, context?.currency)}</span>
             </button>
             <button
               onClick={goToCheckout}

@@ -78,6 +78,15 @@ describe("TabletLayout", () => {
     useOrderingSessionMock.mockReset()
   })
 
+  it("shows prices in the currency of the branch", () => {
+    const session = createMockOrderingSession({ cartCount: 2, cartTotal: 500 })
+    useOrderingSessionMock.mockReturnValue({ ...session, context: { ...session.context, currency: "AED" } })
+
+    render(<TabletLayout />)
+    expect(screen.getByText("500 AED")).toBeInTheDocument()
+    expect(screen.getByText("250 AED")).toBeInTheDocument()
+  })
+
   it("shows loading state while menu is loading", () => {
     useOrderingSessionMock.mockReturnValue(
       createMockOrderingSession({ loading: true, menu: [] })

@@ -158,6 +158,7 @@ function LandscapeKioskScreens({ session }: { session: ReturnType<typeof useOrde
         </header>
         <div className="flex-1">
           <CartPage
+            currency={context?.currency}
             cartItems={cartItems}
             cartCount={cartCount}
             cartTotal={cartTotal}
@@ -291,6 +292,7 @@ function LandscapeKioskScreens({ session }: { session: ReturnType<typeof useOrde
             <div className="fixed inset-0 z-20 flex items-center justify-center bg-black/50">
               <div className="h-5/6 w-2/3 overflow-hidden rounded-lg bg-background shadow-lg">
                 <ProductDetail
+                  currency={context?.currency}
                   session={context.session}
                   itemCode={detailItemCode || ''}
                   menuItem={detailProduct}
@@ -313,6 +315,7 @@ function LandscapeKioskScreens({ session }: { session: ReturnType<typeof useOrde
             imageClassName="h-40 w-full object-cover"
             branch={context?.branch}
             company={context?.company}
+            currency={context?.currency}
           />
 
           {visibleMenu.length === 0 && (

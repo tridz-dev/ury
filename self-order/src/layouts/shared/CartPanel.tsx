@@ -1,4 +1,4 @@
-import { formatCurrency } from '@ury/core'
+import { formatMoney } from '../../lib/cartLine'
 import type { CustomerOrder, MenuItem, OrderingContext } from '../../lib/api'
 
 type CartEntry = { item: MenuItem; qty: number }
@@ -102,7 +102,7 @@ function CartPanel({
           <span>
             {cartCount} item{cartCount !== 1 ? 's' : ''}
           </span>
-          <span className="tabular-nums">{formatCurrency(cartTotal)}</span>
+          <span className="tabular-nums">{formatMoney(cartTotal, context?.currency)}</span>
         </div>
         <button
           onClick={onSubmit}

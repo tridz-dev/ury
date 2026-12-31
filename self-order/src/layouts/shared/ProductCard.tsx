@@ -16,7 +16,7 @@ export interface ProductCardProps {
   /** Reason shown in place of the "in cart" badge when `disabled` is true
    * (e.g. "Out of stock", "Sold out for today"). */
   unavailableMessage?: string | null
-  /** Portal currency shown next to the price. */
+  /** Currency shown next to the price. */
   currency?: string | null
 }
 

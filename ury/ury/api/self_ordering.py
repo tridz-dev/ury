@@ -841,6 +841,10 @@ def _open_session(profile, source, table, device=None, order_type=None, service_
     if order_type not in _enabled_order_types(profile):
         _throw("SM_MODE_DISABLED", _("{0} ordering is not enabled").format(_(order_type)))
 
+    if device:
+        from ury.ury.api.self_ordering_device import close_earlier_sessions
+
+        close_earlier_sessions(device)
     if table:
         _check_table_session_cap(profile, table)
 
@@ -1104,6 +1108,16 @@ def _resolve_session(session_token, read_only=False, extend=True):
 # Bootstrap
 # ---------------------------------------------------------------------------
 
+def _profile_currency(profile):
+    """Currency the orders of `profile` are billed in."""
+    if profile.get("pos_profile"):
+        currency = frappe.db.get_value("POS Profile", profile.pos_profile, "currency")
+        if currency:
+            return currency
+    company = frappe.db.get_value("Branch", profile.branch, "company")
+    return frappe.db.get_value("Company", company, "default_currency") if company else None
+
+
 def _ordering_context_response(raw_session_token, source, profile, table, layout, order_type=None, portal=None,
         session=None):
     """Shared response shape for every bootstrap-style entry point
@@ -1121,6 +1135,7 @@ def _ordering_context_response(raw_session_token, source, profile, table, layout
         # from profile.branch the same way _resolve_or_create_pos_invoice() already
         # does (see this file's invoice.company fallback), never guessed client-side.
         "company": frappe.db.get_value("Branch", profile.branch, "company"),
+        "currency": _profile_currency(profile),
         "table": table,
         "order_type": order_type or ("Dine In" if table else "Take Away"),
         # "Mobile" for QR sessions (no device involved); otherwise the

@@ -35,6 +35,8 @@ export interface OrderingContext {
    * requires branch+company). Sourced server-side from the ordering profile's
    * branch -> company lookup — see self_ordering.py's `_ordering_context_response`. */
   company: string
+  /** Currency the order is billed in. Absent on older servers: amounts are then shown without one. */
+  currency?: string | null
   table: string | null
   /** Dine In, Take Away or Delivery. Absent on older servers. */
   order_type?: string
