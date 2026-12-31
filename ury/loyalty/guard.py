@@ -45,13 +45,33 @@ def check(provider, companies=None):
 		)
 
 
+def earning_by_itself():
+	"""Titles of the installed providers that award points from their own hooks."""
+	from ury.loyalty import status
+
+	try:
+		return [status.title_of(n, p) for n, p in status.installed().items() if p.earns_by_itself()]
+	except Exception:
+		frappe.log_error(title="ury loyalty: cannot tell whether a provider awards points")
+		return []
+
+
 def on_program_validate(doc, method=None):
 	"""Loyalty Program `validate`: while an external provider is chosen, no program of a company it serves may be
 	created, reopened or extended. Ending one is allowed."""
+	if doc.get("to_date") and getdate(doc.to_date) < getdate(today()):
+		return
 	provider = registry.active_provider()
 	if not provider or provider.awards_through_erpnext():
-		return
-	if doc.get("to_date") and getdate(doc.to_date) < getdate(today()):
+		earning = earning_by_itself()
+		if earning:
+			frappe.throw(
+				_(
+					"{0} still awards points on its own. Switch that off before making a Loyalty Program, or points "
+					"would be awarded twice."
+				).format(", ".join(earning)),
+				title=_("Points would be awarded twice"),
+			)
 		return
 	served = {row.company for row in (provider.settings.get("program_companies") if provider.settings else None) or []}
 	if served and doc.company not in served:

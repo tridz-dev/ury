@@ -71,6 +71,28 @@ class TestModeChange(unittest.TestCase):
 			self.change((1, "erpnext"), (1, "engine"), provider("erpnext", True), provider("engine", earns=True),
 				programs=[("LP", "Co")])
 
+	def test_erpnext_is_refused_while_another_provider_earns_even_before_a_program_exists(self):
+		with self.assertRaises(frappe.ValidationError):
+			self.change((1, "erpnext"), (1, "engine"), provider("erpnext", True), provider("engine", earns=True))
+
+
+class TestBlockers(unittest.TestCase):
+	def save(self, enabled, message):
+		prov = MagicMock()
+		prov.blocker.return_value = message
+		with (
+			patch.object(status.registry, "get_provider", return_value=prov),
+			patch.object(status.frappe, "throw", side_effect=frappe.ValidationError),
+			patch.object(status, "_", side_effect=str),
+		):
+			status.check_blockers(settings(enabled=enabled, provider="engine"))
+
+	def test_a_provider_that_cannot_work_is_not_saved(self):
+		with self.assertRaises(frappe.ValidationError):
+			self.save(1, "a_setting is not set")
+		self.save(1, None)
+		self.save(0, "a_setting is not set")  # turning loyalty off must always work
+
 
 if __name__ == "__main__":
 	unittest.main()

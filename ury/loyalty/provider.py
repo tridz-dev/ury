@@ -285,6 +285,11 @@ class LoyaltyProvider(ABC):
 	def on_invoice_cancel(self, invoice) -> None:
 		return None
 
+	def blocker(self):
+		"""Why this system cannot be saved as the chosen one on this site, or None. Name what is missing; never
+		repeat a configured value."""
+		return None
+
 	def missing(self, ctx: Context) -> str | None:
 		"""What must be set up before this till can use the provider, in words for a manager; None when ready."""
 		return None

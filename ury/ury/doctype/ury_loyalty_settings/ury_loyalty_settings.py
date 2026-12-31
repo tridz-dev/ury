@@ -28,6 +28,7 @@ class URYLoyaltySettings(Document):
 			provider = registry.get_provider(self, self.provider)
 			guard.check(provider, {row.company for row in self.program_companies} or None)
 		status.check_change(self)
+		status.check_blockers(self)
 
 	def validate_discount_booking(self):
 		if self.discount_booking != booking.TO_ACCOUNT:

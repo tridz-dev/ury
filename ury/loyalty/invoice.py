@@ -85,7 +85,10 @@ def before_validate(doc, method=None):
 			and not doc.get("is_consolidated")
 		):
 			frappe.throw(
-				_("ERPNext loyalty points cannot be used while another loyalty provider is active."),
+				_(
+					"ERPNext loyalty is blocked because URY Loyalty Settings uses another loyalty provider. Untick "
+					"Redeem Loyalty Points to save this invoice."
+				),
 				title=_("Loyalty"),
 			)
 		# An external provider awards points itself: ERPNext must not award them as well. Its redemption is a payment

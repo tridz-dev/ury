@@ -117,6 +117,15 @@ class TestExternal(unittest.TestCase):
 		prov.on_invoice_validate.assert_not_called()
 
 
+class TestOutsideTheTill(unittest.TestCase):
+	def test_erpnext_points_stay_blocked_on_a_sales_invoice_and_the_message_says_what_to_do(self):
+		doc = FakeDoc(name="SI-1", doctype="Sales Invoice", loyalty_program="LP", redeem_loyalty_points=1, loyalty_points=10)
+		with site(external(redemption_account="A")):
+			with self.assertRaises(frappe.ValidationError):
+				loyalty_invoice.before_validate(doc)
+			self.assertIn("Redeem Loyalty Points", frappe.throw.call_args.args[0])
+
+
 class TestReturnKeepsSystem(unittest.TestCase):
 	def test_a_return_takes_the_originals_program_not_the_customers(self):
 		for stored, expected in ((None, None), ("LP Old", "LP Old")):
@@ -157,10 +166,13 @@ class TestEarningSystem(unittest.TestCase):
 
 
 class TestProgramGuard(unittest.TestCase):
+	earning = ()
+
 	def save(self, prov, to_date=None, company="Co"):
 		program = FakeDoc(doctype="Loyalty Program", name="LP", company=company, from_date="2020-01-01", to_date=to_date)
 		with (
 			patch.object(guard.registry, "active_provider", return_value=prov),
+			patch.object(guard, "earning_by_itself", return_value=list(self.earning)),
 			patch.object(guard.frappe, "throw", side_effect=frappe.ValidationError),
 			patch.object(guard, "_", side_effect=str),
 			patch.object(guard, "today", return_value="2026-12-31"),
@@ -177,6 +189,14 @@ class TestProgramGuard(unittest.TestCase):
 		self.save(erpnext())
 		self.save(None)
 		self.save(external(program_companies=[frappe._dict(company="Other", loyalty_program="X")]))
+
+
+	def test_no_program_next_to_a_provider_that_still_earns_by_itself(self):
+		self.earning = ["External"]
+		for prov in (erpnext(), None):
+			with self.assertRaises(frappe.ValidationError):
+				self.save(prov)
+		self.save(erpnext(), "2026-12-30")  # ending one is always allowed
 
 
 class TestTillSetup(unittest.TestCase):

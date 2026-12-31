@@ -17,19 +17,28 @@ def provider(title, points):
 	return prov
 
 
-def bill(name, docstatus=1):
-	return frappe._dict(name=name, posting_date="2026-12-30", branch="B1", customer="C", docstatus=docstatus)
+def bill(name, docstatus=1, currency="INR", grand_total=100.0):
+	return frappe._dict(name=name, posting_date="2026-12-30", branch="B1", customer="C", docstatus=docstatus,
+		company="Co", currency=currency, grand_total=grand_total)
 
 
 class TestReport(unittest.TestCase):
-	def run_report(self, bills, providers, returned=(), filters=None):
+	def run_report(self, bills, providers, returned=(), filters=None, scope=None):
+		def get_list(doctype, filters=None, **kw):
+			self.conditions = filters
+			return [b for b in bills if filters.get("docstatus") != ["<", 2] or b.docstatus < 2]
+
+		# a plain name is a return of the whole bill
+		notes = [frappe._dict(return_against=r, grand_total=-100.0) if isinstance(r, str) else r for r in returned]
 		with (
-			patch.object(report.frappe, "get_list", return_value=bills),
-			patch.object(report.frappe, "get_all", return_value=list(returned)),
+			patch.object(report.frappe, "get_list", side_effect=get_list),
+			patch.object(report.frappe, "get_all", return_value=notes),
+			patch.object(report, "get_branch_scope", return_value=scope),
 			patch.object(report.status, "installed", return_value=providers),
 			patch.object(report, "_", side_effect=str),
 		):
-			return report.execute(filters or {"from_date": "2026-12-01", "to_date": "2026-12-31"})[1]
+			self.result = report.execute(filters or {"from_date": "2026-12-01", "to_date": "2026-12-31"})
+		return self.result[1]
 
 	def test_a_row_per_bill_and_system_and_none_without_points(self):
 		rows = self.run_report(
@@ -47,18 +56,37 @@ class TestReport(unittest.TestCase):
 				("A", "ERPNext loyalty", 0, 0, 16, "Closed"),
 				("A", "External", 0, 0, 16, "Closed"),
 				("B", "External", 1658, 82.9, 0, "Open"),
-				("C", "External", 10, 5, 3, "Returned"),
+				("C", "External", 0, 0, 0, "Returned"),
 			],
 		)
 
 	def test_system_filter_and_the_providers_own_state(self):
 		rows = self.run_report(
-			[bill("A", 2)],
+			[bill("A")],
 			{"erpnext": provider("ERPNext loyalty", {"A": {"used": 1, "value": 1, "earned": 0}}),
 				"engine": provider("External", {"A": {"used": 2, "value": 1, "earned": 0, "state": "Not confirmed"}})},
 			filters={"from_date": "2026-12-01", "to_date": "2026-12-31", "system": "engine"},
 		)
 		self.assertEqual([(r["system"], r["state"]) for r in rows], [("External", "Not confirmed")])
+
+
+	def one(self, used=10, earned=3):
+		return {"erpnext": provider("ERPNext loyalty", {n: {"used": used, "value": 5, "earned": earned} for n in "ABC"})}
+
+	def test_only_the_users_branches_and_no_cancelled_bills(self):
+		rows = self.run_report([bill("A"), bill("B", 2)], self.one(), scope=["B1", "B2"])
+		self.assertEqual([r["bill"] for r in rows], ["A"])
+		self.assertEqual(self.conditions["branch"], ["in", ["B1", "B2"]])
+
+	def test_a_part_return_keeps_the_points_used_and_says_so(self):
+		rows = self.run_report([bill("A")], self.one(), returned=[frappe._dict(return_against="A", grand_total=-40.0)])
+		self.assertEqual((rows[0]["used"], rows[0]["state"]), (10, "Part returned"))
+
+	def test_two_currencies_are_not_added_together(self):
+		self.run_report([bill("A"), bill("B", currency="AED")], self.one())
+		self.assertEqual((self.result[5], [r["currency"] for r in self.result[1]]), (True, ["INR", "AED"]))
+		self.run_report([bill("A")], self.one())
+		self.assertFalse(self.result[5])
 
 
 class TestERPNextBillPoints(unittest.TestCase):

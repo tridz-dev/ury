@@ -68,7 +68,8 @@ def check_change(doc):
 	chosen = providers.get(new)
 	if chosen and chosen.awards_through_erpnext():
 		earning = [title_of(n, p) for n, p in providers.items() if n != new and p.earns_by_itself()]
-		if earning and guard.active_programs(upcoming=True):
+		# even with no Loyalty Program yet: the one made later would award next to it
+		if earning:
 			frappe.throw(
 				_(
 					"{0} still awards points on its own. Switch that off first, or points would be awarded twice."
@@ -85,6 +86,15 @@ def check_change(doc):
 			title=_("Open bills with points"),
 			indicator="orange",
 		)
+
+
+def check_blockers(doc):
+	"""On save: a chosen system that cannot work on this site is not saved."""
+	if not doc.enabled:
+		return
+	blocker = registry.get_provider(doc, doc.provider).blocker()
+	if blocker:
+		frappe.throw(blocker, title=_("Loyalty is not set up"))
 
 
 def lines(settings=None):
