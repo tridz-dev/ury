@@ -102,10 +102,10 @@ const {
     startTakeaway: vi.fn(),
     startDelivery: vi.fn(),
     hasUnsentDraft: vi.fn(() => false),
-    needsReconcile: false,
+    pendingSend: null as unknown,
     error: null as string | null,
-    setNeedsReconcile: vi.fn((v: boolean) => {
-      store.needsReconcile = v
+    setPendingSend: vi.fn((v: unknown) => {
+      store.pendingSend = v
     }),
   }
 
@@ -526,7 +526,7 @@ function resetFixtures(opts: {
   store.noOfPax = opts.noOfPax ?? 2
   store.selectedCustomer = opts.customer === undefined ? null : opts.customer
   store.submitting = false
-  store.needsReconcile = false
+  store.pendingSend = null
   store.error = null
   store.selectedOrderType = 'Dine In'
   store.orderComment = ''
@@ -1315,10 +1315,10 @@ describe('Order page flow', () => {
     syncOrder.mockResolvedValue({ message: {} })
     const { rerender } = render(<OrderPage />)
     await user.click(screen.getByRole('button', { name: 'Update order' }))
-    await waitFor(() => expect(store.needsReconcile).toBe(true))
+    await waitFor(() => expect(store.pendingSend).toMatchObject({ unclear: true }))
     rerender(<OrderPage />)
     await expectNotice('We could not confirm that the order was sent.')
-    expect(screen.getByRole('button', { name: 'Reload order' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Check again' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Update order' })).toBeDisabled()
   })
 

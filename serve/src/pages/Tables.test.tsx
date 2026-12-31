@@ -203,7 +203,7 @@ async function seedTableDraft() {
     selectedRoom: 'Hall A',
     selectedOrderType: DINE_IN,
     draftTable: 'T1',
-    needsReconcile: false,
+    pendingSend: null,
   })
   await useServeStore.getState().addToOrder({
     id: 'ITEM-1',
@@ -241,7 +241,7 @@ describe('TablesPage room selection + ownership', () => {
       lastBrowsedRoom: null,
       draftTable: null,
       activeOrders: [],
-      needsReconcile: false,
+      pendingSend: null,
       selectedOrderType: TAKEAWAY,
       posProfile: null,
     })
@@ -554,7 +554,7 @@ describe('TablesPage draft confirmation', () => {
       selectedRoom: null,
       draftTable: null,
       activeOrders: [],
-      needsReconcile: false,
+      pendingSend: null,
       selectedOrderType: TAKEAWAY,
       posProfile: null,
     })
@@ -653,7 +653,7 @@ describe('TablesPage draft confirmation', () => {
   it('blocks alternate table open when takeaway draft is uncertain (no discard)', async () => {
     const user = userEvent.setup()
     await seedTakeawayDraft()
-    useServeStore.setState({ needsReconcile: true })
+    useServeStore.setState({ pendingSend: { request: {} as never, user: 'me', at: 0, unclear: true } })
     render(<TablesPage />)
 
     await waitFor(() => {
@@ -665,7 +665,7 @@ describe('TablesPage draft confirmation', () => {
     expect(navigate).not.toHaveBeenCalled()
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(screen.getByRole('alert')).toHaveTextContent('Open Takeaway first.')
-    expect(useServeStore.getState().needsReconcile).toBe(true)
+    expect(useServeStore.getState().pendingSend).not.toBeNull()
     expect(useServeStore.getState().activeOrders).toHaveLength(1)
     expect(useServeStore.getState().draftTable).toBe(TAKEAWAY_DRAFT_KEY)
   })
@@ -680,7 +680,7 @@ describe('TablesPage actions menu', () => {
       selectedRoom: null,
       draftTable: null,
       activeOrders: [],
-      needsReconcile: false,
+      pendingSend: null,
       selectedOrderType: TAKEAWAY,
       posProfile: null,
     })
@@ -991,7 +991,7 @@ describe('TablesPage attention badge', () => {
       selectedRoom: null,
       draftTable: null,
       activeOrders: [],
-      needsReconcile: false,
+      pendingSend: null,
       selectedOrderType: TAKEAWAY,
       posProfile: null,
     })
@@ -1174,7 +1174,7 @@ describe('TablesPage disabled tables', () => {
       selectedRoom: null,
       draftTable: null,
       activeOrders: [],
-      needsReconcile: false,
+      pendingSend: null,
       selectedOrderType: TAKEAWAY,
       posProfile: null,
     })

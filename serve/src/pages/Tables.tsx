@@ -81,7 +81,7 @@ export default function TablesPage() {
     startTakeaway,
     startDelivery,
     getDraftDestination,
-    needsReconcile,
+    pendingSend,
     posProfile,
     lastBrowsedRoom,
     setLastBrowsedRoom,
@@ -428,7 +428,7 @@ export default function TablesPage() {
     setNotice(null)
     const draftDest = getDraftDestination()
 
-    if (hasUnsentDraft() && needsReconcile) {
+    if (pendingSend) {
       if (draftDest === destination) {
         navigateToDestination(destination)
         return
@@ -907,6 +907,8 @@ export default function TablesPage() {
           setIsLoggingOut(true)
           try {
             await logoutUser()
+            // The same person signing in again is a new login: an unclear send is not repeated across it.
+            if (pendingSend) useServeStore.setState({ pendingSend: { ...pendingSend, user: '' } })
             setLogoutConfirmOpen(false)
           } finally {
             setIsLoggingOut(false)

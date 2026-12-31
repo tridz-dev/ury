@@ -18,6 +18,8 @@ import { useServeStore } from '../store/serve-store'
 import { useRootStore, type RootState } from '../store/root-store'
 import {
   captainTransfer,
+  getTableOrder,
+  type POSInvoiceItem,
   reprintKot,
   syncOrder,
   type SyncOrderRequest,
@@ -26,10 +28,9 @@ import {
 import {
   classifySyncOutcome,
   classifySyncThrownError,
-  mayClearReconcileGate,
-  reconcileBannerCopy,
-  type ReconcileReason,
+  pendingSendStep,
 } from '../lib/sync-outcome'
+import { unsentChanges } from '../lib/unsent-changes'
 import { printOrder } from '../lib/print'
 import { clearBillPrintFailure } from '../lib/bill-print-failures'
 import { BILL_PRINT_RESULT_EVENT, type BillPrintResultDetail } from '../lib/bill-print-events'
@@ -163,10 +164,16 @@ function OrderScreen({ onRetry }: { onRetry: () => void }) {
   const [favourites, setFavourites] = useState<Array<{ name: string; onSelect: () => void }>>([])
   const [splitOpen, setSplitOpen] = useState(false)
   const [splitStale, setSplitStale] = useState(false)
-  const needsReconcile = useServeStore((state) => state.needsReconcile)
-  const setNeedsReconcile = useServeStore((state) => state.setNeedsReconcile)
-  const [reconcileDetail, setReconcileDetail] = useState('')
-  const [reconcileReason, setReconcileReason] = useState<ReconcileReason>('uncertain')
+  /** A send without a definite answer: no other send, and no change, until it is settled. */
+  const pendingSend = useServeStore((state) => state.pendingSend)
+  const setPendingSend = useServeStore((state) => state.setPendingSend)
+  /** The server's own words about the last send, if it gave any. */
+  const [sendDetail, setSendDetail] = useState('')
+  const [isRefused, setIsRefused] = useState(false)
+  /** The dishes that are saved on the table, shown next to an older unclear send. */
+  const [savedItems, setSavedItems] = useState<POSInvoiceItem[] | null>(null)
+  /** What a reload takes away, while the captain is asked. */
+  const [toReplace, setToReplace] = useState<string[] | null>(null)
 
   useEffect(() => {
     if (isTakeaway) {
@@ -250,7 +257,7 @@ function OrderScreen({ onRetry }: { onRetry: () => void }) {
   }, [captainOpen, captainSearch, user?.name, posProfile?.branch])
 
   const total = activeOrders.reduce((sum, item) => sum + item.price * item.quantity, 0)
-  const isInteractionDisabled = isOrderInteractionDisabled() || submitting || needsReconcile
+  const isInteractionDisabled = isOrderInteractionDisabled() || submitting || pendingSend !== null
   const canView = isTakeaway ? canTakeawayOrder : (permissions?.view ?? false)
   const canModify = isTakeaway ? canTakeawayOrder : (permissions?.modify ?? false)
   const profileAllowsRemove = Boolean(captainContext?.pos_profile?.remove_items)
@@ -306,7 +313,7 @@ function OrderScreen({ onRetry }: { onRetry: () => void }) {
     Boolean(invoiceId) && canSplitBill(context?.order, splitServerItems, invoiceId)
 
   const handleOpenSplit = async () => {
-    if (submitting || needsReconcile || !invoiceId) return
+    if (submitting || pendingSend || !invoiceId) return
     if (hasUnsentDraft()) {
       setNotice(t('serve.split_update_first'))
       return
@@ -326,33 +333,28 @@ function OrderScreen({ onRetry }: { onRetry: () => void }) {
     })
   }
 
-  /** Sending stops until the captain has seen what the server kept. `detail` is the server's own reason, if any. */
-  const enterReconcileGate = (reason: ReconcileReason, detail = '') => {
-    setNotice(null)
-    setReconcileReason(reason)
-    setReconcileDetail(detail)
-    setNeedsReconcile(true)
+  /** Replaces what is on this screen with the saved order. What that takes away is named first. */
+  const askReload = () => {
+    const changes = unsentChanges(useServeStore.getState())
+    if (changes.length > 0) setToReplace(changes)
+    else void reloadOrder([])
   }
 
-  /**
-   * Table only: show the server's order after an explicit user action. The dishes that were not sent stay;
-   * after an unclear send only when the server does not have them.
-   */
-  const reconcileFromServer = async (reason: ReconcileReason) => {
+  const reloadOrder = async (changes: string[]) => {
     if (isTakeaway || !table) return
+    setToReplace(null)
     setNotice(null)
     try {
       setSubmitting(true)
       await refetchContext()
-      await loadTableOrder(table, { force: true, keepUnsent: reason })
-      if (!mayClearReconcileGate({ isTakeaway: false, reloadSucceeded: true })) {
-        return
-      }
-      setNeedsReconcile(false)
+      await loadTableOrder(table, { force: true })
+      setPendingSend(null)
+      setIsRefused(false)
+      setSavedItems(null)
       setMode('order')
-      showToast.success(t('serve.order_reloaded'))
+      if (changes.length > 0) setNotice(t('serve.reload_removed', { changes: changes.join(', ') }))
+      else showToast.success(t('serve.order_reloaded'))
     } catch (error) {
-      // Fail closed: keep gate + draft
       console.error(error)
       setNotice(t('serve.reload_failed'))
     } finally {
@@ -360,16 +362,91 @@ function OrderScreen({ onRetry }: { onRetry: () => void }) {
     }
   }
 
-  const leaveWithoutResending = () => {
+  const leaveWithoutSending = () => {
     clearTableOrder()
-    setNeedsReconcile(false)
     navigate('/')
   }
 
-  const handleSend = async () => {
-    if (submitting || needsReconcile || !sendGuard.tryAcquire()) return
+  /** Sends one request, for the first time or again, and acts on the answer. */
+  const deliver = async (request: SyncOrderRequest, isRepeat: boolean) => {
+    const pending = { request, user: user?.name ?? '', at: Date.now(), unclear: false }
+    if (!isRepeat) setPendingSend(pending)
+    const settle = (kind: 'failure' | 'uncertain', detail: string) => {
+      setSendDetail(detail)
+      setSavedItems(null)
+      if (kind === 'failure') {
+        setPendingSend(null)
+        setIsRefused(true)
+      } else if (!isRepeat) {
+        setPendingSend({ ...pending, unclear: true })
+      }
+    }
+
+    let result: Awaited<ReturnType<typeof syncOrder>>
+    try {
+      result = await syncOrder(request)
+    } catch (error) {
+      const thrown = classifySyncThrownError(error, isRepeat)
+      settle(thrown.kind, thrown.message)
+      return
+    }
+    const outcome = classifySyncOutcome(result)
+    if (outcome.kind !== 'success') {
+      settle(outcome.kind, '')
+      return
+    }
+
+    // Success only when backend returned invoice.as_dict() with name
+    clearTableOrder()
+    const notSent = itemsNotSentToKitchen(result.message)
+    if (notSent.length) {
+      showToast.warning(t('serve.not_sent_to_kitchen', { items: notSent.join(', ') }), { autoClose: false })
+    } else {
+      showToast.success(request.invoice ? t('serve.order_updated') : t('serve.order_sent'))
+    }
+    navigate('/')
+  }
+
+  // The way to settle it changes with its age, so the page looks at the clock while it waits.
+  const [now, setNow] = useState(Date.now)
+  useEffect(() => {
+    if (!pendingSend) return
+    setNow(Date.now())
+    const timer = window.setInterval(() => setNow(Date.now()), 15_000)
+    return () => window.clearInterval(timer)
+  }, [pendingSend])
+  const sendStep = pendingSend ? pendingSendStep(pendingSend, { isTakeaway, user: user?.name, now }) : 'stop'
+  const canSendAgain = Boolean(pendingSend && savedItems && sendStep !== 'stop' && !submitting)
+  /** Asks the server what became of an unclear send, by sending the same request again. */
+  const checkPendingSend = async () => {
+    if (!pendingSend || submitting || !sendGuard.tryAcquire()) return
+    // The clock of the page can be some seconds behind.
+    const step = pendingSendStep(pendingSend, { isTakeaway, user: user?.name })
+    setNow(Date.now())
     setSubmitting(true)
     setNotice(null)
+    try {
+      if (step === 'look' && !savedItems) {
+        setSavedItems((await getTableOrder(table!)).message?.items ?? [])
+        setMode('order')
+      } else if (step !== 'stop') {
+        await deliver(pendingSend.request, true)
+      }
+    } catch (error) {
+      console.error(error)
+      setNotice(t('serve.check_failed'))
+    } finally {
+      sendGuard.release()
+      setSubmitting(false)
+    }
+  }
+
+  const handleSend = async () => {
+    if (submitting || pendingSend || !sendGuard.tryAcquire()) return
+    setSubmitting(true)
+    setNotice(null)
+    setIsRefused(false)
+    setSendDetail('')
     try {
       if (!posProfile || !user?.name) {
         setNotice(t('serve.session_missing'))
@@ -457,45 +534,10 @@ function OrderScreen({ onRetry }: { onRetry: () => void }) {
         waiter: user.name,
         comments: orderComment ?? '',
       }
-      // Same id for the same payload until the server answers, so a retry after a
-      // dropped response is recognised instead of creating a second invoice.
+      // A repeat keeps this id, so the server returns the first result instead of a second order.
       orderData.request_id = sendGuard.requestIdFor(orderData)
-
-      let result: Awaited<ReturnType<typeof syncOrder>>
-      try {
-        result = await syncOrder(orderData)
-      } catch (error) {
-        const thrown = classifySyncThrownError(error)
-        // A definite failure rolled the order back; an unclear one keeps the id for a safe retry.
-        if (thrown.kind === 'failure') sendGuard.settle()
-        enterReconcileGate(thrown.kind, thrown.message)
-        return
-      }
-
-      const outcome = classifySyncOutcome(result)
-      if (outcome.kind === 'failure') {
-        sendGuard.settle()
-        enterReconcileGate('failure')
-        return
-      }
-      if (outcome.kind === 'uncertain') {
-        enterReconcileGate('uncertain')
-        return
-      }
-
-      // Success only when backend returned invoice.as_dict() with name
       sendGuard.settle()
-      clearTableOrder()
-      const notSent = itemsNotSentToKitchen(result.message)
-      if (notSent.length) {
-        showToast.warning(t('serve.not_sent_to_kitchen', { items: notSent.join(', ') }), { autoClose: false })
-      } else {
-        showToast.success(isUpdatingOrder ? t('serve.order_updated') : t('serve.order_sent'))
-      }
-      navigate('/')
-    } catch (error) {
-      console.error(error)
-      enterReconcileGate('uncertain')
+      await deliver(orderData, false)
     } finally {
       sendGuard.release()
       setSubmitting(false)
@@ -638,8 +680,22 @@ function OrderScreen({ onRetry }: { onRetry: () => void }) {
             ))}
           </OrderSection>
         )}
+        {savedItems && (
+          <OrderSection title={t('serve.saved_items')}>
+            {savedItems.length === 0 && <p className="px-4 py-2 text-base text-foreground">{t('serve.nothing_saved')}</p>}
+            {savedItems.map((item) => (
+              <div key={item.name} className="flex items-start gap-3 px-4 py-2 text-base text-foreground">
+                <span className="w-7 shrink-0 font-semibold tabular-nums">{item.qty}</span>
+                <span className="min-w-0 flex-1 break-words">
+                  {item.item_name}
+                  {item.comment && <span className="block text-sm text-muted-foreground">{item.comment}</span>}
+                </span>
+              </div>
+            ))}
+          </OrderSection>
+        )}
         {newOrChangedLines.length > 0 && (
-          <OrderSection title={t('serve.new_items')}>
+          <OrderSection title={pendingSend ? t('serve.unconfirmed_items') : t('serve.new_items')}>
             {newOrChangedLines.map((line) => (
               <CaptainOrderLine
                 key={`n-${line.uniqueId}`}
@@ -680,6 +736,7 @@ function OrderScreen({ onRetry }: { onRetry: () => void }) {
 
   useToastsAbove(footerRef, `${mode}-${isOrderReady}-${isWide}`)
 
+  const leave = pendingSend?.unclear ? { label: t('serve.leave_order'), onClick: leaveWithoutSending } : undefined
   const back = { label: t('common.back'), onClick: () => navigate('/') }
   const retry = { label: t('common.retry'), onClick: onRetry }
 
@@ -690,7 +747,7 @@ function OrderScreen({ onRetry }: { onRetry: () => void }) {
         title={t('serve.table_failed')}
         text={t('common.load_failed_help')}
         action={retry}
-        secondary={back}
+        secondary={leave ?? back}
       />
     )
   }
@@ -707,7 +764,7 @@ function OrderScreen({ onRetry }: { onRetry: () => void }) {
 
   if (!isTakeaway && !isContextLoading && context && !canView) {
     return (
-      <PageMessage title={t('serve.table_not_permitted')} text={t('serve.ask_manager_access')} action={back} />
+      <PageMessage title={t('serve.table_not_permitted')} text={t('serve.ask_manager_access')} action={back} secondary={leave} />
     )
   }
 
@@ -745,7 +802,24 @@ function OrderScreen({ onRetry }: { onRetry: () => void }) {
       : t('serve.table', { table: table ?? '' })
   const isBrowsing = canModify && !isWide && mode === 'menu'
   const hasLines = activeOrders.length > 0 || Boolean(invoiceId)
-  const reconcile = needsReconcile ? reconcileBannerCopy({ isTakeaway, reason: reconcileReason }) : null
+
+  const reloadAction = { label: t('serve.reload_order'), onClick: askReload, disabled: submitting }
+  const leaveAction = { label: t('serve.leave_order'), onClick: leaveWithoutSending, disabled: submitting }
+  const [pendingText, pendingAction] =
+    sendStep === 'stop'
+      ? isTakeaway
+        ? [t('serve.send_unclear_takeaway'), leaveAction]
+        : [t('serve.send_unclear_stop'), reloadAction]
+      : savedItems
+        ? [t('serve.send_unclear_compare'), reloadAction]
+        : [
+            t('serve.send_unclear'),
+            {
+              label: t('serve.check_again'),
+              onClick: () => void checkPendingSend(),
+              disabled: submitting,
+            },
+          ]
 
   const footer = (
     <div
@@ -753,17 +827,19 @@ function OrderScreen({ onRetry }: { onRetry: () => void }) {
       className="relative z-20 shrink-0 space-y-3 border-t border-border bg-card px-4 py-3 max-lg:pb-[calc(0.75rem+env(safe-area-inset-bottom))]"
       data-testid="order-footer"
     >
-      {reconcile && (
+      {pendingSend?.unclear && (
+        <Notice tone="warning" action={pendingAction}>
+          {sendDetail && <strong className="block font-semibold">{sendDetail}</strong>}
+          {pendingText}
+        </Notice>
+      )}
+      {isRefused && (
         <Notice
           tone="warning"
-          action={
-            reconcile.action === 'reload'
-              ? { label: t('serve.reload_order'), onClick: () => void reconcileFromServer(reconcileReason), disabled: submitting }
-              : { label: t('serve.leave_order'), onClick: leaveWithoutResending, disabled: submitting }
-          }
+          action={isTakeaway ? undefined : { label: t('serve.reload_order'), onClick: askReload, disabled: submitting }}
         >
-          {reconcileDetail && <strong className="block font-semibold">{reconcileDetail}</strong>}
-          {reconcile.title}
+          {sendDetail && <strong className="block font-semibold">{sendDetail}</strong>}
+          {isTakeaway ? t('serve.send_failed_takeaway') : t('serve.send_failed')}
         </Notice>
       )}
       {notice && (
@@ -773,9 +849,9 @@ function OrderScreen({ onRetry }: { onRetry: () => void }) {
       {!isTakeaway && (
         <OtherBillsNotice
           bills={otherBills}
-          isNewOrder={!invoiceId}
+          isNewOrder={!invoiceId && !pendingSend}
           onRetry={retryPaidOnline}
-          onOpenOrder={reconcile || submitting ? undefined : () => void reconcileFromServer('failure')}
+          onOpenOrder={submitting ? undefined : askReload}
         />
       )}
       {hasLines && (
@@ -793,14 +869,16 @@ function OrderScreen({ onRetry }: { onRetry: () => void }) {
         <Button
           className="w-full"
           size="xl"
-          onClick={isBrowsing ? () => setMode('order') : handleSend}
-          disabled={isInteractionDisabled || activeOrders.length === 0}
+          onClick={canSendAgain ? () => void checkPendingSend() : isBrowsing ? () => setMode('order') : handleSend}
+          disabled={!canSendAgain && (isInteractionDisabled || activeOrders.length === 0)}
         >
           {submitting ? (
             <>
               <Loader2 className="h-5 w-5 animate-spin" aria-hidden />
               {t('serve.sending')}
             </>
+          ) : canSendAgain ? (
+            t('serve.send_again')
           ) : isBrowsing ? (
             t('serve.view_order')
           ) : isUpdatingOrder ? (
@@ -951,7 +1029,7 @@ function OrderScreen({ onRetry }: { onRetry: () => void }) {
               cancelDisabled={submitting}
               showSplit={showSplitAction}
               onSplit={() => void handleOpenSplit()}
-              splitDisabled={submitting || needsReconcile || !splitEligible}
+              splitDisabled={submitting || pendingSend !== null || !splitEligible}
             />
           </div>
         </div>
@@ -990,6 +1068,17 @@ function OrderScreen({ onRetry }: { onRetry: () => void }) {
           {(canModify || hasLines || notice || !isTakeaway) && footer}
         </>
       )}
+
+      <ConfirmDialog
+        open={toReplace !== null}
+        onOpenChange={(open) => !open && setToReplace(null)}
+        title={t('serve.reload_title')}
+        description={t('serve.reload_help', { changes: (toReplace ?? []).join(', ') })}
+        cancelLabel={t('common.cancel')}
+        confirmVariant="danger"
+        confirmLabel={t('serve.reload_order')}
+        onConfirm={() => void reloadOrder(toReplace ?? [])}
+      />
 
       <CommentDialog
         open={orderNoteOpen}

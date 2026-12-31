@@ -1,0 +1,323 @@
+import { act, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+/**
+ * The page, its store and its hook are real. The server is a small copy of `sync_order`: a request_id it has
+ * recorded returns the first result, a stale edit or a taken table is refused. The real function was run
+ * against the same cases on a bench.
+ */
+type Item = { item: string; item_name: string; qty: number; rate: number; comment?: string; reservation_line_key?: string }
+type Send = { request_id: string; table?: string; invoice?: string; last_modified_time?: string; items: Item[] }
+const h = vi.hoisted(() => {
+  const server = {
+    orders: [] as Array<{ name: string; table?: string; items: Item[]; version: number }>,
+    seen: new Map<string, string>(),
+    sends: [] as Send[],
+    /** What happens to the next sends: the answer is lost, the request is lost, or it is refused. */
+    next: [] as Array<'answer lost' | 'request lost' | 'running' | Record<string, unknown>>,
+    mayView: true,
+  }
+  return { server, params: { table: 'T1' as string | undefined }, path: '/table/T1', navigate: vi.fn(), success: vi.fn(), user: 'me' }
+})
+const { server } = h
+
+function reply(order: (typeof server.orders)[number]) {
+  return {
+    name: order.name, customer: 'C1', customer_name: 'Ada', no_of_pax: 2, custom_comments: '', modified: `v${order.version}`,
+    items: order.items.map((item, n) => ({ ...item, name: `${order.name}-${n}`, item_code: item.item, comment: item.comment ?? '' })),
+  }
+}
+function syncOrder(send: Send) {
+  server.sends.push(send)
+  const fate = server.next.shift()
+  if (fate === 'request lost') throw { httpStatus: 0, message: 'Network Error' }
+  if (fate === 'running') throw { httpStatus: 417, message: 'Another update for this order is still in progress.' }
+  if (fate && typeof fate === 'object') throw fate
+  let order = server.orders.find((row) => row.name === server.seen.get(send.request_id))
+  if (!order) {
+    const open = send.table ? server.orders.find((row) => row.table === send.table) : undefined
+    if (open && (send.invoice !== open.name || send.last_modified_time !== `v${open.version}`)) {
+      return { message: { status: 'Failure' } }
+    }
+    order = open ?? { name: `INV-${server.orders.length + 1}`, table: send.table, items: [], version: 0 }
+    if (!open) server.orders.push(order)
+    order.items = send.items
+    order.version += 1
+    server.seen.set(send.request_id, order.name)
+  }
+  if (fate === 'answer lost') throw { httpStatus: 0, message: 'Network Error' }
+  return { message: reply(order) }
+}
+
+vi.mock('react-router-dom', () => ({
+  useNavigate: () => h.navigate,
+  useParams: () => h.params,
+  useLocation: () => ({ pathname: h.path }),
+}))
+vi.mock('@ury/ui', async () => ({
+  ...(await vi.importActual<typeof import('@ury/ui')>('@ury/ui')),
+  showToast: { success: h.success, error: vi.fn(), warning: vi.fn() },
+}))
+vi.mock('@ury/core', async () => ({
+  ...(await vi.importActual<typeof import('@ury/core')>('@ury/core')),
+  formatCurrency: (n: number) => `₹${n}`,
+  call: {
+    post: vi.fn(async (method: string, args: Send) => (method.endsWith('.sync_order') ? syncOrder(args) : {})),
+    get: vi.fn(async (method: string, args: { table?: string }) => {
+      if (method.endsWith('.get_order_invoice')) {
+        const order = server.orders.find((row) => row.table === args.table)
+        return { message: order ? reply(order) : null }
+      }
+      return { message: [] }
+    }),
+  },
+  db: { getDocList: vi.fn().mockResolvedValue([]) },
+}))
+vi.mock('../lib/table-order-context-api', () => ({
+  getTableOrderContext: vi.fn(async (table: string) => {
+    const order = server.orders.find((row) => row.table === table)
+    return {
+      table: { name: table, restaurant_room: null },
+      order: order ? reply(order) : null,
+      assignment: null,
+      permissions: { view: server.mayView, modify: true, reduce_items: true, remove_items: true },
+    }
+  }),
+}))
+vi.mock('../lib/captain-api', async (original) => ({
+  ...(await original<object>()),
+  getCaptainContext: vi.fn().mockResolvedValue({ opening_state: { pos_open: true } }),
+}))
+vi.mock('../hooks/usePaidOnline', () => ({
+  usePaidOnline: () => ({ totals: undefined, otherBills: [], check: vi.fn(), retry: vi.fn() }),
+}))
+vi.mock('../lib/cancel-api', () => ({ canCancelOrder: vi.fn().mockResolvedValue(false), cancelOrder: vi.fn() }))
+vi.mock('../components/ServeMenu', () => ({ default: () => null }))
+vi.mock('../components/AttachLoyaltyMember', () => ({ default: () => null }))
+vi.mock('../operations', () => ({ OperationalTools: () => null, ServiceRequestsButton: () => null }))
+vi.mock('../hooks/useCaptainContext', () => {
+  const value = {
+    context: { user: 'me', pos_profile: { name: 'POS', remove_items: true } },
+    capabilities: { canTakeTableOrders: true, canTakeawayOrder: true, canAccessOtherCaptainsTables: true },
+    branch: 'Main', rooms: [{ name: 'Hall', branch: 'Main' }], isLoading: false, error: null, refetch: vi.fn(),
+  }
+  return { useCaptainContext: () => value }
+})
+vi.mock('../lib/table-api', async (original) => ({
+  ...(await original<object>()),
+  getRooms: vi.fn().mockResolvedValue([{ name: 'Hall', branch: 'Main' }]),
+  getTables: vi.fn().mockResolvedValue(
+    ['T1', 'T2'].map((name) => ({ name, occupied: 0, latest_invoice_time: null, is_take_away: 0, restaurant_room: 'Hall', table_shape: 'Square' }))
+  ),
+}))
+
+import en from '../i18n/locales/en.json'
+import OrderPage from './Order'
+import TablesPage from './Tables'
+import { useServeStore } from '../store/serve-store'
+import { useRootStore } from '../store/root-store'
+
+const dish = (name: string, quantity: number) => ({
+  id: name, item: name, item_name: name, name, price: 5, quantity, image: null, course: '',
+})
+const row = (name: string, qty: number, key = name) => ({ item: name, item_name: name, qty, rate: 5, reservation_line_key: key })
+const store = () => useServeStore.getState()
+const cart = () => store().activeOrders.map((line) => [line.name, line.quantity])
+const button = (name: string | RegExp) => screen.findByRole('button', { name })
+let user: ReturnType<typeof userEvent.setup>
+
+/** Opens the table (or takeaway) and puts dishes in the cart. */
+async function open(...dishes: Array<ReturnType<typeof dish>>) {
+  const page = render(<OrderPage />)
+  await button('Order')
+  await act(async () => {
+    for (const item of dishes) await store().addToOrder(item as never)
+    store().setSelectedCustomer({ id: 'C1', name: 'Ada', phone: '' })
+  })
+  await user.click(await button('Order'))
+  return page
+}
+const send = async () => user.click(await button(/^(Send to kitchen|Update order)$/))
+
+beforeEach(() => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  vi.spyOn(console, 'error').mockImplementation(() => undefined)
+  user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+  Object.assign(server, { orders: [], seen: new Map(), sends: [], next: [], mayView: true })
+  Object.assign(h, { params: { table: 'T1' }, path: '/table/T1' })
+  h.navigate.mockReset()
+  h.success.mockReset()
+  store().discardDraft()
+  useRootStore.setState({ user: { name: 'me' } } as never)
+  useServeStore.setState({
+    posProfile: { name: 'POS', branch: 'Main' },
+    submitting: false,
+    menuItems: [dish('Soup', 1), dish('Tea', 1)],
+    fetchMenuItems: vi.fn(),
+  } as never)
+})
+afterEach(() => vi.useRealTimers())
+
+describe('an unclear send', () => {
+  it('R1: is settled by the same request, not by a dish of a colleague that looks the same', async () => {
+    await open(dish('Soup', 2))
+    server.next = ['request lost']
+    await send()
+    const key = store().activeOrders[0].uniqueId!
+    server.orders.push({ name: 'OTHER', table: 'T1', items: [row('Soup', 2, key)], version: 1 })
+    await user.click(await button('Check again'))
+    // Refused: the table is taken. The own soups are still there.
+    expect(await screen.findByText(/The order was not sent/)).toBeInTheDocument()
+    expect(cart()).toEqual([['Soup', 2]])
+    expect(server.orders).toHaveLength(1)
+  })
+
+  it('R2: was saved after all, and is not made a second time, also when the till took a dish off', async () => {
+    await open(dish('Soup', 2), dish('Tea', 1))
+    server.next = ['answer lost']
+    await send()
+    expect(await screen.findByText('Sending, not confirmed')).toBeInTheDocument()
+    expect(await button('Send to kitchen')).toBeDisabled()
+    server.orders[0].items = [server.orders[0].items[0]]
+    await user.click(await button('Check again'))
+    await waitFor(() => expect(h.navigate).toHaveBeenCalledWith('/'))
+    expect(server.sends[1]).toEqual(server.sends[0])
+    expect(server.orders).toHaveLength(1)
+    expect(server.orders[0].items).toHaveLength(1)
+    expect(cart()).toEqual([])
+    expect(h.success).toHaveBeenCalledWith(en.serve.order_sent)
+  })
+
+  it('stays unclear while the first one is still running', async () => {
+    await open(dish('Soup', 2))
+    server.next = ['request lost', 'running']
+    await send()
+    await user.click(await button('Check again'))
+    expect(await screen.findByText('Another update for this order is still in progress.')).toBeInTheDocument()
+    expect(await button('Check again')).toBeEnabled()
+    expect(cart()).toEqual([['Soup', 2]])
+  })
+
+  it('survives Back, blocks other tables, and is settled after opening the table again', async () => {
+    const page = await open(dish('Soup', 2))
+    server.next = ['answer lost']
+    await send()
+    await button('Check again')
+    page.unmount()
+
+    const tables = render(<TablesPage />)
+    await user.click(await button(/^T2,/))
+    expect(await screen.findByText(/Open Table T1 first/)).toBeInTheDocument()
+    tables.unmount()
+
+    h.navigate.mockReset()
+    render(<OrderPage />)
+    await button('Check again')
+    expect(cart()).toEqual([['Soup', 2]])
+    await user.click(await button('Check again'))
+    await waitFor(() => expect(h.navigate).toHaveBeenCalledWith('/'))
+    expect(server.orders).toHaveLength(1)
+  })
+
+  it('after some minutes shows the saved order next to the dishes before it sends again', async () => {
+    await open(dish('Soup', 2))
+    server.next = ['answer lost']
+    await send()
+    await button('Check again')
+    await act(async () => void (await vi.advanceTimersByTimeAsync(5 * 60_000)))
+    await user.click(await button('Check again'))
+    const saved = (await screen.findByText('On the saved order')).closest('section')!
+    expect(within(saved).getByText('Soup')).toBeInTheDocument()
+    expect(screen.getByText('Sending, not confirmed')).toBeInTheDocument()
+    expect(server.sends).toHaveLength(1)
+
+    await user.click(await button('Send again'))
+    await waitFor(() => expect(h.navigate).toHaveBeenCalledWith('/'))
+    expect(server.sends[1]).toEqual(server.sends[0])
+    expect(server.orders).toHaveLength(1)
+  })
+
+  it('is not repeated after another login', async () => {
+    await open(dish('Soup', 2))
+    server.next = ['answer lost']
+    await send()
+    await button('Check again')
+    act(() => useRootStore.setState({ user: { name: 'other' } } as never))
+    expect(screen.queryByRole('button', { name: 'Check again' })).not.toBeInTheDocument()
+    expect(await button('Reload order')).toBeInTheDocument()
+  })
+
+  it('for takeaway is checked at once, and later only left', async () => {
+    Object.assign(h, { params: {}, path: '/takeaway' })
+    await open(dish('Soup', 1))
+    server.next = ['answer lost', 'request lost']
+    await send()
+    await user.click(await button('Check again'))
+    await button('Check again')
+    await act(async () => void (await vi.advanceTimersByTimeAsync(5 * 60_000)))
+    expect(screen.queryByRole('button', { name: 'Check again' })).not.toBeInTheDocument()
+    await user.click(await button('Leave without sending'))
+    expect(server.sends).toHaveLength(2)
+    expect(server.orders).toHaveLength(1)
+    expect(store().pendingSend).toBeNull()
+  })
+})
+
+describe('a refused send', () => {
+  const refused = { httpStatus: 403, message: 'You are not allowed to change this order.' }
+
+  it('R3: does not hold the captain, also when the table may no longer be opened', async () => {
+    const page = await open(dish('Soup', 2))
+    server.next = [refused]
+    await send()
+    expect(await screen.findByText(refused.message)).toBeInTheDocument()
+    expect(cart()).toEqual([['Soup', 2]])
+    expect(store().pendingSend).toBeNull()
+    server.mayView = false
+    page.unmount()
+
+    render(<TablesPage />)
+    await user.click(await button(/^T2,/))
+    await user.click(await button('Discard and open'))
+    expect(h.navigate).toHaveBeenLastCalledWith('/table/T2')
+  })
+
+  it('can be sent again with a new id', async () => {
+    await open(dish('Soup', 2))
+    server.next = [refused]
+    await send()
+    await screen.findByText(refused.message)
+    await send()
+    await waitFor(() => expect(h.navigate).toHaveBeenCalledWith('/'))
+    expect(server.sends[1].request_id).not.toBe(server.sends[0].request_id)
+    expect(server.orders).toHaveLength(1)
+  })
+
+  it('R5: names everything a reload takes away, before and after', async () => {
+    server.orders.push({ name: 'INV-1', table: 'T1', items: [row('Soup', 2), row('Tea', 1), row('Rice', 3)], version: 1 })
+    render(<OrderPage />)
+    await button('Update order')
+    await act(async () => {
+      await store().updateQuantity('Soup', 5)
+      await store().removeFromOrder('Tea')
+      await store().updateQuantity('Rice', 1)
+      store().updateItemComment('Soup', 'no salt')
+      store().setSelectedCustomer({ id: 'C2', name: 'Bo', phone: '' })
+      store().setNoOfPax(4)
+      store().setOrderComment('window')
+    })
+    server.orders[0].version = 2
+    await send()
+    await user.click(await button('Reload order'))
+    const dialog = await screen.findByRole('dialog')
+    const changes =
+      '3 × Soup (new), Soup, note “no salt”, 2 × Rice (taken off), 1 × Tea (taken off), customer Bo, guests 4, order note “window”.'
+    expect(dialog).toHaveTextContent(changes)
+    expect(cart()).toEqual([['Soup', 5], ['Rice', 1]])
+    await user.click(within(dialog).getByRole('button', { name: 'Reload order' }))
+    expect(await screen.findByText(`Order reloaded. Removed from your screen: ${changes}`)).toBeInTheDocument()
+    expect(cart()).toEqual([['Soup', 2], ['Tea', 1], ['Rice', 3]])
+    expect(store().hasUnsentDraft()).toBe(false)
+  })
+})

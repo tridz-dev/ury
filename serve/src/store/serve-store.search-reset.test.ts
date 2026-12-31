@@ -19,7 +19,7 @@ describe('serve-store menu search reset', () => {
       orderId: null,
       activeOrders: [],
       draftTable: null,
-      needsReconcile: false,
+      pendingSend: null,
       searchQuery: 'biryani',
     })
   })

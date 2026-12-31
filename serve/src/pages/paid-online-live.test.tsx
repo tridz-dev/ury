@@ -467,7 +467,7 @@ describe('S2: more than one open bill on a table', () => {
       expect(screen.getByText('If you send a new order, it starts a new bill.')).toBeInTheDocument()
     })
 
-    it('N3: says so when a colleague has opened an order, and opens it without losing the dishes', async () => {
+    it('N3: says so when a colleague has opened an order, and opens it', async () => {
       const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
       newOrder()
       const loadTableOrder = vi.fn().mockResolvedValue(undefined)
@@ -478,7 +478,7 @@ describe('S2: more than one open bill on a table', () => {
       expect(await screen.findByText(/Someone else has opened an order on this table/)).toBeInTheDocument()
       expect(screen.queryByText(/starts a new bill/)).not.toBeInTheDocument()
       await user.click(screen.getByRole('button', { name: 'Open order' }))
-      expect(loadTableOrder).toHaveBeenCalledWith('T1', { force: true, keepUnsent: 'failure' })
+      expect(loadTableOrder).toHaveBeenCalledWith('T1', { force: true })
     })
   })
 })

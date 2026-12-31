@@ -2,8 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   classifySyncOutcome,
   classifySyncThrownError,
-  mayClearReconcileGate,
-  reconcileBannerCopy,
+  pendingSendStep,
   unwrapSyncMessage,
 } from './sync-outcome'
 
@@ -40,12 +39,6 @@ describe('sync_order outcome classification (backend semantics)', () => {
     expect(classifySyncOutcome(undefined)).toEqual({ kind: 'uncertain' })
   })
 
-  it('never clears reconcile gate for takeaway', () => {
-    expect(mayClearReconcileGate({ isTakeaway: true, reloadSucceeded: true })).toBe(false)
-    expect(mayClearReconcileGate({ isTakeaway: false, reloadSucceeded: true })).toBe(true)
-    expect(mayClearReconcileGate({ isTakeaway: false, reloadSucceeded: false })).toBe(false)
-  })
-
   it('classifies KOT creation throw as failure (rolled back), not uncertain', () => {
     const thrown = classifySyncThrownError({
       message: 'Failed to create kitchen order ticket(s) for this order: no production unit',
@@ -59,8 +52,25 @@ describe('sync_order outcome classification (backend semantics)', () => {
     expect(thrown.kind).toBe('uncertain')
   })
 
-  it('takeaway banner requires leave without resend; table offers reload', () => {
-    expect(reconcileBannerCopy({ isTakeaway: true, reason: 'uncertain' }).action).toBe('leave')
-    expect(reconcileBannerCopy({ isTakeaway: false, reason: 'failure' }).action).toBe('reload')
+  it('takes an answer to a first send as a refusal, but not one to a repeat', () => {
+    const refusal = { httpStatus: 417, message: 'No access' }
+    expect(classifySyncThrownError(refusal).kind).toBe('failure')
+    expect(classifySyncThrownError(refusal, true).kind).toBe('uncertain')
+    for (const httpStatus of [0, 408, 500, 502, 504]) {
+      expect(classifySyncThrownError({ httpStatus, message: 'x' }).kind).toBe('uncertain')
+    }
+  })
+
+  it.each([
+    [1, false, 'me', 'repeat'],
+    [1, true, 'me', 'repeat'],
+    [5, false, 'me', 'look'],
+    [5, true, 'me', 'stop'],
+    [11 * 60, false, 'me', 'look'],
+    [12 * 60 + 1, false, 'me', 'stop'],
+    [1, false, 'someone else', 'stop'],
+    [-2, false, 'me', 'stop'],
+  ])('after %i minutes (takeaway: %s, signed in: %s): %s', (minutes, isTakeaway, user, step) => {
+    expect(pendingSendStep({ user: 'me', at: 0 }, { isTakeaway, user, now: minutes * 60_000 })).toBe(step)
   })
 })
