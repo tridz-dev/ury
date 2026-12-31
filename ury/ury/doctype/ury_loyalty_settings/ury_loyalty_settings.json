@@ -37,7 +37,8 @@
    "fieldtype": "Autocomplete",
    "label": "Loyalty",
    "is_virtual": 1,
-   "description": "Off, ERPNext loyalty (the default), or an installed provider. Only the chosen one is used and shown. Each POS Profile can also switch loyalty off for its own till."
+   "description": "Off, ERPNext loyalty (the default), or an installed provider. Only the chosen one is used and shown. Each POS Profile can also switch loyalty off for its own till.",
+   "permlevel": 1
   },
   {
    "fieldname": "status_html",
@@ -55,7 +56,8 @@
    "label": "Enabled",
    "default": "1",
    "description": "Show loyalty at the till and in Serve.",
-   "hidden": 1
+   "hidden": 1,
+   "permlevel": 1
   },
   {
    "fieldname": "provider",
@@ -63,13 +65,15 @@
    "label": "Provider",
    "default": "erpnext",
    "description": "erpnext (built in) or a provider registered by an installed app through the ury_loyalty_providers hook.",
-   "hidden": 1
+   "hidden": 1,
+   "permlevel": 1
   },
   {
    "fieldname": "provider_label",
    "fieldtype": "Data",
    "label": "Label at the Till",
-   "default": "Loyalty"
+   "default": "Loyalty",
+   "permlevel": 1
   },
   {
    "fieldname": "column_break_main",
@@ -81,7 +85,8 @@
    "label": "Earn",
    "options": "On Submit\nOff",
    "default": "On Submit",
-   "description": "On Submit: a paid bill earns points (ERPNext provider: ERPNext's own earn, in the bill company's program)."
+   "description": "On Submit: a paid bill earns points (ERPNext provider: ERPNext's own earn, in the bill company's program).",
+   "permlevel": 1
   },
   {
    "fieldname": "fail_mode",
@@ -89,7 +94,8 @@
    "label": "When the Provider Is Down",
    "options": "Block payment\nContinue without points",
    "default": "Block payment",
-   "description": "What make_invoice does when the provider cannot confirm the points on a bill."
+   "description": "What make_invoice does when the provider cannot confirm the points on a bill.",
+   "permlevel": 1
   },
   {
    "fieldname": "section_redeem",
@@ -101,7 +107,8 @@
    "fieldtype": "Int",
    "label": "Minimum Points per Bill",
    "default": "0",
-   "non_negative": 1
+   "non_negative": 1,
+   "permlevel": 1
   },
   {
    "fieldname": "max_redeem_points",
@@ -109,7 +116,8 @@
    "label": "Maximum Points per Bill",
    "default": "0",
    "non_negative": 1,
-   "description": "0: no limit beyond the balance and the bill."
+   "description": "0: no limit beyond the balance and the bill.",
+   "permlevel": 1
   },
   {
    "fieldname": "column_break_redeem",
@@ -121,7 +129,8 @@
    "label": "Points Step",
    "default": "1",
    "non_negative": 1,
-   "description": "Points are used in multiples of this."
+   "description": "Points are used in multiples of this.",
+   "permlevel": 1
   },
   {
    "fieldname": "section_enrol",
@@ -132,7 +141,8 @@
    "fieldname": "allow_enrol",
    "fieldtype": "Check",
    "label": "Cashiers Can Enrol Customers",
-   "default": "1"
+   "default": "1",
+   "permlevel": 1
   },
   {
    "fieldname": "column_break_enrol",
@@ -142,7 +152,8 @@
    "fieldname": "consent_required",
    "fieldtype": "Check",
    "label": "Ask for Consent",
-   "default": "1"
+   "default": "1",
+   "permlevel": 1
   },
   {
    "fieldname": "section_shared",
@@ -153,13 +164,15 @@
   {
    "fieldname": "shared_program_name",
    "fieldtype": "Data",
-   "label": "Program Name"
+   "label": "Program Name",
+   "permlevel": 1
   },
   {
    "fieldname": "program_companies",
    "fieldtype": "Table",
    "label": "Companies and Branches",
-   "options": "URY Loyalty Program Company"
+   "options": "URY Loyalty Program Company",
+   "permlevel": 1
   },
   {
    "fieldname": "section_tender",
@@ -173,14 +186,16 @@
    "fieldtype": "Table",
    "label": "Accounting for Points",
    "options": "URY Loyalty Company Accounting",
-   "description": "One row per company that should not use the default, Discount when used. Own account when used applies to a provider that takes points as a discount; ERPNext loyalty books used points to its program's expense account."
+   "description": "One row per company that should not use the default, Discount when used. Own account when used applies to a provider that takes points as a discount; ERPNext loyalty books used points to its program's expense account.",
+   "permlevel": 2
   },
   {
    "fieldname": "redemption_account",
    "fieldtype": "Link",
    "label": "Redemption Account",
    "options": "Account",
-   "description": "Only for a provider that takes points as a payment line."
+   "description": "Only for a provider that takes points as a payment line.",
+   "permlevel": 2
   },
   {
    "fieldname": "column_break_tender",
@@ -190,7 +205,8 @@
    "fieldname": "redemption_cost_center",
    "fieldtype": "Link",
    "label": "Loyalty Cost Center",
-   "options": "Cost Center"
+   "options": "Cost Center",
+   "permlevel": 2
   }
  ],
  "issingle": 1,
@@ -202,25 +218,101 @@
  "owner": "Administrator",
  "permissions": [
   {
+   "role": "System Manager",
+   "read": 1,
    "create": 1,
    "delete": 1,
    "email": 1,
    "print": 1,
-   "read": 1,
-   "role": "System Manager",
    "share": 1,
    "write": 1
   },
   {
+   "role": "URY Admin",
+   "read": 1,
    "create": 1,
-   "read": 1,
-   "role": "URY Manager",
-   "share": 1,
    "write": 1
   },
   {
+   "role": "Accounts Manager",
    "read": 1,
-   "role": "URY Admin"
+   "write": 1
+  },
+  {
+   "role": "URY Manager",
+   "read": 1
+  },
+  {
+   "role": "Accounts User",
+   "read": 1
+  },
+  {
+   "role": "Auditor",
+   "read": 1
+  },
+  {
+   "role": "System Manager",
+   "read": 1,
+   "permlevel": 1,
+   "write": 1
+  },
+  {
+   "role": "URY Admin",
+   "read": 1,
+   "permlevel": 1,
+   "write": 1
+  },
+  {
+   "role": "Accounts Manager",
+   "read": 1,
+   "permlevel": 1
+  },
+  {
+   "role": "URY Manager",
+   "read": 1,
+   "permlevel": 1
+  },
+  {
+   "role": "Accounts User",
+   "read": 1,
+   "permlevel": 1
+  },
+  {
+   "role": "Auditor",
+   "read": 1,
+   "permlevel": 1
+  },
+  {
+   "role": "System Manager",
+   "read": 1,
+   "permlevel": 2,
+   "write": 1
+  },
+  {
+   "role": "URY Admin",
+   "read": 1,
+   "permlevel": 2
+  },
+  {
+   "role": "Accounts Manager",
+   "read": 1,
+   "permlevel": 2,
+   "write": 1
+  },
+  {
+   "role": "URY Manager",
+   "read": 1,
+   "permlevel": 2
+  },
+  {
+   "role": "Accounts User",
+   "read": 1,
+   "permlevel": 2
+  },
+  {
+   "role": "Auditor",
+   "read": 1,
+   "permlevel": 2
   }
  ],
  "sort_field": "modified",

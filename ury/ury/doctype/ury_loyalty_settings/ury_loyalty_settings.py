@@ -71,5 +71,5 @@ class URYLoyaltySettings(Document):
 
 @frappe.whitelist()
 def get_status():
-	frappe.only_for(("System Manager", "URY Manager", "URY Admin"))
+	frappe.has_permission("URY Loyalty Settings", "read", throw=True)
 	return {"choices": status.choices(), "lines": status.lines()}

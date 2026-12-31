@@ -15,17 +15,6 @@ from ury.loyalty import status
 DISCOUNT = "Discount when used"
 OWN = "Own account when used"
 LIABILITY = "Liability when earned"
-ROLES = {"Accounts Manager", "System Manager"}
-FIELDS = (
-	"company",
-	"method",
-	"expense_account",
-	"cost_center",
-	"liability_account",
-	"earn_account",
-	"expected_use_share",
-)
-
 
 def row_for(settings, company):
 	return next((r for r in settings.get("company_accounting") or [] if r.company == company), None)
@@ -37,8 +26,7 @@ def method_of(settings, company):
 
 
 def validate(settings):
-	"""On save of URY Loyalty Settings."""
-	_check_who(settings)
+	"""On save of URY Loyalty Settings. Who may change it is the DocType's own permission on the field."""
 	seen = set()
 	for row in settings.get("company_accounting") or []:
 		if row.company in seen:
@@ -48,21 +36,6 @@ def validate(settings):
 			_check_own(row)
 		elif row.get("method") == LIABILITY:
 			_check_liability(settings, row)
-
-
-def _rows(settings):
-	return [
-		tuple(r.get(f) or None for f in FIELDS) for r in (settings and settings.get("company_accounting")) or []
-	]
-
-
-def _check_who(settings):
-	before = settings.get_doc_before_save()
-	if _rows(settings) != _rows(before) and not ROLES & set(frappe.get_roles()):
-		frappe.throw(
-			_("Only an Accounts Manager or System Manager can change the accounting for points."),
-			frappe.PermissionError,
-		)
 
 
 def _refuse(row, message):

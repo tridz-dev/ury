@@ -38,10 +38,8 @@ def owed(**values):
 		"expected_use_share": 100, **values})
 
 
-def doc(*lines, roles=("Accounts Manager",), before=None, **values):
+def doc(*lines, **values):
 	out = FakeDoc(settings(company_accounting=list(lines), **values))
-	out.get_doc_before_save = lambda: before
-	out.roles = roles
 	return out
 
 
@@ -50,7 +48,6 @@ class TestAccounting(unittest.TestCase):
 		with (
 			patch.object(accounting.frappe, "db", MagicMock(get_value=MagicMock(side_effect=account))),
 			patch.object(accounting.frappe, "get_cached_value", return_value="INR"),
-			patch.object(accounting.frappe, "get_roles", return_value=list(settings_doc.roles)),
 			patch.object(accounting.frappe, "throw", side_effect=lambda m, *a, **k: (_ for _ in ()).throw(ValueError(m))),
 			patch.object(accounting, "_", side_effect=str),
 			patch.object(accounting.status, "till_profiles", return_value=[frappe._dict(company=c) for c in tills]),
@@ -90,12 +87,6 @@ class TestAccounting(unittest.TestCase):
 
 	def test_liability_is_not_accepted_while_nothing_posts_it(self):
 		self.refused("not available yet", doc(owed()))
-
-	def test_only_accounts_roles_change_the_choice(self):
-		before = frappe._dict(company_accounting=[])
-		self.refused("Accounts Manager", doc(own(), roles=("URY Manager",), before=before))
-		self.check(doc(own(), before=before))
-		self.check(doc(own(), roles=("URY Manager",), before=frappe._dict(company_accounting=[own()])))
 
 
 if __name__ == "__main__":
