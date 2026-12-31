@@ -740,10 +740,17 @@ const TableView = () => {
   };
 
   if (isLayoutView && selectedRoom) {
+    // The plan says what the grid says: a held table, and every table merged with it, is not free.
+    const reservedAtByTable = new Map(
+      tableRenderGroups.map(describeGroup).flatMap(({ names, reservation }) =>
+        reservation ? names.map((name) => [name, reservation.reserved_at] as const) : []
+      )
+    );
     return (
       <LayoutView
         selectedRoom={selectedRoom}
         tables={tablesToDisplay}
+        reservedAtByTable={reservedAtByTable}
         onBackToGrid={() => setIsLayoutView(false)}
         onRefresh={() => loadTables(selectedRoom, { useCache: false })}
       />
