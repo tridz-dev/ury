@@ -3212,6 +3212,10 @@ def cancel_order(invoice_id, reason):
     if pos_invoice.docstatus == 2:
         frappe.throw(_("Invoice {0} is already cancelled.").format(invoice_id))
 
+    # paid_online() throws when it cannot check, which also refuses the cancel.
+    if pos_invoice.docstatus == 0 and paid_online(pos_invoice) > 0:
+        frappe.throw(_("This bill was paid online. Refund it before cancelling."))
+
     # Release the full merge cluster, not only the primary table and CSV partners.
     # commit=False: the release must roll back with the rest of the cancellation
     # if a later step (KOT cancel, submit, cancel) throws; otherwise the table

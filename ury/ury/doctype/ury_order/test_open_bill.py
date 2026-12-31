@@ -11,10 +11,14 @@ import frappe
 
 from ury.ury.api.test_self_ordering_session_endpoints import SelfOrderPlacingFixtures, resolve_hooks
 from ury.ury.doctype.ury_order.ury_order import (
+	cancel_order,
 	merge_tables_batch,
 	table_transfer,
 	unmerge_tables,
 )
+
+REPORTED = "ury.ury.utils.online_payments._reported"
+REFERENCE = "test-app:1"
 
 
 class TestOpenBill(SelfOrderPlacingFixtures):
@@ -122,3 +126,41 @@ class TestOpenBill(SelfOrderPlacingFixtures):
 		unmerge_tables(self.table)
 
 		self.assertFalse(frappe.db.get_value("URY Table", self.table, "merged_with"))
+
+	def paid_online_bill(self):
+		invoice = self.bill()
+		doc = frappe.get_doc("POS Invoice", invoice)
+		doc.set("payments", [{"mode_of_payment": self.mode_of_payment, "amount": 50, "reference_no": REFERENCE}])
+		doc.flags.ignore_validate = True
+		doc.flags.ignore_mandatory = True
+		doc.save(ignore_permissions=True)
+		frappe.db.commit()
+		return invoice
+
+	def assert_cancel_refused(self, invoice, message):
+		with self.assertRaisesRegex(frappe.ValidationError, message):
+			cancel_order(invoice, "guest left")
+		frappe.db.rollback()
+		self.assertEqual(frappe.db.get_value("POS Invoice", invoice, "docstatus"), 0)
+		self.assertEqual(frappe.db.get_value("URY Table", self.table, "occupied"), 1)
+
+	def test_no_cancel_of_a_bill_paid_online(self):
+		self.assert_cancel_refused(self.paid_online_bill(), "paid online")
+
+	def test_no_cancel_while_part_of_the_payment_is_still_held(self):
+		invoice = self.paid_online_bill()
+		with patch(REPORTED, return_value=({REFERENCE: 10.0}, set())):
+			self.assert_cancel_refused(invoice, "paid online")
+
+	def test_no_cancel_when_the_payment_cannot_be_checked(self):
+		invoice = self.paid_online_bill()
+		with patch(REPORTED, return_value=({}, {REFERENCE})):
+			self.assert_cancel_refused(invoice, "Could not check the online payment")
+
+	def test_a_refunded_bill_can_be_cancelled(self):
+		invoice = self.paid_online_bill()
+
+		with patch(REPORTED, return_value=({REFERENCE: 0.0}, set())):
+			cancel_order(invoice, "guest left")
+
+		self.assertEqual(frappe.db.get_value("POS Invoice", invoice, "docstatus"), 2)
