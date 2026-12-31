@@ -91,6 +91,11 @@ class TestURYOrder(FrappeTestCase):
         mode_gate = patch("ury.ury.api.self_ordering_modes.check_staff_order_mode", return_value=None)
         mode_gate.start()
         self.addCleanup(mode_gate.stop)
+        # The table locks and the moved-order check read real rows; test_table_locks covers them.
+        for name in ("lock_tables", "_refuse_moved_order"):
+            patcher = patch(f"ury.ury.doctype.ury_order.ury_order.{name}")
+            patcher.start()
+            self.addCleanup(patcher.stop)
 
     @patch("ury.ury.doctype.ury_order.ury_order.get_order_invoice")
     @patch("ury.ury.doctype.ury_order.ury_order.frappe.has_permission")

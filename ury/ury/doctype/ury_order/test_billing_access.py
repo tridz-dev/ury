@@ -26,6 +26,9 @@ class TestBillingAccess(unittest.TestCase):
 			patch.object(frappe, "get_doc", return_value=doc),
 			patch.object(branch_access, "get_permitted_documents", return_value=[]),
 			patch.object(frappe, "get_all", return_value=list(branches)),
+			# the table locks and the moved-order check read real rows; test_table_locks covers them
+			patch.object(ury_order, "lock_tables"),
+			patch.object(ury_order, "_refuse_moved_order"),
 			patch.object(ury_order, "_prepare_invoice_for_payment", return_value=(doc, None)),
 			patch.object(ury_order, "_get_closing_user", return_value=None),
 			patch.object(ury_order, "_run_make_invoice_extensions"),

@@ -1029,12 +1029,18 @@ def _lock_session(session_token):
     written yet, and the next statement, the locking read, starts a fresh
     one.
 
-    The row is locked by name, so only this session's row is held."""
+    The session's table is locked before it (see `lock_tables`). Both rows are
+    locked by name, so only this session and its table are held."""
     if not session_token:
         _throw("SESSION_EXPIRED", _("Missing ordering session"), frappe.PermissionError)
     token_hash = hashlib.sha256(session_token.encode()).hexdigest()
-    name = frappe.db.get_value("URY Ordering Session", {"token_hash": token_hash}, "name")
+    name, table = frappe.db.get_value(
+        "URY Ordering Session", {"token_hash": token_hash}, ["name", "table"],
+    ) or (None, None)
     frappe.db.commit()  # nothing written yet; only gives the lock wait a fresh snapshot
+    if table:
+        # The table first, as the till takes it: this call may open or change the bill on it.
+        frappe.db.sql("select name from `tabURY Table` where name = %s for update", table)
     rows = name and frappe.db.sql(
         "select name from `tabURY Ordering Session` where name = %s and status = 'Active' for update", name,
     )

@@ -92,6 +92,7 @@ def merge_tables_batch(anchor_table, tables):
         )
 
     _check_table_access([anchor_table, *targets])
+    lock_tables([anchor_table, *targets])
 
     room = frappe.db.get_value(
         "URY Table",
@@ -357,6 +358,61 @@ def _merged_partners_csv(primary_table):
     return ",".join(partners) if partners else None
 
 
+def _tables_to_lock(tables, invoice):
+    """The merge clusters of `tables` and of the tables `invoice` (and the bill merged with it) holds."""
+    names = list(tables or [])
+    seen = set()
+    while invoice and invoice not in seen:
+        seen.add(invoice)
+        bill = frappe.db.get_value(
+            "POS Invoice",
+            invoice,
+            ["restaurant_table", "custom_merged_tables", "custom_merged_pos_invoice"],
+            as_dict=True,
+        )
+        if not bill:
+            break
+        names += [bill.restaurant_table, *_parse_merged_with(bill.custom_merged_tables)]
+        invoice = bill.custom_merged_pos_invoice
+    return {member for name in names if name for member in _get_cluster_table_names(name)}
+
+
+def lock_tables(tables=(), invoice=None):
+    """Lock, until commit, the URY Table rows an action on `tables` or `invoice` can change.
+
+    Move, merge, unmerge, settle and order sends take these first, in name order, and only then lock bills
+    or read what they decide on. So two of them run one after the other and cannot deadlock. With nothing
+    written yet this commits, which gives up any row lock the caller holds.
+    """
+    # With nothing written yet, a commit starts a new transaction: the reads after the locks then see what
+    # the one ahead committed, also where innodb_snapshot_isolation is off.
+    restart = not frappe.db.transaction_writes and not frappe.flags.in_test
+    wanted = _tables_to_lock(tables, invoice)
+    while True:
+        if restart:
+            frappe.db.commit()
+        for name in sorted(wanted):
+            frappe.db.sql("select name from `tabURY Table` where name = %s for update", name)
+        # A merge or a move that finished while we waited may have added tables.
+        now = _tables_to_lock(tables, invoice)
+        if now <= wanted:
+            return
+        wanted |= now
+
+
+def _refuse_open_merged_order(cluster):
+    """Merged tables are moved or separated only when no bill on them is still being ordered."""
+    names = dict.fromkeys(
+        bill.name for table in cluster for bill in _invoices_holding_table(table, unprinted_only=True)
+    )
+    if names:
+        frappe.throw(
+            _("Bill {0} is still open on merged tables {1}. Print or settle it, then unmerge the tables.").format(
+                ", ".join(names), ", ".join(sorted(cluster))
+            )
+        )
+
+
 def _normalize_merged_partners_csv(csv_value):
     if not csv_value:
         return []
@@ -388,6 +444,15 @@ def _reconcile_invoice_merged_tables(invoice, persist=False):
         )
 
     return invoice
+
+
+def _refuse_moved_order(invoice, table):
+    """Refuse a screen that still shows the open order `invoice` on a table it has left."""
+    bill = frappe.db.get_value(
+        "POS Invoice", invoice, ["docstatus", "restaurant_table", "custom_merged_tables"], as_dict=True
+    )
+    if bill and bill.docstatus == 0 and not _table_in_invoice(bill, table):
+        frappe.throw(_("Order {0} is not on table {1}. Refresh and try again.").format(invoice, table))
 
 
 def _table_in_invoice(row, table):
@@ -500,6 +565,9 @@ def release_tables_after_print(invoice):
     if not frappe.has_permission("POS Invoice", "write", doc=invoice_doc):
         frappe.throw(_("Not permitted to release tables for this invoice"), frappe.PermissionError)
 
+    lock_tables(invoice=invoice_doc.name)
+    # A move may have finished while this one waited.
+    invoice_doc = frappe.get_doc("POS Invoice", invoice_doc.name)
     tables = _get_table_group(
         invoice_doc.restaurant_table,
         invoice_doc.custom_merged_tables,
@@ -522,6 +590,7 @@ def _has_open_pos_invoices_for_cluster(tables):
 def unmerge_tables(table):
 
     _check_table_access([table])
+    lock_tables([table])
 
     cluster = _get_cluster_table_names(
         table
@@ -532,10 +601,8 @@ def unmerge_tables(table):
             _("Table is not merged.")
         )
 
-    if any(_invoices_holding_table(member) for member in cluster):
-        frappe.throw(
-            _("Cannot unmerge active tables.")
-        )
+    # A printed bill does not keep them together: it stays on its own table.
+    _refuse_open_merged_order(cluster)
 
     for member in cluster:
 
@@ -545,6 +612,8 @@ def unmerge_tables(table):
             "merged_with",
             None,
         )
+
+    _reconcile_open_invoices_for_tables(cluster)
 
     frappe.db.commit()
 
@@ -2355,6 +2424,10 @@ def sync_order(
             if earlier:
                 return earlier
 
+        # The filelock holds back other sends; the rows hold back move, merge, unmerge and settle.
+        if table or invoice:
+            lock_tables([table], invoice)
+
         result = _sync_order(
             items,
             cashier,
@@ -2441,6 +2514,9 @@ def _sync_order(
         invoice = get_order_invoice(None, invoice, order_type)
         table = _apply_order_type_change(invoice, order_type_change, table)
     else:
+        if table and invoice:
+            # Else the screen's items would open a second bill on the table the order has left.
+            _refuse_moved_order(invoice, table)
         invoice = get_order_invoice(table, invoice,order_type)
         previous_order_type, previous_customer = invoice.order_type, invoice.customer
 
@@ -2964,6 +3040,12 @@ def table_transfer(table, newTable, invoice):
             frappe.PermissionError,
         )
 
+    lock_tables([table, newTable], invoice)
+    # Another move, a merge or a settle may have finished while this one waited.
+    current_table = frappe.get_doc("URY Table", table)
+    pos_invoice = frappe.get_doc("POS Invoice", invoice)
+    new_table = frappe.get_doc("URY Table", newTable)
+
     # A stale screen can still show an order on a table it has already left;
     # moving it "from" there would leave its real table stuck as occupied.
     if pos_invoice.restaurant_table != table:
@@ -2971,15 +3053,20 @@ def table_transfer(table, newTable, invoice):
             _("Order {0} is not on table {1}. Refresh and try again.").format(pos_invoice.name, table)
         )
 
+    if pos_invoice.docstatus in (1, 2):
+        frappe.throw(_("Order {0} is already closed. Refresh and try again.").format(pos_invoice.name))
+
     merge_members, _table_map = _get_merge_cluster(table)
     if len(merge_members) > 1:
+        _refuse_open_merged_order(merge_members)
+    if len(merge_members) > 1 or len(_get_cluster_table_names(new_table.name)) > 1:
         frappe.throw(_("Table transfer is not allowed for merged tables. Unmerge first."))
 
     if current_table.branch != new_table.branch:
         frappe.throw(_("Table transfer between different branches is restricted."))
 
     if new_table.occupied == 1:
-        frappe.throw(f"Table {new_table.name} is already occupied")
+        frappe.throw(_("Table {0} is already occupied.").format(new_table.name))
 
     # Printing clears `occupied`; the bill is open until it is settled.
     if _invoices_holding_table(new_table.name, exclude=[pos_invoice.name]):
@@ -3234,7 +3321,12 @@ def cancel_order(invoice_id, reason):
     no_refund_task = _("This bill was paid online and no refund task can be created for it, so it cannot be cancelled.")
     if pos_invoice.docstatus == 0:
         refund_due = paid_online(pos_invoice)
-        if paid_by_payment_request(invoice_id) > 0 or (refund_due > 0 and not can_make_refund_task()):
+        if paid_by_payment_request(invoice_id) > 0:
+            frappe.throw(
+                _("Money was paid online for bill {0}, so it cannot be cancelled. Settle it, collecting anything "
+                  "still due, then make a return (credit note) to refund it.").format(invoice_id)
+            )
+        if refund_due > 0 and not can_make_refund_task():
             frappe.throw(no_refund_task)
     started = get_datetime()
 
@@ -3731,6 +3823,9 @@ def get_payment_totals(pos_profile, invoice, additionalDiscount=None, table=None
 @frappe.whitelist()
 def make_invoice(customer, payments, cashier, pos_profile, owner, additionalDiscount=None, table=None, invoice=None, submit_invoice=1, discountType=None, extension_payload=None):
     submit_invoice = frappe.utils.cint(submit_invoice) if submit_invoice is not None else 1
+    lock_tables([table], invoice)
+    if table and invoice:
+        _refuse_moved_order(invoice, table)
     invoice, target = _prepare_invoice_for_payment(pos_profile, additionalDiscount, table, invoice, discountType)
     _check_billing_access(invoice, pos_profile)
     invoice.customer = customer
@@ -3810,6 +3905,7 @@ def _submit_and_release_tables(invoice):
 
 @frappe.whitelist()
 def submit_order_invoice(invoice):
+    lock_tables(invoice=invoice)
     doc = frappe.get_doc("POS Invoice", invoice)
     if doc.docstatus == 1:
         return {"name": doc.name, "status": "Submitted"}

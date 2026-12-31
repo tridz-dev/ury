@@ -166,8 +166,9 @@ def check_answered(bill):
 	request = unanswered(bill.name)
 	if request:
 		frappe.throw(
-			_("The guest was asked to pay bill {0} online ({1}), and the payment gateway did not answer. A manager must check "
-			"it there and close the ToDo first, so that the guest does not pay twice.").format(bill.name, request),
+			_("The guest was asked to pay bill {0} online ({1}), and the payment gateway did not answer. So that the guest does "
+			"not pay twice, a URY Manager of this branch (or the Administrator) must check the gateway, then close the ToDo for "
+			"this request in Desk.").format(bill.name, request),
 			title=_("Online Payment Not Checked"),
 		)
 
