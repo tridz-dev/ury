@@ -32,6 +32,16 @@ export const holdsDishes = (request: SyncOrderRequest): boolean => {
 
 const setPending = (pending: PendingSend | null) => usePOSStore.getState().setPendingSend(pending);
 
+/** As the captain app: the server waits up to 15 s for its lock, so this must stay well above that. */
+const ANSWER_LIMIT_MS = 45_000;
+
+/** Rejects when the server has not answered in time. The request goes on; what it answers later is ignored. */
+const inTime = <T,>(work: Promise<T>): Promise<T> =>
+  new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('No answer to the order')), ANSWER_LIMIT_MS);
+    work.then(resolve, reject).finally(() => clearTimeout(timer));
+  });
+
 /**
  * Sends an order, for the first time or again, and keeps it until the answer is clear. While it is kept
  * the register sends nothing else.
@@ -45,7 +55,7 @@ export async function sendOrder(pending: PendingSend, isRepeat: boolean): Promis
     return { kind: 'unclear' };
   };
   try {
-    const result = await syncOrder(pending.request);
+    const result = await inTime(syncOrder(pending.request));
     const reply = result?.message;
     if (reply && typeof reply === 'object' && 'status' in reply && reply.status === 'Failure') {
       setPending(null);

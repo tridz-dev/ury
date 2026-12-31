@@ -108,6 +108,27 @@ describe('a send with no answer yet', () => {
     expect(loadPendingSend()).toBeNull();
   });
 
+  it('gives a send 45 seconds, then asks again with the same request and ignores a late answer', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let late: (value: unknown) => void = () => undefined;
+    h.syncOrder
+      .mockReturnValueOnce(new Promise((resolve) => (late = resolve)))
+      .mockReturnValueOnce(new Promise(() => undefined));
+    open(newTakeAway.state);
+    send();
+    await act(() => vi.advanceTimersByTimeAsync(44_000));
+    expect(screen.queryByText('unconfirmed_send.check_again')).not.toBeInTheDocument();
+    await act(() => vi.advanceTimersByTimeAsync(2_000));
+    fireEvent.click(screen.getByText('unconfirmed_send.check_again'));
+    expect(requests()[1]).toEqual(requests()[0]);
+
+    await act(async () => late({ message: { name: 'INV-9' } }));
+    expect(resetOrderState).not.toHaveBeenCalled();
+    // A repeat that hangs ends the same way.
+    await act(() => vi.advanceTimersByTimeAsync(46_000));
+    expect(screen.getByText('unconfirmed_send.check_again').closest('button')).toBeEnabled();
+  });
+
   it('unlocks on a clear refusal and keeps the dishes, and the next send is a new one', async () => {
     h.syncOrder
       .mockRejectedValueOnce({ httpStatus: 417, _server_messages: JSON.stringify([JSON.stringify({ message: 'Table is taken' })]) })
