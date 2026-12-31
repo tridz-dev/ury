@@ -65,6 +65,7 @@ vi.mock('@ury/core', async () => ({
 vi.mock('../hooks/useCaptainContext', () => ({ useCaptainContext: () => captain }))
 vi.mock('../hooks/useTableOrderContext', () => ({ useTableOrderContext: () => order }))
 vi.mock('../lib/prepaid-api', () => ({
+  CHECK_LIMIT_MS: 10_000,
   getBillTotals: vi.fn().mockRejectedValue(new Error('offline')),
   getOtherOpenBills: vi.fn().mockResolvedValue([
     { invoiceName: '١٣', printed: true, payable: 9, paidOnline: 3, lines: [{ name: '١', item_name: 'شاي', qty: 1, amount: 9 }] },

@@ -1388,28 +1388,6 @@ describe('Order page flow', () => {
     })
 
     it.each([
-      [184, 'The printed bill shows the full amount. ₹184 was paid online. Left to pay: ₹20.'],
-      [new Error('offline'), 'The printed bill does not show online payments, and they could not be checked. Check in the POS before taking payment.'],
-    ])('warns after printing, because the paper shows the full amount (%s)', async (paid, message) => {
-      const user = userEvent.setup()
-      openBill(paid, { printBill: true })
-      printOrder.mockResolvedValue('network')
-      render(<OrderPage />)
-      await user.click(screen.getByRole('button', { name: 'Print Bill' }))
-      await waitFor(() => expect(showToastWarning).toHaveBeenCalledWith(message, { autoClose: false }))
-    })
-
-    it('does not warn after printing a bill without online payments', async () => {
-      const user = userEvent.setup()
-      openBill(0, { printBill: true })
-      printOrder.mockResolvedValue('network')
-      render(<OrderPage />)
-      await user.click(screen.getByRole('button', { name: 'Print Bill' }))
-      await waitFor(() => expect(navigate).toHaveBeenCalledWith('/'))
-      expect(showToastWarning).not.toHaveBeenCalled()
-    })
-
-    it.each([
       ['Cancel', 184, 'Not available: this bill was paid online.'],
       ['Split', 184, 'Not available: this bill was paid online.'],
       ['Cancel', new Error('offline'), 'Could not check what was paid online. Do not take payment yet.'],

@@ -29,6 +29,8 @@ export interface OrderTotalsProps {
   totals: BillTotals | null | undefined
   /** The other bills open on this table. */
   otherBills?: OtherBill[] | null
+  /** They are not read yet, so it is not known what is left on the table. */
+  isCheckingOthers?: boolean
   /** The screen holds changes that were not sent yet, so `payable` is not the final amount. */
   hasChanges: boolean
   onRetry: () => void
@@ -50,7 +52,7 @@ export function OrderTotals(props: OrderTotalsProps) {
   )
 }
 
-function BillAmounts({ cartTotal, bill, totals, hasChanges, onRetry }: OrderTotalsProps) {
+function BillAmounts({ cartTotal, bill, totals, isCheckingOthers, hasChanges, onRetry }: OrderTotalsProps) {
   if (!bill) return <Row label={t('payment.total')} amount={formatCurrency(cartTotal)} strong />
 
   const payable = totals?.payable ?? bill.payable
@@ -92,7 +94,7 @@ function BillAmounts({ cartTotal, bill, totals, hasChanges, onRetry }: OrderTota
           <Row label={t('paid_online.to_refund')} amount={formatCurrency(due.toRefund)} strong />
           <p className="text-sm text-foreground">{t('paid_online.refund_first')}</p>
         </>
-      ) : (
+      ) : isCheckingOthers ? null : (
         <Row label={t('paid_online.left_to_pay')} amount={formatCurrency(due.toCollect)} strong />
       )}
     </div>

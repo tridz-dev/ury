@@ -112,6 +112,7 @@ vi.mock('../lib/captain-table-api', async () => ({
 
 // Answers with the `paidOnline` of the orders each test sets up.
 vi.mock('../lib/prepaid-api', () => ({
+  CHECK_LIMIT_MS: 10_000,
   getOpenBillsPaidOnline: async () => {
     const orders: Map<string, { invoiceName: string; paidOnline: number }> =
       (await getActiveTableOrders.getMockImplementation()?.()) ?? new Map()

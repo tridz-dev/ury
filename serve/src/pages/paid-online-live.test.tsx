@@ -15,6 +15,10 @@ const h = vi.hoisted(() => ({
   /** Makes the check of the online payments hang. */
   hang: false,
   ordersHang: false,
+  /** One entry holds the next request of that name until it is called with the reply. */
+  held: {} as Record<string, Array<(reply: unknown) => void> | undefined>,
+  itemsFail: false,
+  totalsFail: [] as string[],
   occupied: 1,
   /** Other tables of the room, all free as far as the table itself says. */
   others: [] as Record<string, unknown>[],
@@ -40,6 +44,8 @@ vi.mock('@ury/core', async () => ({
     get: vi.fn(async (method: string, args: { status?: string; invoice?: string; table?: string }) => {
       const name = method.split('.').pop()!
       h.calls.push(name)
+      if (h.held[name]) return new Promise((resolve) => h.held[name]!.push(resolve))
+      if (name === 'get_payment_totals' && h.totalsFail.includes(args.invoice ?? '')) throw new Error('not your bill')
       if (name === 'getPosInvoice') {
         if (h.hang) return new Promise(() => undefined)
         const printed = args.status === 'Draft' ? 1 : 0
@@ -66,6 +72,7 @@ vi.mock('@ury/core', async () => ({
     getDocList: vi.fn(async (doctype: string) => {
       h.calls.push(doctype)
       if (doctype !== 'POS Invoice') return []
+      if (h.held[doctype]) return new Promise((resolve) => h.held[doctype]!.push(resolve))
       if (h.ordersHang) return new Promise(() => undefined)
       return h.bills
     }),
@@ -111,6 +118,12 @@ const bill = (name: string, total: number, more: Row = {}): Row => ({
   invoice_printed: 0,
   ...more,
 })
+const newOrder = () => {
+  const current = h.context.current as { context: { order: unknown }; alreadyOrderedLines: unknown[] }
+  current.context.order = null
+  current.alreadyOrderedLines = []
+  useServeStore.setState({ orderId: null, isUpdatingOrder: false, activeOrders: [] } as never)
+}
 const card = () => screen.findByRole('button', { name: /^T1,/ })
 const wait = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)))
 const count = (name: string) => h.calls.filter((call) => call === name).length
@@ -124,6 +137,9 @@ beforeEach(() => {
   h.calls = []
   h.hang = false
   h.ordersHang = false
+  h.held = {}
+  h.itemsFail = false
+  h.totalsFail = []
   h.occupied = 1
   h.others = []
   h.bills = [bill('A', 204)]
@@ -186,6 +202,12 @@ describe('S1: a guest pays online while the screen is open', () => {
     await wait(0)
     expect(count(request)).toBeGreaterThan(0)
 
+    await wait(1_100)
+    h.calls = []
+    act(() => void window.dispatchEvent(new Event('online')))
+    await wait(0)
+    expect(count(request)).toBeGreaterThan(0)
+
     const hidden = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
     h.calls = []
     await wait(120_000)
@@ -213,6 +235,83 @@ describe('a refresh of the orders fails', () => {
     await wait(30_000)
     expect(await card()).toHaveTextContent('Online payment not checked')
     expect(screen.getByText(/Do not take payment yet/)).toBeInTheDocument()
+  })
+
+  it('N4: Tables does the same when the list never answers', async () => {
+    h.paid = { A: 184 }
+    render(<TablesPage />)
+    await waitFor(async () => expect(await card()).toHaveTextContent('₹20'))
+    h.ordersHang = true
+    await wait(41_000)
+    expect(await card()).toHaveTextContent('Online payment not checked')
+    expect(screen.getByText(/Do not take payment yet/)).toBeInTheDocument()
+  })
+})
+
+describe('answers that arrive late', () => {
+  const focus = () => act(() => void window.dispatchEvent(new Event('focus')))
+  const lists = (paid: number) => ({ message: { data: [{ name: 'A', paid_online: paid }], next: false } })
+
+  it('N5: Tables uses a check that takes longer than the time between two refreshes', async () => {
+    render(<TablesPage />)
+    await waitFor(async () => expect(await card()).toHaveTextContent('₹204'))
+    h.held.getPosInvoice = []
+    await wait(1_100)
+    focus()
+    await wait(1_100)
+    focus()
+    await wait(0)
+    await act(async () => h.held.getPosInvoice!.slice(0, 2).forEach((answer) => answer(lists(204))))
+    expect(await card()).toHaveTextContent('T1₹0')
+  })
+
+  it('Tables does not put an older online payment over a newer one', async () => {
+    render(<TablesPage />)
+    await waitFor(async () => expect(await card()).toHaveTextContent('₹204'))
+    h.held.getPosInvoice = []
+    await wait(1_100)
+    focus()
+    await wait(1_100)
+    focus()
+    await wait(0)
+    const [older, newer] = [h.held.getPosInvoice!.slice(0, 2), h.held.getPosInvoice!.slice(2)]
+    expect(newer).toHaveLength(2)
+    await act(async () => newer.forEach((answer) => answer(lists(184))))
+    await act(async () => older.forEach((answer) => answer(lists(0))))
+    expect(await card()).toHaveTextContent('₹20left to pay')
+  })
+
+  it('Tables does not put an older list of orders over a newer one', async () => {
+    render(<TablesPage />)
+    await waitFor(async () => expect(await card()).toHaveTextContent('₹204'))
+    h.held['POS Invoice'] = []
+    await wait(1_100)
+    focus()
+    await wait(1_100)
+    focus()
+    await wait(0)
+    const [older, newer] = h.held['POS Invoice']!
+    await act(async () => newer([bill('A', 300)]))
+    await act(async () => older([bill('A', 204)]))
+    expect(await card()).toHaveTextContent('T1₹300')
+  })
+
+  it('Order does not put an older amount over a newer one, and uses a slow one', async () => {
+    render(<OrderPage />)
+    await wait(1_100)
+    h.held.get_payment_totals = []
+    focus()
+    await wait(1_100)
+    focus()
+    await wait(1_100)
+    focus()
+    await wait(0)
+    const [first, second, third] = h.held.get_payment_totals!
+    await act(async () => first({ message: { payable: 204, paid_online: 4 } }))
+    expect(screen.getByTestId('order-totals')).toHaveTextContent('Left to pay₹200')
+    await act(async () => third({ message: { payable: 204, paid_online: 184 } }))
+    await act(async () => second({ message: { payable: 204, paid_online: 0 } }))
+    expect(screen.getByTestId('order-totals')).toHaveTextContent('Left to pay₹20')
   })
 })
 
@@ -247,7 +346,11 @@ describe('S2: more than one open bill on a table', () => {
 
   it('opens and names the captain of the order the server opens, not of an older printed bill', async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
-    h.bills = [bill('NEW', 40), bill('OLD', 60, { invoice_printed: 1, waiter: 'other' })]
+    h.bills = [
+      bill('OLD', 60, { invoice_printed: 1, waiter: 'other', creation: '2026-12-31 12:00:00' }),
+      bill('FIRST', 30, { waiter: 'other', creation: '2026-12-31 10:00:00' }),
+      bill('NEW', 40, { creation: '2026-12-31 11:00:00' }),
+    ]
     render(<TablesPage />)
     await waitFor(async () => expect(await card()).toHaveTextContent('You'))
     await user.click(await card())
@@ -262,6 +365,41 @@ describe('S2: more than one open bill on a table', () => {
     expect(await screen.findByText('Another bill is still open on this table. Left to pay on it: ₹60.')).toBeInTheDocument()
     expect(screen.getByText('Left to pay, all bills of this table').parentElement).toHaveTextContent('₹60')
     expect(screen.queryByText(/starts a new bill/)).not.toBeInTheDocument()
+  })
+
+  it('N2: Order does not say that nothing is left while the other bills are not read', async () => {
+    h.totals = { payable: 204, paid_online: 204 }
+    h.ordersHang = true
+    render(<OrderPage />)
+    await waitFor(() => expect(screen.getByTestId('order-totals')).toHaveTextContent('Paid online₹204'))
+    expect(screen.queryByText('Left to pay')).not.toBeInTheDocument()
+    expect(screen.getByText('Checking for other bills on this table…')).toBeInTheDocument()
+    await wait(10_000)
+    expect(screen.getByText(/Could not check if another bill is open/)).toBeInTheDocument()
+    expect(screen.queryByText('Checking for other bills on this table…')).not.toBeInTheDocument()
+  })
+
+  it('Order never takes another bill as unpaid when it could not be checked', async () => {
+    h.bills = [bill('A', 204), bill('B', 60)]
+    h.totals = { payable: 204, paid_online: 204 }
+    h.totalsFail = ['B']
+    h.paid = { A: 204 }
+    render(<OrderPage />)
+    expect(await screen.findByText(/Left to pay on it: ₹60/)).toHaveTextContent('Another bill')
+    expect(screen.getByText(/Do not take payment yet/)).toBeInTheDocument()
+    expect(screen.getByTestId('other-bill')).toHaveTextContent('Online payment not checked')
+  })
+
+  it('N6: Order finds a bill that names this table only as a merged one, and no table with a similar name', async () => {
+    h.bills = [
+      bill('A', 204),
+      bill('B', 60, { restaurant_table: 'T2', custom_merged_tables: 'T1', invoice_printed: 1 }),
+      bill('C', 70, { restaurant_table: 'T3', custom_merged_tables: 'T11' }),
+    ]
+    h.paid = { A: 0, B: 0, C: 0 }
+    render(<OrderPage />)
+    expect(await screen.findByText('Another bill is still open on this table. Left to pay on it: ₹60.')).toBeInTheDocument()
+    expect(screen.getAllByTestId('other-bill')).toHaveLength(1)
   })
 
   describe('a table with a printed bill is not free', () => {
@@ -303,17 +441,44 @@ describe('S2: more than one open bill on a table', () => {
       expect(await card()).toHaveTextContent('Bill printed')
     })
 
-    it('Order shows the bill with its dishes and says that a new order starts a new bill', async () => {
-      const current = h.context.current as { context: { order: unknown }; alreadyOrderedLines: unknown[] }
-      current.context.order = null
-      current.alreadyOrderedLines = []
-      useServeStore.setState({ orderId: null, isUpdatingOrder: false, activeOrders: [] } as never)
+    it('N1: a bill that arrives late leaves the page and an open dish alone', async () => {
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+      newOrder()
+      h.held['POS Invoice'] = []
       render(<OrderPage />)
+      await user.click(await screen.findByRole('button', { name: /^Soup/ }))
+      expect(screen.getByRole('button', { name: 'Menu' })).toHaveAttribute('aria-pressed', 'true')
+      await act(async () => h.held['POS Invoice']!.forEach((answer) => answer(h.bills)))
+      expect(await screen.findByText(/Another bill is still open/)).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Menu' })).toHaveAttribute('aria-pressed', 'true')
+      // In the footer, so nothing above it moves when it arrives.
+      expect(screen.getByTestId('order-footer')).toContainElement(screen.getByText(/Another bill is still open/))
+    })
+
+    it('Order shows the bill with its dishes and says that a new order starts a new bill', async () => {
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+      newOrder()
+      render(<OrderPage />)
+      await user.click(await screen.findByRole('button', { name: 'Order' }))
       const other = await screen.findByTestId('other-bill')
       expect(other).toHaveTextContent('2Lamb Kofta₹84')
       expect(other).toHaveTextContent('Total₹84')
       expect(screen.getByText('Another bill is still open on this table. Left to pay on it: ₹84.')).toBeInTheDocument()
       expect(screen.getByText('If you send a new order, it starts a new bill.')).toBeInTheDocument()
+    })
+
+    it('N3: says so when a colleague has opened an order, and opens it without losing the dishes', async () => {
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+      newOrder()
+      const loadTableOrder = vi.fn().mockResolvedValue(undefined)
+      useServeStore.setState({ loadTableOrder } as never)
+      h.bills = [bill('OLD', 84, { invoice_printed: 1 }), bill('NEW', 9, { waiter: 'other' })]
+      h.paid = { OLD: 0, NEW: 0 }
+      render(<OrderPage />)
+      expect(await screen.findByText(/Someone else has opened an order on this table/)).toBeInTheDocument()
+      expect(screen.queryByText(/starts a new bill/)).not.toBeInTheDocument()
+      await user.click(screen.getByRole('button', { name: 'Open order' }))
+      expect(loadTableOrder).toHaveBeenCalledWith('T1', { force: true, keepUnsent: 'failure' })
     })
   })
 })
@@ -342,11 +507,13 @@ describe('S3: the check of the online payments never answers', () => {
 })
 
 describe('S4: a merged pair', () => {
-  it('takes the points used on either bill off, and counts the pair once', async () => {
-    h.bills = [
-      bill('A', 100, { custom_merged_pos_invoice: 'B', custom_merged_total: 100, redeem_loyalty_points: 1, loyalty_amount: 30 }),
-      bill('B', 100, { custom_merged_pos_invoice: 'A', custom_merged_total: 100 }),
-    ]
+  it.each([
+    ['this', 1, 0],
+    ['the other', 0, 1],
+  ])('takes the points used on %s bill off, and counts the pair once', async (_name, first, second) => {
+    const pair = (name: string, other: string, points: number) =>
+      bill(name, 100, { custom_merged_pos_invoice: other, custom_merged_total: 100, redeem_loyalty_points: points, loyalty_amount: points * 30 })
+    h.bills = [pair('A', 'B', first), pair('B', 'A', second)]
     h.paid = { A: 50, B: 50 }
     render(<TablesPage />)
     await waitFor(async () => expect(await card()).toHaveTextContent('₹120left to pay'))
@@ -354,14 +521,15 @@ describe('S4: a merged pair', () => {
 })
 
 describe('Order: print, totals and pictures', () => {
-  it('S5: warns after printing although the check never answers', async () => {
+  it('prints without a warning: the paper says what was paid online, or that it was not checked', async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
     h.hang = true
     render(<OrderPage />)
     await user.click(await screen.findByRole('button', { name: 'More' }))
     await user.click(screen.getByRole('button', { name: 'Print bill' }))
-    await wait(3_000)
-    expect(h.warn).toHaveBeenCalledWith(expect.stringMatching(/could not be checked/), { autoClose: false })
+    await wait(12_000)
+    expect(h.printOrder).toHaveBeenCalled()
+    expect(h.warn).not.toHaveBeenCalled()
   })
 
   it('S6: uses the total the server gives with the payment, not the one read when the page opened', async () => {

@@ -41,7 +41,8 @@ import {
   type ActiveTableOrder,
   type BranchCaptain,
 } from '../lib/captain-table-api'
-import { getOpenBillsPaidOnline } from '../lib/prepaid-api'
+import { CHECK_LIMIT_MS, getOpenBillsPaidOnline } from '../lib/prepaid-api'
+import { withTimeLimit } from '../lib/time-limit'
 import { useAutoRefresh } from '../hooks/useAutoRefresh'
 import {
   ATTENTION_CLOCK_MS,
@@ -225,7 +226,9 @@ export default function TablesPage() {
   }, [])
 
   /** What the last check said, by invoice, so a refresh does not blank the amounts while it asks again. */
-  const paidOnlineRef = useRef<Map<string, number> | null | undefined>(undefined)
+  const paidOnlineRef = useRef<(invoice: string) => number | null | undefined>(() => undefined)
+  const ordersAnsweredRef = useRef(0)
+  const paidAnsweredRef = useRef(0)
   const ownerNamesRef = useRef(new Map<string, string>())
 
   const loadOwnerNames = useCallback(async (orders: Map<string, ActiveTableOrder>) => {
@@ -244,7 +247,14 @@ export default function TablesPage() {
   }, [])
 
   const loadActiveOrders = useCallback(async (branchName: string) => {
-    const requestId = ++ordersRequestIdRef.current
+    const request = ++ordersRequestIdRef.current
+    // An answer counts when nothing newer came before it. Waiting for the last request only would show nothing
+    // in a room where the tables change faster than the check answers.
+    const isNews = (answered: { current: number }) => {
+      if (request <= answered.current) return false
+      answered.current = request
+      return true
+    }
     // Both start now, but the tables do not wait for the online payments.
     const paidCheck = getOpenBillsPaidOnline().catch((err) => {
       console.error('Could not check the online payments', err)
@@ -252,26 +262,30 @@ export default function TablesPage() {
     })
     let orders: Map<string, ActiveTableOrder>
     try {
-      orders = await getActiveTableOrders(branchName)
+      orders = await withTimeLimit(getActiveTableOrders(branchName), CHECK_LIMIT_MS)
     } catch (err) {
-      if (requestId !== ordersRequestIdRef.current) return
+      if (!isNews(ordersAnsweredRef)) return
       console.error(err)
       setOrdersFailed(true)
-      // The amounts on screen may be old, and a guest may have paid online since.
+      // The amounts on screen may be old, and a guest may have paid online since. An older check does not change that.
+      if (isNews(paidAnsweredRef)) paidOnlineRef.current = () => null
       setActiveOrders((current) => withPaidOnline(current, () => null))
       return
     }
-    if (requestId !== ordersRequestIdRef.current) return
-    const known = paidOnlineRef.current
-    setActiveOrders(withPaidOnline(orders, (invoice) => (known === null ? null : known?.get(invoice))))
-    setOrdersLoaded(true)
-    setOrdersFailed(false)
-    void loadOwnerNames(orders)
+    if (isNews(ordersAnsweredRef)) {
+      setActiveOrders(withPaidOnline(orders, paidOnlineRef.current))
+      setOrdersLoaded(true)
+      setOrdersFailed(false)
+      void loadOwnerNames(orders)
+    }
 
     const paid = await paidCheck
-    if (requestId !== ordersRequestIdRef.current) return
-    paidOnlineRef.current = paid
-    setActiveOrders(withPaidOnline(orders, (invoice) => paid?.get(invoice) ?? null))
+    if (!isNews(paidAnsweredRef)) return
+    const asked = new Set([...orders.values()].flatMap((order) => [order, ...(order.otherBills ?? [])]).map((bill) => bill.invoiceName))
+    // A bill that came after this check is still being checked; one the server left out could not be.
+    paidOnlineRef.current = (invoice) =>
+      paid === null ? null : (paid.get(invoice) ?? (asked.has(invoice) ? null : undefined))
+    setActiveOrders((current) => withPaidOnline(current, paidOnlineRef.current))
   }, [loadOwnerNames])
 
   const refreshSelectedRoom = useCallback(() => {
@@ -650,6 +664,7 @@ export default function TablesPage() {
             tone="warning"
             action={{ label: t('common.retry'), onClick: () => branch && void loadActiveOrders(branch) }}
           >
+            {ordersFailed && ordersLoaded && <span className="block">{t('serve.tables_stale')}</span>}
             {t('paid_online.not_checked_help')}
           </Notice>
         )}

@@ -66,8 +66,8 @@ describe('getBillTotals', () => {
 describe('getOtherOpenBills', () => {
   it('gives the other bills with their dishes, not this order or the bill merged with it', async () => {
     getDocList.mockResolvedValue([
-      { name: 'A', grand_total: 10 },
-      { name: 'B', custom_merged_pos_invoice: 'A', grand_total: 10 },
+      { name: 'A', grand_total: 10, restaurant_table: 'T1' },
+      { name: 'B', custom_merged_pos_invoice: 'A', grand_total: 10, restaurant_table: 'T1' },
       { name: 'C', invoice_printed: 1, grand_total: 84, restaurant_table: 'T1' },
     ])
     get.mockImplementation(async (method: string) => {

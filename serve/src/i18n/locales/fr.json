@@ -451,14 +451,16 @@
     "left_to_pay": "Reste à payer",
     "total_with_changes": "Total avec les modifications",
     "to_refund": "À rembourser",
-    "print_full": "L’addition imprimée affiche le montant total. {{paid}} payés en ligne. Reste à payer : {{left}}.",
-    "print_unknown": "L’addition imprimée n’affiche pas les paiements en ligne et ils n’ont pas pu être vérifiés. Vérifiez dans le POS avant d’encaisser.",
     "other_bill": "Une autre addition est encore ouverte sur cette table. Reste à payer sur celle-ci : {{left}}.",
     "other_bill_unknown": "Impossible de vérifier si une autre addition est ouverte sur cette table. Voyez dans Tables avant d’encaisser.",
     "starts_new_bill": "Si vous envoyez une nouvelle commande, une nouvelle addition est ouverte.",
     "printed_bill": "Addition imprimée, non clôturée",
     "open_bill": "Autre addition ouverte",
     "lines_failed": "Les plats de cette addition ne se sont pas chargés.",
-    "table_left": "Reste à payer, toutes les additions de la table"
+    "table_left": "Reste à payer, toutes les additions de la table",
+    "checking_other_bills": "Vérification des autres additions de cette table…",
+    "order_opened": "Une autre personne a ouvert une commande sur cette table.",
+    "order_opened_help": "Ouvrez-la pour y ajouter vos plats.",
+    "open_order": "Ouvrir la commande"
   }
 }

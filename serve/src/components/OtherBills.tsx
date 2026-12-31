@@ -9,11 +9,22 @@ export function OtherBillsNotice({
   bills,
   isNewOrder,
   onRetry,
+  onOpenOrder,
 }: {
+  /** Undefined while they are read, null when that failed. */
   bills: OtherBill[] | null | undefined
   isNewOrder: boolean
   onRetry: () => void
+  /** Opens the order that is now on the table. Left out while the page offers that elsewhere. */
+  onOpenOrder?: () => void
 }) {
+  if (bills === undefined) {
+    return (
+      <p className="text-sm text-muted-foreground" role="status">
+        {t('paid_online.checking_other_bills')}
+      </p>
+    )
+  }
   if (bills === null) {
     return (
       <Notice tone="warning" action={{ label: t('common.retry'), onClick: onRetry }}>
@@ -21,15 +32,22 @@ export function OtherBillsNotice({
       </Notice>
     )
   }
-  if (!bills?.length) return null
+  if (!bills.length) return null
   const due = tableDue(bills)
+  // The server starts a new bill only next to printed ones. It refuses a new order while another one is open.
+  const isTaken = isNewOrder && bills.some((bill) => !bill.printed)
   return (
-    <Notice tone="warning">
+    <Notice
+      tone="warning"
+      action={isTaken && onOpenOrder ? { label: t('paid_online.open_order'), onClick: onOpenOrder } : undefined}
+    >
       <strong className="block font-semibold">
-        {t('paid_online.other_bill', { left: formatCurrency(due.toCollect) })}
+        {isTaken
+          ? t('paid_online.order_opened')
+          : t('paid_online.other_bill', { left: formatCurrency(due.toCollect) })}
       </strong>
       {due.state === 'unknown' && <span className="block">{t('paid_online.not_checked_help')}</span>}
-      {isNewOrder && t('paid_online.starts_new_bill')}
+      {isTaken ? t('paid_online.order_opened_help') : isNewOrder && t('paid_online.starts_new_bill')}
     </Notice>
   )
 }

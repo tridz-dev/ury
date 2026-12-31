@@ -13,7 +13,7 @@ import {
   EmptyState,
   showToast,
 } from '@ury/ui'
-import { createSendGuard, formatCurrency, itemsNotSentToKitchen } from '@ury/core'
+import { createSendGuard, itemsNotSentToKitchen } from '@ury/core'
 import { useServeStore } from '../store/serve-store'
 import { useRootStore, type RootState } from '../store/root-store'
 import {
@@ -44,8 +44,7 @@ import CaptainOrderLine from '../components/CaptainOrderLine'
 import { OrderTotals } from '../components/OrderTotals'
 import { OtherBills, OtherBillsNotice } from '../components/OtherBills'
 import { usePaidOnline } from '../hooks/usePaidOnline'
-import { billDue, billPayable } from '../lib/prepaid'
-import { withTimeLimit } from '../lib/time-limit'
+import { billPayable } from '../lib/prepaid'
 import { t } from '../i18n'
 import { Notice } from '../components/Notice'
 import { PageMessage } from '../components/PageMessage'
@@ -64,9 +63,6 @@ import { canSplitBill } from '../lib/split-eligibility'
 import { validateCartAgainstMenu } from '../lib/cart-validation'
 
 type Mode = 'menu' | 'order'
-
-/** How long the warning about online payments may wait for the check after Print bill. */
-const PRINT_WARNING_MS = 3_000
 
 function parseCustomer(row: { name: string; content?: string }) {
   return {
@@ -279,14 +275,6 @@ function OrderScreen({ onRetry }: { onRetry: () => void }) {
         ]
   )
 
-  // A table can have a printed, unpaid bill and no order: show that bill first, not the menu.
-  const otherBillShownRef = useRef<string | null>(null)
-  useEffect(() => {
-    if (!table || !otherBills?.length || otherBillShownRef.current === table) return
-    otherBillShownRef.current = table
-    if (activeOrders.length === 0) setMode('order')
-  }, [table, otherBills, activeOrders.length])
-
   /**
    * Cancelling or splitting a bill the guest already paid online leaves money without a bill, so the
    * server is asked first, as the POS does. When it cannot say, the action waits too.
@@ -346,18 +334,22 @@ function OrderScreen({ onRetry }: { onRetry: () => void }) {
     setNeedsReconcile(true)
   }
 
-  /** Table only: replace local draft with server order after an explicit user action. */
-  const reconcileFromServer = async () => {
+  /**
+   * Table only: show the server's order after an explicit user action. The dishes that were not sent stay;
+   * after an unclear send only when the server does not have them.
+   */
+  const reconcileFromServer = async (reason: ReconcileReason) => {
     if (isTakeaway || !table) return
     setNotice(null)
     try {
       setSubmitting(true)
       await refetchContext()
-      await loadTableOrder(table, { force: true })
+      await loadTableOrder(table, { force: true, keepUnsent: reason })
       if (!mayClearReconcileGate({ isTakeaway: false, reloadSucceeded: true })) {
         return
       }
       setNeedsReconcile(false)
+      setMode('order')
       showToast.success(t('serve.order_reloaded'))
     } catch (error) {
       // Fail closed: keep gate + draft
@@ -612,7 +604,6 @@ function OrderScreen({ onRetry }: { onRetry: () => void }) {
   })
 
   const renderOrderItems = () => {
-    if (otherBills?.length && activeOrders.length === 0 && alreadyOrderedLines.length === 0) return null
     if (activeOrders.length === 0 && alreadyOrderedLines.length === 0 && reductionPendingLines.length === 0) {
       return (
         <div className="px-4 pt-4">
@@ -767,7 +758,7 @@ function OrderScreen({ onRetry }: { onRetry: () => void }) {
           tone="warning"
           action={
             reconcile.action === 'reload'
-              ? { label: t('serve.reload_order'), onClick: () => void reconcileFromServer(), disabled: submitting }
+              ? { label: t('serve.reload_order'), onClick: () => void reconcileFromServer(reconcileReason), disabled: submitting }
               : { label: t('serve.leave_order'), onClick: leaveWithoutResending, disabled: submitting }
           }
         >
@@ -778,12 +769,22 @@ function OrderScreen({ onRetry }: { onRetry: () => void }) {
       {notice && (
         <Notice action={{ label: t('common.close'), onClick: () => setNotice(null) }}>{notice}</Notice>
       )}
+      {/* Here and not above the menu: the footer grows upwards, so no dish or button moves when this changes. */}
+      {!isTakeaway && (
+        <OtherBillsNotice
+          bills={otherBills}
+          isNewOrder={!invoiceId}
+          onRetry={retryPaidOnline}
+          onOpenOrder={reconcile || submitting ? undefined : () => void reconcileFromServer('failure')}
+        />
+      )}
       {hasLines && (
         <OrderTotals
           cartTotal={total}
           bill={invoiceId ? { payable: openBill ? billPayable(openBill) : total } : null}
           totals={billTotals}
           otherBills={otherBills}
+          isCheckingOthers={!isTakeaway && otherBills === undefined}
           hasChanges={hasUnsentDraft()}
           onRetry={retryPaidOnline}
         />
@@ -828,7 +829,6 @@ function OrderScreen({ onRetry }: { onRetry: () => void }) {
         className="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-card pb-4"
         data-testid="order-items-scroll"
       >
-        {otherBills && <OtherBills bills={otherBills} />}
         {renderOrderItems()}
         {canModify && (
           <div className="p-4">
@@ -844,6 +844,8 @@ function OrderScreen({ onRetry }: { onRetry: () => void }) {
             </Button>
           </div>
         )}
+        {/* Last, so nothing moves under a finger when they arrive late. */}
+        {otherBills && <OtherBills bills={otherBills} />}
       </div>
     </>
   )
@@ -922,9 +924,6 @@ function OrderScreen({ onRetry }: { onRetry: () => void }) {
                 if (!invoiceId || !posProfile || submitting) return
               setNotice(null)
                 setIsPrintingBill(true)
-                // The print format does not show online payments, so the captain is told what is left.
-                // The paper is out by then, so this does not wait for a slow check.
-                const printedCheck = withTimeLimit(checkBill(), PRINT_WARNING_MS).catch(() => null)
                 clearBillPrintFailure(table, invoiceId)
                 try {
                   const transport = await printOrder({
@@ -934,19 +933,6 @@ function OrderScreen({ onRetry }: { onRetry: () => void }) {
                   })
                   // Network: CUPS only accepted the job; the table frees when it prints.
                   showToast.success(transport === 'network' ? t('serve.bill_sent') : t('serve.bill_printed'))
-                  void printedCheck.then((printed) => {
-                    if (printed?.paidOnline === 0) return
-                    const due = billDue(printed?.payable ?? 0, printed?.paidOnline)
-                    showToast.warning(
-                      due.state === 'unknown'
-                        ? t('paid_online.print_unknown')
-                        : t('paid_online.print_full', {
-                            paid: formatCurrency(due.paidOnline),
-                            left: formatCurrency(due.toCollect),
-                          }),
-                      { autoClose: false }
-                    )
-                  })
                   // Back to the floor so the captain sees the table state; a failed print
                   // is reported by the realtime toast and the table stays occupied.
                   navigate('/')
@@ -986,11 +972,6 @@ function OrderScreen({ onRetry }: { onRetry: () => void }) {
             ))}
           </div>
         )}
-        {(otherBills === null || Boolean(otherBills?.length)) && (
-          <div className="mt-2 px-2">
-            <OtherBillsNotice bills={otherBills} isNewOrder={!invoiceId} onRetry={retryPaidOnline} />
-          </div>
-        )}
       </div>
 
       {isWide && canModify ? (
@@ -1006,7 +987,7 @@ function OrderScreen({ onRetry }: { onRetry: () => void }) {
           {/* The menu grid or the order list is the only thing that scrolls, so the header, the
               customer band and the footer stay put. No overflow-hidden: it would clip the search list. */}
           <div className="flex min-h-0 flex-1 flex-col">{isBrowsing ? menu : order}</div>
-          {(canModify || hasLines || notice) && footer}
+          {(canModify || hasLines || notice || !isTakeaway) && footer}
         </>
       )}
 

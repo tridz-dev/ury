@@ -11,8 +11,12 @@ import { useAutoRefresh } from './useAutoRefresh'
 export function usePaidOnline(invoice: string | null, posProfile: string | undefined, tables: string[]) {
   const [result, setResult] = useState<{ invoice: string; totals: BillTotals | null } | null>(null)
   const [others, setOthers] = useState<{ key: string; bills: OtherBill[] | null } | null>(null)
+  // The number of the last request, and of the newest one that answered. An answer counts when nothing newer
+  // came before it, so a slow check is still used when the next one has already started.
   const requestRef = useRef(0)
+  const answeredRef = useRef(0)
   const otherRequestRef = useRef(0)
+  const otherAnsweredRef = useRef(0)
   const tableKey = tables.join(',')
   const othersKey = `${invoice ?? ''}|${tableKey}`
   const table = tables[0] ?? null
@@ -27,7 +31,10 @@ export function usePaidOnline(invoice: string | null, posProfile: string | undef
     } catch (error) {
       console.error('Could not check the online payment', error)
     }
-    if (request === requestRef.current) setResult({ invoice, totals })
+    if (request > answeredRef.current) {
+      answeredRef.current = request
+      setResult({ invoice, totals })
+    }
     return totals
   }, [invoice, posProfile, table])
 
@@ -38,7 +45,9 @@ export function usePaidOnline(invoice: string | null, posProfile: string | undef
       console.error('Could not check the other bills of the table', error)
       return null
     })
-    if (request === otherRequestRef.current) setOthers({ key: othersKey, bills })
+    if (request <= otherAnsweredRef.current) return
+    otherAnsweredRef.current = request
+    setOthers({ key: othersKey, bills })
   }, [invoice, posProfile, tableKey, othersKey])
 
   const refresh = useCallback(() => {
@@ -48,6 +57,7 @@ export function usePaidOnline(invoice: string | null, posProfile: string | undef
 
   const retry = useCallback(() => {
     setResult(null)
+    setOthers(null)
     refresh()
   }, [refresh])
 
@@ -56,8 +66,9 @@ export function usePaidOnline(invoice: string | null, posProfile: string | undef
     if (!enabled) return
     refresh()
     return () => {
-      requestRef.current += 1
-      otherRequestRef.current += 1
+      // What is still under way is about another bill.
+      answeredRef.current = requestRef.current
+      otherAnsweredRef.current = otherRequestRef.current
     }
   }, [enabled, refresh])
   useAutoRefresh(refresh, enabled)

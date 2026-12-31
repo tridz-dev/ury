@@ -2,6 +2,7 @@ import { call, db } from '@ury/core'
 import { DOCTYPES } from '../data/doctypes'
 import { billPayable, isPaidAmount, type BillAmounts } from './prepaid'
 import { getPOSInvoiceItems } from './invoice-api'
+import { parseMergedWith } from './table-utils'
 import { withTimeLimit } from './time-limit'
 
 /** After this a check counts as failed, so no screen waits for it without end. */
@@ -52,6 +53,7 @@ interface OtherBillRow extends BillAmounts {
   name: string
   creation?: string
   restaurant_table: string
+  custom_merged_tables?: string | null
   invoice_printed: number
 }
 
@@ -64,12 +66,13 @@ export async function getOtherOpenBills(
   invoice: string | null,
   posProfile: string
 ): Promise<OtherBill[]> {
-  const rows = (await withTimeLimit(
+  const found = (await withTimeLimit(
     db.getDocList(DOCTYPES.POS_INVOICE, {
       fields: [
         'name',
         'creation',
         'restaurant_table',
+        'custom_merged_tables',
         'invoice_printed',
         'grand_total',
         'rounded_total',
@@ -78,15 +81,20 @@ export async function getOtherOpenBills(
         'custom_merged_pos_invoice',
         'custom_merged_total',
       ],
-      filters: [
-        ['docstatus', '=', 0],
+      filters: [['docstatus', '=', 0]],
+      // A bill can name a table only as a merged one. The text match also finds T10 for T1, sorted out below.
+      orFilters: [
         ['restaurant_table', 'in', tables],
+        ...tables.map((table) => ['custom_merged_tables', 'like', `%${table}%`]),
       ],
-      limit: 20,
+      limit: 0,
       asDict: true,
     } as unknown as Parameters<typeof db.getDocList>[1]),
     CHECK_LIMIT_MS
   )) as unknown as OtherBillRow[]
+  const rows = found.filter((row) =>
+    [row.restaurant_table, ...parseMergedWith(row.custom_merged_tables)].some((table) => tables.includes(table))
+  )
 
   const others: OtherBillRow[] = []
   for (const row of [...rows].sort((a, b) => (a.creation ?? '').localeCompare(b.creation ?? ''))) {
