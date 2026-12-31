@@ -17,7 +17,7 @@ import frappe
 from frappe import _
 from frappe.utils import add_to_date, now_datetime
 
-from ury.ury.api.self_ordering import _elevated, _resolve_session, _throw
+from ury.ury.api.self_ordering import _elevated, _resolve_session, _throw, bill_to_ask_about
 from ury.ury.doctype.ury_order_profile.ury_order_profile import settings_for
 
 ASSISTANCE = "Assistance"
@@ -38,15 +38,13 @@ def request_assistance(session, idempotency_key=None):
 
 @frappe.whitelist(allow_guest=True, methods=["POST"])
 def request_pack_leftovers(session, idempotency_key=None):
-	"""Ask staff to pack what is left on the table. Needs an active order;
+	"""Ask staff to pack what is left on the table. Needs an open bill;
 	the service mode does not change (SERVICE_MODES section 1)."""
 	session = _table_session(session)
 	settings = settings_for(session.ordering_profile)
 	if not settings.enable_pack_leftovers:
 		_throw("FEATURE_DISABLED", _("Asking to pack leftovers is not enabled"))
-	if not session.invoice:
-		_throw("NO_ACTIVE_ORDER", _("No active order for this table"))
-	return _open_request(session, _pack_request_type(), 0)
+	return _open_request(session, _pack_request_type(), 0, bill_to_ask_about(session))
 
 
 @frappe.whitelist(allow_guest=True)
@@ -86,7 +84,7 @@ def _pack_request_type():
 	return PACK_LEFTOVERS if PACK_LEFTOVERS in options.split("\n") else ASSISTANCE
 
 
-def _open_request(session, request_type, cooldown_seconds):
+def _open_request(session, request_type, cooldown_seconds, invoice=None):
 	with _elevated():
 		existing = frappe.db.get_value(
 			"URY Service Request",
@@ -113,7 +111,7 @@ def _open_request(session, request_type, cooldown_seconds):
 			"doctype": "URY Service Request",
 			"request_type": request_type,
 			"table": session.table,
-			"invoice": session.invoice,
+			"invoice": invoice or session.invoice,
 			"session": session.name,
 			"status": "Open",
 			"requested_at": now_datetime(),

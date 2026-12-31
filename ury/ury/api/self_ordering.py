@@ -2254,14 +2254,21 @@ def _lock_session_and_tickets(session_token, invoice_name):
         frappe.db.sql(f"select name from `tab{doctype}` where name = %s for update", name)
 
 
-def _lock_session_and_invoice(session_token):
+def _lock_session_and_invoice(session_token, or_table_bill=False):
     """Lock the session and its invoice, in that order, before the first plain
     read, so a call that waited sees what the one ahead of it committed. Guests
-    at one table have their own sessions but share the invoice."""
-    name = _lock_session(session_token)
+    at one table have their own sessions but share the invoice. With
+    `or_table_bill` a session without an order locks the open bill of its table."""
+    table_bills = []
+    if or_table_bill and session_token:
+        table = frappe.db.get_value(
+            "URY Ordering Session", {"token_hash": hashlib.sha256(session_token.encode()).hexdigest()}, "table",
+        )
+        table_bills = sorted(row.name for row in _invoices_holding_table(table))
+    name = _lock_session(session_token)  # ends the transaction of the reads above
     invoice = frappe.db.sql("select invoice from `tabURY Ordering Session` where name = %s for update", name)[0][0]
-    if invoice:
-        frappe.db.sql("select name from `tabPOS Invoice` where name = %s for update", invoice)
+    for bill in [invoice] if invoice else table_bills:
+        frappe.db.sql("select name from `tabPOS Invoice` where name = %s for update", bill)
 
 
 def _kitchen_started(invoice_name):
@@ -2357,23 +2364,64 @@ def cancel_customer_order(session, invoice):
 # Request bill
 # ---------------------------------------------------------------------------
 
+def _on_table_since(bill, table):
+    """When `bill` came to `table`: when it was made, or last moved or merged."""
+    moved = frappe.get_all(
+        "Version",
+        filters={"ref_doctype": "POS Invoice", "docname": bill},
+        or_filters=[["data", "like", '%["restaurant_table",%'], ["data", "like", '%["custom_merged_tables",%']],
+        pluck="creation", order_by="creation desc", limit=1,
+    )
+    return moved[0] if moved else frappe.db.get_value("POS Invoice", bill, "creation")
+
+
+def bill_to_ask_about(session):
+    """The bill a guest at a table may call staff about: the order of the
+    session, or else the table's open bill, for a guest who joined the table
+    again or has not ordered. Refused when it is not clear that the bill is
+    theirs. The session is not put on that bill, so it shows them nothing of it.
+
+    Only a session opened with the table's code can use the table's bill, and
+    only one opened after the bill came to the table: an older one may be left
+    from the party before. Scanning the code again opens a new session."""
+    if session.table and session.invoice:
+        if _settled(session.invoice):
+            # The job that closes the session has not run yet; new guests may sit there.
+            _throw("SESSION_CLOSED", _("This order is closed. Please rescan the QR code."), frappe.PermissionError)
+        return session.invoice
+
+    bills = []
+    if session.table and session.source == "QR Table":
+        bills = _invoices_holding_table(session.table)
+    if not bills:
+        _throw("NO_ACTIVE_ORDER", _("No active order for this table"))
+    if len(bills) > 1:
+        _throw("NO_ACTIVE_ORDER", _("This table has more than one open bill. Please ask our staff."))
+    bill = bills[0]
+    if bill.invoice_printed:
+        _throw("NO_ACTIVE_ORDER", _("The bill for this table is already printed. Please ask our staff."))
+    if session.opened_at <= _on_table_since(bill.name, session.table):
+        _throw("NO_ACTIVE_ORDER", _("Please scan the table code again, then repeat your request."))
+    _check_table_join(session, frappe.get_doc("URY Self Ordering Profile", session.ordering_profile), bill.name, None)
+    return bill.name
+
+
 @frappe.whitelist(allow_guest=True)
 @_key_on_session_hash
 @rate_limit(key="_session_hash", limit=lambda: _limit("table_request_per_minute"), seconds=RATE_LIMIT_WINDOW_SECONDS)
 def request_bill(session):
-    _lock_session_and_invoice(session)
+    _lock_session_and_invoice(session, or_table_bill=True)
     session = _resolve_session(session)
     profile = frappe.get_doc("URY Self Ordering Profile", session.ordering_profile)
 
     if not profile.enable_request_bill:
         _throw("FEATURE_DISABLED", _("Requesting the bill is not enabled"))
-    if not session.table or not session.invoice:
-        _throw("NO_ACTIVE_ORDER", _("No active order for this table"))
+    invoice = bill_to_ask_about(session)
 
     with _elevated():
         existing = frappe.db.exists(
             "URY Service Request",
-            {"table": session.table, "invoice": session.invoice, "request_type": "Bill", "status": ["!=", "Resolved"]},
+            {"table": session.table, "invoice": invoice, "request_type": "Bill", "status": ["!=", "Resolved"]},
         )
         if existing:
             return {"status": "Already Requested", "request": existing}
@@ -2382,7 +2430,7 @@ def request_bill(session):
             "doctype": "URY Service Request",
             "request_type": "Bill",
             "table": session.table,
-            "invoice": session.invoice,
+            "invoice": invoice,
             "session": session.name,
             "status": "Open",
             "requested_at": now_datetime(),
