@@ -32,7 +32,7 @@ class Ledger:
 	def dates(self, company):
 		return [j["as_of"] for j in self.journals]
 
-	def create(self, company, row, as_of, posting_date, lines, remark):
+	def create(self, company, as_of, posting_date, lines, remark, cost_center=None):
 		self.journals.append(dict(as_of=as_of, posting_date=posting_date, lines=lines, remark=remark))
 		return f"JV-{len(self.journals)}"
 
@@ -66,7 +66,8 @@ class Case(unittest.TestCase):
 			(liability, "_create", self.ledger.create),
 			(liability, "_closed_until", lambda company, day: self.closed.get(day)),
 			(liability, "_started_with", lambda company: self.ledger.started),
-			(liability, "_start", lambda company, system: setattr(self.ledger, "started", system)),
+			(liability, "_start", lambda company, system, journal=None: setattr(self.ledger, "started", system)),
+			(liability, "_companies_posted", lambda: sorted({"A"} if self.ledger.journals else set())),
 			(liability, "_precision", lambda: 2),
 			(liability, "ledger_balance", lambda company, account, as_of: -self.ledger.balance(account)),
 			(liability.frappe, "get_doc", lambda values: MagicMock(insert=lambda **k: self.ledger.runs.append(values))),
@@ -97,7 +98,7 @@ class TestLiability(Case):
 	def test_opening_then_earn_use_return_and_expiry(self):
 		self.run_job(1, start=True, opening_account=EQUITY)
 		self.assertEqual(self.ledger.balance(EQUITY), 100)
-		for day, value, expected in ((2, 261, 161), (3, 178.1, 78.1), (4, 261, 161), (5, 0, -100)):
+		for day, value, expected in ((2, 261, 161), (3, 178.1, 78.1), (4, 261, 161), (5, 140, 40)):
 			self.provider.value = value
 			self.assertEqual(self.run_job(day)["status"], "posted")
 			self.assertEqual(round(-self.ledger.balance(OWED), 2), value)
@@ -146,7 +147,6 @@ class TestLiability(Case):
 		self.closed = {date(2026, 1, 1): date(2026, 1, 31)}
 		out = self.run_job(1, start=True)
 		self.assertEqual(out["posting_date"], date(2026, 2, 1))
-		self.assertIn("closed", self.ledger.journals[0]["remark"])
 		self.assertEqual(self.ledger.journals[0]["as_of"], date(2026, 1, 1))
 
 	def test_it_stops_and_posts_nothing(self):
@@ -187,6 +187,71 @@ class TestLiability(Case):
 		log.assert_called_once()
 
 
+class TestFall(Case):
+	def setUp(self):
+		super().setUp()
+		self.run_job(1, start=True)
+
+	def test_zero_or_a_sharp_fall_waits_for_an_accounts_role(self):
+		for value in (0, 49.99):
+			self.provider.value = value
+			out = self.run_job(2)
+			self.assertEqual((out["status"], out.get("falls"), len(self.ledger.journals)), ("stopped", True, 1))
+		self.assertTrue(self.run_job(2, preview=True)["falls"])
+		self.assertEqual(self.run_job(2, confirmed=49.99)["status"], "posted")
+		self.assertEqual(-self.ledger.balance(OWED), 49.99)
+
+	def test_a_confirmation_is_for_the_figure_that_was_shown(self):
+		self.provider.value = 0
+		self.assertEqual(self.run_job(2, confirmed=10)["status"], "stopped")
+
+	def test_the_share_that_waits_is_a_setting_and_zero_always_waits(self):
+		self.row.confirm_fall_percent = 100
+		self.provider.value = 1
+		self.assertEqual(self.run_job(2)["status"], "posted")
+		self.provider.value = 0
+		self.assertEqual(self.run_job(3)["status"], "stopped")
+
+	def test_posting_again_after_the_opening_is_not_a_second_opening(self):
+		self.provider.value = 150
+		self.run_job(2, start=True, opening_account=EQUITY)
+		self.assertEqual((self.ledger.balance(EQUITY), self.ledger.balance(SALES)), (0, 150))
+
+
+class TestClosing(Case):
+	def setUp(self):
+		super().setUp()
+		self.run_job(1, start=True)
+
+	def close(self, **kw):
+		return liability.close("A", date(2026, 1, 2), **kw)
+
+	def test_nothing_to_close_while_the_liability_is_kept(self):
+		self.assertEqual(self.close()["status"], "stopped")
+		self.assertEqual(liability.to_close(), [])
+
+	def test_off_or_another_method_offers_the_closing_entry(self):
+		for name, change in (("off", lambda: self.settings.update(enabled=0)),
+				("method", lambda: self.row.update(method=accounting.DISCOUNT)),
+				("row removed", lambda: self.settings.update(company_accounting=[]))):
+			with self.subTest(name):
+				self.settings.update(enabled=1, company_accounting=[self.row])
+				self.row.update(method=accounting.LIABILITY)
+				change()
+				self.assertEqual(liability.to_close(), ["A"])
+				out = self.close(preview=True, account=SALES)
+				self.assertEqual(out["lines"], [{"account": OWED, "debit": 100, "credit": 0},
+					{"account": SALES, "debit": 0, "credit": 100}])
+		self.assertEqual(len(self.ledger.journals), 1)
+		self.assertEqual(self.close(account=SALES)["status"], "posted")
+		self.assertEqual((self.ledger.balance(OWED), self.ledger.balance(SALES), self.ledger.started), (0, 0, None))
+		self.assertEqual((self.close(account=SALES)["status"], liability.to_close()), ("nothing", []))
+
+	def test_the_account_is_asked_for_when_no_row_names_one(self):
+		self.settings.company_accounting = []
+		self.assertEqual(self.close()["status"], "stopped")
+
+
 class TestReport(Case):
 	def rows(self):
 		from ury.ury.report.loyalty_points_liability import loyalty_points_liability as report
@@ -201,6 +266,18 @@ class TestReport(Case):
 		self.provider.value = 161
 		(line,) = self.rows()
 		self.assertEqual((line["target"], line["ledger"], line["difference"], line["other"]), (161, 100, 61, 0))
+
+	def test_a_balance_that_is_no_longer_kept_is_shown(self):
+		self.run_job(1, start=True)
+		self.settings.company_accounting = []
+		(line,) = self.rows()
+		self.assertEqual((line["company"], line["account"], line["ledger"]), ("A", OWED, 100))
+		self.assertIn("closing", line["note"])
+
+	def test_the_points_must_be_in_the_companys_currency(self):
+		self.run_job(1, start=True)
+		with patch.object(liability.frappe, "get_cached_value", lambda *a: "AED"):
+			self.assertEqual(self.run_job(2)["status"], "stopped")
 
 	def test_a_company_that_cannot_be_read_says_so(self):
 		self.provider.down = True

@@ -3,7 +3,7 @@ from frappe import _
 from frappe.model.document import Document
 from frappe.utils import flt
 
-from ury.loyalty import accounting, guard, registry, status
+from ury.loyalty import accounting, guard, liability, registry, status
 
 
 class URYLoyaltySettings(Document):
@@ -15,6 +15,27 @@ class URYLoyaltySettings(Document):
 	@mode.setter
 	def mode(self, value):
 		pass  # the form sets `enabled` and `provider`
+
+	def validate_higher_perm_levels(self):
+		"""Frappe silently puts back what the user may not write. Say so instead: with customised permissions a
+		change of system or of accounts would look saved and not be."""
+		guarded = [f for f in self.meta.fields if f.permlevel and f.fieldtype not in ("HTML", "Section Break", "Column Break")
+			and not f.get("is_virtual")]
+		sent = {f.fieldname: _plain(self.get(f.fieldname)) for f in guarded}
+		super().validate_higher_perm_levels()
+		dropped = [
+			_(f.label) for f in guarded
+			if _plain(self.get(f.fieldname)) != sent[f.fieldname]
+			# a user who may not read the field sends nothing for it
+			and (sent[f.fieldname] or self.has_permlevel_access_to(f.fieldname, permission_type="read"))
+		]
+		if dropped:
+			frappe.throw(
+				_("Your roles may not change: {0}. Nothing was saved. Check Role Permission Manager.").format(
+					", ".join(dropped)
+				),
+				frappe.PermissionError,
+			)
 
 	def validate(self):
 		self.provider = (self.provider or "erpnext").strip()
@@ -67,6 +88,28 @@ class URYLoyaltySettings(Document):
 	def on_update(self):
 		# the till reads the capabilities from the boot
 		frappe.clear_cache()
+		left = liability.to_close()
+		if left:
+			frappe.msgprint(
+				_("The points liability of {0} is no longer kept. Its balance stays in the books until an accounts role posts "
+				"the closing entry.").format(", ".join(left)),
+				indicator="orange",
+			)
+
+
+def _plain(value):
+	"""A value to compare: empty values are alike, numbers by value, table rows by their data."""
+	if isinstance(value, list):
+		return [
+			{key: _plain(row.get(key)) for key in row.meta.get_fieldnames_with_value()} if hasattr(row, "meta") else row
+			for row in value
+		] or ""
+	if value in (None, "", 0, "0"):
+		return ""
+	try:
+		return flt(float(value))
+	except (TypeError, ValueError):
+		return str(value)
 
 
 @frappe.whitelist()

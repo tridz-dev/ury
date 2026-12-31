@@ -13,6 +13,7 @@
   "earn_account",
   "expected_use_share",
   "posting",
+  "confirm_fall_percent",
   "cost_center"
  ],
  "fields": [
@@ -87,6 +88,14 @@
    "default": "Off",
    "depends_on": "eval:doc.method=='Liability when earned'",
    "description": "Daily or monthly journals, after the opening balance has been posted with the button above. Off: nothing is posted by itself."
+  },
+  {
+   "fieldname": "confirm_fall_percent",
+   "fieldtype": "Percent",
+   "label": "Confirm a Fall Beyond",
+   "default": "50",
+   "depends_on": "eval:doc.method=='Liability when earned'",
+   "description": "A posting that would lower the liability by more than this, or to zero, waits until an accounts role confirms it."
   },
   {
    "fieldname": "cost_center",

@@ -460,6 +460,7 @@ def get_custom_fields():
 			{
 				# Marks the points liability journals of ury.loyalty.liability: the date the figure is as of
 				"fieldname": "ury_points_liability",
+				"no_copy": 1,  # a reversal or a copy is not a posting of the job
 				"fieldtype": "Date",
 				"label": "Points Liability As Of",
 				"insert_after": "user_remark",

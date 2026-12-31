@@ -107,9 +107,10 @@ class ERPNextLoyaltyProvider(LoyaltyProvider):
 			as_dict=True,
 		)
 		held = [row for row in rows if flt(row.points) > 0]
+		factors = {program: self.conversion_factor(program) for program in {row.loyalty_program for row in held}}
 		programs = {}
 		for row in held:
-			program = programs.setdefault(row.loyalty_program, {"points": 0, "point_value": self.conversion_factor(row.loyalty_program)})
+			program = programs.setdefault(row.loyalty_program, {"points": 0, "point_value": factors[row.loyalty_program]})
 			program["points"] += cint(row.points)
 		lines = sorted(f"{row.customer}|{row.loyalty_program}|{cint(row.points)}" for row in held)
 		return {
@@ -118,7 +119,7 @@ class ERPNextLoyaltyProvider(LoyaltyProvider):
 			"members_digest": hashlib.sha256("\n".join(lines).encode()).hexdigest(),
 			"members": len({row.customer for row in held}),
 			"points": sum(cint(row.points) for row in held),
-			"value": flt(sum(flt(row.points) * self.conversion_factor(row.loyalty_program) for row in held), 6),
+			"value": flt(sum(flt(row.points) * factors[row.loyalty_program] for row in held), 6),
 			"currency": frappe.get_cached_value("Company", company, "default_currency"),
 		}
 

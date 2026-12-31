@@ -45,20 +45,33 @@ def rows(filters):
 	out = []
 	for row in registry.get_settings().get("company_accounting") or []:
 		company = row.company
-		if company not in companies or (filters.get("company") and filters.company != company):
+		if company not in companies or row.method != accounting.LIABILITY or not liability.kept(company):
 			continue
-		if row.method != accounting.LIABILITY:
-			continue
-		ledger = liability.ledger_balance(company, row.liability_account, as_of)
-		line = {"company": company, "account": row.liability_account,
-			"currency": frappe.get_cached_value("Company", company, "default_currency"),
-			"ledger": ledger, "other": flt(ledger - liability._posted(company).get(row.liability_account, 0), 6)}
+		line = _line(company, row.liability_account, as_of)
 		try:
 			found = liability.figures(company, as_of)
 		except liability.Stop as stop:
 			line["note"] = str(stop)
 		else:
 			line.update({key: found[key] for key in ("points", "members", "value", "share", "target")})
-			line["difference"] = flt(found["target"] - ledger, 6)
+			line["difference"] = flt(found["target"] - line["ledger"], 6)
 		out.append(line)
+	# a liability that is no longer kept shows until it is closed
+	for company in liability.to_close():
+		if company not in companies:
+			continue
+		for account, left in liability._posted(company).items():
+			if flt(left, 6):
+				line = _line(company, account, as_of)
+				line["note"] = _("No longer kept, {0} is left from earlier postings. Post the closing entry.").format(left)
+				out.append(line)
+	if filters.get("company"):
+		return [line for line in out if line["company"] == filters.company]
 	return out
+
+
+def _line(company, account, as_of):
+	ledger = liability.ledger_balance(company, account, as_of)
+	return {"company": company, "account": account,
+		"currency": frappe.get_cached_value("Company", company, "default_currency"),
+		"ledger": ledger, "other": flt(ledger - liability._posted(company).get(account, 0), 6)}

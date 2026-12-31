@@ -18,6 +18,13 @@ frappe.ui.form.on("URY Loyalty Settings", {
 		if (owed.length && !frm.is_dirty()) {
 			frm.add_custom_button(__("Post Points Liability"), () => post_liability(owed.map((row) => row.company)));
 		}
+		if (!frm.is_dirty()) {
+			frappe.call("ury.loyalty.liability.closable").then(({ message: companies = [] }) => {
+				if (companies.length) {
+					frm.add_custom_button(__("Close Points Liability"), () => close_liability(companies));
+				}
+			});
+		}
 	},
 	// a change of loyalty system says what members hold in the old one before it is saved
 	before_save(frm) {
@@ -54,7 +61,18 @@ frappe.ui.form.on("URY Loyalty Company Accounting", {
 	},
 });
 
-// preview first, then one explicit action: the opening balance, or a re-opening after a change of loyalty system
+function liability_table(esc, lines) {
+	const rows = lines
+		.map((line) => `<tr><td>${esc(line.account)}</td><td>${esc(line.debit)}</td><td>${esc(line.credit)}</td></tr>`)
+		.join("");
+	return `<table class="table table-bordered"><tr><th>${__("Account")}</th><th>${__("Debit")}</th><th>${__("Credit")}</th></tr>${rows}</table>`;
+}
+
+function liability_done(esc, message) {
+	frappe.msgprint(esc(message.journal_entry || message.message || message.status));
+}
+
+// preview first, then one explicit action: the opening balance, a re-opening, or a posting that waits for a confirmation
 function post_liability(companies) {
 	const method = "ury.loyalty.liability.";
 	const esc = (value) => frappe.utils.escape_html(String(value ?? ""));
@@ -64,7 +82,7 @@ function post_liability(companies) {
 			{ fieldname: "as_of", label: __("Balance As Of"), fieldtype: "Date", default: frappe.datetime.get_today(), reqd: 1 },
 			{
 				fieldname: "opening_account",
-				label: __("Charge the Balance To"),
+				label: __("Charge the Opening Balance To"),
 				fieldtype: "Link",
 				options: "Account",
 				description: __("Empty: the row's Charged When Earned account. Your accountant may prefer an equity account."),
@@ -76,20 +94,56 @@ function post_liability(companies) {
 					frappe.msgprint(esc(out.message));
 					return;
 				}
-				const lines = out.lines
-					.map((line) => `<tr><td>${esc(line.account)}</td><td>${esc(line.debit)}</td><td>${esc(line.credit)}</td></tr>`)
-					.join("");
-				const text = __("{0} points of {1} members, worth {2}. On the liability: {3}, posted before: {4}.", [
+				let text = __("{0} points of {1} members, worth {2}. On the liability: {3}, posted before: {4}.", [
 					out.points, out.members, out.value, out.target, out.posted,
 				]);
-				const table = `<table class="table table-bordered"><tr><th>${__("Account")}</th><th>${__("Debit")}</th><th>${__("Credit")}</th></tr>${lines}</table>`;
-				frappe.confirm(text + table, () =>
+				if (out.falls) {
+					text = `<p><b>${__("This lowers the liability sharply. Confirm only if the points are really gone.")}</b></p>` + text;
+				}
+				frappe.confirm(text + liability_table(esc, out.lines), () =>
 					frappe
-						.call({ method: method + "post_opening", args: values, freeze: true })
-						.then(({ message }) => frappe.msgprint(esc(message.journal_entry || message.message || message.status)))
+						.call({
+							method: method + "post_opening",
+							args: { ...values, confirmed: out.falls ? out.target : null },
+							freeze: true,
+						})
+						.then(({ message }) => liability_done(esc, message))
 				);
 			}),
 		__("Post Points Liability"),
+		__("Preview")
+	);
+}
+
+// the liability is no longer kept: give the balance back, after a preview
+function close_liability(companies) {
+	const method = "ury.loyalty.liability.";
+	const esc = (value) => frappe.utils.escape_html(String(value ?? ""));
+	frappe.prompt(
+		[
+			{ fieldname: "company", label: __("Company"), fieldtype: "Select", options: companies, default: companies[0], reqd: 1 },
+			{ fieldname: "as_of", label: __("Posting As Of"), fieldtype: "Date", default: frappe.datetime.get_today(), reqd: 1 },
+			{
+				fieldname: "account",
+				label: __("Give the Balance Back To"),
+				fieldtype: "Link",
+				options: "Account",
+				description: __("Empty: the row's Charged When Earned account."),
+			},
+		],
+		(values) =>
+			frappe.call(method + "preview_closing", values).then(({ message: out }) => {
+				if (out.status !== "preview") {
+					frappe.msgprint(esc(out.message));
+					return;
+				}
+				frappe.confirm(__("Post this closing entry?") + liability_table(esc, out.lines), () =>
+					frappe
+						.call({ method: method + "post_closing", args: values, freeze: true })
+						.then(({ message }) => liability_done(esc, message))
+				);
+			}),
+		__("Close Points Liability"),
 		__("Preview")
 	);
 }
