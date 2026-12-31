@@ -454,7 +454,7 @@ class TestProcessInvoice(FrappeTestCase):
 
     def test_one_failing_unit_does_not_stop_the_others(self):
         create_kot = MagicMock(side_effect=[Exception("printer"), None])
-        with patch(f"{MODULE}.frappe.log_error") as log_error:
+        with patch(f"{MODULE}.frappe.log_error") as log_error, patch(f"{MODULE}.tell_till"):
             self._process(create_kot, ["COKE", "PANEER"])
 
         self.assertEqual(create_kot.call_count, 2)
