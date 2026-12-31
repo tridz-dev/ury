@@ -93,6 +93,13 @@ const OrderPanel = ({ open = false, onClose, savedBill, onSavedBill }: OrderPane
   const [editingItem, setEditingItem] = useState<typeof activeOrders[0] | null>(null);
   const [sending, setSending] = useState<SaveIntent | null>(null);
   const isSubmitting = sending !== null;
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   // Taken synchronously at the top of the send handler; `isSubmitting` lags a fast second tap.
   const [sendGuard] = useState(createSendGuard);
   const [showCommentDialog, setShowCommentDialog] = useState(false);
@@ -299,9 +306,15 @@ const OrderPanel = ({ open = false, onClose, savedBill, onSavedBill }: OrderPane
         afterSave(result.reply, orderData, intent);
         return;
       }
-      // The notice above the page holds an unclear send until the server has answered.
-      if (result.kind === 'unclear') return;
+      // The notice above the page has it.
+      if (result.kind === 'held') return;
       const { error } = result;
+      // The cashier has left the register, where the reason would have been shown.
+      if (!mounted.current) {
+        const reason = error ? parseFrappeError(error, '') : t('errors.order_sync_failed');
+        showToast.error([t('unconfirmed_send.refused'), reason].filter(Boolean).join(' '), { autoClose: false });
+        return;
+      }
       // sync_order answers { status: 'Failure' } when the write is rejected (stale last_modified_time, table
       // already occupied, or the invoice was already billed by another user).
       if (!error) {

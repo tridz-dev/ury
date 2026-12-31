@@ -1,5 +1,7 @@
 import { isServerAnswer } from '@ury/core';
-import type { SyncOrderRequest } from './order-api';
+import type { POSInvoice, SyncOrderRequest } from './order-api';
+import { NoAnswerError } from './time-limit';
+import type { Customer } from '../store/pos-store';
 
 /**
  * A send of an order that has no clear answer yet. It is kept, also over a page reload, until the server
@@ -13,6 +15,8 @@ export interface PendingSend {
   at: number;
   /** False while the first send is still on its way. */
   unclear: boolean;
+  /** Nothing was saved, but the register showed another order by then: the dishes wait here. */
+  refused?: boolean;
   /** The server's words about the last try, if it sent any. */
   detail?: string;
   /** The register as it was sent, to put the dishes back if the server did not take them. */
@@ -20,12 +24,44 @@ export interface PendingSend {
 }
 
 const KEY = 'ury-pos:unconfirmed-send';
+const KEEP_MS = 12 * 60 * 60_000;
+
+/** After this it is neither sent again nor left in the storage of the till. */
+export const isExpired = (pending: { at: number }, now = Date.now()) => now - pending.at > KEEP_MS;
+
+/** The customer's id is enough to send the order: the name and phone stay out of the storage of a shared till. */
+const withoutPersonalData = (pending: PendingSend): PendingSend => {
+  const customer = pending.cart.selectedCustomer as Customer | null | undefined;
+  const invoice = (pending.cart.tableOrder as { message?: POSInvoice } | null | undefined)?.message;
+  return {
+    ...pending,
+    cart: {
+      ...pending.cart,
+      selectedCustomer: customer ? { id: customer.id, name: customer.id, phone: '' } : null,
+      tableOrder: invoice
+        ? {
+            message: {
+              name: invoice.name,
+              order_type: invoice.order_type,
+              restaurant_table: invoice.restaurant_table,
+              custom_merged_tables: invoice.custom_merged_tables,
+            },
+          }
+        : null,
+    },
+  };
+};
 
 export function loadPendingSend(): PendingSend | null {
   try {
     const saved = JSON.parse(localStorage.getItem(KEY) ?? 'null') as PendingSend | null;
+    if (!saved?.request?.request_id) return null;
+    if (isExpired(saved)) {
+      localStorage.removeItem(KEY);
+      return null;
+    }
     // Whatever was on its way when the page closed has lost its answer.
-    return saved?.request?.request_id ? { ...saved, unclear: true } : null;
+    return { ...saved, unclear: true };
   } catch {
     return null;
   }
@@ -33,7 +69,7 @@ export function loadPendingSend(): PendingSend | null {
 
 export function storePendingSend(pending: PendingSend | null): void {
   try {
-    if (pending) localStorage.setItem(KEY, JSON.stringify(pending));
+    if (pending) localStorage.setItem(KEY, JSON.stringify(withoutPersonalData(pending)));
     else localStorage.removeItem(KEY);
   } catch (error) {
     // Without storage the send is still kept while the page stays open.
@@ -43,6 +79,7 @@ export function storePendingSend(pending: PendingSend | null): void {
 
 /** A request that may still have been carried out: no answer, a timeout or a crash. */
 export const isUnanswered = (error: unknown): boolean => {
+  if (error instanceof NoAnswerError) return true;
   const status = (error as { httpStatus?: unknown } | null)?.httpStatus;
   return typeof status === 'number' && (status === 408 || status === 500 || !isServerAnswer(error));
 };
@@ -62,7 +99,6 @@ export function isClearRefusal(error: unknown, isRepeat: boolean): boolean {
 }
 
 const LOOK_FIRST_AFTER_MS = 4 * 60_000;
-const REPEAT_LIMIT_MS = 12 * 60 * 60_000;
 
 /**
  * How an unclear send is settled, as the captain app does it. The server keeps the request_id for a day in
@@ -73,6 +109,6 @@ const REPEAT_LIMIT_MS = 12 * 60 * 60_000;
  */
 export function pendingSendStep(pending: { user: string; at: number }, user?: string, now = Date.now()) {
   const age = now - pending.at;
-  if (pending.user !== user || age < -60_000 || age > REPEAT_LIMIT_MS) return 'stop' as const;
+  if (pending.user !== user || age < -60_000 || isExpired(pending, now)) return 'stop' as const;
   return age <= LOOK_FIRST_AFTER_MS ? ('repeat' as const) : ('look' as const);
 }

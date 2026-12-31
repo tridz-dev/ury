@@ -263,8 +263,8 @@ export default function CaptainOrder() {
       };
 
       const result = await send({ ...orderData, request_id: newRequestId(orderData) });
-      // The notice above the page holds an unclear send until the server has answered.
-      if (result.kind === 'unclear') return;
+      // The notice above the page has it.
+      if (result.kind === 'held') return;
 
       if (result.kind === 'refused' && !result.error) {
         showToast.error(

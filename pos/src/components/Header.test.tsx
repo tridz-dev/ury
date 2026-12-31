@@ -1,7 +1,8 @@
-import { describe, expect, it, vi, beforeEach } from "vitest";
+import { afterEach, describe, expect, it, vi, beforeEach } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import Header from "./Header";
+import { logout } from "@ury/core";
 import { BrowserRouter } from "react-router-dom";
 
 const mockPath = vi.hoisted(() => ({ current: "/register" }));
@@ -52,11 +53,13 @@ vi.mock("../store/root-store", () => ({
   },
 }));
 
+const send = vi.hoisted(() => ({ pendingSend: null as object | null, setPendingSend: vi.fn() }));
 vi.mock("../store/pos-store", () => ({
   usePOSStore: () => ({
     searchQuery: "",
     setSearchQuery: vi.fn(),
     setShowVoluntaryClosing: vi.fn(),
+    ...send,
   }),
 }));
 
@@ -261,6 +264,54 @@ describe("Header", () => {
 
     expect(screen.getAllByRole("button", { name: /Test User/i })).toHaveLength(1);
     expect(screen.getAllByTestId("printer-status-button")).toHaveLength(1);
+  });
+
+  describe("signing out", () => {
+    const originalLocation = window.location;
+    beforeEach(() => {
+      delete (window as any).location;
+      window.location = { ...originalLocation, href: "" } as any;
+    });
+    afterEach(() => {
+      window.location = originalLocation as any;
+      send.pendingSend = null;
+    });
+    const signOut = async () => {
+      render(<Header />, { wrapper: BrowserRouter });
+      await userEvent.click(screen.getByRole("button", { name: /Test User/i }));
+      await userEvent.click(screen.getByText("header.logout"));
+    };
+
+    it("asks nothing when every order is settled", async () => {
+      await signOut();
+      expect(logout).toHaveBeenCalled();
+      expect(window.location.href).toContain("/login");
+    });
+
+    it("warns about an unconfirmed order, and removes it only when the user signs out", async () => {
+      send.pendingSend = { unclear: true };
+      await signOut();
+      expect(screen.getByText("unconfirmed_send.sign_out_unclear")).toBeInTheDocument();
+      expect(logout).not.toHaveBeenCalled();
+      await userEvent.click(screen.getByText("unconfirmed_send.stay"));
+      expect(send.setPendingSend).not.toHaveBeenCalled();
+
+      await userEvent.click(screen.getByRole("button", { name: /Test User/i }));
+      await userEvent.click(screen.getByText("header.logout"));
+      await userEvent.click(screen.getByText("unconfirmed_send.sign_out"));
+      expect(logout).toHaveBeenCalledTimes(1);
+      expect(send.setPendingSend).toHaveBeenCalledWith(null);
+      expect(window.location.href).toContain("/login");
+    });
+
+    it("keeps the order when signing out fails", async () => {
+      send.pendingSend = { unclear: true, refused: true };
+      vi.mocked(logout).mockRejectedValueOnce(new Error("offline"));
+      await signOut();
+      expect(screen.getByText("unconfirmed_send.sign_out_refused")).toBeInTheDocument();
+      await userEvent.click(screen.getByText("unconfirmed_send.sign_out"));
+      expect(send.setPendingSend).not.toHaveBeenCalled();
+    });
   });
 
   it("asks before clearing the cache", async () => {

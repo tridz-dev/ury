@@ -1,10 +1,10 @@
 import { useState } from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import OrderPanel from './OrderPanel';
 import UnconfirmedSend from './UnconfirmedSend';
-import { loadPendingSend } from '../lib/pending-send';
+import { loadPendingSend, storePendingSend } from '../lib/pending-send';
 import { usePOSStore } from '../store/pos-store';
 import { newTakeAway } from '../test/order-bodies';
 
@@ -35,6 +35,12 @@ vi.mock('../i18n', () => ({ t: (key: string) => key, tData: (key: string) => key
 const resetOrderState = vi.fn();
 const restoreOrderForEdit = vi.fn();
 
+let go: ReturnType<typeof useNavigate>;
+const Go = () => {
+  go = useNavigate();
+  return null;
+};
+
 const Where = () => {
   const location = useLocation();
   return <div data-testid="where">{JSON.stringify([location.pathname, location.state])}</div>;
@@ -50,10 +56,13 @@ const open = (state: object) => {
   return render(
     <MemoryRouter initialEntries={['/register']}>
       <UnconfirmedSend />
+      <Go />
       <Routes>
         <Route path="/register" element={<Register />} />
         <Route path="/orders/:invoice/pay" element={<Where />} />
         <Route path="/orders" element={null} />
+        <Route path="/order" element={null} />
+        <Route path="/order/table/:table" element={null} />
       </Routes>
     </MemoryRouter>,
   );
@@ -179,5 +188,162 @@ describe('a send with no answer yet', () => {
     fireEvent.click(screen.getByText('unconfirmed_send.leave'));
     expect(screen.queryByText('unconfirmed_send.title')).not.toBeInTheDocument();
     expect(loadPendingSend()).toBeNull();
+  });
+
+  it('does not let another user repeat the send', async () => {
+    h.syncOrder.mockRejectedValueOnce(lost);
+    open(newTakeAway.state);
+    send();
+    await screen.findByText('unconfirmed_send.check_again');
+    const kept = usePOSStore.getState().pendingSend!;
+    act(() => usePOSStore.setState({ pendingSend: { ...kept, user: 'other@example.com' } }));
+    expect(screen.queryByText('unconfirmed_send.check_again')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByText('unconfirmed_send.open_orders'));
+    expect(screen.queryByText('unconfirmed_send.send_again')).not.toBeInTheDocument();
+    expect(screen.getByText('unconfirmed_send.stop_help')).toBeInTheDocument();
+    expect(requests()).toHaveLength(1);
+  });
+
+  it('loads the kept send when the till starts, without the name and phone of the customer', async () => {
+    h.syncOrder.mockRejectedValueOnce(lost);
+    const invoice = { name: 'INV-1', order_type: 'Dine In', restaurant_table: 'T1', customer_name: 'Aisha Khan', mobile_number: '0500000000' };
+    open({
+      ...newTakeAway.state,
+      selectedCustomer: { id: 'CUST-1', name: 'Aisha Khan', phone: '0500000000' },
+      tableOrder: { message: invoice },
+    });
+    send();
+    await screen.findByText('unconfirmed_send.check_again');
+    const stored = localStorage.getItem('ury-pos:unconfirmed-send');
+    expect(stored).toContain('CUST-1');
+    expect(stored).not.toMatch(/Aisha|0500000000/);
+    // Until the page is loaded again the register can still be put back in full.
+    expect(usePOSStore.getState().pendingSend!.cart.selectedCustomer).toMatchObject({ name: 'Aisha Khan' });
+
+    vi.resetModules();
+    const fresh = await import('../store/pos-store');
+    expect(fresh.usePOSStore.getState().pendingSend).toMatchObject({
+      unclear: true,
+      request: { request_id: requests()[0].request_id },
+    });
+    expect(fresh.usePOSStore.getState().isOrderInteractionDisabled()).toBe(true);
+  });
+
+  it('leaves nothing in storage after twelve hours, also when the page stays open', async () => {
+    h.syncOrder.mockRejectedValue(lost);
+    open(newTakeAway.state);
+    send();
+    await screen.findByText('unconfirmed_send.check_again');
+    const old = { ...usePOSStore.getState().pendingSend!, at: Date.now() - 13 * 3_600_000 };
+    act(() => usePOSStore.getState().setPendingSend(old));
+    expect(localStorage).toHaveLength(0);
+    expect(screen.getByText('unconfirmed_send.stop_help')).toBeInTheDocument();
+
+    storePendingSend(old);
+    expect(loadPendingSend()).toBeNull();
+    expect(localStorage).toHaveLength(0);
+  });
+
+  it('does not store a send again that a sign-out removed while it was on its way', async () => {
+    let fail: (error: unknown) => void = () => undefined;
+    h.syncOrder.mockReturnValueOnce(new Promise((_, reject) => (fail = reject)));
+    open(newTakeAway.state);
+    send();
+    act(() => usePOSStore.getState().setPendingSend(null));
+    await act(async () => fail(lost));
+    expect(loadPendingSend()).toBeNull();
+    expect(usePOSStore.getState().pendingSend).toBeNull();
+  });
+
+  describe('refused after the cashier has moved on', () => {
+    const taken = { httpStatus: 417, _server_messages: JSON.stringify([JSON.stringify({ message: 'Table is taken' })]) };
+    const other = {
+      activeOrders: [{ uniqueId: 'o1', id: 'DAL', item: 'DAL', name: 'Dal', price: 9, quantity: 3 }],
+      selectedOrderType: 'Dine In',
+      selectedTable: 'T2',
+      orderId: 'INV-2',
+      isUpdatingOrder: true,
+    };
+    const ids = () => usePOSStore.getState().activeOrders.map((line) => line.id);
+    let refuse: (error: unknown) => void;
+    const sendAndHold = (state: object = newTakeAway.state) => {
+      h.syncOrder.mockReturnValueOnce(new Promise((_, reject) => (refuse = reject)));
+      open(state);
+      send();
+    };
+
+    it.each([
+      ['another order', other],
+      ['the same dishes at another table', { selectedTable: 'T2' }],
+      ['an order that is still loading', { orderLoading: true }],
+    ])('keeps the dishes and the reason, and leaves %s alone', async (_, state) => {
+      sendAndHold();
+      act(() => usePOSStore.setState(state as never));
+      const before = usePOSStore.getState().activeOrders;
+      await act(async () => refuse(taken));
+
+      const notice = screen.getByRole('alert');
+      expect(notice).toHaveTextContent('unconfirmed_send.refused_title');
+      expect(notice).toHaveTextContent('Table is taken');
+      expect(notice).toHaveTextContent('Chicken Biryani');
+      expect(usePOSStore.getState().activeOrders).toBe(before);
+
+      act(() => usePOSStore.setState({ orderLoading: false }));
+      fireEvent.click(screen.getByText('unconfirmed_send.put_back'));
+      await act(async () => undefined);
+      expect(ids()).toEqual(['BIRYANI', 'TEA']);
+      expect(usePOSStore.getState()).toMatchObject({ selectedTable: null, orderId: null, selectedOrderType: 'Take Away' });
+      expect(screen.queryByText('unconfirmed_send.refused_title')).not.toBeInTheDocument();
+      expect(loadPendingSend()).toBeNull();
+    });
+
+    it('keeps them over a reload, and drops them only when asked', async () => {
+      sendAndHold();
+      act(() => usePOSStore.setState(other as never));
+      await act(async () => refuse(taken));
+      expect(loadPendingSend()).toMatchObject({ refused: true, detail: 'Table is taken' });
+      fireEvent.click(screen.getByText('unconfirmed_send.discard'));
+      expect(loadPendingSend()).toBeNull();
+      expect(ids()).toEqual(['DAL']);
+    });
+
+    it('says why when the cashier only left the page', async () => {
+      sendAndHold();
+      act(() => go('/orders'));
+      await act(async () => refuse(taken));
+      expect(h.toast.error).toHaveBeenCalledWith(expect.stringContaining('Table is taken'), { autoClose: false });
+      expect(ids()).toEqual(['BIRYANI', 'TEA']);
+      expect(usePOSStore.getState().pendingSend).toBeNull();
+    });
+
+    it('a repeat that is refused does not replace another order either', async () => {
+      h.syncOrder.mockRejectedValueOnce(lost).mockResolvedValue({ message: { status: 'Failure' } });
+      open(newTakeAway.state);
+      send();
+      await screen.findByText('unconfirmed_send.check_again');
+      act(() => usePOSStore.setState(other as never));
+      await checkAgain();
+      expect(ids()).toEqual(['DAL']);
+      expect(screen.getByText('unconfirmed_send.put_back')).toBeInTheDocument();
+    });
+
+    it.each([['the notice', null], ['the tables page', '/order/table/T 1']])(
+      'sends a captain to the table first, from %s, and puts the dishes back once it has loaded', async (_, link) => {
+      sendAndHold({ ...newTakeAway.state, selectedOrderType: 'Dine In', selectedTable: 'T 1' });
+      act(() => {
+        go('/order');
+        usePOSStore.setState({ activeOrders: [] });
+      });
+      await act(async () => refuse(taken));
+      act(() => usePOSStore.setState({ selectedTable: null }));
+      if (link) act(() => go(link));
+      else fireEvent.click(screen.getByText('unconfirmed_send.open_table'));
+      const button = () => screen.getByText('unconfirmed_send.put_back').closest('button');
+      expect(button()).toBeDisabled();
+      act(() => usePOSStore.setState({ selectedTable: 'T 1' }));
+      fireEvent.click(button()!);
+      await act(async () => undefined);
+      expect(ids()).toEqual(['BIRYANI', 'TEA']);
+    });
   });
 });

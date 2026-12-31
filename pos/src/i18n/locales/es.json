@@ -79,7 +79,17 @@
       "send_again": "Enviar de nuevo",
       "open_orders": "Abrir pedidos",
       "leave": "No enviar",
-      "refused": "El pedido no se guardó. Los platos han vuelto a la caja."
+      "refused": "El pedido no se guardó. Los platos han vuelto a la caja.",
+      "refused_title": "El pedido no se guardó.",
+      "refused_help": "Sus platos no están en la caja. Devuélvelos para cambiarlos o enviarlos de nuevo.",
+      "put_back": "Devolver los platos",
+      "open_table": "Abrir la mesa {{table}}",
+      "discard": "Descartar los platos",
+      "sign_out_title": "¿Cerrar sesión ahora?",
+      "sign_out_unclear": "Se envió un pedido, pero no está confirmado. Búscalo primero en Pedidos. Al cerrar sesión se elimina este aviso.",
+      "sign_out_refused": "Un pedido no se guardó y sus platos esperan volver a la caja. Al cerrar sesión se eliminan.",
+      "stay": "Seguir conectado",
+      "sign_out": "Cerrar sesión"
   },
   "cart": {
     "empty_title": "Toca un plato para empezar",
@@ -588,6 +598,7 @@
     "empty_timeline_hint": "Las reservas aparecerán a lo largo del eje de tiempo."
   },
   "bill_split": {
+    "split_not_started": "Sin respuesta: no se dividió nada. Comprueba la conexión e inténtalo de nuevo.",
     "split_unclear": "Sin respuesta: la cuenta puede haberse dividido o no. Revisa las cuentas antes de volver a dividir.",
     "split_bill": "Dividir cuenta",
     "select_items": "Elige artículos para mover a una nueva cuenta desde {{invoice}}",

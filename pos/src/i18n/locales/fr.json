@@ -79,7 +79,17 @@
       "send_again": "Renvoyer",
       "open_orders": "Ouvrir les commandes",
       "leave": "Ne pas envoyer",
-      "refused": "La commande n'a pas été enregistrée. Les plats sont revenus en caisse."
+      "refused": "La commande n'a pas été enregistrée. Les plats sont revenus en caisse.",
+      "refused_title": "La commande n'a pas été enregistrée.",
+      "refused_help": "Ses plats ne sont pas en caisse. Remettez-les pour les modifier ou les renvoyer.",
+      "put_back": "Remettre les plats",
+      "open_table": "Ouvrir la table {{table}}",
+      "discard": "Abandonner les plats",
+      "sign_out_title": "Se déconnecter maintenant ?",
+      "sign_out_unclear": "Une commande a été envoyée, mais n'est pas confirmée. Cherchez-la d'abord dans les commandes. La déconnexion supprime ce rappel.",
+      "sign_out_refused": "Une commande n'a pas été enregistrée et ses plats attendent d'être remis. La déconnexion les supprime.",
+      "stay": "Rester connecté",
+      "sign_out": "Se déconnecter"
   },
   "cart": {
     "empty_title": "Touchez un plat pour commencer",
@@ -527,6 +537,7 @@
     "empty_timeline_hint": "Les réservations apparaîtront le long de l'axe temporel."
   },
   "bill_split": {
+    "split_not_started": "Pas de réponse : rien n'a été divisé. Vérifiez la connexion et réessayez.",
     "split_unclear": "Pas de réponse : l'addition a peut-être été divisée. Vérifiez les additions avant de recommencer.",
     "split_bill": "Diviser l'addition",
     "select_items": "Choisissez les articles à déplacer vers une nouvelle addition depuis {{invoice}}",

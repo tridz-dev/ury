@@ -1,9 +1,9 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { showToast } from "@ury/ui";
 import Orders from "./Orders";
 import { cancelOrder, reduceOrderItemQty, reprintKot, splitBill } from "../lib/order-api";
-import { searchPosInvoice } from "../lib/invoice-api";
+import { getPaidOnline, searchPosInvoice } from "../lib/invoice-api";
 import { MemoryRouter } from "react-router-dom";
 import { printOrder } from "../lib/print";
 
@@ -184,9 +184,10 @@ vi.mock("../components/OrderStatusSidebar", () => ({
   default: () => <div data-testid="order-status-sidebar" />,
 }));
 
+const splitDone = vi.hoisted(() => vi.fn());
 vi.mock("../components/BillSplitDialog", () => ({
   default: ({ onConfirm }: { onConfirm: (payload: object) => Promise<void> }) => (
-    <button data-testid="split-dialog" onClick={() => void onConfirm({ itemsToMove: [{ name: "r1", qty: 1 }] })} />
+    <button data-testid="split-dialog" onClick={() => void onConfirm({ itemsToMove: [{ name: "r1", qty: 1 }] }).then(() => splitDone("closed"), (error: Error) => splitDone(error.message))} />
   ),
 }));
 
@@ -412,6 +413,52 @@ describe("Orders Page", () => {
     expect(mockRootStoreState.fetchOrders).toHaveBeenCalled();
     expect(showToast.success).not.toHaveBeenCalled();
     expect(splitBill).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([[500], [504]])("offers no second try when a split ends in a %s", async (httpStatus) => {
+    mockPosStore.posProfile = { name: "POS-001" };
+    vi.mocked(splitBill).mockRejectedValueOnce({ httpStatus, exception: "Error" });
+    show(bill);
+    fireEvent.click(screen.getByTestId("split-dialog"));
+    await waitFor(() => expect(showToast.warning).toHaveBeenCalledWith("bill_split.split_unclear", { autoClose: false }));
+  });
+
+  it("treats a split without an answer in 45 seconds as unclear, and lets go of the dialog", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      mockPosStore.posProfile = { name: "POS-001" };
+      vi.mocked(splitBill).mockReturnValueOnce(new Promise(() => undefined));
+      show(bill);
+      splitDone.mockClear();
+      // Reading the bills again may hang as well.
+      mockRootStoreState.fetchOrders.mockReturnValue(new Promise(() => undefined));
+      fireEvent.click(screen.getByTestId("split-dialog"));
+      await act(() => vi.advanceTimersByTimeAsync(44_000));
+      expect(showToast.warning).not.toHaveBeenCalled();
+      await act(() => vi.advanceTimersByTimeAsync(2_000));
+      expect(showToast.warning).toHaveBeenCalledWith("bill_split.split_unclear", { autoClose: false });
+      expect(splitDone).toHaveBeenCalledWith("closed");
+      expect(splitBill).toHaveBeenCalledTimes(1);
+    } finally {
+      mockRootStoreState.fetchOrders.mockReset();
+      vi.useRealTimers();
+    }
+  });
+
+  it("splits nothing when the check for online money does not answer, and says so", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      mockPosStore.posProfile = { name: "POS-001" };
+      vi.mocked(getPaidOnline).mockReturnValueOnce(new Promise(() => undefined));
+      show(bill);
+      splitDone.mockClear();
+      fireEvent.click(screen.getByTestId("split-dialog"));
+      await act(() => vi.advanceTimersByTimeAsync(21_000));
+      expect(splitDone).toHaveBeenCalledWith("bill_split.split_not_started");
+      expect(splitBill).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   describe("Cards", () => {

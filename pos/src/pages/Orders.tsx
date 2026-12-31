@@ -44,6 +44,7 @@ import { parseFrappeError } from '@ury/core';
 import { formatMergedTableLabel } from '../lib/table-utils';
 import { prepaidOf } from '../lib/prepaid';
 import { isUnanswered } from '../lib/pending-send';
+import { NoAnswerError, READ_LIMIT_MS, SEND_LIMIT_MS, withTimeLimit } from '../lib/time-limit';
 import { getActiveLanguage, t } from '../i18n';
 import {
   getPrintWarningState,
@@ -502,24 +503,34 @@ export default function Orders() {
     customer?: string;
   }) {
     if (!selectedOrder) return;
-    await refusePaidOnline(selectedOrder);
+    const order = selectedOrder;
+    try {
+      await withTimeLimit(refusePaidOnline(order), READ_LIMIT_MS);
+    } catch (error) {
+      // Nothing has been split yet, so the cashier may try again.
+      throw error instanceof NoAnswerError ? new Error(t('bill_split.split_not_started')) : error;
+    }
     let result: Awaited<ReturnType<typeof splitBill>>;
     try {
-      result = await splitBill(selectedOrder.name, payload.itemsToMove, payload.customer);
+      result = await withTimeLimit(splitBill(order.name, payload.itemsToMove, payload.customer), SEND_LIMIT_MS);
     } catch (error) {
       if (!isUnanswered(error)) throw error;
       // The server cannot tell a second try from a new split, so none is offered: the dialog closes and the
       // bills are read again for the cashier to check.
       showToast.warning(t('bill_split.split_unclear'), { autoClose: false });
       closeOrder();
-      await fetchOrders();
+      void fetchOrders();
       return;
     }
     showToast.success(t('bill_split.split_success', { invoice: result.new_invoice }));
+    // The split is done: the dialog does not wait for the lists to be read.
+    showSplit(order, result).catch((error) => console.error('Could not show the split bill:', error));
+  }
 
+  async function showSplit(order: POSInvoice, result: Awaited<ReturnType<typeof splitBill>>) {
     const childOnUnbilledTab =
-      !!selectedOrder.restaurant_table &&
-      String(selectedOrder.invoice_printed) === '1';
+      !!order.restaurant_table &&
+      String(order.invoice_printed) === '1';
 
     if (childOnUnbilledTab) {
       await changeStatus('Unbilled');
