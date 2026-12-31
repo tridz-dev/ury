@@ -5,6 +5,7 @@ import App from './App.tsx'
 import { initI18n } from './i18n'
 import { initPrinting } from '@ury/core'
 import { registerServiceWorker } from './pwa'
+import { startPendingSendStorage } from './lib/pending-send-storage'
 
 async function bootPrinting() {
   const envKey = import.meta.env.VITE_QZ_SIGN_KEY
@@ -24,6 +25,7 @@ async function bootPrinting() {
 
 void registerServiceWorker()
 void bootPrinting()
+startPendingSendStorage()
 
 initI18n().then(() => {
   createRoot(document.getElementById('root')!).render(

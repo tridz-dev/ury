@@ -303,8 +303,10 @@ vi.mock('../store/root-store', () => ({
 }))
 
 vi.mock('../store/serve-store', () => ({
-  useServeStore: (selector?: (s: typeof store) => unknown) =>
-    typeof selector === 'function' ? selector(store) : store,
+  useServeStore: Object.assign(
+    (selector?: (s: typeof store) => unknown) => (typeof selector === 'function' ? selector(store) : store),
+    { getState: () => store }
+  ),
 }))
 
 vi.mock('../components/ServeMenu', () => ({
@@ -1416,10 +1418,22 @@ describe('Order page flow', () => {
       ).toBeInTheDocument()
       expect(showToastSuccess).not.toHaveBeenCalled()
       const [close] = screen.getAllByRole('button', { name: 'Close' }).reverse()
+      store.clearTableOrder.mockClear()
+      navigate.mockClear()
       await user.click(close)
       await waitFor(() =>
         expect(screen.queryByText(/A refund task was created/)).not.toBeInTheDocument()
       )
+      expect(store.clearTableOrder).toHaveBeenCalled()
+      expect(navigate).toHaveBeenCalledWith('/')
+    })
+
+    it('does not say "not cancelled" when no answer came', async () => {
+      const user = userEvent.setup()
+      openBill(184, { cancelAllowed: true })
+      cancelOrder.mockRejectedValueOnce(new Error('No answer'))
+      await cancelBill(user)
+      expect(await screen.findByText(/We could not confirm that the order was cancelled/)).toBeInTheDocument()
     })
 
     it('says why the server refused to cancel', async () => {

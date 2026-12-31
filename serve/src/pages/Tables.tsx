@@ -645,6 +645,17 @@ export default function TablesPage() {
           </div>
         )}
 
+        {pendingSend?.unclear && !notice && (
+          <Notice
+            tone="warning"
+            action={{
+              label: t('serve.open_unclear', { order: draftLabel(getDraftDestination()) }),
+              onClick: () => navigateToDestination(getDraftDestination()!),
+            }}
+          >
+            {t('serve.unclear_order', { order: draftLabel(getDraftDestination()) })}
+          </Notice>
+        )}
         {notice && (
           <Notice tone="warning" action={{ label: t('common.close'), onClick: () => setNotice(null) }}>
             {notice}
@@ -898,7 +909,11 @@ export default function TablesPage() {
         open={logoutConfirmOpen}
         onOpenChange={(open) => !isLoggingOut && setLogoutConfirmOpen(open)}
         title={t('serve.logout')}
-        description={t('serve.logout_help')}
+        description={
+          hasUnsentDraft()
+            ? `${t('serve.logout_unsent', { order: draftLabel(getDraftDestination()) })} ${t('serve.logout_help')}`
+            : t('serve.logout_help')
+        }
         confirmLabel={t('serve.logout')}
         cancelLabel={t('common.cancel')}
         loadingLabel={t('ops.loading')}
@@ -906,9 +921,9 @@ export default function TablesPage() {
         onConfirm={async () => {
           setIsLoggingOut(true)
           try {
+            // Nobody else may see or send these dishes under their own name.
+            discardDraft()
             await logoutUser()
-            // The same person signing in again is a new login: an unclear send is not repeated across it.
-            if (pendingSend) useServeStore.setState({ pendingSend: { ...pendingSend, user: '' } })
             setLogoutConfirmOpen(false)
           } finally {
             setIsLoggingOut(false)
