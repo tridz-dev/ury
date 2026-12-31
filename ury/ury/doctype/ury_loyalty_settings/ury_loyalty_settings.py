@@ -27,7 +27,7 @@ class URYLoyaltySettings(Document):
 			_(f.label) for f in guarded
 			if _plain(self.get(f.fieldname)) != _plain(sent[f.fieldname])
 			# a user who may not read the field sends nothing for it; an explicit 0 is a change like any other
-			and (sent[f.fieldname] not in (None, "") or self.has_permlevel_access_to(f.fieldname, permission_type="read"))
+			and (sent[f.fieldname] not in (None, "", []) or self.has_permlevel_access_to(f.fieldname, permission_type="read"))
 		]
 		if dropped:
 			frappe.throw(

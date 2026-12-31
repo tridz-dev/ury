@@ -1,6 +1,9 @@
 """A site's customised permissions: a change they would drop is refused, and the patch adds the rows that are missing."""
 
+import copy
+import json
 import unittest
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import frappe
@@ -45,6 +48,56 @@ class TestRefused(unittest.TestCase):
 	def test_an_unchanged_or_unseen_value_is_not(self):
 		self.save({"provider": "engine", "redemption_account": ""}, {"redemption_account": None})
 		self.save({"provider": None}, {"provider": "erpnext"}, readable=False)
+
+
+class TestRefusedByFrappe(unittest.TestCase):
+	"""Frappe's own permission-level code over the DocType's own fields and roles, with URY Admin's level 1 row removed
+	in Role Permission Manager. `stored` is the saved record; only the database is stood in for."""
+
+	stored = {"enabled": 1, "min_redeem_points": 0, "earn_mode": "On Submit", "program_companies": [{"company": "Brand Co"}]}
+
+	def save(self, **changes):
+		with open(Path(module.__file__).with_suffix(".json")) as f:
+			definition = json.load(f)
+		fields = [frappe._dict(df, permlevel=df.get("permlevel", 0)) for df in definition["fields"]]
+		permissions = [
+			frappe._dict(row, permlevel=row.get("permlevel", 0))
+			for row in definition["permissions"]
+			if not (row["role"] == "URY Admin" and row.get("permlevel") == 1)
+		]
+		meta = frappe._dict(
+			fields=fields,
+			permissions=permissions,
+			istable=0,
+			get_high_permlevel_fields=lambda: [df for df in fields if df.permlevel > 0],
+			get_table_fields=lambda: [df for df in fields if df.fieldtype == "Table"],
+			get_field=lambda name: next(df for df in fields if df.fieldname == name),
+		)
+		doc = module.URYLoyaltySettings.__new__(module.URYLoyaltySettings)
+		doc.__dict__.update(copy.deepcopy(self.stored), doctype="URY Loyalty Settings", flags=frappe._dict())
+		doc.__dict__.update(changes)
+		cls = module.URYLoyaltySettings
+		with patch.object(cls, "meta", meta, create=True), patch.object(
+			cls, "get_latest", lambda self: frappe._dict(copy.deepcopy(TestRefusedByFrappe.stored)), create=False
+		), patch.object(cls, "set", lambda self, key, value: self.__dict__.__setitem__(key, value)), patch.object(
+			frappe, "get_roles", return_value=["URY Admin"]
+		), patch.object(frappe, "get_meta", return_value=frappe._dict(get_high_permlevel_fields=lambda: [])), patch.object(
+			frappe, "session", frappe._dict(user="admin@example.com")
+		), patch.object(frappe, "flags", frappe._dict()), patch.object(
+			module.frappe, "throw", side_effect=frappe.PermissionError
+		), patch.object(module, "_", str):
+			doc.validate_higher_perm_levels()
+		return doc
+
+	def test_a_change_the_removed_row_would_drop_is_refused(self):
+		for change in ({"enabled": 0}, {"enabled": "0"}, {"min_redeem_points": 50}, {"earn_mode": "On Payment"}):
+			with self.subTest(change), self.assertRaises(frappe.PermissionError):
+				self.save(**change)
+
+	def test_a_form_that_was_not_sent_those_fields_still_saves(self):
+		# what a save of the Desk form holds for fields it never received
+		doc = self.save(enabled=None, min_redeem_points=None, earn_mode=None, program_companies=[])
+		self.assertEqual((doc.enabled, doc.earn_mode), (1, "On Submit"))
 
 
 class TestPatch(unittest.TestCase):
