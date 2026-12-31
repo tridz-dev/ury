@@ -16,6 +16,7 @@ interface CaptainActionsMenuProps {
   onTransferTable?: () => void
   showTransferCaptain?: boolean
   onTransferCaptain?: () => void
+  transferDisabled?: boolean
   showPrintBill?: boolean
   onPrintBill?: () => void
   isPrintingBill?: boolean
@@ -47,12 +48,14 @@ export default function CaptainActionsMenu(props: CaptainActionsMenuProps) {
       key: 'table',
       label: t('serve.transfer_table'),
       icon: ArrowRightLeft,
+      disabled: props.transferDisabled,
       onSelect: () => props.onTransferTable?.(),
     },
     props.showTransferCaptain && {
       key: 'captain',
       label: t('serve.transfer_captain'),
       icon: UserRound,
+      disabled: props.transferDisabled,
       onSelect: () => props.onTransferCaptain?.(),
     },
     props.showSplit && {

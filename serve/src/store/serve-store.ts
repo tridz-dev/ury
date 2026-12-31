@@ -460,7 +460,7 @@ export const useServeStore = create<ServeState>((set, get) => ({
   },
   setQuickFilter: (filter) => set({ quickFilter: filter }),
   setSelectedItem: (item) => set({ selectedItem: item }),
-  setOrderComment: (comment) => set({ orderComment: comment }),
+  setOrderComment: (comment) => set({ orderComment: comment, draftTable: get().draftTable ?? draftKeyForCart(get()) }),
   setNoOfPax: (pax) => set({ noOfPax: normalizePax(pax) }),
   setSubmitting: (value) => set({ submitting: value }),
 
@@ -678,7 +678,8 @@ export const useServeStore = create<ServeState>((set, get) => ({
     const { activeOrders, isUpdatingOrder, draftTable, draftBaseline } = state
     if (state.pendingSend) return true
     if (!draftTable && activeOrders.length === 0) return false
-    if (!isUpdatingOrder) return activeOrders.length > 0
+    // A note is worth keeping before the first dish is added.
+    if (!isUpdatingOrder) return activeOrders.length > 0 || Boolean(state.orderComment.trim())
     if (activeOrders.some((item) => !item.invoiceItemName)) return true
     if (!draftBaseline) return activeOrders.length > 0
     return baselinesDiffer(draftBaseline, state)

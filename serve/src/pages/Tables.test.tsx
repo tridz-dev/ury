@@ -595,7 +595,7 @@ describe('TablesPage draft confirmation', () => {
     expect(navigate).not.toHaveBeenCalled()
 
     const dialog = await screen.findByRole('dialog')
-    expect(within(dialog).getByText(/Table T1 has items you did not send/)).toBeInTheDocument()
+    expect(within(dialog).getByText(/Table T1 has changes you did not send/)).toBeInTheDocument()
     await user.click(within(dialog).getByRole('button', { name: 'Discard and open' }))
 
     expect(navigate).toHaveBeenCalledWith('/takeaway')
@@ -621,7 +621,7 @@ describe('TablesPage draft confirmation', () => {
     expect(navigate).not.toHaveBeenCalled()
 
     const dialog = await screen.findByRole('dialog')
-    expect(within(dialog).getByText(/Takeaway has items you did not send/)).toBeInTheDocument()
+    expect(within(dialog).getByText(/Takeaway has changes you did not send/)).toBeInTheDocument()
     await user.click(within(dialog).getByRole('button', { name: 'Discard and open' }))
 
     expect(navigate).toHaveBeenCalledWith('/table/T2')

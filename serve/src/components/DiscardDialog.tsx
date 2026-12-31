@@ -2,7 +2,7 @@ import { ConfirmDialog } from '@ury/ui'
 import { useServeStore } from '../store/serve-store'
 import { t } from '../i18n'
 
-/** Asks before the dishes that were not sent are removed. */
+/** Asks before changes that were not sent are removed. */
 export function DiscardDialog({
   open,
   onOpenChange,
@@ -10,7 +10,7 @@ export function DiscardDialog({
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
-  /** Whose dishes: "Table T1", "Takeaway". */
+  /** Whose changes: "Table T1", "Takeaway". */
   order: string
 }) {
   const discardDraft = useServeStore((state) => state.discardDraft)
@@ -21,7 +21,7 @@ export function DiscardDialog({
       title={t('serve.draft_title')}
       description={t('serve.discard_help', { order })}
       confirmVariant="danger"
-      confirmLabel={t('serve.discard_dishes')}
+      confirmLabel={t('serve.discard_changes')}
       cancelLabel={t('common.cancel')}
       onConfirm={() => {
         onOpenChange(false)

@@ -117,7 +117,7 @@ export default function OrderPage() {
             label: t('serve.open_unclear', { order }),
             onClick: () => navigate(isTable ? `/table/${encodeURIComponent(pending)}` : `/${pending}`),
           }}
-          secondary={pendingSend ? undefined : { label: t('serve.discard_dishes'), onClick: () => setDiscardOpen(true) }}
+          secondary={pendingSend ? undefined : { label: t('serve.discard_changes'), onClick: () => setDiscardOpen(true) }}
           back={{ label: t('common.back'), onClick: () => navigate('/') }}
         />
         <DiscardDialog open={discardOpen} onOpenChange={setDiscardOpen} order={order} />
@@ -190,6 +190,8 @@ function OrderScreen({ onRetry }: { onRetry: () => void }) {
   const [openLine, setOpenLine] = useState<string | null>(null)
   /** What the last tap could not do; it stays above the main button until the next try. */
   const [notice, setNotice] = useState<string | null>(null)
+  /** What has to wait until the unsent changes are sent: it would leave them behind. */
+  const [updateFirst, setUpdateFirst] = useState<'split' | 'move' | 'hand_over' | null>(null)
   // What a cancelled bill leaves to be refunded, while the captain is being told.
   const [refundDue, setRefundDue] = useState(0)
   const loadError = useServeStore((state) => state.error)
@@ -385,12 +387,16 @@ function OrderScreen({ onRetry }: { onRetry: () => void }) {
   const splitEligible =
     Boolean(invoiceId) && canSplitBill(context?.order, splitServerItems, invoiceId)
 
+  const isHeldForUpdate = (action: 'split' | 'move' | 'hand_over') => {
+    if (!refusedSend && !hasUnsentDraft()) return false
+    setNotice(null)
+    setUpdateFirst(action)
+    return true
+  }
+
   const handleOpenSplit = async () => {
     if (submitting || pendingSend || !invoiceId) return
-    if (hasUnsentDraft()) {
-      setNotice(t('serve.split_update_first'))
-      return
-    }
+    if (isHeldForUpdate('split')) return
     if (!splitEligible) {
       setNotice(t('serve.split_not_possible'))
       return
@@ -967,6 +973,22 @@ function OrderScreen({ onRetry }: { onRetry: () => void }) {
           {t('serve.outdated_help')}
         </Notice>
       )}
+      {updateFirst && !pendingSend && (refusedSend || hasUnsentDraft()) && (
+        <Notice
+          tone="warning"
+          action={{
+            label: t('serve.update'),
+            onClick: () => {
+              setUpdateFirst(null)
+              void handleSend()
+            },
+            disabled: submitting,
+          }}
+          secondary={{ label: t('common.close'), onClick: () => setUpdateFirst(null) }}
+        >
+          {t(`serve.${updateFirst}_update_first`)}
+        </Notice>
+      )}
       {notice && (
         <Notice action={{ label: t('common.close'), onClick: () => setNotice(null) }}>{notice}</Notice>
       )}
@@ -1109,6 +1131,7 @@ function OrderScreen({ onRetry }: { onRetry: () => void }) {
                   setNotice(t('serve.unmerge_first'))
                   return
                 }
+                if (isHeldForUpdate('move')) return
                 setTransferLoading(true)
                 setTransferOpen(true)
                 try {
@@ -1121,7 +1144,10 @@ function OrderScreen({ onRetry }: { onRetry: () => void }) {
                 }
               }}
               showTransferCaptain={!isTakeaway && Boolean(permissions?.transfer_captain)}
-              onTransferCaptain={() => setCaptainOpen(true)}
+              onTransferCaptain={() => {
+                if (!isHeldForUpdate('hand_over')) setCaptainOpen(true)
+              }}
+              transferDisabled={submitting || pendingSend !== null}
               showPrintBill={!isTakeaway && Boolean(permissions?.print_bill)}
               onPrintBill={async () => {
                 if (!invoiceId || !posProfile || submitting) return
