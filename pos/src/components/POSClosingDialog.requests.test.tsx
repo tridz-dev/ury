@@ -65,6 +65,8 @@ vi.mock('@ury/core', () => ({
 vi.mock('../store/pos-store', () => ({ usePOSStore: () => ({ posProfile: profile }) }));
 vi.mock('../store/root-store', () => ({ useRootStore: () => session }));
 vi.mock('../i18n', () => ({
+  getActiveLanguage: () => 'en',
+  getActiveDirection: () => 'ltr',
   t: (key: string, params?: Record<string, string>) =>
     params ? `${key} ${Object.values(params).join(' ')}` : key,
 }));

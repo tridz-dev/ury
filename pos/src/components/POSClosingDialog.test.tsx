@@ -76,6 +76,8 @@ vi.mock("../store/root-store", () => ({
 }));
 
 vi.mock("../i18n", () => ({
+  getActiveLanguage: () => 'en',
+  getActiveDirection: () => 'ltr',
   t: (key: string) => (key === "pos_closing.submit_failed" ? "Failed to close POS" : key),
 }));
 
