@@ -6,7 +6,7 @@ from frappe.utils import flt, validate_phone_number
 
 from ury.ury_pos.default_customer import get_default_customer_config
 from ury.ury.api.ury_business_day import get_business_day_hours
-from ury.ury.utils.branch_access import check_permitted_branches
+from ury.ury.utils.branch_access import check_permitted_branches, may_use_branch
 from ury.ury.utils.online_payments import online_rows, paid_online_by_invoice
 from ury.ury.utils.totals import payable_total
 from ury.ury.utils.branch_settings import get_branch_menu, separate_menus_on
@@ -322,8 +322,7 @@ def get_split_group(invoice):
     if not frappe.has_permission("POS Invoice", "read", doc=pos_invoice):
         frappe.throw(frappe._("Not permitted to view this order"), frappe.PermissionError)
         
-    user_branch = getBranch()
-    if pos_invoice.branch and user_branch and pos_invoice.branch != user_branch:
+    if pos_invoice.branch and not may_use_branch(pos_invoice.branch):
         frappe.throw(frappe._("Not permitted to view orders outside your active branch"), frappe.PermissionError)
 
     group = pos_invoice.custom_split_group
@@ -386,7 +385,7 @@ def get_split_group(invoice):
 
     valid_invoices = []
     for inv in invoices:
-        if inv.get("branch") and user_branch and inv.get("branch") != user_branch:
+        if inv.get("branch") and not may_use_branch(inv.get("branch")):
             continue
         if not frappe.has_permission("POS Invoice", "read", doc=inv.get("name")):
             continue
@@ -925,8 +924,7 @@ def getPosInvoiceItems(invoice):
     if not frappe.has_permission("POS Invoice", "read", doc=orderdItems):
         frappe.throw(frappe._("Not permitted to view this order"), frappe.PermissionError)
         
-    user_branch = getBranch()
-    if orderdItems.branch and user_branch and orderdItems.branch != user_branch:
+    if orderdItems.branch and not may_use_branch(orderdItems.branch):
         frappe.throw(frappe._("Not permitted to view orders outside your active branch"), frappe.PermissionError)
 
     posItems = orderdItems.items

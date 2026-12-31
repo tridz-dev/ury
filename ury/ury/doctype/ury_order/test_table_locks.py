@@ -1,0 +1,308 @@
+"""Actions on the same table at the same moment, in real parallel processes.
+
+Each worker is its own process and database session. The first one is paused in
+the middle of its work, holding what it holds, while the second one runs. Every
+case runs with innodb_snapshot_isolation off (the live server) and on.
+"""
+
+import json
+import os
+import subprocess
+import sys
+import time
+
+import frappe
+
+from ury.ury.doctype.ury_order import test_open_bill
+from ury.ury.doctype.ury_order.ury_order import merge_tables_batch
+
+WORKER = """
+import json, sys, time
+from unittest.mock import patch
+import frappe
+
+args = json.loads(sys.argv[1])
+frappe.init(site=args["site"], sites_path=args["sites_path"])
+frappe.connect()
+if frappe.db.sql("show variables like 'innodb_snapshot_isolation'"):
+	frappe.db.sql("set session innodb_snapshot_isolation = %s", args["isolation"])
+frappe.set_user("Guest" if args["action"] == "guest" else "Administrator")
+
+from ury.ury.api import self_ordering
+from ury.ury.api.test_self_ordering_session_endpoints import site_hooks_off
+from ury.ury.doctype.ury_order import ury_order
+
+# Pause once, before or after the first write to a table.
+real_set_value, paused = frappe.db.set_value, []
+
+def set_value(doctype, *a, **k):
+	first = doctype == "URY Table" and not paused and args["pause"]
+	if first:
+		paused.append(1)
+	if first and args["pause"] == "before":
+		time.sleep(3)
+	out = real_set_value(doctype, *a, **k)
+	if first and args["pause"] == "after":
+		time.sleep(3)
+	return out
+
+# A real request reads before the endpoint runs, which fixes its snapshot.
+frappe.db.get_value("System Settings", "System Settings", "time_zone")
+time.sleep(max(0, args["start_at"] - time.time()))
+p, result = args["params"], {}
+try:
+	with patch.object(frappe.db, "set_value", set_value), patch.object(ury_order, "kot_execute"), patch.object(
+		self_ordering, "kot_execute"
+	), patch.object(ury_order, "change_table_in_kot"), patch.object(ury_order, "_require_open_cashier_session"), patch.object(
+		ury_order, "getBranch", lambda: p.get("branch")
+	), patch.object(ury_order, "_get_closing_user", return_value="Administrator"), site_hooks_off():
+		action = args["action"]
+		if action == "move":
+			ury_order.table_transfer(p["table"], p["new"], p["invoice"])
+		elif action == "merge":
+			ury_order.merge_tables_batch(p["table"], [p["other"]])
+		elif action == "unmerge":
+			ury_order.unmerge_tables(p["table"])
+		elif action == "settle":
+			ury_order.make_invoice(
+				p["customer"], [{"mode_of_payment": p["mode"], "amount": p["amount"]}], "Administrator",
+				p["pos_profile"], "Administrator", None, p["table"], p["invoice"],
+			)
+		elif action == "guest":
+			out = self_ordering.add_customer_items(p["session"], [{"item": p["item"], "qty": 1}])
+			result["invoice"] = out["invoice"]
+		else:
+			out = ury_order.sync_order(
+				items=[{"item": p["item"], "item_name": p["item"], "qty": 1}], cashier="Administrator",
+				owner="Administrator", mode_of_payment=p["mode"], customer=p["customer"], no_of_pax=2,
+				last_invoice=None, waiter="Administrator", pos_profile=p["pos_profile"], table=p["table"],
+				invoice=p.get("invoice"), order_type="Dine In",
+			)
+			result.update(invoice=out.get("name"), status=out.get("status"))
+	frappe.db.commit()
+except Exception as e:
+	frappe.db.rollback()
+	result = {"error": type(e).__name__, "message": str(e)}
+print("RESULT " + json.dumps(result))
+"""
+
+DATABASE_ERRORS = ("QueryDeadlockError", "QueryTimeoutError", "OperationalError", "InternalError")
+
+
+class TestTableLocks(test_open_bill.TestOpenBill):
+	def params(self, **extra):
+		return {
+			"branch": self.a["branch"], "pos_profile": self.a["pos_profile"], "item": self.a["item"],
+			"mode": self.mode_of_payment, "customer": self.customer(), **extra,
+		}
+
+	def customer(self):
+		return frappe.db.get_value("Customer", {"disabled": 0}, "name")
+
+	def run_pair(self, isolation, first, second):
+		"""`first` = (action, params, pause); `second` starts a second later."""
+		frappe.db.commit()
+		start = time.time() + 6
+		workers = []
+		for offset, (action, params, pause) in ((0, first), (1, second)):
+			args = {
+				"site": frappe.local.site, "sites_path": os.path.abspath(frappe.local.sites_path),
+				"isolation": isolation, "action": action, "params": params, "pause": pause, "start_at": start + offset,
+			}
+			workers.append(subprocess.Popen(
+				[sys.executable, "-c", WORKER, json.dumps(args)],
+				env=dict(os.environ, PYTHONPATH=os.pathsep.join(filter(None, sys.path))),
+				stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+			))
+		results = []
+		for worker in workers:
+			out, err = worker.communicate(timeout=120)
+			lines = [line for line in out.splitlines() if line.startswith("RESULT ")]
+			self.assertTrue(lines, err[-2000:])
+			results.append(json.loads(lines[-1][7:]))
+		frappe.db.commit()
+		for result in results:
+			self.assertNotIn(result.get("error"), DATABASE_ERRORS, results)
+		return results
+
+	def open_bills(self):
+		tables = [self.table, self.other, self.third]
+		return [
+			row for row in frappe.get_all(
+				"POS Invoice", filters={"docstatus": 0},
+				fields=["name", "restaurant_table", "custom_merged_tables", "invoice_printed"],
+			)
+			if row.restaurant_table in tables
+		]
+
+	def assert_tables_right(self, results):
+		"""No table holds two bills; occupied and the merge links agree with the bills."""
+		bills = self.open_bills()
+		for name in (self.table, self.other, self.third):
+			table = frappe.db.get_value("URY Table", name, ["occupied", "merged_with"], as_dict=True)
+			partners = [t for t in (table.merged_with or "").split(",") if t]
+			holding = [
+				b for b in bills
+				if name == b.restaurant_table or name in (b.custom_merged_tables or "").split(",")
+			]
+			unprinted = [b for b in holding if not b.invoice_printed]
+			self.assertLessEqual(len(holding), 1, (name, holding, results))
+			# only a printed bill: moving one marks its table occupied, printing and settling free it
+			if unprinted or not holding:
+				self.assertEqual(table.occupied, int(bool(unprinted)), (name, holding, results))
+			for bill in holding:
+				self.assertEqual(
+					sorted(t for t in (bill.custom_merged_tables or "").split(",") if t),
+					sorted({bill.restaurant_table, name, *partners} - {bill.restaurant_table}),
+					(name, bill, results),
+				)
+			for partner in partners:
+				self.assertIn(name, frappe.db.get_value("URY Table", partner, "merged_with") or "", results)
+
+	def both_isolations(self, case):
+		for isolation in (0, 1):
+			with self.subTest(innodb_snapshot_isolation=isolation):
+				self.clear_tables()
+				case(isolation)
+
+	def move(self, invoice, new, table=None):
+		return "move", self.params(table=table or self.table, new=new, invoice=invoice)
+
+	def settle(self, invoice):
+		doc = frappe.get_doc("POS Invoice", invoice)
+		return "settle", self.params(
+			table=doc.restaurant_table, invoice=invoice, customer=doc.customer,
+			amount=doc.rounded_total or doc.grand_total,
+		)
+
+	def test_two_moves_to_one_table(self):
+		def case(isolation):
+			# in this order: an order placed while a bill sits on the first table would join it
+			there = self.bill(self.third)
+			here = self.bill()
+			self.assertNotEqual(here, there)
+			frappe.db.set_value("URY Table", self.third, "occupied", 1)  # bill() marks only the last one
+			results = self.run_pair(
+				isolation, (*self.move(here, self.other), "before"),
+				(*self.move(there, self.other, self.third), None),
+			)
+			self.assertEqual([r.get("error") for r in results], [None, "ValidationError"], results)
+			self.assertIn("already occupied", results[1]["message"])
+			self.assert_tables_right(results)
+
+		self.both_isolations(case)
+
+	def test_move_and_settle_of_one_bill(self):
+		def case(isolation):
+			for first in ("settle", "move"):
+				self.clear_tables()
+				invoice = self.bill(printed=True)
+				settle, move = self.settle(invoice), self.move(invoice, self.other)
+				if first == "settle":
+					results = self.run_pair(isolation, (*settle, "before"), (*move, None))
+					self.assertEqual([r.get("error") for r in results], [None, "ValidationError"], results)
+					self.assertEqual(self.on_table(invoice), self.table)
+				else:
+					results = self.run_pair(isolation, (*move, "after"), (*settle, None))
+					self.assertEqual([r.get("error") for r in results], [None, "ValidationError"], results)
+					self.assertEqual(self.on_table(invoice), self.other)
+					self.assertEqual(frappe.db.get_value("POS Invoice", invoice, "docstatus"), 0)
+				self.assertEqual(len(self.open_bills()), 0 if first == "settle" else 1, results)
+				self.assert_tables_right(results)
+
+		self.both_isolations(case)
+
+	def test_new_order_and_move_to_one_table(self):
+		def case(isolation):
+			for first in ("move", "order"):
+				self.clear_tables()
+				invoice = self.bill()
+				move = self.move(invoice, self.other)
+				order = "order", self.params(table=self.other)
+				if first == "move":
+					results = self.run_pair(isolation, (*move, "after"), (*order, None))
+					self.assertEqual(results[0].get("error"), None, results)
+					self.assertEqual(self.on_table(invoice), self.other)
+				else:
+					results = self.run_pair(isolation, (*order, "before"), (*move, None))
+					self.assertEqual([r.get("error") for r in results], [None, "ValidationError"], results)
+					self.assertEqual(self.on_table(invoice), self.table)
+				self.assert_tables_right(results)
+
+		self.both_isolations(case)
+
+	def test_a_send_for_the_order_being_moved_opens_no_second_bill(self):
+		def case(isolation):
+			invoice = self.bill()
+			results = self.run_pair(
+				isolation, (*self.move(invoice, self.other), "after"),
+				("order", self.params(table=self.table, invoice=invoice), None),
+			)
+			self.assertEqual([r.get("error") for r in results], [None, "ValidationError"], results)
+			self.assertEqual([b.name for b in self.open_bills()], [invoice], results)
+			self.assert_tables_right(results)
+
+		self.both_isolations(case)
+
+	def test_guest_order_and_move_to_one_table(self):
+		def case(isolation):
+			invoice = self.bill()
+			session = self.open_real_session(table=True)[0]
+			frappe.db.set_value("URY Ordering Session", {"table": self.table, "invoice": None}, "table", self.other)
+			results = self.run_pair(
+				isolation, ("guest", self.params(session=session), "before"), (*self.move(invoice, self.other), None),
+			)
+			self.assertEqual([r.get("error") for r in results], [None, "ValidationError"], results)
+			self.assert_tables_right(results)
+
+		self.both_isolations(case)
+
+	def test_new_order_and_merge_of_one_table(self):
+		def case(isolation):
+			for first in ("merge", "order"):
+				self.clear_tables()
+				self.bill()
+				merge = "merge", self.params(table=self.table, other=self.other)
+				order = "order", self.params(table=self.other)
+				if first == "merge":
+					results = self.run_pair(isolation, (*merge, "after"), (*order, None))
+					self.assertEqual(results[0].get("error"), None, results)
+				else:
+					results = self.run_pair(isolation, (*order, "before"), (*merge, None))
+					self.assertEqual([r.get("error") for r in results], [None, "ValidationError"], results)
+				self.assert_tables_right(results)
+
+		self.both_isolations(case)
+
+	def test_move_and_merge_of_one_table(self):
+		def case(isolation):
+			for first in ("move", "merge"):
+				self.clear_tables()
+				invoice = self.bill(self.third)
+				move = self.move(invoice, self.other, self.third)
+				merge = "merge", self.params(table=self.table, other=self.other)
+				pair = (move, merge) if first == "move" else (merge, move)
+				results = self.run_pair(isolation, (*pair[0], "before"), (*pair[1], None))
+				self.assertEqual(results[0].get("error"), None, results)
+				# the second one is refused, or (a move onto a merged free table) applies on top
+				self.assert_tables_right(results)
+
+		self.both_isolations(case)
+
+	def test_unmerge_and_new_order(self):
+		def case(isolation):
+			merge_tables_batch(self.table, [self.other])
+			results = self.run_pair(
+				isolation, ("unmerge", self.params(table=self.table), "before"),
+				("order", self.params(table=self.other), None),
+			)
+			self.assertEqual(results[0].get("error"), None, results)
+			self.assert_tables_right(results)
+
+		self.both_isolations(case)
+
+
+# TestOpenBill is used for its fixtures; its tests run in test_open_bill.
+for _name in dir(test_open_bill.TestOpenBill):
+	if _name.startswith("test_") and _name not in TestTableLocks.__dict__:
+		setattr(TestTableLocks, _name, None)

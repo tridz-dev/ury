@@ -114,6 +114,8 @@ class TestSyncOrderSerialised(unittest.TestCase):
             patch("frappe.utils.synchronization.filelock", self.locks.filelock),
             patch.object(frappe, "cache", self.cache),
             patch.object(ury_order.frappe.db, "commit"),
+            # the row locks need a database per thread; test_table_locks covers them
+            patch.object(ury_order, "lock_tables"),
             patch.object(ury_order.frappe.db, "exists", return_value=True),
             patch.object(
                 ury_order.frappe,

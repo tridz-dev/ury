@@ -20,7 +20,7 @@ from frappe import _
 from frappe.utils import cint
 
 from ury.ury.api.ury_kot_routing import RoutingError, resolve_production_units
-from ury.ury_pos.api import getBranch
+from ury.ury.utils.branch_access import may_use_branch
 from ury.ury.doctype.ury_order.ury_order import _order_ownership_flags
 
 PRINTER_SETTINGS = "URY Printer Settings"
@@ -41,15 +41,7 @@ def reprint_kot(invoice_number):
     if not frappe.has_permission("POS Invoice", "read", doc=pos_invoice):
         frappe.throw(_("Not permitted to view this order"), frappe.PermissionError)
 
-    try:
-        user_branch = getBranch()
-    except frappe.ValidationError:
-        if frappe.session.user == "Administrator" or "System Manager" in frappe.get_roles():
-            user_branch = None
-        else:
-            raise
-
-    if user_branch and pos_invoice.branch and pos_invoice.branch != user_branch:
+    if pos_invoice.branch and not may_use_branch(pos_invoice.branch):
         frappe.throw(
             _("Not permitted to reprint KOT for orders outside your active branch"),
             frappe.PermissionError,

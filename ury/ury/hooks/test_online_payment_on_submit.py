@@ -53,6 +53,8 @@ class TestSubmit(unittest.TestCase):
 		self.start(patch.object(branch_access, "get_permitted_documents", return_value=[]))
 		self.start(patch.object(frappe, "get_cached_value", side_effect=lambda dt, mode, f: "Cash" if mode == "Cash" else "Bank"))
 		self.start(patch.object(frappe, "log_error"))
+		# a bill without Payment Requests; test_pay_online covers the check itself
+		self.start(patch.object(hooks, "check_answered"))
 		self.start(patch.object(frappe, "get_hooks", side_effect=lambda *a, **k: ["held"] if self.held is not None else []))
 		self.start(patch.object(frappe, "get_attr", side_effect=lambda path: lambda refs: {ONLINE: self.held}))
 

@@ -7,6 +7,7 @@ from frappe import _
 from frappe.utils import get_datetime, getdate, now_datetime
 
 from ury.ury_pos.api import getBranch
+from ury.ury.utils.branch_access import may_use_branch
 
 
 def _as_time(value):
@@ -57,12 +58,13 @@ def _row_value(row, field, default=None):
 def resolve_branch_operational_state(branch=None, at=None):
 	"""Return branch state; branch is always session-scoped unless privileged."""
 	requested = branch
-	session_branch = getBranch()
-	if session_branch in (None, "", "all", "All", "ALL") and "System Manager" not in frappe.get_roles():
-		frappe.throw(_("A single branch scope is required for operational state."), frappe.PermissionError)
-	if requested and requested != session_branch and "System Manager" not in frappe.get_roles():
-		frappe.throw(_("You do not have access to Branch {0}").format(requested), frappe.PermissionError)
-	branch = requested or session_branch
+	if requested:
+		if "System Manager" not in frappe.get_roles() and not may_use_branch(requested):
+			frappe.throw(_("You do not have access to Branch {0}").format(requested), frappe.PermissionError)
+	else:
+		branch = getBranch()
+		if branch in (None, "", "all", "All", "ALL") and "System Manager" not in frappe.get_roles():
+			frappe.throw(_("A single branch scope is required for operational state."), frappe.PermissionError)
 	if branch in (None, "", "all", "All", "ALL"):
 		frappe.throw(_("A concrete branch is required for operational state."), frappe.ValidationError)
 	when = get_datetime(at) if at else now_datetime()

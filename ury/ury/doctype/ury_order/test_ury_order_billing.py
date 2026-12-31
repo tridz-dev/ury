@@ -372,12 +372,11 @@ class TestUnmergeTables(FrappeTestCase):
         )
         with self.assertRaises(frappe.ValidationError) as ctx:
             self._run(fake, "T1")
-        self.assertIn("Cannot unmerge active tables", str(ctx.exception))
+        self.assertIn("INV-1", str(ctx.exception))
         self.assertEqual(fake.tables["T1"]["merged_with"], "T2")
 
-    def test_rejects_unmerging_while_a_printed_bill_is_open_on_the_cluster(self):
-        """Printing frees the table for the screen, but the bill is still
-        unpaid and keeps the cluster together."""
+    def test_unmerges_when_only_a_printed_bill_is_open_on_the_cluster(self):
+        """The guests have their bill: it stays on its own table."""
         fake = _FakeTableDB(
             tables={
                 "T1": {"restaurant_room": "Hall", "merged_with": "T2", "occupied": 1},
@@ -393,10 +392,11 @@ class TestUnmergeTables(FrappeTestCase):
                 }
             ],
         )
-        with self.assertRaises(frappe.ValidationError) as ctx:
+        with patch(f"{MODULE}._reconcile_open_invoices_for_tables") as reconcile:
             self._run(fake, "T1")
-        self.assertIn("Cannot unmerge active tables", str(ctx.exception))
-        self.assertEqual(fake.tables["T1"]["merged_with"], "T2")
+        self.assertIsNone(fake.tables["T1"]["merged_with"])
+        self.assertIsNone(fake.tables["T2"]["merged_with"])
+        reconcile.assert_called_once()
 
     def test_a_bill_that_only_names_the_table_as_a_merged_partner_also_blocks(self):
         """Unmerge deliberately checks both
@@ -1469,7 +1469,7 @@ class TestSplitBillGuards(FrappeTestCase):
             stack.enter_context(
                 patch(f"{MODULE}.frappe.new_doc", return_value=new or _FakeInvoice(items=[], payments=[]))
             )
-            stack.enter_context(patch(f"{MODULE}.getBranch", return_value=user_branch))
+            stack.enter_context(patch(f"{MODULE}.may_use_branch", side_effect=lambda branch: branch == user_branch))
             stack.enter_context(patch(f"{MODULE}._enforce_order_access"))
             stack.enter_context(patch(f"{MODULE}.reconcile_order_reservations"))
             stack.enter_context(patch(f"{MODULE}.frappe.db.set_value"))

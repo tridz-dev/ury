@@ -3,7 +3,7 @@
 import frappe
 from frappe import _
 
-from ury.ury_pos.api import getBranch
+from ury.ury.utils.branch_access import may_use_branch
 
 # Least-advanced first: an item split over several KOTs shows its slowest state.
 _STATE_ORDER = ("QUEUED", "IN_PREPARATION", "READY", "SERVED")
@@ -23,14 +23,7 @@ def get_order_kot_status(invoice):
 	if not frappe.has_permission("POS Invoice", "read", doc=invoice):
 		frappe.throw(_("Not permitted to view this order"), frappe.PermissionError)
 
-	try:
-		user_branch = getBranch()
-	except frappe.ValidationError:
-		if frappe.session.user == "Administrator" or "System Manager" in frappe.get_roles():
-			user_branch = None
-		else:
-			raise
-	if user_branch and branch and branch != user_branch:
+	if branch and not may_use_branch(branch):
 		frappe.throw(_("Not permitted to view orders outside your active branch"), frappe.PermissionError)
 
 	return _invoice_kot_states(invoice)

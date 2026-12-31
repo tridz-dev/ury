@@ -1,7 +1,7 @@
 import json
 import frappe
 from ury.ury_pos.api import getBranch
-from ury.ury.utils.branch_access import check_staff_branch
+from ury.ury.utils.branch_access import check_staff_branch, may_use_branch
 from frappe.utils import get_datetime
 from frappe import _
 
@@ -104,15 +104,7 @@ def require_cancel_kot_access(kot_doc):
         )
 
     # Branch-level permission check
-    try:
-        session_branch = getBranch()
-    except Exception:
-        if frappe.session.user == "Administrator" or "System Manager" in frappe.get_roles():
-            session_branch = None
-        else:
-            raise
-
-    if session_branch and kot_doc.branch != session_branch:
+    if not may_use_branch(kot_doc.branch):
         frappe.throw(
             "You do not have permission to modify KOTs from other branches.",
             frappe.PermissionError

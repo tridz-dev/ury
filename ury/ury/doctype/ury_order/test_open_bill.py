@@ -118,14 +118,43 @@ class TestOpenBill(SelfOrderPlacingFixtures):
 
 		self.assertEqual(frappe.db.get_value("URY Table", self.table, "merged_with"), self.other)
 
-	def test_no_unmerge_while_a_printed_bill_is_open(self):
+	def merged_bill(self, printed):
 		merge_tables_batch(self.table, [self.other])
-		self.bill(printed=True)
+		invoice = self.bill(printed=printed)
+		frappe.db.set_value("POS Invoice", invoice, "custom_merged_tables", self.other)
+		frappe.db.commit()
+		return invoice
 
-		with self.assertRaisesRegex(frappe.ValidationError, "Cannot unmerge"):
-			unmerge_tables(self.table)
+	def test_a_printed_bill_on_merged_tables_can_be_separated_and_moved(self):
+		invoice = self.merged_bill(printed=True)
+
+		with self.assertRaisesRegex(frappe.ValidationError, "Unmerge first"):
+			table_transfer(self.table, self.third, invoice)
+		unmerge_tables(self.other)
+		table_transfer(self.table, self.third, invoice)
+
+		self.assertFalse(frappe.db.get_value("URY Table", self.table, "merged_with"))
+		self.assertFalse(frappe.db.get_value("URY Table", self.other, "merged_with"))
+		self.assertFalse(frappe.db.get_value("POS Invoice", invoice, "custom_merged_tables"))
+		self.assertEqual(self.on_table(invoice), self.third)
+
+	def test_merged_tables_with_an_open_order_say_what_to_do(self):
+		invoice = self.merged_bill(printed=False)
+
+		for action in (lambda: unmerge_tables(self.other), lambda: table_transfer(self.table, self.third, invoice)):
+			with self.assertRaisesRegex(frappe.ValidationError, f"{invoice}.*Print or settle it"):
+				action()
 
 		self.assertEqual(frappe.db.get_value("URY Table", self.table, "merged_with"), self.other)
+
+	def test_no_move_onto_merged_tables(self):
+		merge_tables_batch(self.other, [self.third])
+		invoice = self.bill()
+
+		with self.assertRaisesRegex(frappe.ValidationError, "merged tables"):
+			table_transfer(self.table, self.other, invoice)
+
+		self.assertEqual(self.on_table(invoice), self.table)
 
 	def test_unmerge_without_a_bill(self):
 		merge_tables_batch(self.table, [self.other])
@@ -223,7 +252,7 @@ class TestOpenBill(SelfOrderPlacingFixtures):
 		invoice = self.bill()
 		self.payment_request(invoice)
 		with patch(TASK_APP, return_value=True):
-			self.assert_cancel_refused(invoice, "no refund task")
+			self.assert_cancel_refused(invoice, "Settle it.*credit note")
 
 	def test_no_cancel_when_the_payment_cannot_be_checked(self):
 		invoice = self.paid_online_bill()

@@ -480,7 +480,7 @@ class TestGetKotErrors(FrappeTestCase):
 
     @patch(f"{MODULE}.frappe.get_all")
     @patch(f"{MODULE}.frappe.db.get_value")
-    @patch(f"{MODULE}.getBranch")
+    @patch(f"{MODULE}.may_use_branch")
     def test_get_kot_errors_returns_logs(
         self, mock_get_branch, mock_db_get_value, mock_get_all
     ):
@@ -509,7 +509,7 @@ class TestGetKotErrors(FrappeTestCase):
 
     @patch(f"{MODULE}.frappe.get_all")
     @patch(f"{MODULE}.frappe.db.get_value")
-    @patch(f"{MODULE}.getBranch")
+    @patch(f"{MODULE}.may_use_branch")
     def test_get_kot_errors_throws_when_not_found(
         self, mock_get_branch, mock_db_get_value, mock_get_all
     ):
@@ -522,13 +522,13 @@ class TestGetKotErrors(FrappeTestCase):
             get_kot_errors("NONEXISTENT")
 
     @patch(f"{MODULE}.frappe.db.get_value")
-    @patch(f"{MODULE}.getBranch")
+    @patch(f"{MODULE}.may_use_branch")
     def test_get_kot_errors_non_supervisor_branch_check(
         self, mock_get_branch, mock_db_get_value
     ):
         """Non-supervisor cannot access POS Profile from different branch."""
         frappe.set_user(TEST_CASHIER)
-        mock_get_branch.return_value = "Branch1"
+        mock_get_branch.return_value = False
         mock_db_get_value.return_value = "Branch2"
 
         try:
@@ -539,7 +539,7 @@ class TestGetKotErrors(FrappeTestCase):
 
     @patch(f"{MODULE}.frappe.get_all")
     @patch(f"{MODULE}.frappe.db.get_value")
-    @patch(f"{MODULE}.getBranch")
+    @patch(f"{MODULE}.may_use_branch")
     def test_get_kot_errors_supervisor_access(
         self, mock_get_branch, mock_db_get_value, mock_get_all
     ):
@@ -557,7 +557,7 @@ class TestGetKotErrors(FrappeTestCase):
 
     @patch(f"{MODULE}.frappe.get_all")
     @patch(f"{MODULE}.frappe.db.get_value")
-    @patch(f"{MODULE}.getBranch")
+    @patch(f"{MODULE}.may_use_branch")
     def test_get_kot_errors_limits_results(
         self, mock_get_branch, mock_db_get_value, mock_get_all
     ):
@@ -574,7 +574,7 @@ class TestGetKotErrors(FrappeTestCase):
 
     @patch(f"{MODULE}.frappe.get_all")
     @patch(f"{MODULE}.frappe.db.get_value")
-    @patch(f"{MODULE}.getBranch")
+    @patch(f"{MODULE}.may_use_branch")
     def test_get_kot_errors_filters_correctly(
         self, mock_get_branch, mock_db_get_value, mock_get_all
     ):
