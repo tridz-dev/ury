@@ -57,6 +57,8 @@ def get_settings():
 
 def is_enabled(surface):
     """True when allergens are enabled and shown on the given surface."""
+    if surface not in SURFACES:
+        return False
     settings = get_settings()
     return bool(settings.enable_allergens and settings.get(f"show_on_{surface}"))
 

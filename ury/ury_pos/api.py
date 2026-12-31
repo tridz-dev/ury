@@ -28,7 +28,7 @@ def resolve_restaurant_menu(branch, room=None, order_type=None, cashier=False, s
         order_type: Optional order type
         cashier: Boolean indicating if user is a cashier
         surface: "pos" or "menu"; picks which URY Allergen Settings toggle
-            controls the `allergens` list on each item
+            controls the `allergens` list on each item. None skips allergens.
 
     Returns:
         Dict with keys: items, modified_time, name

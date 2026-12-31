@@ -542,6 +542,7 @@ def add_customer_items(session, items):
                 room=None,
                 order_type="Dine In" if session.table else "Take Away",
                 cashier=False,
+                surface=None,  # only item codes are used here; skip allergen lookups
             )["items"]
         }
 

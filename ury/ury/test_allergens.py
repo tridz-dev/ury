@@ -203,3 +203,16 @@ class TestAllergenRollupAndSurfaces(FrappeTestCase):
 
         self.assertEqual({a["code"] for a in pos["items"][0]["allergens"]}, {"MLK", "EGG"})
         self.assertNotIn("allergens", menu["items"][0])
+
+    def test_master_switch_and_unknown_surface_turn_everything_off(self):
+        self.assertFalse(allergens.is_enabled(None))
+        self.assertFalse(allergens.is_enabled("bogus"))
+        _set_settings(enable_allergens=0)
+        try:
+            for surface in allergens.SURFACES:
+                self.assertFalse(allergens.is_enabled(surface))
+            kots = [{"kot_items": [{"item": "TST-ALG-MILK"}]}]
+            allergens.attach_kot_allergens(kots)
+            self.assertNotIn("allergens", kots[0]["kot_items"][0])
+        finally:
+            _set_settings(enable_allergens=1)

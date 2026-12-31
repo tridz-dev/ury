@@ -1,6 +1,7 @@
 import { formatCurrency } from '@ury/core'
 import { useOrderingSession } from '../hooks/useOrderingSession'
 import type { OrderingContext } from '../lib/api'
+import AllergenChips from './shared/AllergenChips'
 
 interface LayoutProps {
   initialContext?: OrderingContext
@@ -133,6 +134,7 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
             )}
             <div className="p-2">
               <div className="text-sm font-medium">{item.item_name}</div>
+              <AllergenChips allergens={item.allergens} />
               <div className="text-sm text-muted-foreground tabular-nums">{formatCurrency(item.rate)}</div>
               {cart[item.item] && (
                 <div className="mt-1 text-xs font-semibold text-primary">In cart: {cart[item.item].qty}</div>
