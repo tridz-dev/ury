@@ -1,4 +1,5 @@
 import { parseFrappeError } from '@ury/core'
+import { pageLocale, translate } from '../i18n'
 
 export type OrderErrorKind =
   | 'rate-limited'
@@ -33,6 +34,16 @@ export function isSessionExpired(err: unknown): boolean {
 /** The order was paid, cancelled or taken over: this session takes nothing more. */
 export function isSessionClosed(err: unknown): boolean {
   return !!err && typeof err === 'object' && (err as Record<string, unknown>).error_code === 'SESSION_CLOSED'
+}
+
+const BILL_REFUSALS = ['NO_ACTIVE_ORDER', 'TABLE_SCAN_AGAIN', 'TABLE_SEVERAL_BILLS', 'TABLE_BILL_PRINTED'] as const
+
+/** Why the bill could not be asked for, in the language of the page. */
+export function billRefusal(err: unknown): string {
+  if (err instanceof Error) return err.message
+  const code = BILL_REFUSALS.find((known) => known === (err as Record<string, unknown> | null)?.error_code)
+  if (code) return translate(pageLocale(), `ordering.bill.${code}`)
+  return parseFrappeError(err, '') || translate(pageLocale(), 'ordering.bill.failed')
 }
 
 /**

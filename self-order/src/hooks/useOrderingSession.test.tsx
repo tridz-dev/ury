@@ -462,6 +462,29 @@ describe('useOrderingSession', () => {
       expect(view.result.current.billRequested).toBe(true)
     })
 
+    it.each([
+      ['NO_ACTIVE_ORDER', 'No active order for this table', 'لا يوجد طلب نشط لهذه الطاولة'],
+      ['TABLE_SCAN_AGAIN', 'Please scan the table code again, then repeat your request.', 'يرجى مسح رمز الطاولة مرة أخرى ثم إعادة طلبك.'],
+      ['TABLE_SEVERAL_BILLS', 'This table has more than one open bill. Please ask our staff.', 'توجد أكثر من فاتورة مفتوحة على هذه الطاولة. يرجى سؤال فريقنا.'],
+      ['TABLE_BILL_PRINTED', 'The bill for this table is already printed. Please ask our staff.', 'فاتورة هذه الطاولة مطبوعة بالفعل. يرجى سؤال فريقنا.'],
+    ])('says why the bill cannot be asked for: %s', async (error_code, en, ar) => {
+      const view = await renderReady()
+      const lang = document.documentElement.lang
+      try {
+        for (const [locale, text] of [['en', en], ['ar', ar]]) {
+          document.documentElement.lang = locale
+          requestBillMock.mockRejectedValueOnce({ httpStatus: 417, error_code })
+          await act(async () => {
+            await view.result.current.handleRequestBill()
+          })
+          expect(view.result.current.error).toBe(text)
+        }
+        expect(view.result.current.billRequested).toBe(false)
+      } finally {
+        document.documentElement.lang = lang
+      }
+    })
+
     it('surfaces an error when requestBill fails and does not set billRequested', async () => {
       const view = await renderReady()
       requestBillMock.mockRejectedValueOnce(new Error('bill service down'))

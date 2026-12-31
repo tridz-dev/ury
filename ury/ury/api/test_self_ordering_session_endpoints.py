@@ -65,13 +65,16 @@ from ury.ury.api.self_ordering import (
 	_sign,
 	generate_qr_token,
 	get_customer_menu,
+	approve_join,
 	get_customer_order,
+	request_bill,
 	get_customer_product,
 	get_order_status,
 	get_ordering_context,
 	get_payment_status,
 	open_web_session,
 )
+from ury.ury.api.self_ordering_table import request_pack_leftovers
 from ury.ury.api.ury_order_kot_status import get_customer_order_status, get_order_kot_status
 from ury.ury.tests.factories import make_branch, make_customer, make_item, make_pos_profile
 from ury.ury.utils.online_payments import HELD_HOOK
@@ -1457,7 +1460,7 @@ print("RESULT " + json.dumps(result))
 """
 
 
-class TestGuestsAndStaffOnOneTable(SelfOrderPlacingFixtures):
+class TableFixtures(SelfOrderPlacingFixtures):
 	def setUp(self):
 		super().setUp()
 		self.clear_table()
@@ -1473,6 +1476,8 @@ class TestGuestsAndStaffOnOneTable(SelfOrderPlacingFixtures):
 	def open_invoices(self):
 		return frappe.get_all("POS Invoice", {"restaurant_table": self.a["table"], "docstatus": 0}, pluck="name")
 
+
+class TestGuestsAndStaffOnOneTable(TableFixtures):
 	def send_together(self, *senders, **extra):
 		"""Run the senders ("staff" or a guest's session token) at one moment."""
 		frappe.db.commit()
@@ -1520,6 +1525,140 @@ class TestGuestsAndStaffOnOneTable(SelfOrderPlacingFixtures):
 				self.clear_table()
 				first, second = self.open_real_session()[0], self.open_real_session()[0]
 				self.assert_one_order(self.send_together(first, second, no_snapshot_isolation=isolation_off))
+
+
+class TestAskingForTheTablesBill(TableFixtures):
+	"""A guest without an order of their own asks for the bill, or to pack the leftovers."""
+
+	def setUp(self):
+		super().setUp()
+		settings = patch("ury.ury.api.self_ordering_table.settings_for",
+			return_value=frappe._dict(enable_pack_leftovers=1))
+		settings.start()
+		self.addCleanup(settings.stop)
+
+	def clear_table(self):
+		super().clear_table()
+		frappe.db.delete("URY Service Request", {"table": self.a["table"]})
+		frappe.db.set_value("URY Self Ordering Profile", self.a["profile"], "table_join_policy", "Open")
+		frappe.db.commit()
+
+	def asks(self):
+		return request_bill, request_pack_leftovers
+
+	def requests(self):
+		return frappe.get_all("URY Service Request", {"table": self.a["table"]}, ["name", "invoice", "session"])
+
+	def assert_refused(self, raw, text, code="NO_ACTIVE_ORDER"):
+		for ask in self.asks():
+			with self.subTest(ask=ask.__name__):
+				with self.assertRaisesRegex(frappe.ValidationError, text) as refusal:
+					ask(raw)
+				self.assertEqual(refusal.exception.code, code)
+				if code != "JOIN_APPROVAL_REQUIRED":
+					self.assertEqual(frappe.local.response.pop("error_code"), code)
+		self.assertEqual(self.requests(), [])
+		translations = frappe.translate.get_translations_from_csv("ar", "ury")
+		if code != "JOIN_APPROVAL_REQUIRED":
+			self.assertTrue(translations.get(str(refusal.exception)), "no Arabic text")
+
+	def test_a_guest_who_joined_again_and_one_who_has_not_ordered(self):
+		bill = self.place(self.open_real_session()[0])["invoice"]
+		for ask in self.asks():
+			with self.subTest(ask=ask.__name__):
+				frappe.db.delete("URY Service Request", {"table": self.a["table"]})
+				first, second = self.open_real_session()[0], self.open_real_session()[0]
+				answer = ask(first)
+				self.assertEqual(set(answer), {"status", "request"})
+				self.assertEqual(answer["status"], "Requested")
+				self.assertEqual(ask(second), {"status": "Already Requested", "request": answer["request"]})
+				self.assertEqual([row.invoice for row in self.requests()], [bill])
+				# They learn nothing of the order.
+				self.assertIsNone(get_customer_order(first)["invoice"])
+				self.assertEqual(get_customer_order(first)["items"], [])
+				self.assertIsNone(get_order_status(first)["invoice"])
+
+	def test_two_guests_at_the_same_moment_make_one_request(self):
+		self.place(self.open_real_session()[0])
+		guests = [self.open_real_session()[0], self.open_real_session()[0]]
+		frappe.db.commit()
+		start_at = str(time.time() + 6)
+		env = dict(os.environ, PYTHONPATH=os.pathsep.join(sys.path))
+		procs = [subprocess.Popen(
+			[sys.executable, "-c", _BILL_WORKER, frappe.local.site, frappe.local.sites_path, raw, start_at],
+			stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env) for raw in guests]
+		out = [proc.communicate(timeout=120) for proc in procs]
+		frappe.db.commit()
+		self.assertEqual(len(self.requests()), 1, out)
+
+	def test_no_open_bill(self):
+		self.assert_refused(self.open_real_session()[0], "No active order for this table")
+
+	def test_a_session_from_before_the_bill(self):
+		leftover = self.open_real_session()[0]
+		self.place(self.open_real_session()[0])
+		self.assert_refused(leftover, "scan the table code again", "TABLE_SCAN_AGAIN")
+
+	def test_a_session_from_before_the_bill_was_moved_here(self):
+		bill = self.place(self.open_real_session()[0])["invoice"]
+		other = frappe.get_all("URY Table", {"name": ["!=", self.a["table"]]}, pluck="name", limit=1)[0]
+		doc = frappe.get_doc("POS Invoice", bill)
+		doc.restaurant_table = other
+		doc.save(ignore_permissions=True, ignore_version=False)
+		leftover = self.open_real_session()[0]
+		self.assert_refused(leftover, "No active order for this table")  # the bill of another table
+		doc.restaurant_table = self.a["table"]
+		doc.save(ignore_permissions=True, ignore_version=False)
+		self.assert_refused(leftover, "scan the table code again", "TABLE_SCAN_AGAIN")
+		self.assertEqual(request_bill(self.open_real_session()[0])["status"], "Requested")
+
+	def test_two_bills_on_the_table(self):
+		first = self.place(self.open_real_session()[0])["invoice"]
+		# As when new guests order while the bill of the party before is printed and unpaid.
+		frappe.db.set_value("POS Invoice", first, "invoice_printed", 1)
+		second = frappe.copy_doc(frappe.get_doc("POS Invoice", first))
+		second.invoice_printed = 0
+		second.insert(ignore_permissions=True)
+		self.assertEqual(len(self.open_invoices()), 2)
+		self.assert_refused(self.open_real_session()[0], "more than one open bill", "TABLE_SEVERAL_BILLS")
+		frappe.db.set_value("POS Invoice", first, "invoice_printed", 0)
+		self.assert_refused(self.open_real_session()[0], "more than one open bill", "TABLE_SEVERAL_BILLS")
+
+	def test_a_printed_bill(self):
+		bill = self.place(self.open_real_session()[0])["invoice"]
+		frappe.db.set_value("POS Invoice", bill, "invoice_printed", 1)
+		self.assert_refused(self.open_real_session()[0], "already printed", "TABLE_BILL_PRINTED")
+
+	def test_only_a_session_opened_with_the_table_code(self):
+		self.place(self.open_real_session()[0])
+		for source in ("Kiosk", "Table Tablet", "Web"):
+			raw = self.open_real_session()[0]
+			frappe.db.set_value("URY Ordering Session", self.session_doc(raw).name, "source", source)
+			with self.subTest(source=source):
+				self.assert_refused(raw, "No active order for this table")
+		pickup = self.open_real_session(table=False)[0]
+		for ask in self.asks():
+			with self.assertRaises((frappe.ValidationError, frappe.PermissionError)):
+				ask(pickup)
+		self.assertEqual(self.requests(), [])
+
+	def test_a_table_that_asks_for_proof_to_join(self):
+		self.place(self.open_real_session()[0])
+		frappe.db.set_value("URY Self Ordering Profile", self.a["profile"], "table_join_policy", "Staff Approval")
+		raw = self.open_real_session()[0]
+		self.assert_refused(raw, "ask staff", "JOIN_APPROVAL_REQUIRED")
+		approve_join(self.session_doc(raw).name)
+		self.assertEqual(request_bill(raw)["status"], "Requested")
+
+	def test_a_settled_order_whose_session_is_still_open(self):
+		raw = self.open_real_session()[0]
+		bill = self.place(raw)["invoice"]
+		frappe.db.set_value("POS Invoice", bill, "docstatus", 1)
+		self.addCleanup(frappe.db.set_value, "POS Invoice", bill, "docstatus", 0)
+		for ask in self.asks():
+			with self.subTest(ask=ask.__name__), self.assertRaises(frappe.PermissionError):
+				ask(raw)
+		self.assertEqual(self.requests(), [])
 
 
 class TestGetCustomerOrderStatus(SelfOrderPlacingFixtures):
