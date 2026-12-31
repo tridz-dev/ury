@@ -378,27 +378,38 @@ def _tables_to_lock(tables, invoice):
     return {member for name in names if name for member in _get_cluster_table_names(name)}
 
 
-def lock_tables(tables=(), invoice=None):
+def lock_tables(tables=(), invoice=None, commit=None, then=None):
     """Lock, until commit, the URY Table rows an action on `tables` or `invoice` can change.
 
-    Move, merge, unmerge, settle and order sends take these first, in name order, and only then lock bills
-    or read what they decide on. So two of them run one after the other and cannot deadlock. With nothing
-    written yet this commits, which gives up any row lock the caller holds.
+    Move, merge, unmerge, settle, cancel and order sends take these first, in name order, and only then lock
+    bills or read what they decide on. So two of them run one after the other and cannot deadlock. With nothing
+    written yet this commits, which gives up any row lock the caller holds: a caller that holds one passes
+    `commit=False`, and has locked the tables itself before taking it.
+
+    `then` takes the caller's other row locks, after the tables and before the next plain read.
     """
     # With nothing written yet, a commit starts a new transaction: the reads after the locks then see what
     # the one ahead committed, also where innodb_snapshot_isolation is off.
-    restart = not frappe.db.transaction_writes and not frappe.flags.in_test
+    if commit is None:
+        commit = not frappe.db.transaction_writes and not frappe.flags.in_test
     wanted = _tables_to_lock(tables, invoice)
     while True:
-        if restart:
+        if commit:
             frappe.db.commit()
         for name in sorted(wanted):
             frappe.db.sql("select name from `tabURY Table` where name = %s for update", name)
+        if then:
+            then()
         # A merge or a move that finished while we waited may have added tables.
         now = _tables_to_lock(tables, invoice)
         if now <= wanted:
             return
         wanted |= now
+
+
+def lock_bill(invoice):
+    """Row lock on a bill, for a `lock_tables` caller: tables are always locked before bills."""
+    frappe.db.sql("select name from `tabPOS Invoice` where name = %s for update", invoice)
 
 
 def _refuse_open_merged_order(cluster):
@@ -3278,6 +3289,12 @@ def customer_favourite_item(customer_name):
 
 @frappe.whitelist()
 def cancel_order(invoice_id, reason):
+    # The tables first, as for a move or a merge, so that what is read below cannot change under us. Only the
+    # staff request itself may commit for this: code that calls this function (guest cancel, the unpaid timer,
+    # another app) holds row locks of its own, and has to lock the tables before them.
+    is_request = frappe.form_dict.get("cmd") == f"{__name__}.cancel_order"
+    lock_tables(invoice=invoice_id, commit=None if is_request else False, then=lambda: lock_bill(invoice_id))
+
     pos_invoice = frappe.get_doc("POS Invoice", invoice_id)
 
     # Authorization gate: the session user must hold cancel rights on this

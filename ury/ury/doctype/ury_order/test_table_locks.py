@@ -26,9 +26,9 @@ frappe.init(site=args["site"], sites_path=args["sites_path"])
 frappe.connect()
 if frappe.db.sql("show variables like 'innodb_snapshot_isolation'"):
 	frappe.db.sql("set session innodb_snapshot_isolation = %s", args["isolation"])
-frappe.set_user("Guest" if args["action"] == "guest" else "Administrator")
+frappe.set_user("Guest" if args["action"] in ("guest", "guest_cancel") else "Administrator")
 
-from ury.ury.api import self_ordering
+from ury.ury.api import fire_gate, self_ordering
 from ury.ury.api.test_self_ordering_session_endpoints import site_hooks_off
 from ury.ury.doctype.ury_order import ury_order
 
@@ -53,7 +53,7 @@ p, result = args["params"], {}
 try:
 	with patch.object(frappe.db, "set_value", set_value), patch.object(ury_order, "kot_execute"), patch.object(
 		self_ordering, "kot_execute"
-	), patch.object(ury_order, "change_table_in_kot"), patch.object(ury_order, "_require_open_cashier_session"), patch.object(
+	), patch.object(ury_order, "change_table_in_kot"), patch.object(ury_order, "cancel_kot"), patch.object(ury_order, "_require_open_cashier_session"), patch.object(
 		ury_order, "getBranch", lambda: p.get("branch")
 	), patch.object(ury_order, "_get_closing_user", return_value="Administrator"), site_hooks_off():
 		action = args["action"]
@@ -68,6 +68,19 @@ try:
 				p["customer"], [{"mode_of_payment": p["mode"], "amount": p["amount"]}], "Administrator",
 				p["pos_profile"], "Administrator", None, p["table"], p["invoice"],
 			)
+		elif action == "cancel":
+			# as the till's request arrives: only then may the cancel commit before it locks
+			frappe.local.form_dict.cmd = "ury.ury.doctype.ury_order.ury_order.cancel_order"
+			ury_order.cancel_order(p["invoice"], "test")
+		elif action == "guest_cancel":
+			self_ordering.cancel_customer_order(p["session"], p["invoice"])
+		elif action == "unpaid_timer":
+			with patch.object(fire_gate, "stale_unpaid_invoices", return_value=[p["invoice"]]), patch.object(
+				fire_gate, "held_kots", return_value=["KOT"]
+			), patch.object(fire_gate, "is_paid", return_value=False), patch.object(
+				fire_gate, "food_sent", return_value=False
+			), patch.object(fire_gate, "has_online_money", return_value=False):
+				result["cancelled"] = fire_gate.auto_cancel_unpaid()
 		elif action == "guest":
 			out = self_ordering.add_customer_items(p["session"], [{"item": p["item"], "qty": 1}])
 			result["invoice"] = out["invoice"]
@@ -300,6 +313,52 @@ class TestTableLocks(test_open_bill.TestOpenBill):
 			self.assert_tables_right(results)
 
 		self.both_isolations(case)
+
+	def assert_cancelled(self, invoice, results):
+		self.assertEqual(frappe.db.get_value("POS Invoice", invoice, "docstatus"), 2, results)
+
+	def test_cancel_of_a_printed_bill_and_a_new_order_on_its_table(self):
+		def case(isolation):
+			for first in ("order", "cancel"):
+				self.clear_tables()
+				invoice = self.bill(printed=True)
+				cancel = "cancel", self.params(invoice=invoice)
+				order = "order", self.params(table=self.table)
+				pair = (order, cancel) if first == "order" else (cancel, order)
+				pause = "after" if first == "order" else "before"
+				results = self.run_pair(isolation, (*pair[0], pause), (*pair[1], None))
+				self.assertEqual([r.get("error") for r in results], [None, None], results)
+				self.assert_cancelled(invoice, results)
+				self.assertEqual(len(self.open_bills()), 1, results)
+				self.assert_tables_right(results)
+
+		self.both_isolations(case)
+
+	def cancel_and_merge(self, action):
+		def case(isolation):
+			for first in ("merge", "cancel"):
+				self.clear_tables()
+				session = self.open_real_session(table=True)[0]
+				invoice = self.place(session)["invoice"]
+				cancel = action, self.params(invoice=invoice, session=session)
+				merge = "merge", self.params(table=self.table, other=self.other)
+				pair = (merge, cancel) if first == "merge" else (cancel, merge)
+				pause = "after" if first == "merge" else "before"
+				results = self.run_pair(isolation, (*pair[0], pause), (*pair[1], None))
+				self.assertEqual([r.get("error") for r in results], [None, None], results)
+				self.assert_cancelled(invoice, results)
+				self.assert_tables_right(results)
+
+		self.both_isolations(case)
+
+	def test_staff_cancel_and_merge_of_its_table(self):
+		self.cancel_and_merge("cancel")
+
+	def test_guest_cancel_and_merge_of_its_table(self):
+		self.cancel_and_merge("guest_cancel")
+
+	def test_unpaid_timer_cancel_and_merge_of_its_table(self):
+		self.cancel_and_merge("unpaid_timer")
 
 
 # TestOpenBill is used for its fixtures; its tests run in test_open_bill.

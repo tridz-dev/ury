@@ -40,6 +40,7 @@ from ury.ury.doctype.ury_order.ury_order import (
     _resolve_or_create_pos_invoice,
     _ensure_invoice_reservation_ref,
     cancel_order,
+    lock_tables,
     price_items_for_invoice,
     price_set_by_hand,
     _invoices_holding_table,
@@ -1020,7 +1021,7 @@ def _refuse_dead_session(token_hash):
     )
 
 
-def _lock_session(session_token):
+def _lock_session(session_token, invoice=None, then=None):
     """Take a row lock on the Active session for `session_token`
     (SELECT ... FOR UPDATE) so concurrent orders on one session run one after
     the other until the first commits. Returns the locked row's name and
@@ -1034,24 +1035,35 @@ def _lock_session(session_token):
     written yet, and the next statement, the locking read, starts a fresh
     one.
 
-    The session's table is locked before it (see `lock_tables`). Both rows are
-    locked by name, so only this session and its table are held."""
+    The session's table is locked before it (see `lock_tables`), with the
+    tables of `invoice` when the caller is going to cancel that bill; `then`
+    takes the caller's further row locks. Rows are locked by name."""
     if not session_token:
         _throw("SESSION_EXPIRED", _("Missing ordering session"), frappe.PermissionError)
     token_hash = hashlib.sha256(session_token.encode()).hexdigest()
     name, table = frappe.db.get_value(
         "URY Ordering Session", {"token_hash": token_hash}, ["name", "table"],
     ) or (None, None)
+
+    def lock_session():
+        rows = name and frappe.db.sql(
+            "select name from `tabURY Ordering Session` where name = %s and status = 'Active' for update", name,
+        )
+        if not rows:
+            _refuse_dead_session(token_hash)
+        if then:
+            then()
+
+    if invoice:
+        # Nothing written yet: the commit only gives the lock wait a fresh snapshot.
+        lock_tables([table], invoice, commit=True, then=lock_session)
+        return name
     frappe.db.commit()  # nothing written yet; only gives the lock wait a fresh snapshot
     if table:
         # The table first, as the till takes it: this call may open or change the bill on it.
         frappe.db.sql("select name from `tabURY Table` where name = %s for update", table)
-    rows = name and frappe.db.sql(
-        "select name from `tabURY Ordering Session` where name = %s and status = 'Active' for update", name,
-    )
-    if not rows:
-        _refuse_dead_session(token_hash)
-    return rows[0][0]
+    lock_session()
+    return name
 
 
 def _resolve_session(session_token, read_only=False, extend=True):
@@ -2222,6 +2234,16 @@ def _cancel_limit():
     return cint(frappe.conf.get("ury_self_order_cancel_rate_limit")) or DEFAULT_CANCEL_LIMIT_PER_MINUTE
 
 
+def _is_guest_order(session_token, invoice_name):
+    """True when the invoice is an order of this session."""
+    return bool(frappe.db.sql(
+        "select 1 from `tabPOS Invoice` invoice "
+        "join `tabURY Ordering Session` session on session.name = invoice.custom_ordering_session "
+        "where invoice.name = %s and session.token_hash = %s",
+        (invoice_name, hashlib.sha256(session_token.encode()).hexdigest()),
+    ))
+
+
 def _guest_ticket_rows(session_token, invoice_name):
     """[(doctype, name)] of the kitchen tickets of the invoice and their
     execution rows; empty when the invoice is not an order of this session."""
@@ -2241,7 +2263,7 @@ def _guest_ticket_rows(session_token, invoice_name):
 
 
 def _lock_session_and_tickets(session_token, invoice_name):
-    """Lock the session, the invoice and its tickets, in that order, waiting for a kitchen
+    """Lock the tables, the session, the invoice and its tickets, in that order, waiting for a kitchen
     action in progress on one of them. A kitchen action that comes later waits
     until this request has finished, and then finds the tickets cancelled.
 
@@ -2250,15 +2272,19 @@ def _lock_session_and_tickets(session_token, invoice_name):
     after the snapshot. Every later read here sees what the kitchen committed.
     Rows are locked one by one by name: `invoice` and `kot` have no index, so a
     locking search on them would lock the tickets of every order."""
-    rows = []
+    invoice, rows = None, []
     if session_token and isinstance(session_token, str) and invoice_name and isinstance(invoice_name, str):
-        rows = _guest_ticket_rows(session_token, invoice_name)
-    _lock_session(session_token)  # ends the transaction of the reads above
-    if rows:
-        # Billing and the staff release lock the invoice before its tickets too.
-        rows = [("POS Invoice", invoice_name), *rows]
-    for doctype, name in rows:
-        frappe.db.sql(f"select name from `tab{doctype}` where name = %s for update", name)
+        if _is_guest_order(session_token, invoice_name):
+            invoice = invoice_name
+            # Billing and the staff release lock the invoice before its tickets too.
+            rows = [("POS Invoice", invoice), *_guest_ticket_rows(session_token, invoice)]
+
+    def lock_rows():
+        for doctype, name in rows:
+            frappe.db.sql(f"select name from `tab{doctype}` where name = %s for update", name)
+
+    # ends the transaction of the reads above
+    _lock_session(session_token, invoice=invoice, then=lock_rows)
 
 
 def _lock_session_and_invoice(session_token, or_table_bill=False):

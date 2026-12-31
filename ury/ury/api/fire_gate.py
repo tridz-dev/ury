@@ -282,14 +282,16 @@ def stale_unpaid_invoices():
 
 def auto_cancel_unpaid():
 	"""Scheduler: cancel orders held unpaid longer than their profile allows."""
-	from ury.ury.doctype.ury_order.ury_order import cancel_order
+	from ury.ury.doctype.ury_order.ury_order import cancel_order, lock_bill, lock_tables
 
 	cancelled = []
 	for invoice in stale_unpaid_invoices():
 		try:
 			# Paid, billed or released since the list was read? The new
-			# transaction starts with the row lock, so these reads are current.
+			# transaction takes the row locks first (tables, then the bill, as
+			# cancel_order needs them), so these reads are current.
 			frappe.db.commit()
+			lock_tables(invoice=invoice, then=lambda: lock_bill(invoice))
 			docstatus = frappe.db.get_value("POS Invoice", invoice, "docstatus", for_update=True)
 			if (docstatus != 0 or has_online_money(invoice) or is_paid(invoice) or not held_kots(invoice)
 					or food_sent(invoice)):
