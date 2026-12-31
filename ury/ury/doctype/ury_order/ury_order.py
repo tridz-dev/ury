@@ -11,7 +11,7 @@ from contextlib import contextmanager
 import frappe
 from frappe import _
 from frappe.model.document import Document
-from frappe.utils import add_days, cint, flt, fmt_money, get_datetime, today
+from frappe.utils import add_days, cint, flt, fmt_money, get_datetime, now_datetime, today
 from erpnext.controllers.queries import item_query
 from ury.ury.utils.online_payments import (
 	can_make_refund_task,
@@ -112,6 +112,8 @@ def merge_tables_batch(anchor_table, tables):
     )
 
     cluster = set(cluster)
+    # Tables that were on their own until now; the ones already merged keep their time.
+    joined = set(targets) | (cluster if len(cluster) == 1 else set())
 
     for target in targets:
 
@@ -186,6 +188,11 @@ def merge_tables_batch(anchor_table, tables):
             else None,
             update_modified=False,
         )
+
+    # A guest session older than this cannot call staff about the merged bill (see bill_to_ask_about).
+    merged_at = now_datetime()
+    for table in sorted(joined):
+        frappe.db.set_value("URY Table", table, "merged_at", merged_at, update_modified=False)
 
     # Sync order only to selected cluster
     _sync_active_order_with_merge_cluster(
@@ -522,6 +529,7 @@ TABLE_RELEASE_FIELDS = {
     "occupied": 0,
     "latest_invoice_time": None,
     "merged_with": None,
+    "merged_at": None,
 }
 
 
@@ -561,7 +569,7 @@ def release_tables_without_open_order(tables, exclude_invoices=None, fields=None
     fields = fields or TABLE_RELEASE_FIELDS
     # A printed bill no longer occupies its table, but merged tables stay together until it is settled.
     if "merged_with" in fields and any(_invoices_holding_table(t, exclude=exclude_invoices) for t in tables or []):
-        fields = {key: value for key, value in fields.items() if key != "merged_with"}
+        fields = {key: value for key, value in fields.items() if key not in ("merged_with", "merged_at")}
     released = []
     for table in dict.fromkeys(t for t in (tables or []) if t):
         if _invoices_holding_table(table, exclude=exclude_invoices, unprinted_only=True):
@@ -628,8 +636,7 @@ def unmerge_tables(table):
         frappe.db.set_value(
             "URY Table",
             member,
-            "merged_with",
-            None,
+            {"merged_with": None, "merged_at": None},
         )
 
     _reconcile_open_invoices_for_tables(cluster)
@@ -3121,7 +3128,23 @@ def table_transfer(table, newTable, invoice):
     # inconsistent. An empty matching-KOT set is a valid no-op and does not
     # raise.
     change_table_in_kot(pos_invoice.name, new_table.name, pos_invoice.branch)
+    _move_service_requests(pos_invoice.name, current_table.name, new_table.name)
     publish_table_occupancy_updates([current_table.name, new_table.name])
+
+
+def _move_service_requests(invoice, table, new_table):
+    """Open requests to staff go with the guests: those about the moved bill, and, unless another bill
+    keeps the old table, the calls made from it without an order."""
+    open_requests = {"status": ["!=", "Resolved"]}
+    names = frappe.get_all("URY Service Request", filters={**open_requests, "invoice": invoice}, pluck="name")
+    if not _invoices_holding_table(table, exclude=[invoice]):
+        names += frappe.get_all(
+            "URY Service Request",
+            filters={**open_requests, "table": table, "invoice": ["is", "not set"]},
+            pluck="name",
+        )
+    for name in names:
+        frappe.db.set_value("URY Service Request", name, "table", new_table)
 
 
 # Only these roles can be picked as the new captain of an order.

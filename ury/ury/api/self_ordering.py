@@ -2432,8 +2432,8 @@ def bill_to_ask_about(session):
     Only a session opened with the table's code can use the table's bill, and
     only one opened after the bill came to the table: an older one may be left
     from the party before. Scanning the code again opens a new session.
-    A merge of tables leaves no time, so a guest at a table that was merged into
-    the bill's table is always refused."""
+    At a table merged with the bill's table the session must also be newer than
+    the merge."""
     if session.table and session.invoice:
         if _settled(session.invoice):
             # The job that closes the session has not run yet; new guests may sit there.
@@ -2450,7 +2450,12 @@ def bill_to_ask_about(session):
     bill = bills[0]
     if bill.invoice_printed:
         _refuse_bill_request("TABLE_BILL_PRINTED", _("The bill for this table is already printed. Please ask our staff."))
-    if bill.restaurant_table != session.table or session.opened_at <= _on_table_since(bill.name):
+    since = _on_table_since(bill.name)
+    if bill.restaurant_table != session.table:
+        # A merge made before merged_at was recorded has no time: refused until the tables are merged again.
+        merged_at = frappe.db.get_value("URY Table", session.table, "merged_at")
+        since = max(since, merged_at) if merged_at else None
+    if not since or session.opened_at <= since:
         _refuse_bill_request("TABLE_SCAN_AGAIN", _("Please scan the table code again, then repeat your request."))
     _check_table_join(session, frappe.get_doc("URY Self Ordering Profile", session.ordering_profile), bill.name, None)
     return bill.name

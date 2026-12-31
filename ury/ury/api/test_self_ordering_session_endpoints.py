@@ -1630,7 +1630,7 @@ class TestAskingForTheTablesBill(TableFixtures):
 		return name
 
 	def remove_table(self, name):
-		frappe.db.set_value("URY Table", self.a["table"], "merged_with", None)
+		frappe.db.set_value("URY Table", self.a["table"], {"merged_with": None, "merged_at": None})
 		frappe.db.delete("URY Service Request", {"table": name})
 		frappe.db.delete("URY Ordering Session", {"table": name})
 		frappe.db.delete("POS Invoice", {"restaurant_table": name, "docstatus": 0})
@@ -1646,8 +1646,58 @@ class TestAskingForTheTablesBill(TableFixtures):
 		self.assertEqual(frappe.db.get_value("POS Invoice", bill, "custom_merged_tables"), other)
 		for raw in (guest, later):
 			self.assert_refused(raw, "scan the table code again", "TABLE_SCAN_AGAIN")
+		# A new scan after the merge works, for a guest who has not ordered.
+		again = get_ordering_context(token=generate_qr_token(self.a["profile"], other))["session"]
+		asked = request_bill(again)
+		self.assertEqual(asked["status"], "Requested")
+		self.assertEqual(frappe.db.get_value("URY Service Request", asked["request"], "table"), other)
 		# Guests at the bill's own table are not affected.
-		self.assertEqual(request_bill(self.open_real_session()[0])["status"], "Requested")
+		self.assertEqual(request_bill(self.open_real_session()[0])["request"], asked["request"])
+
+	def test_unmerging_forgets_the_time_of_the_merge(self):
+		from ury.ury.doctype.ury_order.ury_order import unmerge_tables
+
+		other = self.second_table()
+		self.merge(other, self.a["table"])
+		times = lambda: [frappe.db.get_value("URY Table", t, "merged_at") for t in (self.a["table"], other)]
+		self.assertTrue(all(times()))
+		unmerge_tables(other)
+		self.assertEqual(times(), [None, None])
+
+	def move_bill(self, bill, to):
+		"""The till's own move of a bill to a free table."""
+		from ury.ury.doctype.ury_order import ury_order
+
+		frappe.db.set_value("URY Table", to, "occupied", 0)
+		with patch.object(ury_order, "_has_role", return_value=True), patch.object(ury_order, "change_table_in_kot"):
+			ury_order.table_transfer(self.a["table"], to, bill)
+
+	def test_a_move_takes_the_open_requests_along(self):
+		other = self.second_table()
+		called_first = request_assistance(self.open_real_session()[0])["request"]
+		raw = self.open_real_session()[0]
+		bill = self.place(raw)["invoice"]
+		asked = [called_first] + [ask(raw)["request"] for ask in self.asks()]
+		self.move_bill(bill, other)
+		for name in asked:
+			self.assertEqual(frappe.db.get_value("URY Service Request", name, "table"), other)
+		# New guests at the table that was left are not told they already called.
+		self.assertEqual(request_assistance(self.open_real_session()[0])["status"], "Requested")
+
+	def test_a_move_leaves_the_calls_of_guests_who_stay(self):
+		other = self.second_table()
+		raw = self.open_real_session()[0]
+		bill = self.place(raw)["invoice"]
+		asked = request_bill(raw)["request"]
+		# New guests ordered on the table after this bill was printed.
+		frappe.db.set_value("POS Invoice", bill, "invoice_printed", 1)
+		second = frappe.copy_doc(frappe.get_doc("POS Invoice", bill))
+		second.invoice_printed = 0
+		second.insert(ignore_permissions=True)
+		stays = request_assistance(self.open_real_session()[0])["request"]
+		self.move_bill(bill, other)
+		table = lambda name: frappe.db.get_value("URY Service Request", name, "table")
+		self.assertEqual((table(asked), table(stays)), (other, self.a["table"]))
 
 	def test_a_request_names_the_table_the_guests_were_moved_to(self):
 		raw = self.open_real_session()[0]
