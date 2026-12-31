@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import { Bell } from 'lucide-react';
 import { Button, cn, surfaceClass } from '@ury/ui';
 import { useTillAlerts } from '../store/till-alerts';
 import { getActiveLanguage, t } from '../i18n';
 
 /** The warnings of this sitting. No bell while there is none; its place is kept, so nothing moves when one comes. */
-export default function TillAlerts() {
+function TillAlerts() {
   const alerts = useTillAlerts((s) => s.alerts);
   const clear = useTillAlerts((s) => s.clear);
   const unread = useTillAlerts((s) => s.unread);
@@ -101,3 +101,5 @@ export default function TillAlerts() {
     </div>
   );
 }
+
+export default memo(TillAlerts);

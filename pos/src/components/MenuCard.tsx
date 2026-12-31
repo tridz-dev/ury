@@ -148,7 +148,8 @@ const MenuCard: FC<MenuCardProps> = ({
         'relative flex w-full touch-manipulation select-none overflow-hidden bg-card text-start text-card-foreground transition-colors active:bg-primary-tint [-webkit-touch-callout:none]',
         inList
           ? cn('items-center gap-2 border-b border-e border-border px-3 hover:bg-muted', compact ? 'h-11' : 'h-12')
-          : cn(surfaceClass, 'transition-shadow hover:border-hair2 hover:shadow'),
+          // No resting shadow: on hundreds of cards it is paint work with every dish added.
+          : cn(surfaceClass, 'shadow-none hover:border-hair2 hover:shadow'),
         !inList && (large ? cn('flex-col', compact ? 'min-h-40' : 'min-h-48') : compact ? 'min-h-16' : 'min-h-20'),
         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
         isUnavailable && 'bg-transparent text-muted-foreground',
@@ -195,7 +196,7 @@ const MenuCard: FC<MenuCardProps> = ({
           loading="lazy"
           className={cn(
             'flex-shrink-0 bg-muted object-cover',
-            large ? cn('w-full', compact ? 'h-20' : 'h-28') : cn('ms-1 self-center rounded-md', compact ? 'h-14 w-14' : 'h-18 w-18'),
+            large ? cn('w-full', compact ? 'h-20' : 'h-28') : cn('self-stretch [contain:size]', compact ? 'w-16' : 'w-18'),
             isUnavailable && 'opacity-50 grayscale',
           )}
           onError={() => setImageFailed(true)}
@@ -223,7 +224,8 @@ const MenuCard: FC<MenuCardProps> = ({
         >
           <span className="block min-w-0">
             {nameText}
-            {course && !compact && <span className="block truncate text-xs text-text-tertiary">{tData(course)}</span>}
+            {/* The card cuts a long one: a clip of its own would cost a paint layer on every card. */}
+            {course && !compact && <span className="block whitespace-nowrap text-xs text-text-tertiary">{tData(course)}</span>}
           </span>
           <span id={detailsId} className="flex min-h-5 flex-shrink-0 items-center gap-2 text-sm text-muted-foreground">
             <span className={cn('me-auto truncate tabular-nums', !isUnavailable && 'font-semibold text-foreground')}>{priceText}</span>

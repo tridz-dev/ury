@@ -14,6 +14,9 @@ interface OrderTypeSelectProps {
   disabled?: boolean;
 }
 
+// Made once: the same element again is not drawn again, and this control redraws with every dish.
+const TYPE_ICONS = new Map(ORDER_TYPES.map(({ value, icon: Icon }) => [value, <Icon key={value} className="h-4 w-4" aria-hidden />]));
+
 const OrderTypeSelect = ({ disabled }: OrderTypeSelectProps) => {
   const {
     selectedOrderType,
@@ -96,7 +99,7 @@ const OrderTypeSelect = ({ disabled }: OrderTypeSelectProps) => {
     <div className="contents">
       {/* One control: every type in one row, each as wide as its name needs, so none wraps or scrolls away. */}
       <div className="col-span-2 flex flex-wrap gap-0.5 rounded-lg bg-muted p-1">
-        {ORDER_TYPES.map(({ value, icon: Icon }) => {
+        {ORDER_TYPES.map(({ value }) => {
           const isDineIn = value === DINE_IN;
           const lockedWhileUpdating = isUpdatingOrder && !canEditExistingOrderType;
           const isDisabled = disabled || (isDineIn && isRestrictedFromTableOrders) || lockedWhileUpdating;
@@ -117,7 +120,7 @@ const OrderTypeSelect = ({ disabled }: OrderTypeSelectProps) => {
               disabled={isDisabled}
               title={isDineIn && isRestrictedFromTableOrders ? t('errors.dine_in_restricted') || 'Dine In is not available for your role' : undefined}
             >
-              <Icon className="h-4 w-4" aria-hidden />
+              {TYPE_ICONS.get(value)}
               {orderTypeLabel(value)}
             </Button>
           );

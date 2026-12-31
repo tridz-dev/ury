@@ -170,8 +170,9 @@ const MenuList: React.FC<MenuListProps> = ({ onItemClick, onItemOptions }) => {
             )}
           </div>
         ) : (
+          // A paint layer of its own: a change in the cart then does not rebuild the layers of hundreds of cards.
           <div ref={grid} data-testid="dishes" className={cn(
-            'grid',
+            'grid will-change-transform',
             COLUMNS[view],
             view === 'list' ? 'overflow-hidden rounded-lg border border-border bg-card' : compact ? 'gap-1' : 'gap-1 xl:gap-1.5',
             isInteractionDisabled && "opacity-50 pointer-events-none"

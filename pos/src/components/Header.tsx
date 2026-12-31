@@ -38,6 +38,8 @@ import SideSheet from './common/SideSheet';
 import { useTill } from './till-context';
 import { PrinterStatusButton } from './PrinterWatch';
 
+const SEARCH_ICON = <Search className="me-2 h-4 w-4 flex-shrink-0 text-text-tertiary" aria-hidden />;
+
 const Header = () => {
   const [showUserMenu, setShowUserMenu] = useState(false);
   const userMenuRef = useRef<HTMLDivElement>(null);
@@ -189,7 +191,7 @@ const Header = () => {
         {/* Search Bar */}
         {location.pathname !== '/dashboard' && !matchPath(PAYMENT_ROUTE, location.pathname) ? (
           <div className="px-3 h-11 flex-1 flex items-center max-w-2xl mx-8 bg-muted border border-input rounded-md text-sm">
-            <Search className="me-2 h-4 w-4 flex-shrink-0 text-text-tertiary" aria-hidden />
+            {SEARCH_ICON}
             <Input
               ref={searchInputRef}
               placeholder={searchPlaceholder}

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronDown, ChevronUp, LayoutGrid } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { cn, NavPanel, NavPanelItem } from '@ury/ui';
@@ -120,4 +120,5 @@ const Sidebar = ({ disabled }: SidebarProps) => {
   );
 };
 
-export default Sidebar;
+// Its parent redraws with every dish added; this has nothing to do with the cart.
+export default memo(Sidebar);

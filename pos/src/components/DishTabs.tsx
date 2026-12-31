@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { LayoutGrid, Star } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { Button, cn, raisedSelectedClass } from '@ury/ui';
@@ -5,7 +6,7 @@ import { usePOSStore } from '../store/pos-store';
 import { t } from '../i18n';
 
 /** Every dish or the special ones. Nothing where the menu has no special dish: there is nothing to choose. */
-export default function DishTabs({ disabled }: { disabled?: boolean }) {
+function DishTabs({ disabled }: { disabled?: boolean }) {
   const { quickFilter, setQuickFilter, setSelectedCategory, hasSpecial } = usePOSStore(
     useShallow((s) => ({
       quickFilter: s.quickFilter,
@@ -52,3 +53,6 @@ export default function DishTabs({ disabled }: { disabled?: boolean }) {
     </div>
   );
 }
+
+// Its parent redraws with every dish added; this has nothing to do with the cart.
+export default memo(DishTabs);

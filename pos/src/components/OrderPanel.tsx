@@ -59,6 +59,13 @@ interface OrderPanelProps {
   onSavedBill?: (bill: string | null) => void;
 }
 
+// Made once: the same element again is not drawn again, and the cart redraws with every dish.
+const NOTE_ICON = <MessageSquare className="mt-0.5 h-3.5 w-3.5 flex-shrink-0 text-text-tertiary" aria-hidden />;
+const OPTIONS_ICON = <SlidersHorizontal className="h-4 w-4 text-muted-foreground" aria-hidden />;
+const REMOVE_ICON = <Trash2 className="h-4 w-4 text-muted-foreground" aria-hidden />;
+const ADD_NOTE_ICON = <MessageSquare className="h-4 w-4" aria-hidden />;
+const CLEAR_ICON = <Trash2 className="h-4 w-4" aria-hidden />;
+
 const OrderPanel = ({ open = false, onClose, savedBill, onSavedBill }: OrderPanelProps) => {
   const { 
     activeOrders, 
@@ -567,7 +574,7 @@ const OrderPanel = ({ open = false, onClose, savedBill, onSavedBill }: OrderPane
                       {options && <span className="block text-13 text-muted-foreground">{options}</span>}
                       {item.comment && (
                         <span className="flex items-start gap-1.5 text-13 text-muted-foreground">
-                          <MessageSquare className="mt-0.5 h-3.5 w-3.5 flex-shrink-0 text-text-tertiary" aria-hidden />
+                          {NOTE_ICON}
                           <span className="min-w-0 break-words">{item.comment}</span>
                         </span>
                       )}
@@ -631,7 +638,7 @@ const OrderPanel = ({ open = false, onClose, savedBill, onSavedBill }: OrderPane
                         aria-label={`${t('cart.options')}: ${item.name}`}
                         disabled={isInteractionDisabled}
                       >
-                        <SlidersHorizontal className="h-4 w-4 text-muted-foreground" aria-hidden />
+                        {OPTIONS_ICON}
                         {t('cart.options')}
                       </Button>
                       <Button
@@ -642,7 +649,7 @@ const OrderPanel = ({ open = false, onClose, savedBill, onSavedBill }: OrderPane
                         aria-label={`${t('common.remove')}: ${item.name}`}
                         disabled={isInteractionDisabled}
                       >
-                        <Trash2 className="h-4 w-4 text-muted-foreground" aria-hidden />
+                        {REMOVE_ICON}
                         {t('common.remove')}
                       </Button>
                     </div>
@@ -658,7 +665,7 @@ const OrderPanel = ({ open = false, onClose, savedBill, onSavedBill }: OrderPane
                 className="px-2 text-muted-foreground"
                 disabled={isInteractionDisabled}
               >
-                <MessageSquare className="h-4 w-4" aria-hidden />
+                {ADD_NOTE_ICON}
                 {orderComment ? t('cart.edit_comment') : t('cart.add_comment')}
               </Button>
               <Button
@@ -671,7 +678,7 @@ const OrderPanel = ({ open = false, onClose, savedBill, onSavedBill }: OrderPane
                 className="ms-auto px-2 text-muted-foreground"
                 disabled={isInteractionDisabled}
               >
-                <Trash2 className="h-4 w-4" aria-hidden />
+                {CLEAR_ICON}
                 {t('cart.clear_cart')}
               </Button>
             </div>
@@ -680,7 +687,7 @@ const OrderPanel = ({ open = false, onClose, savedBill, onSavedBill }: OrderPane
           <div className="flex-shrink-0 border-t border-hair2 bg-rail px-4 pb-4 pt-3">
             {orderComment && (
               <p className="mb-3 flex items-start gap-2 rounded-md border border-hair bg-card px-3 py-2 text-13 text-muted-foreground">
-                <MessageSquare className="mt-0.5 h-3.5 w-3.5 flex-shrink-0 text-text-tertiary" aria-hidden />
+                {NOTE_ICON}
                 <span className="line-clamp-2 min-w-0 break-words">{orderComment}</span>
               </p>
             )}
