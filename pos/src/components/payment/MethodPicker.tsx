@@ -35,7 +35,7 @@ const MethodPicker = ({ payment }: { payment: Payment }) => {
   // The picker shows the chosen one only while the bill is still theirs.
   const chosen = payment.picked?.id === payment.customer ? payment.picked : null;
   // Points on the bill belong to its customer.
-  const fixed = (payment.totals?.loyalty ?? 0) > 0;
+  const fixed = (payment.totals?.loyalty ?? 0) > 0 || payment.loyaltyDiscount;
   const amount = `\u2068${formatCurrency(payment.remaining)}\u2069`;
 
   return (

@@ -433,6 +433,24 @@ describe('no part payment for the unnamed customer (R22-3)', () => {
     expect(makeInvoice()[0].customer).toBe('CUST-2');
   });
 
+  it('keeps the customer while their points are a discount on the bill', async () => {
+    withLoyalty();
+    allowPart();
+    (window as any).frappe.boot.ury_pos_loyalty.capabilities.redeem_mode = 'discount';
+    const usual = vi.mocked(call.post).getMockImplementation()!;
+    vi.mocked(call.post).mockImplementation((async (method: string, body: any) => {
+      if (last(method) !== 'apply') return usual(method, body);
+      server.bill.discount_amount = 20;
+      return { message: { ok: true, points: 200, amount: 20, redeem_mode: 'discount', hold_id: null } };
+    }) as any);
+    await openPage();
+    await redeemPoints();
+    await waitFor(() => expect(screen.getByTestId('payment-due')).toHaveTextContent('105'));
+    type(screen.getByLabelText('Cash received'), '60');
+    expect(screen.getByTestId('payment-part')).toHaveTextContent(/Asha.* owes it/);
+    expect(screen.queryByTestId('payment-customer')).toBeNull();
+  });
+
   it('checks the chosen customer for membership, and Cancel loyalty goes back to them', async () => {
     withLoyalty();
     allowPart();
