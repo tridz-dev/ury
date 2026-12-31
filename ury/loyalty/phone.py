@@ -1,10 +1,12 @@
-"""Phone matching for member lookup, without a country-specific library."""
+"""Phone matching for member lookup."""
 
 import re
 
 import frappe
+import phonenumbers
 
 MIN_DIGITS = 6
+FIELDS = ("mobile_no", "mobile_number")
 
 
 def digits(raw):
@@ -22,37 +24,51 @@ def normalise(raw):
 	return ("+" if text.startswith("+") or digits(text).startswith("00") else "") + only
 
 
-def forms(raw):
-	"""The ways a phone may be stored on a Customer: as typed, digits, +digits, and the local part."""
+def region(company=None):
+	"""The country a number without a country code belongs to: the company's, else the site's. "AE", or None."""
+	country = frappe.get_cached_value("Company", company, "country") if company else None
+	country = country or frappe.db.get_single_value("System Settings", "country")
+	code = frappe.get_cached_value("Country", country, "code") if country else None
+	return code.upper() if code else None
+
+
+def key(raw, country=None):
+	"""One spelling for every way to write a number: 050 123 4567, 971501234567 and +971-50-1234567 are the same in AE.
+	A number that cannot be read is compared by its digits only."""
 	norm = normalise(raw)
 	if not norm:
-		return []
-	only = digits(norm)
-	out = [str(raw).strip(), norm, only, "+" + only]
-	if len(only) > 10:
-		out += [only[-10:], "0" + only[-9:]]
-	return list(dict.fromkeys(f for f in out if f))
-
-
-def find_customer(raw, fields=("mobile_no",)):
-	"""The enabled Customer with this phone: an exact form first, then a unique match on the last 9 digits."""
-	candidates = forms(raw)
-	if not candidates:
 		return None
-	meta = frappe.get_meta("Customer")
-	fields = [f for f in fields if meta.has_field(f) or f == "mobile_no"]
-	for fieldname in fields:
-		name = frappe.db.get_value(
-			"Customer", {fieldname: ["in", candidates], "disabled": 0}, "name", order_by="creation asc"
-		)
-		if name:
-			return name
-	tail = digits(raw)[-9:]
-	if len(tail) == 9:
-		for fieldname in fields:
-			names = frappe.get_all(
-				"Customer", filters={fieldname: ["like", f"%{tail}"], "disabled": 0}, pluck="name", limit=2
-			)
-			if len(names) == 1:
-				return names[0]
-	return None
+	if norm.startswith("+"):
+		return _parsed(norm, None, phonenumbers.is_possible_number) or norm
+	return (
+		_parsed(norm, country, phonenumbers.is_valid_number)
+		or _parsed("+" + norm, None, phonenumbers.is_valid_number)
+		or _parsed(norm, country, phonenumbers.is_possible_number)
+		or norm
+	)
+
+
+def _parsed(text, country, accept):
+	try:
+		number = phonenumbers.parse(text, country)
+	except phonenumbers.NumberParseException:
+		return None
+	return phonenumbers.format_number(number, phonenumbers.PhoneNumberFormat.E164) if accept(number) else None
+
+
+def find_customers(raw, company=None):
+	"""Every enabled Customer with this phone, the oldest first. The till saves it in `mobile_number`, ERPNext in `mobile_no`."""
+	country = region(company)
+	wanted = key(raw, country)
+	if not wanted:
+		return []
+	# The end of the number, whatever is written between the digits; `key` then decides.
+	pattern = "%" + "%".join(digits(raw)[-7:]) + "%"
+	rows = frappe.get_all(
+		"Customer",
+		filters={"disabled": 0},
+		or_filters=[[field, "like", pattern] for field in FIELDS],
+		fields=["name", *FIELDS],
+		order_by="creation asc, name asc",
+	)
+	return [row.name for row in rows if wanted in {key(row.get(field), country) for field in FIELDS}]

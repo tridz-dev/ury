@@ -177,7 +177,7 @@ def summary(customer=None, phone=None):
 	user = require_staff()
 	provider = _provider()
 	if not customer:
-		customer = phones.find_customer(_phone(phone)) if phone else None
+		customer = provider.lookup(_phone(phone), context(user)).customer if phone else None
 	if not customer:
 		raise LoyaltyError(NOT_FOUND, _("This number is not a loyalty member."))
 	frappe.has_permission("Customer", doc=customer, throw=True)

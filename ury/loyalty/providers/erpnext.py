@@ -2,6 +2,7 @@
 
 - Member: a Customer with this phone whose `loyalty_program` is the shared program's owner program (or, with no
   shared program, any program of the till's company).
+  Two members with the same phone are refused, never guessed between.
 - Balance and tier: summed over the shared program (see ury.loyalty.shared_program); the tier name is the server's.
 - Redeem: points are a payment line. apply sets `redeem_loyalty_points`, `loyalty_points` and `loyalty_program` on
   the draft POS Invoice and saves it; ERPNext computes `loyalty_amount`, validates the balance and the bill, posts the
@@ -24,6 +25,7 @@ from ury.loyalty.provider import (
 	INSUFFICIENT_POINTS,
 	INVALID_POINTS,
 	NOT_FOUND,
+	PHONE_SHARED,
 	REDEEM_CAP_EXCEEDED,
 	Capabilities,
 	Enrolment,
@@ -118,8 +120,24 @@ class ERPNextLoyaltyProvider(LoyaltyProvider):
 			== "Multiple Tier Program"
 		)
 
+	def _customers(self, phone, company):
+		"""(the member with this phone or None, all customers with it). Several members: refused, not guessed."""
+		customers = phones.find_customers(phone, company)
+		members = [name for name in customers if self.is_member(name, company)]
+		if len(members) > 1:
+			raise self._shared_phone()
+		return (members[0] if members else None), customers
+
+	@staticmethod
+	def _shared_phone():
+		return LoyaltyError(
+			PHONE_SHARED, _("Several customers have this phone number. Ask a manager to correct them in the customer list.")
+		)
+
 	def lookup(self, phone, ctx):
-		customer = phones.find_customer(phone)
+		customer, customers = self._customers(phone, ctx.company)
+		if not customer and len(customers) == 1:
+			customer = customers[0]
 		if not customer or not self.is_member(customer, ctx.company):
 			return Member(found=False, customer=customer)
 		info = self._member_info(customer, ctx)
@@ -157,7 +175,9 @@ class ERPNextLoyaltyProvider(LoyaltyProvider):
 		)
 
 	def quote(self, invoice, phone, customer, code, ctx):
-		customer = customer or (phones.find_customer(phone) if phone else None) or invoice.get("customer")
+		if not customer:
+			# A number that is typed is never answered with the member already on the bill.
+			customer = self._customers(phone, invoice.company)[0] if phone else invoice.get("customer")
 		if not customer or not self.is_member(customer, invoice.company):
 			raise LoyaltyError(NOT_FOUND, _("This number is not a loyalty member."))
 		program = self.program_for(invoice.company, customer)
@@ -255,7 +275,8 @@ class ERPNextLoyaltyProvider(LoyaltyProvider):
 		if not (invoice.get("redeem_loyalty_points") and cint(invoice.get("loyalty_points"))):
 			member_phone = None
 			if invoice.get("customer") and self.is_member(invoice.customer, invoice.company):
-				member_phone = frappe.db.get_value("Customer", invoice.customer, "mobile_no") or None
+				member_phone = frappe.db.get_value("Customer", invoice.customer, list(phones.FIELDS))
+				member_phone = next((value for value in member_phone or () if value), None)
 			return Status(applied=False, phone=member_phone)
 		info = self._member_info(invoice.customer, ctx)
 		return Status(
@@ -275,10 +296,12 @@ class ERPNextLoyaltyProvider(LoyaltyProvider):
 		program = self.enrol_program(ctx.company)
 		if not program:
 			raise LoyaltyError(NOT_FOUND, _("There is no loyalty program for this company."))
-		customer = phones.find_customer(phone)
-		already = bool(customer) and self.is_member(customer, ctx.company)
+		customer, customers = self._customers(phone, ctx.company)
+		already = bool(customer)
 		if not customer:
-			customer = self._create_customer(phone, name)
+			if len(customers) > 1:
+				raise self._shared_phone()
+			customer = customers[0] if customers else self._create_customer(phone, name)
 		if not already:
 			frappe.db.set_value("Customer", customer, "loyalty_program", program)
 		info = self._member_info(customer, ctx)
@@ -296,7 +319,7 @@ class ERPNextLoyaltyProvider(LoyaltyProvider):
 		doc = frappe.new_doc("Customer")
 		doc.customer_name = (str(name or "").strip() or phones.normalise(phone))[:140]
 		doc.customer_type = "Individual"
-		doc.mobile_no = phones.normalise(phone)
+		doc.mobile_no = doc.mobile_number = phones.normalise(phone)  # the till searches and requires the second one
 		doc.flags.ignore_permissions = True
 		doc.insert()
 		return doc.name

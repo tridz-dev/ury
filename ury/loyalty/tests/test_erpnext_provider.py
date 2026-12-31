@@ -69,7 +69,7 @@ class TestCapabilities(Base):
 class TestLookup(Base):
 	def test_member_found_with_server_tier_name(self):
 		prov = self.member(provider())
-		with patch.object(mod.phones, "find_customer", return_value="CUST-1"):
+		with patch.object(mod.phones, "find_customers", return_value=["CUST-1"]):
 			got = prov.lookup("+971500000001", CTX).as_dict()
 		self.assertEqual(
 			got,
@@ -86,12 +86,12 @@ class TestLookup(Base):
 	def test_customer_not_enrolled_can_be_offered_enrolment(self):
 		prov = provider()
 		patch.object(prov, "is_member", return_value=False).start()
-		with patch.object(mod.phones, "find_customer", return_value="CUST-9"):
+		with patch.object(mod.phones, "find_customers", return_value=["CUST-9"]):
 			got = prov.lookup("0500000009", CTX)
 		self.assertEqual((got.found, got.customer), (False, "CUST-9"))
 
 	def test_unknown_phone(self):
-		with patch.object(mod.phones, "find_customer", return_value=None):
+		with patch.object(mod.phones, "find_customers", return_value=[]):
 			self.assertFalse(provider().lookup("0500000000", CTX).found)
 
 

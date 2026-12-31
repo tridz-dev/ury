@@ -38,6 +38,7 @@ CONTRACT_ERRORS = frozenset(
 # Request errors the layer itself raises (bad input, the bill, the till), shared by all providers
 INVALID_PHONE = "INVALID_PHONE"
 INVALID_POINTS = "INVALID_POINTS"
+PHONE_SHARED = "PHONE_SHARED"  # several customers have this number, and nothing tells which one is meant
 ORDER_NOT_FOUND = "ORDER_NOT_FOUND"
 ORDER_CLOSED = "ORDER_CLOSED"
 WRONG_BRANCH = "WRONG_BRANCH"
@@ -49,6 +50,7 @@ REQUEST_ERRORS = frozenset(
 	{
 		INVALID_PHONE,
 		INVALID_POINTS,
+		PHONE_SHARED,
 		ORDER_NOT_FOUND,
 		ORDER_CLOSED,
 		WRONG_BRANCH,
