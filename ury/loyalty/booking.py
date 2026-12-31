@@ -1,8 +1,6 @@
-"""Where the ledger shows points that were taken as a discount (URY Loyalty Settings -> Points in the Ledger).
-
-As a discount (default): the bill is booked net of it, like any discount. To the loyalty account: the guest's total and
-the tax are the same, and the consolidated invoice also debits the loyalty account with the points' share of the net
-discount and credits the income account with it, so income shows gross and the cost of the points has its own line.
+"""Points taken as a discount that get their own ledger line ("Own account when used", ury.loyalty.accounting): the
+guest's total and the tax are the same, and the consolidated invoice also debits the loyalty account with the points'
+share of the net discount and credits the income account with it, so income shows gross and the points their own line.
 """
 
 import frappe
@@ -10,7 +8,6 @@ from frappe.utils import flt
 
 from ury.loyalty import status
 
-TO_ACCOUNT = "To the loyalty account"
 FIELD = "ury_loyalty_discount"
 
 

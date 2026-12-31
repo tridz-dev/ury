@@ -26,7 +26,7 @@
   "shared_program_name",
   "program_companies",
   "section_tender",
-  "discount_booking",
+  "company_accounting",
   "redemption_account",
   "column_break_tender",
   "redemption_cost_center"
@@ -166,22 +166,21 @@
    "fieldtype": "Section Break",
    "label": "Points in the Ledger",
    "collapsible": 1,
-   "description": "ERPNext loyalty books redeemed points to the Loyalty Program's own expense account and cost center. These settings are for other providers. A provider that redeems as a payment line always books to the account below."
+   "description": "ERPNext loyalty books redeemed points to the Loyalty Program's own expense account and cost center. For other providers, choose per company below."
   },
   {
-   "fieldname": "discount_booking",
-   "fieldtype": "Select",
-   "label": "Points Taken as a Discount",
-   "options": "As a discount\nTo the loyalty account",
-   "default": "As a discount",
-   "description": "As a discount: income is lowered. To the loyalty account: the guest's total and the tax are the same, and the points get their own line when the shift is closed."
+   "fieldname": "company_accounting",
+   "fieldtype": "Table",
+   "label": "Accounting for Points",
+   "options": "URY Loyalty Company Accounting",
+   "description": "One row per company that should not use the default, Discount when used. Own account when used applies to a provider that takes points as a discount; ERPNext loyalty books used points to its program's expense account."
   },
   {
    "fieldname": "redemption_account",
    "fieldtype": "Link",
-   "label": "Loyalty Account",
+   "label": "Redemption Account",
    "options": "Account",
-   "mandatory_depends_on": "eval:doc.discount_booking=='To the loyalty account'"
+   "description": "Only for a provider that takes points as a payment line."
   },
   {
    "fieldname": "column_break_tender",

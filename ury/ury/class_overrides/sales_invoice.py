@@ -4,7 +4,7 @@ from erpnext.accounts.utils import get_account_currency
 from frappe import _
 from frappe.utils import flt
 
-from ury.loyalty import booking
+from ury.loyalty import accounting, booking
 
 
 class CustomSalesInvoice(SalesInvoice):
@@ -23,11 +23,12 @@ class CustomSalesInvoice(SalesInvoice):
 		account. Fixed at submit like the POS discount account; never throws, so POS closing does not fail."""
 		try:
 			settings = frappe.get_cached_doc("URY Loyalty Settings")
-			if settings.get("discount_booking") != booking.TO_ACCOUNT:
+			row = accounting.row_for(settings, self.get("company"))
+			if not row or row.get("method") != accounting.OWN:
 				return
 			if not booking.points_ratios({i.get("pos_invoice") for i in self.get("items") if i.get("pos_invoice")}):
 				return
-			account = settings.get("redemption_account")
+			account = row.get("expense_account")
 			valid, reason = is_valid_pos_discount_account(account, self.get("company"))
 			if not valid:
 				frappe.log_error(
@@ -36,7 +37,7 @@ class CustomSalesInvoice(SalesInvoice):
 				)
 				return
 			self.ury_loyalty_discount_account = account
-			cost_center = settings.get("redemption_cost_center")
+			cost_center = row.get("cost_center")
 			if cost_center and frappe.db.get_value("Cost Center", cost_center, "company") == self.get("company"):
 				self.ury_loyalty_discount_cost_center = cost_center
 		except Exception:
