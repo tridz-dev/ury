@@ -772,7 +772,11 @@
     "col_period_start": "Début du service",
     "col_pos_profile": "Profil PDV",
     "no_sessions": "Aucun service ouvert pour le moment",
-    "error_load": "Impossible de charger les services ouverts"
+    "error_load": "Impossible de charger les services ouverts",
+    "since": "Depuis ⁨{{time}}⁩",
+    "since_for": "Depuis ⁨{{time}}⁩, ⁨{{duration}}⁩",
+    "hours": "{{count}} h",
+    "minutes": "{{count}} min"
   },
   "dashboard": {
     "title": "Aperçu du service",

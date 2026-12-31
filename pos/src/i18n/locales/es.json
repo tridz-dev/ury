@@ -779,7 +779,11 @@
     "col_period_start": "Inicio del turno",
     "col_pos_profile": "Perfil de POS",
     "no_sessions": "No hay turnos abiertos ahora",
-    "error_load": "No se pudieron cargar los turnos abiertos"
+    "error_load": "No se pudieron cargar los turnos abiertos",
+    "since": "Desde ⁨{{time}}⁩",
+    "since_for": "Desde ⁨{{time}}⁩, ⁨{{duration}}⁩",
+    "hours": "{{count}} h",
+    "minutes": "{{count}} min"
   },
   "dashboard": {
     "title": "Panorama del turno",
