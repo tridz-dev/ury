@@ -897,9 +897,10 @@ def _check_table_session_cap(profile, table):
 
 
 def _close_sessions(filters):
-    """Set every Active ordering session matching `filters` to Closed."""
+    """Set the ordering sessions matching `filters` to Closed: the Active ones,
+    unless `filters` names another status."""
     names = frappe.get_all(
-        "URY Ordering Session", filters={**filters, "status": "Active"}, pluck="name",
+        "URY Ordering Session", filters={"status": "Active", **filters}, pluck="name",
     )
     if names:
         frappe.db.set_value(
@@ -963,6 +964,9 @@ def _close_invoice_sessions(invoice, table, opened_before, keep_session):
         if opened_before:
             orderless["creation"] = ["<=", opened_before]
         _close_sessions(orderless)
+        # A guest who browsed and left: an Expired session may be opened again
+        # from the page, and would then order onto the next party's bill.
+        _close_sessions({**orderless, "status": "Expired"})
 
 
 def purge_ordering_sessions():
