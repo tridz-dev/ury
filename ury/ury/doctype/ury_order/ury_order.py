@@ -4005,7 +4005,7 @@ def _refuse_unnamed_debt(bills):
             left = flt(amount_due(bill) - money_on(bill), bill.precision("grand_total"))
             frappe.throw(
                 _("{0} is still to pay on bill {1}. Choose a named customer or take the full amount.").format(
-                    left, bill.name
+                    fmt_money(left, currency=bill.get("currency")), bill.name
                 ),
                 title=_("Customer Needed"),
             )

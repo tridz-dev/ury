@@ -50,6 +50,11 @@ class TestUnnamedDebt(unittest.TestCase):
 		self.refused(bill())
 		self.refused(bill(customer="Take Away Guest"))
 
+	def test_the_refusal_says_the_amount_in_the_bills_currency(self):
+		with patch.object(ury_order, "fmt_money", lambda amount, currency=None: f"{currency} {amount:.2f}"):
+			with self.assertRaisesRegex(frappe.ValidationError, r"^AED 65\.00 is still to pay"):
+				self.close(bill(currency="AED"))
+
 	def test_a_named_customer_may_pay_a_part(self):
 		self.closes(bill(customer="CUST-1"))
 
