@@ -495,6 +495,7 @@ class TestAddCustomerItemsAppendOnly(unittest.TestCase):
                                            "comment": "", "rate": 100, "price_list_rate": 100,
                                            "base_price_list_rate": 100, "cost_center": "CC"}]
 
+        mock_db_get_value.return_value = None  # an app's after_add_items hook finds nothing of its own
         add_customer_items("session-token", [{"item": "Biryani", "qty": 1}])
 
         self.assertEqual(new_invoice.restaurant_table, "Table 9")
@@ -1516,6 +1517,7 @@ class TestQRPickup(unittest.TestCase):
                                            "comment": "", "rate": 100, "price_list_rate": 100,
                                            "base_price_list_rate": 100, "cost_center": "CC"}]
 
+        mock_db_get_value.return_value = None  # an app's after_add_items hook finds nothing of its own
         result = add_customer_items("session-token", [{"item": "Biryani", "qty": 1}])
 
         # No table, but order_type is still explicitly set (the non-table

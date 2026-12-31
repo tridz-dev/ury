@@ -131,6 +131,7 @@ class TestSyncMergedInvoiceOnlinePayment(unittest.TestCase):
 			patch(f"{MODULE}.frappe.get_cached_value", side_effect=lambda dt, mode, field: "Cash" if mode == "Cash" else "Bank"),
 			patch("ury.ury.utils.online_payments.frappe.get_hooks", **hooks),
 			patch("ury.ury.utils.online_payments.frappe.get_attr", return_value=lambda refs: {ONLINE: held}),
+			patch(f"{MODULE}.check_answered"),  # bills without Payment Requests; test_pay_online covers the check itself
 		):
 			doc.docstatus = 1
 			before_validate(doc, "before_validate")
