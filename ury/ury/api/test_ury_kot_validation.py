@@ -229,7 +229,7 @@ class TestCreateKotLog(FrappeTestCase):
         self.assertEqual(payload["kot"], "KOT-001")
         self.assertEqual(payload["invoice"], "POS-INV-001")
 
-    @patch(f"{MODULE}.publish_to_branch")
+    @patch(f"{MODULE}.frappe.publish_realtime")
     @patch(f"{MODULE}.frappe.new_doc")
     @patch(f"{MODULE}.frappe.get_doc")
     def test_the_till_is_told_which_till_and_table(self, mock_get_doc, mock_new_doc, publish):
@@ -240,8 +240,8 @@ class TestCreateKotLog(FrappeTestCase):
 
         create_kot_log(kotdoc, "INV-1")
 
-        branch, event, payload = publish.call_args[0]
-        self.assertEqual((branch, event), ("Old Town", "kot_error_Old Town_المطبخ الرئيسي"))
+        event, payload = publish.call_args[0]
+        self.assertEqual(event, "kot_error_Old Town_المطبخ الرئيسي")
         self.assertEqual((payload["pos_profile"], payload["restaurant_table"]), ("Front Till", "T4"))
 
 
