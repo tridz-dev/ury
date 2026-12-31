@@ -426,6 +426,11 @@ class TestTableLocks(test_open_bill.TestOpenBill):
 			self.assertEqual(str(refusal.exception), "Someone else is changing this table. Try again.")
 		self.assertTrue(frappe.translate.get_translations_from_csv("ar", "ury").get(str(refusal.exception)))
 
+	def test_a_deadlock_while_settling_is_not_shown_as_database_text(self):
+		bill = frappe._dict(submit=lambda: (_ for _ in ()).throw(frappe.QueryDeadlockError("(1213,)")))
+		with self.assertRaises(frappe.QueryDeadlockError):
+			ury_order._submit_and_release_tables(bill)
+
 	def test_code_that_calls_an_action_still_gets_the_database_error(self):
 		# jobs and other apps retry on it
 		with self.assertRaises(frappe.QueryDeadlockError):

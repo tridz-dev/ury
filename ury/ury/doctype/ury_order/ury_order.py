@@ -2909,6 +2909,8 @@ def _sync_order(
 
     try:
         invoice.save()
+    except (frappe.QueryDeadlockError, frappe.QueryTimeoutError):
+        raise  # plain_when_busy words these; the database's text must not reach the screen
     except Exception as e:
         frappe.throw(f"Error while updating order: {e}")   
 
@@ -2924,6 +2926,8 @@ def _sync_order(
     remember_doc(invoice)
     try:
         kot_execute(invoice.name, customer, table, items, past_item, comments, previous_comments)
+    except (frappe.QueryDeadlockError, frappe.QueryTimeoutError):
+        raise  # plain_when_busy words these; the database's text must not reach the screen
     except Exception as e:
         # KOT creation/routing failing is not a side detail to swallow: a
         # customer must never be charged for an item the kitchen never
@@ -3944,6 +3948,8 @@ def make_invoice(customer, payments, cashier, pos_profile, owner, additionalDisc
 def _submit_and_release_tables(invoice):
     try:
         invoice.submit()
+    except (frappe.QueryDeadlockError, frappe.QueryTimeoutError):
+        raise  # plain_when_busy words these; the database's text must not reach the screen
     except Exception as e:
         frappe.throw(f"Error while settling order: {e}")
 
