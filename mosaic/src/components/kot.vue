@@ -257,6 +257,21 @@ const FETCH_TIMEOUT_MS = 15000;
 const POLL_MS = 30000;
 const POLL_WITHOUT_SOCKET_MS = 10000;
 const RETRY_MS = 5000;
+// Answers that say the server could not take the request just now.
+const BUSY_STATUS = [429, 502, 503, 504];
+const BUSY_ERRORS = ["QueryTimeoutError", "QueryDeadlockError", "TimestampMismatchError"];
+const SERVE_FAILED = {
+  retry: "Not served. Try again.",
+  role: "Not served. Your role may not serve orders from this screen.",
+  refused: "Not served. You are not allowed to serve.",
+  failed: "Not served.",
+};
+const SAVE_FAILED = {
+  retry: "Not saved. Try again.",
+  role: "Not saved. You are not allowed to do this.",
+  refused: "Not saved. You are not allowed to do this.",
+  failed: "Not saved.",
+};
 
 // Waiting work is normal, so it is quiet. Red is kept for late, cancelled and failed.
 const ITEM_STATUS = {
@@ -651,8 +666,7 @@ export default {
       return `${ticket.name}_${kotitem.name}`;
     },
     // The SDK's own message is generic English; Frappe sends the reason separately.
-    failureReason(error) {
-      if (error?.httpStatus === 0) return t("No connection.");
+    serverReason(error) {
       try {
         const [first] = JSON.parse(error._server_messages);
         const html = JSON.parse(first).message;
@@ -665,8 +679,24 @@ export default {
     isRefusal(error) {
       return error?.httpStatus === 403 || error?.exc_type === "PermissionError";
     },
-    showFailure(ticket, what, error) {
-      this.actionError = { title: `${this.ticketName(ticket)}: ${what}`, message: this.failureReason(error) };
+    isBusy(error) {
+      return BUSY_STATUS.includes(error?.httpStatus) || BUSY_ERRORS.includes(error?.exc_type);
+    },
+    // "Try again" is offered only when the same tap could work a moment later.
+    failure(error, texts) {
+      if (error?.httpStatus === 0) return { what: texts.retry, message: "No connection." };
+      if (this.isBusy(error)) return { what: texts.retry, message: "The server is busy." };
+      // The kitchen's role check: say who can, not the server's wording.
+      if (error?.role_refused) return { what: texts.role, message: "A chef, a production manager or a URY manager can." };
+      return {
+        what: this.isRefusal(error) ? texts.refused : texts.failed,
+        reason: this.serverReason(error),
+        message: "Tell a manager.",
+      };
+    },
+    showFailure(ticket, texts, error) {
+      const { what, message, reason } = this.failure(error, texts);
+      this.actionError = { title: `${this.ticketName(ticket)}: ${t(what)}`, message: reason || t(message) };
     },
     async serveOrder(kot) {
       if (this.serving[kot.name]) return;
@@ -717,8 +747,7 @@ export default {
         });
       } catch (error) {
         console.error("Failed to serve KOT", error);
-        const what = this.isRefusal(error) ? "Not served. You are not allowed to serve." : "Not served. Try again.";
-        this.showFailure(kot, t(what), error);
+        this.showFailure(kot, SERVE_FAILED, error);
         // The server decides what is left to serve: reload rather than hide the
         // ticket, so only one that is really gone (e.g. cancelled) drops off.
         this.fetchKOT();
@@ -767,8 +796,7 @@ export default {
         else this.discardPending();
       } catch (error) {
         console.error(error);
-        const what = this.isRefusal(error) ? "Not saved. You are not allowed to do this." : "Not saved. Try again.";
-        this.showFailure(kot, t(what), error);
+        this.showFailure(kot, SAVE_FAILED, error);
       } finally {
         this.saving[key] = false;
         this.asking[key] = null;
