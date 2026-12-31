@@ -9,9 +9,12 @@ from unittest.mock import patch
 
 import frappe
 
+from ury.ury.api import fire_gate
 from ury.ury.api.self_ordering import close_invoice_sessions, get_order_status
 from ury.ury.api.test_self_ordering_session_endpoints import SelfOrderPlacingFixtures, resolve_hooks
 from ury.ury.doctype.ury_order.ury_order import (
+	_fill_full_payment,
+	_free_tables_if_no_open_invoices,
 	cancel_order,
 	merge_tables_batch,
 	table_transfer,
@@ -20,6 +23,9 @@ from ury.ury.doctype.ury_order.ury_order import (
 
 REPORTED = "ury.ury.utils.online_payments._reported"
 REFERENCE = "test-app:1"
+TASK_APP = "ury.ury.doctype.ury_order.ury_order.can_make_refund_task"
+# Runs inside cancel_order's transaction, where an app's on_cancel hook would add its task.
+DURING_CANCEL = "ury.ury.doctype.ury_order.ury_order.release_order_reservations"
 
 
 class TestOpenBill(SelfOrderPlacingFixtures):
@@ -145,13 +151,79 @@ class TestOpenBill(SelfOrderPlacingFixtures):
 		self.assertEqual(frappe.db.get_value("POS Invoice", invoice, "docstatus"), 0)
 		self.assertEqual(frappe.db.get_value("URY Table", self.table, "occupied"), 1)
 
-	def test_no_cancel_of_a_bill_paid_online(self):
-		self.assert_cancel_refused(self.paid_online_bill(), "paid online")
+	def cancel_with_task(self, invoice, names=None):
+		"""Cancel while an app that takes online payments opens a task naming `names`."""
+		def make_task(*args, **kwargs):
+			frappe.get_doc({
+				"doctype": "ToDo", "description": f"Order {names or invoice} was cancelled. Refund it.",
+			}).insert(ignore_permissions=True)
 
-	def test_no_cancel_while_part_of_the_payment_is_still_held(self):
+		with patch(TASK_APP, return_value=True), patch(DURING_CANCEL, side_effect=make_task):
+			return cancel_order(invoice, "guest left")
+
+	def assert_cancelled_with_refund_due(self, out, invoice, amount):
+		self.assertEqual(frappe.db.get_value("POS Invoice", invoice, "docstatus"), 2)
+		self.assertEqual(out["refund_due"], amount)
+		self.assertIn("refund", out["message"])
+
+	def test_a_bill_paid_online_is_cancelled_with_a_refund_task(self):
 		invoice = self.paid_online_bill()
+
+		out = self.cancel_with_task(invoice)
+
+		self.assert_cancelled_with_refund_due(out, invoice, 50)
+
+	def test_the_refund_due_is_what_is_still_held(self):
+		invoice = self.paid_online_bill()
+
 		with patch(REPORTED, return_value=({REFERENCE: 10.0}, set())):
-			self.assert_cancel_refused(invoice, "paid online")
+			out = self.cancel_with_task(invoice)
+
+		self.assert_cancelled_with_refund_due(out, invoice, 10)
+
+	def test_no_cancel_when_no_app_can_make_a_refund_task(self):
+		invoice = self.paid_online_bill()
+		with patch(TASK_APP, return_value=False):
+			self.assert_cancel_refused(invoice, "no refund task")
+
+	def test_no_cancel_when_the_app_makes_no_task(self):
+		invoice = self.paid_online_bill()
+		with patch(TASK_APP, return_value=True):
+			self.assert_cancel_refused(invoice, "no refund task")
+
+	def test_a_task_for_another_bill_does_not_count(self):
+		invoice = self.paid_online_bill()
+		with self.assertRaisesRegex(frappe.ValidationError, "no refund task"):
+			self.cancel_with_task(invoice, names=f"{invoice}-1")
+
+	def test_an_older_task_does_not_count(self):
+		invoice = self.paid_online_bill()
+		task = frappe.get_doc({"doctype": "ToDo", "description": f"Look at {invoice}"}).insert(ignore_permissions=True)
+		frappe.db.commit()
+		self.addCleanup(frappe.delete_doc, "ToDo", task.name, ignore_permissions=True)
+		with patch(TASK_APP, return_value=True):
+			self.assert_cancel_refused(invoice, "no refund task")
+
+	def payment_request(self, invoice, status="Paid"):
+		"""URY's own Pay Online: money on a Payment Request, no row on the bill."""
+		request = frappe.get_doc({
+			"doctype": "Payment Request", "name": f"PR-{invoice}", "docstatus": 1, "status": status,
+			"reference_doctype": "POS Invoice", "reference_name": invoice, "grand_total": 50, "outstanding_amount": 0,
+		})
+		request.db_insert()
+		frappe.db.commit()
+		self.addCleanup(self.delete_and_commit, "Payment Request", request.name)
+
+	def delete_and_commit(self, doctype, name):
+		frappe.db.rollback()
+		frappe.db.delete(doctype, {"name": name})
+		frappe.db.commit()
+
+	def test_no_cancel_of_a_bill_paid_by_pay_online(self):
+		invoice = self.bill()
+		self.payment_request(invoice)
+		with patch(TASK_APP, return_value=True):
+			self.assert_cancel_refused(invoice, "no refund task")
 
 	def test_no_cancel_when_the_payment_cannot_be_checked(self):
 		invoice = self.paid_online_bill()
@@ -162,9 +234,89 @@ class TestOpenBill(SelfOrderPlacingFixtures):
 		invoice = self.paid_online_bill()
 
 		with patch(REPORTED, return_value=({REFERENCE: 0.0}, set())):
-			cancel_order(invoice, "guest left")
+			out = cancel_order(invoice, "guest left")
 
+		self.assertIsNone(out)
 		self.assertEqual(frappe.db.get_value("POS Invoice", invoice, "docstatus"), 2)
+
+	def stale(self, invoice):
+		"""Whether the automatic cancel of unpaid orders would pick the bill up."""
+		kot = frappe.get_doc({
+			"doctype": "URY KOT", "invoice": invoice, "type": "New Order", "naming_series": "KOT-.YYYY.-",
+			"date": frappe.utils.today(),
+		})
+		kot.flags.ignore_mandatory = True
+		kot.flags.ignore_validate = True
+		kot.insert(ignore_permissions=True)
+		frappe.db.set_value("URY KOT", kot.name, {
+			"docstatus": 1, "order_status": fire_gate.HELD_STATUS,
+			"creation": frappe.utils.add_to_date(frappe.utils.now_datetime(), hours=-1),
+		}, update_modified=False)
+		frappe.db.commit()
+		self.addCleanup(self.delete_and_commit, "URY KOT", kot.name)
+		profile = frappe.db.get_value("POS Invoice", invoice, "custom_ordering_session")
+		profile = frappe.db.get_value("URY Ordering Session", profile, "ordering_profile")
+		with patch(f"{fire_gate.__name__}._cancel_minutes_by_profile", return_value={profile: 1}):
+			return invoice in fire_gate.stale_unpaid_invoices()
+
+	def test_an_unpaid_bill_is_still_cancelled_automatically(self):
+		self.assertTrue(self.stale(self.bill()))
+
+	def test_a_part_paid_bill_is_left_for_staff(self):
+		invoice = self.paid_online_bill()
+
+		with patch(REPORTED) as asked:
+			self.assertFalse(self.stale(invoice))
+
+		asked.assert_not_called()
+
+	def test_a_bill_part_paid_by_pay_online_is_left_for_staff(self):
+		invoice = self.bill()
+		self.payment_request(invoice, status="Partially Paid")
+
+		self.assertFalse(self.stale(invoice))
+
+	def merged_with_a_printed_bill(self):
+		"""Two merged tables with a printed bill and a newer unprinted one."""
+		merge_tables_batch(self.table, [self.other])
+		printed = self.bill(printed=True)
+		newer = self.bill()
+		return printed, newer
+
+	def settle(self, invoice):
+		frappe.db.set_value("POS Invoice", invoice, "invoice_printed", 1)
+		doc = frappe.get_doc("POS Invoice", invoice)
+		doc.flags.ignore_mandatory = True
+		_fill_full_payment(doc)
+		doc.submit()
+		_free_tables_if_no_open_invoices(doc.restaurant_table, doc.custom_merged_tables)
+		frappe.db.commit()
+
+	def assert_merged(self, merged):
+		self.assertEqual(frappe.db.get_value("URY Table", self.table, "merged_with") or "", self.other if merged else "")
+
+	def test_cancelling_a_bill_keeps_tables_merged_for_a_printed_one(self):
+		_printed, newer = self.merged_with_a_printed_bill()
+
+		cancel_order(newer, "guest left")
+
+		self.assert_merged(True)
+		self.assertEqual(frappe.db.get_value("URY Table", self.table, "occupied"), 0)
+
+	def test_settling_a_bill_keeps_tables_merged_for_a_printed_one(self):
+		_printed, newer = self.merged_with_a_printed_bill()
+
+		self.settle(newer)
+
+		self.assert_merged(True)
+
+	def test_settling_the_last_bill_separates_the_tables(self):
+		printed, newer = self.merged_with_a_printed_bill()
+
+		self.settle(newer)
+		self.settle(printed)
+
+		self.assert_merged(False)
 
 	def test_settling_closes_an_expired_session_that_never_ordered(self):
 		"""A guest browsed, left and their session expired. Were it left so, the
