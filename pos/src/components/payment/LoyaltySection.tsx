@@ -68,6 +68,7 @@ const LoyaltySection = ({ payment, bill }: { payment: Payment; bill: Bill }) => 
           })
         }
         onRetry={again}
+        onAdd={payment.setCustomer}
       />
       {/* Not while a request runs: it changes the bill that would be paid. */}
       <SideSheet

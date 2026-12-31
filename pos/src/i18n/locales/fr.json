@@ -928,7 +928,8 @@
     "source_or": "ou",
     "error_cap": "C’est plus de points que cette addition n’en accepte.",
     "error_not_supported": "Ce n’est pas disponible avec la configuration actuelle de la fidélité.",
-    "paid_as_payment": "Payé comme ligne de fidélité ; le reste est payé en espèces ou par carte."
+    "paid_as_payment": "Payé comme ligne de fidélité ; le reste est payé en espèces ou par carte.",
+    "member_on_bill_points": "Sur cette addition, a des points à utiliser"
   },
   "order_change": {
     "title": "Passer à {{type}} ?",

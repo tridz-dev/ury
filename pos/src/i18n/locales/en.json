@@ -1127,7 +1127,8 @@
     "other_number": "Other number",
     "join": "Join",
     "not_answering": "Loyalty is not answering. Take the payment as usual.",
-    "points_used": "{{n}} points used"
+    "points_used": "{{n}} points used",
+    "member_on_bill_points": "On this bill, has points to use"
   },
   "order_change": {
     "title": "Change to {{type}}?",

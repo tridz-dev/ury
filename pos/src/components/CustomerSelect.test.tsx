@@ -1,4 +1,4 @@
-import { render } from "@testing-library/react";
+import { render, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CustomerSelect } from "./CustomerSelect";
 import { forgetMembers } from "../lib/member-check";
@@ -94,6 +94,18 @@ describe("CustomerSelect", () => {
       view.unmount();
       expect(await render(<CustomerSelect />).findByTestId("member-mark")).toBeInTheDocument();
       expect(lookup).toHaveBeenCalledTimes(1);
+    });
+
+    it("marks the member's own customer record only (R22-2)", async () => {
+      lookup.mockResolvedValue({ found: true, name: "Sample Guest", customer: "C-1" });
+      pick("0500000000");
+      const own = render(<CustomerSelect />);
+      expect(await own.findByTestId("member-mark")).toBeInTheDocument();
+      own.unmount();
+      pick("0500000000", "C-2");
+      const other = render(<CustomerSelect />);
+      await waitFor(() => expect(lookup).toHaveBeenCalledTimes(1));
+      expect(other.queryByTestId("member-mark")).toBeNull();
     });
 
     it("asks nothing with loyalty off, for a captain, without a phone or for the default customer", () => {

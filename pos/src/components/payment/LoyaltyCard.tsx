@@ -20,6 +20,8 @@ interface LoyaltyCardProps {
   disabled: boolean;
   onOpen: (mode: 'find' | 'member' | 'enrol') => void;
   onRetry: () => void;
+  /** Puts the member's customer on the bill, so that the sale earns for them. */
+  onAdd: (customer: string) => void;
 }
 
 const TONES = {
@@ -30,12 +32,14 @@ const TONES = {
 
 /** Loyalty on the payment page: one block with one main action, the same height in every state. It never holds up Pay. */
 const LoyaltyCard = ({
-  label, capabilities, check, member: chosen, customer, phone, applied, disabled, onOpen, onRetry,
+  label, capabilities, check, member: chosen, customer, phone, applied, disabled, onOpen, onRetry, onAdd,
 }: LoyaltyCardProps) => {
   const member = chosen ?? (check.state === 'member' ? check.member : null);
   const tier = member && capabilities.tiers ? tierLabel(member) : '';
   const name = member?.name || member?.member_id || '';
-  const onBill = member?.customer === customer;
+  // The phone led to another customer record than the one of the bill. That can be another person, so the cashier decides.
+  const other = member?.customer && member.customer !== customer ? member.customer : null;
+  const onBill = Boolean(member?.customer) && !other;
 
   const action = (text: string, onClick: () => void, extra?: { quiet?: boolean; testId?: string; name?: string }) => (
     <Button
@@ -71,7 +75,7 @@ const LoyaltyCard = ({
       </>
     );
   } else if (member) {
-    tone = 'member';
+    tone = other ? 'quiet' : 'member';
     title = (
       <>
         <span className="truncate">{name}</span>
@@ -82,14 +86,16 @@ const LoyaltyCard = ({
         )}
       </>
     );
-    text = member.has_points
-      ? t('loyalty.member_has_points')
-      : onBill
-        ? t('loyalty.member_earns')
-        : t('loyalty.member_other_customer');
-    actions = member.has_points
-      ? action(t('loyalty.use_points'), () => onOpen('member'), { testId: 'loyalty-open' })
-      : action(onBill ? t('loyalty.details') : t('loyalty.add_to_bill'), () => onOpen('member'), { quiet: onBill, testId: 'loyalty-open' });
+    if (other) {
+      text = t('loyalty.member_other_customer');
+      actions = action(t('loyalty.add_to_bill'), () => onAdd(other), { testId: 'loyalty-add' });
+    } else if (member.has_points) {
+      text = t(onBill ? 'loyalty.member_on_bill_points' : 'loyalty.member_has_points');
+      actions = action(t('loyalty.use_points'), () => onOpen('member'), { testId: 'loyalty-open' });
+    } else {
+      text = t(onBill ? 'loyalty.member_earns' : 'loyalty.no_points');
+      actions = action(t('loyalty.details'), () => onOpen('member'), { quiet: true, testId: 'loyalty-open' });
+    }
   } else if (check.state === 'checking') {
     text = t('loyalty.checking');
     actions = action(t('loyalty.find_member'), () => onOpen('find'), { quiet: true, testId: 'loyalty-open' });
@@ -115,7 +121,7 @@ const LoyaltyCard = ({
       aria-label={label}
       className={cn('flex min-h-16 items-center gap-3 rounded-lg border px-3 py-2 shadow-sm', TONES[tone].box)}
       data-testid={applied ? 'payment-loyalty-row' : 'loyalty-card'}
-      data-state={applied ? 'applied' : member ? 'member' : check.state}
+      data-state={applied ? 'applied' : other ? 'not_on_bill' : member ? 'member' : check.state}
     >
       <span className={cn('flex h-10 w-10 shrink-0 items-center justify-center rounded-lg', TONES[tone].chip)} aria-hidden="true">
         {check.state === 'checking' && !member && !applied ? (

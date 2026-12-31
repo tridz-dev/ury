@@ -19,6 +19,11 @@ export function CustomerSelect({ disabled }: CustomerSelectProps) {
   // Not for the customer used when nobody is named: that one has no phone of a guest.
   const named = selectedOrderType !== 'Aggregators' && selectedCustomer?.id !== posProfile?.default_customer?.customer;
   const loyalty = useMemberCheck(named ? selectedCustomer?.phone : null);
+  // The phone can lead to another customer record: this sale would not earn for that member.
+  const member =
+    loyalty.state === 'member' && (!loyalty.member.customer || loyalty.member.customer === selectedCustomer?.id)
+      ? loyalty.member
+      : null;
 
   // Change is pressed to search for somebody else, so the search is ready to type in.
   useEffect(() => {
@@ -48,7 +53,7 @@ export function CustomerSelect({ disabled }: CustomerSelectProps) {
             </span>
           )}
         </p>
-        {loyalty.state === 'member' && <MemberMark member={loyalty.member} />}
+        {member && <MemberMark member={member} />}
         <Button
           variant="ghost"
           size="touch"

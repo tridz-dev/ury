@@ -935,7 +935,8 @@
     "source_or": "o",
     "error_cap": "Son más puntos de los que admite esta cuenta.",
     "error_not_supported": "No está disponible con la configuración actual de fidelidad.",
-    "paid_as_payment": "Pagado como línea de fidelidad; el resto se paga en efectivo o con tarjeta."
+    "paid_as_payment": "Pagado como línea de fidelidad; el resto se paga en efectivo o con tarjeta.",
+    "member_on_bill_points": "En esta cuenta, tiene puntos para usar"
   },
   "order_change": {
     "title": "¿Cambiar a {{type}}?",

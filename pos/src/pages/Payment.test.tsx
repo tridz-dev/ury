@@ -981,11 +981,11 @@ describe('loyalty block', () => {
 
   it('says by itself that the guest is a member, with one request and no balance', async () => {
     withLoyalty();
-    server.bill.mobile_number = '0500000000';
+    Object.assign(server.bill, { mobile_number: '0500000000', customer: 'MEMBER' });
     await openPage();
     const block = await card('member');
     expect(block).toHaveTextContent('Asha');
-    expect(block).toHaveTextContent('Has points to use');
+    expect(block).toHaveTextContent('On this bill, has points to use');
     expect(block).not.toHaveTextContent('500');
     await ready(/^Pay /);
     expect(asked('lookup')).toHaveLength(1);
@@ -993,12 +993,50 @@ describe('loyalty block', () => {
     noPrint();
     await press(/^Pay /);
     await settle();
-    expect(makeInvoice()[0].customer).toBe('Walk-in'); // looking does not change the bill
+    expect(makeInvoice()[0].customer).toBe('MEMBER');
+  });
+
+  it('says that a member found under another customer is not on the bill, and adds them only when asked (R22-2)', async () => {
+    withLoyalty();
+    Object.assign(server.bill, { mobile_number: '0500000000', customer: 'OTHER' });
+    const view = await openPage();
+    expect(await card('not_on_bill')).toHaveTextContent('Not on this bill yet');
+    noPrint();
+    await press(/^Pay /);
+    await settle();
+    expect(makeInvoice()[0].customer).toBe('OTHER'); // looking does not change the bill
+    view.unmount();
+
+    await openPage();
+    await card('not_on_bill');
+    fireEvent.click(screen.getByTestId('loyalty-add'));
+    expect(await card('member')).toHaveTextContent('On this bill, has points to use');
+    noPrint();
+    await press(/^Pay /);
+    await settle(2);
+    expect(makeInvoice()[1].customer).toBe('MEMBER');
+  });
+
+  it('puts the first customer back when loyalty is cancelled after adding the member (R22-2)', async () => {
+    withLoyalty();
+    Object.assign(server.bill, { mobile_number: '0500000000', customer: 'OTHER' });
+    await openPage();
+    await card('not_on_bill');
+    fireEvent.click(screen.getByTestId('loyalty-add'));
+    await card('member');
+    fireEvent.click(screen.getByTestId('loyalty-open'));
+    await screen.findByTestId('loyalty-balance');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel loyalty' }));
+    await card('not_on_bill');
+    noPrint();
+    await press(/^Pay /);
+    await settle();
+    expect(makeInvoice()[0].customer).toBe('OTHER');
   });
 
   it('goes from the block straight to the points when no code is needed', async () => {
     withLoyalty();
-    server.bill.mobile_number = '0500000000';
+    Object.assign(server.bill, { mobile_number: '0500000000', customer: 'MEMBER' });
     await openPage();
     await card('member');
     fireEvent.click(screen.getByTestId('loyalty-open'));
