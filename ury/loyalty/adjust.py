@@ -539,8 +539,9 @@ def check_redemption(bill):
 
 def _redemption_plan(bill):
 	rows = _live_rows(bill.customer, [(bill.company, bill.loyalty_program)], bill.posting_date)
-	# as ERPNext: a bill spends only rows of its own type, and not its own
-	usable = {r.name for r in rows if r.invoice_type == bill.doctype and r.invoice != bill.name}
+	# as ERPNext: a bill spends only rows of its own type, and not its own. Rows with no type are points moved between
+	# companies before they were given one.
+	usable = {r.name for r in rows if r.invoice_type in (bill.doctype, None, "") and r.invoice != bill.name}
 	plan, short = plan_take(
 		rows,
 		bill.loyalty_points,

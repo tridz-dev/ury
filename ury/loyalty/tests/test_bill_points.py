@@ -166,6 +166,13 @@ class TestOverDraw(unittest.TestCase):
 				call()
 		self.assertEqual(len(self.site.rows), 3)
 
+	def test_points_moved_from_another_company_earlier_can_be_spent(self):
+		# rows written by the transfer before it named the bill type
+		self.site.rows.append(entry("moved", 40, SOON))
+		self.site.rows[-1].invoice_type = None
+		self.redeem("INV-1", 240)
+		self.assertEqual(balance(self.site.rows), 0)
+
 	def test_points_given_back_by_a_return_still_go_through_erpnext(self):
 		self.redeem("INV-1", 30)
 		with patch.object(Erp, "apply_loyalty_points") as upstream:
