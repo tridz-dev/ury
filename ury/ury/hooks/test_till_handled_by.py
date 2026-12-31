@@ -25,7 +25,7 @@ class Case(unittest.TestCase):
 
 class TestNames(Case):
 	def setUp(self):
-		self.start(*(patch.object(hooks, name) for name in OTHER_STEPS))
+		self.start(*(patch.object(hooks, name) for name in (*OTHER_STEPS, "_open_shift_user")))
 
 	def submit(self, user, payments=(("Cash", 60, None),), **values):
 		doc = frappe._dict(

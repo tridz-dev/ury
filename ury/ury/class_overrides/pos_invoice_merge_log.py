@@ -167,6 +167,7 @@ class CustomPOSInvoiceMergeLog(POSInvoiceMergeLog):
 			credit_note.posting_date, credit_note.posting_time = self.get_posting_date_and_time(credit_note)
 			credit_note.save()
 			credit_note.submit()
-			credit_notes[key] = credit_note.name
+			self.consolidated_credit_note = credit_note.name
+			credit_notes[credit_note.name] = [doc.name for doc in value]
 
 		return credit_notes
