@@ -51,6 +51,7 @@ from ury.ury.api.ury_kot_generate import kot_execute
 from ury.ury.api.ury_order_reservation_service import reconcile_order_reservations
 from ury.ury.api.ury_stock_policy import get_branch_stock_policy
 from ury.ury.api.table_occupancy import publish_table_occupancy_update
+from ury.ury.utils import pay_online
 from ury.ury.utils.branch_settings import get_branch_menu, order_type_menus_on, separate_menus_on
 from ury.ury.utils.isolated import self_ordering_in_use
 from ury.ury.utils.menu_price import get_selling_rates
@@ -2455,7 +2456,7 @@ def _is_paid_online(invoice_name):
             "parenttype": "POS Invoice", "parent": invoice_name, "reference_no": ["is", "set"],
         })
         or frappe.db.exists("Payment Request", {
-            "reference_doctype": "POS Invoice", "reference_name": invoice_name, "docstatus": 1,
+            "reference_doctype": "POS Invoice", "reference_name": invoice_name,
             "status": ["in", ["Paid", "Partially Paid"]],
         })
     ):
@@ -2471,34 +2472,7 @@ def _online_amount_due(invoice, held=None):
     refunded. `held` is that amount for the rows on the bill, when known; else
     it is asked for as the till does, which refuses when it cannot be told."""
     received = paid_online(invoice) if held is None else held
-    for request in frappe.get_all(
-        "Payment Request",
-        filters={
-            "reference_doctype": "POS Invoice", "reference_name": invoice.name, "docstatus": 1,
-            "status": ["in", ["Paid", "Partially Paid"]],
-        },
-        fields=["grand_total", "outstanding_amount"],
-    ):
-        received += flt(request.grand_total) - flt(request.outstanding_amount)
-    return flt(amount_due(invoice) - received, get_currency_precision())
-
-
-@contextmanager
-def _priced_at(row, account, amount):
-    """Let ERPNext read `amount` from the payment row while the request is made.
-
-    It takes the price of a POS Invoice request from the stored row and offers
-    no other way in. The row is put back: a request is not a payment."""
-    fields = ("type", "account", "amount", "base_amount")
-    before = {field: row.get(field) for field in fields}
-    rate = flt(frappe.db.get_value("POS Invoice", row.parent, "conversion_rate")) or 1
-    row.db_set(
-        {"type": "Phone", "account": account, "amount": amount, "base_amount": amount * rate}, update_modified=False,
-    )
-    try:
-        yield
-    finally:
-        row.db_set(before, update_modified=False)
+    return flt(amount_due(invoice) - received - pay_online.received(invoice), get_currency_precision())
 
 
 def _get_reusable_payment_request(invoice, gateway_account, amount):
@@ -2539,8 +2513,7 @@ def _get_reusable_payment_request(invoice, gateway_account, amount):
 
 def _make_payment_request(invoice):
     """The Payment Request for all that is left to pay on `invoice`, an open one
-    if it still fits. The invoice row must be locked, so that taps at the same
-    moment share one request."""
+    if it still fits. Taps at the same moment share one request."""
     from erpnext.accounts.doctype.payment_request.payment_request import (
         cancel_old_payment_requests,
         get_gateway_details,
@@ -2548,26 +2521,41 @@ def _make_payment_request(invoice):
     )
 
     gateway_account = get_gateway_details(frappe._dict(company=invoice.company))
-    row = gateway_account and _online_payment_row(invoice, gateway_account.payment_account)
-    if not row:
+    if not gateway_account or not _online_payment_row(invoice, gateway_account.payment_account):
         raise frappe.ValidationError("POS Profile has no Phone mode of payment on the default payment gateway account")
-    amount = _online_amount_due(invoice)
-    if amount <= 0:
-        _throw("ALREADY_PAID", _("This order is already paid"))
-    reusable = _get_reusable_payment_request(invoice, gateway_account, amount)
-    if reusable:
-        return reusable
-    # Not `order_type="Shopping Cart"`, which would also drop the old requests:
-    # it answers with a redirect instead of JSON, and commits, giving up the lock.
-    cancel_old_payment_requests("POS Invoice", invoice.name)
-    with _priced_at(row, gateway_account.payment_account, amount):
-        return make_payment_request(
-            dt="POS Invoice",
-            dn=invoice.name,
-            submit_doc=1,
-            mute_email=1,
-            return_doc=1,
-        )
+
+    with pay_online.one_at_a_time(invoice.name):
+        for _attempt in range(3):
+            invoice = frappe.get_doc("POS Invoice", invoice.name)
+            if invoice.docstatus != 0:
+                frappe.throw(_("This order is already settled"), frappe.ValidationError)
+            amount = _online_amount_due(invoice)
+            if amount <= 0:
+                _throw("ALREADY_PAID", _("This order is already paid"))
+            if pay_online.unanswered(invoice.name):
+                _throw("PAYMENT_NOT_CHECKED", _(
+                    "We could not tell whether your last payment went through. Please ask our team before you pay again."
+                ))
+            reusable = _get_reusable_payment_request(invoice, gateway_account, amount)
+            if reusable:
+                return reusable
+            pay_online.drop_unsent(invoice.name)
+            # Not `order_type="Shopping Cart"`, which would also drop the old requests:
+            # it answers with a redirect instead of JSON.
+            cancel_old_payment_requests("POS Invoice", invoice.name)
+            row = _online_payment_row(invoice, gateway_account.payment_account)
+            with pay_online.priced_at(row, gateway_account.payment_account, amount) as priced:
+                pr = make_payment_request(
+                    dt="POS Invoice", dn=invoice.name, ref_doc=priced, submit_doc=0, mute_email=1, return_doc=1,
+                )
+                if pay_online.send(pr, lambda: _bill_still_costs(invoice.name, amount)):
+                    return pr
+    raise frappe.ValidationError(f"The bill {invoice.name} kept changing while its online payment was made")
+
+
+def _bill_still_costs(name, amount):
+    invoice = frappe.get_doc("POS Invoice", name)
+    return invoice.docstatus == 0 and _online_amount_due(invoice) == amount
 
 
 @frappe.whitelist(allow_guest=True)
@@ -2598,7 +2586,8 @@ def create_payment_request(session):
         except UryError:
             raise
         except Exception as e:
-            frappe.log_error(f"create_payment_request failed: {e}", "Self-Order Payment")
+            # Deferred, so that the refusal below does not roll the log back.
+            frappe.log_error("Self-Order Payment", f"create_payment_request failed: {e}", defer_insert=True)
             # ERPNext's make_payment_request() queues its own raw msgprint
             # (e.g. "Payment Entry is already created") via frappe.throw
             # before we ever get a chance to catch it — that message stays
@@ -2639,6 +2628,7 @@ def get_payment_status(session):
         return {"status": None}
 
     with _elevated():
+        pay_online.book_paid(session.invoice)
         pr = frappe.db.get_value(
             "Payment Request",
             {"reference_doctype": "POS Invoice", "reference_name": session.invoice},

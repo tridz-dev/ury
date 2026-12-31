@@ -242,6 +242,10 @@ override_doctype_class = {
 	"URY KOT": "ury.ury.api.fire_gate.FireGateKOT",
 }
 
+extend_doctype_class = {
+	"Payment Request": ["ury.ury.utils.pay_online.BillPaymentRequest"],
+}
+
 # HUF-optional: seeds/self-heals the "URY Dashboard Assistant" Agent record
 # on every migrate. Safe to define even when huf is not installed — the
 # function itself no-ops when "huf" isn't in the installed apps list.
