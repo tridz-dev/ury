@@ -4,6 +4,8 @@ from frappe import _
 from datetime import date, datetime, timedelta
 from frappe.utils import validate_phone_number
 
+from ury.ury.allergens import attach_allergens
+
 
 #GetTable  decripted temporarily
 # @frappe.whitelist()
@@ -16,7 +18,7 @@ from frappe.utils import validate_phone_number
 #     )
 #     return tables
 
-def resolve_restaurant_menu(branch, room=None, order_type=None, cashier=False):
+def resolve_restaurant_menu(branch, room=None, order_type=None, cashier=False, surface="pos"):
     """
     Resolve and return menu for a given branch, room, and order type.
 
@@ -25,6 +27,8 @@ def resolve_restaurant_menu(branch, room=None, order_type=None, cashier=False):
         room: Optional room name
         order_type: Optional order type
         cashier: Boolean indicating if user is a cashier
+        surface: "pos" or "menu"; picks which URY Allergen Settings toggle
+            controls the `allergens` list on each item
 
     Returns:
         Dict with keys: items, modified_time, name
@@ -97,6 +101,7 @@ def resolve_restaurant_menu(branch, room=None, order_type=None, cashier=False):
         }
         for item in menu_items
     ]
+    attach_allergens(menu_items_with_image, surface)
     modified = frappe.db.get_value("URY Menu", menu, "modified")
 
 
