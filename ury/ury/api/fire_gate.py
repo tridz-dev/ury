@@ -26,6 +26,7 @@ from frappe import _
 from frappe.utils import add_to_date, get_datetime, now_datetime
 
 from ury.ury.doctype.ury_kot.ury_kot import URYKOT
+from ury.ury.api.ury_kot_remaining_quantity import get_fully_cancelled_kots, get_reduced_quantities
 from ury.ury.utils.isolated import run_isolated, self_ordering_in_use
 from ury.ury.utils.online_payments import has_online_money
 from ury.ury.utils.totals import amount_due
@@ -148,6 +149,10 @@ def _release_kot(name):
 	from ury.ury.printing.kot_print_jobs import queue_kot_print
 
 	frappe.db.set_value("URY KOT", name, "order_status", RELEASED_STATUS)
+	# Staff took every line off the bill while it was held: it stops waiting for payment, and nothing is printed.
+	invoice = frappe.db.get_value("URY KOT", name, "invoice")
+	if get_fully_cancelled_kots([name], get_reduced_quantities([invoice])):
+		return
 	# The live update only saves the kitchen screen a refresh: its failure must not hold the food back.
 	run_isolated("Fire gate: kitchen screen not notified", _notify_display, name)
 	# Last, so that a ticket that failed above and stays held is not printed.
