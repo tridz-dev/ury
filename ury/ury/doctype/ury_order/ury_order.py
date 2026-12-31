@@ -68,12 +68,14 @@ def _check_table_access(tables):
 
 
 @frappe.whitelist()
+@plain_when_busy
 def merge_free_tables(table1, table2):
     """Merges two tables in the same room; allows one occupied and one free."""
     return merge_tables_batch(table1, [table2])
 
 
 @frappe.whitelist()
+@plain_when_busy
 def merge_tables_batch(anchor_table, tables):
 
     if isinstance(tables, str):
@@ -414,6 +416,29 @@ def lock_tables(tables=(), invoice=None, commit=None, then=None):
         wanted |= now
 
 
+def is_request_for(fn):
+    """True when the HTTP request being served calls `fn` itself, not some other code that uses it."""
+    return frappe.form_dict.get("cmd") == f"{fn.__module__}.{fn.__name__}"
+
+
+def plain_when_busy(fn):
+    """Answer a deadlock or a lock wait that ran out with a sentence, not with the database's text.
+
+    Only for the request's own endpoint: other callers (jobs, other apps) retry on the database error.
+    """
+    @functools.wraps(fn)
+    def wrapper(*args, **kwargs):
+        try:
+            return fn(*args, **kwargs)
+        except (frappe.QueryDeadlockError, frappe.QueryTimeoutError):
+            if not is_request_for(wrapper):
+                raise
+            frappe.db.rollback()
+            frappe.throw(_("Someone else is changing this table. Try again."))
+
+    return wrapper
+
+
 def lock_bill(invoice):
     """Row lock on a bill, for a `lock_tables` caller: tables are always locked before bills."""
     frappe.db.sql("select name from `tabPOS Invoice` where name = %s for update", invoice)
@@ -582,6 +607,7 @@ def release_tables_without_open_order(tables, exclude_invoices=None, fields=None
 
 
 @frappe.whitelist()
+@plain_when_busy
 def release_tables_after_print(invoice):
 
     invoice_doc = frappe.get_doc(
@@ -614,6 +640,7 @@ def _has_open_pos_invoices_for_cluster(tables):
 
 
 @frappe.whitelist()
+@plain_when_busy
 def unmerge_tables(table):
 
     _check_table_access([table])
@@ -713,6 +740,7 @@ def _copy_invoice_item_fields(item_row, qty):
 
 
 @frappe.whitelist()
+@plain_when_busy
 def split_bill(source_invoice, items_to_move, customer=None):
     """Move selected line items from a printed draft bill to a new sibling POS Invoice."""
     if isinstance(items_to_move, str):
@@ -2385,6 +2413,7 @@ def _replayed_order(key, open_only):
 
 
 @frappe.whitelist()
+@plain_when_busy
 @_with_request_memos
 def sync_order(
     items,
@@ -3030,6 +3059,7 @@ def pos_opening_check():
 
 
 @frappe.whitelist()
+@plain_when_busy
 def table_transfer(table, newTable, invoice):
     current_table = frappe.get_doc("URY Table", table)
     pos_invoice = frappe.get_doc("POS Invoice", invoice)
@@ -3311,12 +3341,13 @@ def customer_favourite_item(customer_name):
 
 
 @frappe.whitelist()
+@plain_when_busy
 def cancel_order(invoice_id, reason):
     # The tables first, as for a move or a merge, so that what is read below cannot change under us. Only the
     # staff request itself may commit for this: code that calls this function (guest cancel, the unpaid timer,
     # another app) holds row locks of its own, and has to lock the tables before them.
-    is_request = frappe.form_dict.get("cmd") == f"{__name__}.cancel_order"
-    lock_tables(invoice=invoice_id, commit=None if is_request else False, then=lambda: lock_bill(invoice_id))
+    commit = None if is_request_for(cancel_order) else False
+    lock_tables(invoice=invoice_id, commit=commit, then=lambda: lock_bill(invoice_id))
 
     pos_invoice = frappe.get_doc("POS Invoice", invoice_id)
 
@@ -3854,6 +3885,7 @@ def get_payment_totals(pos_profile, invoice, additionalDiscount=None, table=None
 
 # Method for URY POS
 @frappe.whitelist()
+@plain_when_busy
 def make_invoice(customer, payments, cashier, pos_profile, owner, additionalDiscount=None, table=None, invoice=None, submit_invoice=1, discountType=None, extension_payload=None):
     submit_invoice = frappe.utils.cint(submit_invoice) if submit_invoice is not None else 1
     lock_tables([table], invoice)
@@ -3937,6 +3969,7 @@ def _submit_and_release_tables(invoice):
 
 
 @frappe.whitelist()
+@plain_when_busy
 def submit_order_invoice(invoice):
     lock_tables(invoice=invoice)
     doc = frappe.get_doc("POS Invoice", invoice)

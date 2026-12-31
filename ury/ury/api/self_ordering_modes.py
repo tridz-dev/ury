@@ -17,6 +17,7 @@ import json
 import frappe
 from frappe import _
 
+from ury.ury.doctype.ury_order.ury_order import plain_when_busy
 from ury.ury.doctype.ury_service_mode.ury_service_mode import (
 	PACKAGING_BY_GROUP,
 	_as_list,
@@ -377,6 +378,7 @@ def ensure_pos_invoice_fields():
 
 
 @frappe.whitelist(allow_guest=True)
+@plain_when_busy
 def set_session_service_mode(session, service_mode, mode_fields=None, timing=None):
 	"""Change the service mode of an Active session before its order is
 	submitted. Guest-initiated: the effective registry state, location proof

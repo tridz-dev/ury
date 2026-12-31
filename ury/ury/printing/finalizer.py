@@ -19,7 +19,11 @@ import frappe
 import redis.exceptions
 from frappe import _
 
-from ury.ury.doctype.ury_order.ury_order import _get_table_group, release_tables_without_open_order
+from ury.ury.doctype.ury_order.ury_order import (
+    _get_table_group,
+    lock_tables,
+    release_tables_without_open_order,
+)
 from ury.ury.printing.notifications import notify_print_failure
 from ury.ury.printing.print_job_monitor import get_print_job, update_print_job
 from ury.ury.printing.state_machine import CANCELED, COMPLETED, FAILED, UNKNOWN
@@ -166,6 +170,9 @@ def _finalize_bill(print_job_id, final_state, metadata, failure_reason):
 
     if final_state == COMPLETED:
         if invoice:
+            # The tables before the bill, as a move or a merge takes them. The bill may have moved since.
+            lock_tables(invoice=invoice)
+            restaurant_table = frappe.db.get_value("POS Invoice", invoice, "restaurant_table") or restaurant_table
             frappe.db.set_value("POS Invoice", invoice, "invoice_printed", 1)
 
         if restaurant_table:
