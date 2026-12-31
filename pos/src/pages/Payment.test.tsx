@@ -341,6 +341,7 @@ describe('no part payment for the unnamed customer (R22-3)', () => {
     noPrint();
     type(await screen.findByLabelText('Cash received'), '60');
     expect(screen.getByTestId('payment-part')).toHaveTextContent(/needs a named customer.*65.* would stay open/);
+    expect(screen.getByTestId('payment-part').textContent).toContain('AED\u00a065'); // never broken over two lines
     expect(button(/^Pay /)).toBeDisabled();
     await chooseSara();
     expect(screen.getByTestId('payment-part')).toHaveTextContent(/65.* stays open.*Sara.* owes it/);

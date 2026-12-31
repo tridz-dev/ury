@@ -36,7 +36,8 @@ const MethodPicker = ({ payment }: { payment: Payment }) => {
   const chosen = payment.picked?.id === payment.customer ? payment.picked : null;
   // Points on the bill belong to its customer.
   const fixed = (payment.totals?.loyalty ?? 0) > 0 || payment.loyaltyDiscount;
-  const amount = `\u2068${formatCurrency(payment.remaining)}\u2069`;
+  // Currency and figure stay on one line.
+  const amount = `\u2068${formatCurrency(payment.remaining).replace(/ /g, '\u00a0')}\u2069`;
 
   return (
     <div className="space-y-3">
