@@ -31,6 +31,19 @@ function credentials(): { id: string; credential: string } | null {
 export const DeviceRestartContext = createContext<() => void>(() => nav.load(window.location.href))
 
 /**
+ * Opens a session that takes over from an expired one, for the same guest. The
+ * page stays as it is, with its cart. Null: this page cannot open one itself.
+ */
+export const DeviceReopenContext = createContext<(() => Promise<OrderingContext>) | null>(null)
+
+/** A new session with this device's own credentials. */
+export async function openDeviceSession(): Promise<OrderingContext> {
+  const device = credentials()
+  if (!device) throw new Error('This device could not be started. Please contact staff.')
+  return bootstrapDevice(device.id, device.credential)
+}
+
+/**
  * Replaces a session that ended while the device stood on its welcome screen.
  * `prepare` gets the new session (the kiosk binds the guest's choice to it);
  * only when it succeeds does the device go on, straight to the menu.
@@ -106,9 +119,7 @@ export function useDeviceBootstrap() {
   useEffect(open, [open])
 
   const renew = useCallback<RenewSession>(async (prepare) => {
-    const device = credentials()
-    if (!device) throw new Error('This device could not be started. Please contact staff.')
-    const context = await bootstrapDevice(device.id, device.credential)
+    const context = await openDeviceSession()
     await prepare(context.session)
     setResumed(true)
     setDeviceContext(context)

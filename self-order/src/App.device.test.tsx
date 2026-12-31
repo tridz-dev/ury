@@ -43,7 +43,7 @@ import { LOOKUP_TIMEOUT_MS, useOrderingSession } from './hooks/useOrderingSessio
 
 /** The server: one order per session. `lost`: the order arrives, its reply does not. `cut`: neither. */
 function server(source: string, layout: string) {
-  const state = { opened: 0, offline: false, lost: false, cut: false, silent: false, closed: [] as string[], orders: {} as Record<string, { key: string; items: string[] }> }
+  const state = { opened: 0, offline: false, lost: false, cut: false, silent: false, closed: [] as string[], expired: [] as string[], orders: {} as Record<string, { key: string; items: string[] }> }
   const reply = (session: string) => {
     const order = state.orders[session]
     return {
@@ -59,6 +59,9 @@ function server(source: string, layout: string) {
     const name = method.split('.').pop()
     if (name === 'get_ordering_context') {
       return { session: `S${++state.opened}`, source, layout, branch: 'B', company: 'C', table: null, capabilities: {} }
+    }
+    if (state.expired.includes(args.session)) {
+      if (!args.idempotency_key || name === 'add_customer_items') throw Object.assign(new Error('expired'), { httpStatus: 403, error_code: 'SESSION_EXPIRED' })
     }
     if (name === 'get_customer_menu') return { items: [{ item: 'TEA', item_name: 'TEA', rate: 1, disabled: 0 }] }
     if (name === 'get_order_status') return { session_status: 'Active', invoice: null }
@@ -183,6 +186,24 @@ describe.each([
     await press('New Order')
     await welcome()
     expect([text('session'), text('order')]).toEqual(['S2', ''])
+  })
+
+  it('a session that expired under an active guest is replaced without losing the cart', async () => {
+    const state = server(source, layout)
+    render(<App />)
+    await welcome()
+    await press('Add')
+    state.expired.push('S1')
+    await press('Send')
+    await waitFor(() => expect(text('error')).toMatch(/tap again to send/))
+    expect([text('session'), text('cart')]).toEqual(['S2', '1'])
+    await press('Send')
+    await waitFor(() => expect(text('order')).toBe('TEA'))
+    expect(Object.keys(state.orders)).toEqual(['S2'])
+
+    await press('New Order')
+    await welcome()
+    expect([text('session'), text('order'), text('cart')]).toEqual(['S3', '', '0'])
   })
 
   it('the idle timeout never shows it: the guest has left', async () => {

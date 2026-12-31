@@ -1,4 +1,4 @@
-import { DeviceRestartContext, useDeviceBootstrap } from './hooks/useDeviceBootstrap'
+import { DeviceReopenContext, DeviceRestartContext, openDeviceSession, useDeviceBootstrap } from './hooks/useDeviceBootstrap'
 import { lazy, Suspense, type ComponentType } from 'react'
 import MobileQRLayout from './layouts/MobileQRLayout'
 import type { OrderingContext, OrderingLayout } from './lib/api'
@@ -58,9 +58,11 @@ function App() {
       // Keyed by session: the next guest gets the welcome steps and an empty
       // cart, with nothing left of the guest before.
       <DeviceRestartContext.Provider key={deviceContext.session} value={restart}>
+      <DeviceReopenContext.Provider value={openDeviceSession}>
       <Suspense fallback={starting}>
         {KIOSK_LAYOUTS.has(deviceContext.layout) && !resumed ? <KioskGate context={deviceContext} renew={renew}>{screen}</KioskGate> : screen}
       </Suspense>
+      </DeviceReopenContext.Provider>
       </DeviceRestartContext.Provider>
     )
   }

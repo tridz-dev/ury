@@ -25,6 +25,11 @@ export function statusOf(err: unknown): number | undefined {
   return typeof status === 'number' ? status : undefined
 }
 
+/** The server ended this session for lack of activity. A closed one (paid, taken over) has another code. */
+export function isSessionExpired(err: unknown): boolean {
+  return !!err && typeof err === 'object' && (err as Record<string, unknown>).error_code === 'SESSION_EXPIRED'
+}
+
 /**
  * A refusal can arrive after framework notes (for example "Note: Changed
  * customer name to ..."). Show only the last real message.
@@ -72,7 +77,7 @@ export function mapOrderError(err: unknown): OrderError {
   ) {
     return { kind: 'network', message: 'Connection problem. Check your network and try again.', retryable: true }
   }
-  if (lower.includes('session') && (lower.includes('expired') || lower.includes('invalid') || lower.includes('not found'))) {
+  if (isSessionExpired(err) || lower.includes('session') && (lower.includes('expired') || lower.includes('invalid') || lower.includes('not found'))) {
     return {
       kind: 'session-expired',
       message: 'Your ordering session has ended. Please reload the page to start again.',

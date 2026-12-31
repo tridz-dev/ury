@@ -28,7 +28,8 @@ export async function sessionWithReceivedOrder(sources: string[]): Promise<Order
   const stored = getStoredContext()
   if (!stored || !sources.includes(stored.source) || !loadPendingOrder(stored.session)) return null
   try {
-    if (await findReceived(stored.session, true)) return stored
+    const received = await findReceived(stored.session, true)
+    if (received && !received.order.session_expired) return stored
   } catch (err) {
     if (statusOf(err) !== 403) throw err // 403: that session has ended
   }

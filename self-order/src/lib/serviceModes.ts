@@ -18,6 +18,9 @@ export async function getServiceModes(args: { branch?: string | null; session?: 
   return response.message
 }
 
+/** What the guest chose in the last session, for a new one that replaces it. */
+let bound: { session: string; mode: string; fields?: Record<string, unknown> | null } | null = null
+
 /** Bind a service mode (and its fields) to an Active session before the order is placed. */
 export async function setSessionServiceMode(
   session: string,
@@ -28,7 +31,13 @@ export async function setSessionServiceMode(
     `${MODES}.set_session_service_mode`,
     { session, service_mode: serviceMode, ...(modeFields ? { mode_fields: JSON.stringify(modeFields) } : {}) },
   )
+  bound = { session, mode: serviceMode, fields: modeFields }
   return response.message
+}
+
+/** Session `to` replaces the expired `from`: bind the mode chosen there, if any. */
+export async function repeatServiceMode(from: string, to: string): Promise<void> {
+  if (bound?.session === from) await setSessionServiceMode(to, bound.mode, bound.fields)
 }
 
 /** The web portal still opens its session by order type; a registry mode maps onto it. */
