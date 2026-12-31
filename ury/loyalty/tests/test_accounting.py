@@ -1,6 +1,8 @@
 """Accounting for points, per company: which choice applies and what the settings refuse."""
 
+import json
 import unittest
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import frappe
@@ -87,6 +89,19 @@ class TestAccounting(unittest.TestCase):
 
 	def test_liability_is_not_accepted_while_nothing_posts_it(self):
 		self.refused("not available yet", doc(owed()))
+
+	def test_nature_is_noted_and_never_blocks(self):
+		for nature in ("Purchase reward", "Default", "Goodwill gift"):
+			with self.subTest(nature):
+				self.check(doc(own(nature=nature)))
+
+	def test_the_table_says_what_a_gift_may_still_be(self):
+		path = Path(accounting.__file__).resolve().parents[1] / (
+			"ury/doctype/ury_loyalty_company_accounting/ury_loyalty_company_accounting.json"
+		)
+		field = next(f for f in json.loads(path.read_text())["fields"] if f["fieldname"] == "nature")
+		self.assertEqual(field["options"], "Purchase reward\nGoodwill gift")
+		self.assertIn("earned by buying may still be a liability", field["description"])
 
 
 if __name__ == "__main__":

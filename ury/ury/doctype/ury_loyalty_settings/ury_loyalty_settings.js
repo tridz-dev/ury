@@ -22,3 +22,12 @@ frappe.ui.form.on("URY Loyalty Settings", {
 		if (mode !== "off") frm.set_value("provider", mode);
 	},
 });
+
+frappe.ui.form.on("URY Loyalty Company Accounting", {
+	// a suggestion only: the method is the company's choice
+	nature(frm, cdt, cdn) {
+		const row = frappe.get_doc(cdt, cdn);
+		const method = row.nature === "Goodwill gift" ? __("Discount when used") : __("Liability when earned");
+		frappe.show_alert({ message: __("Suggested accounting: {0}. Your accountant decides.", [method]), indicator: "blue" });
+	},
+});

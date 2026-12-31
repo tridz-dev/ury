@@ -6,6 +6,7 @@
  "engine": "InnoDB",
  "field_order": [
   "company",
+  "nature",
   "method",
   "expense_account",
   "liability_account",
@@ -21,6 +22,15 @@
    "options": "Company",
    "reqd": 1,
    "in_list_view": 1
+  },
+  {
+   "fieldname": "nature",
+   "fieldtype": "Select",
+   "label": "Nature of Points",
+   "options": "Purchase reward\nGoodwill gift",
+   "default": "Purchase reward",
+   "in_list_view": 1,
+   "description": "What your member terms say points are. Purchase reward: earned by buying; accounting rules usually expect a liability, so Liability when earned is suggested. Goodwill gift: given freely and can be withdrawn; Discount when used is suggested. A gift earned by buying may still be a liability. This changes no booking: your accountant decides."
   },
   {
    "fieldname": "method",
