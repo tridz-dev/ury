@@ -36,6 +36,8 @@ class TestSubmit(unittest.TestCase):
 	"""Runs URY's document events in the order of a real submit, without ERPNext's part."""
 
 	def setUp(self):
+		# read before frappe is replaced: without the rounding setting flt() answers 0 for every amount
+		frappe.get_system_settings("rounding_method")
 		self.held, self.user, self.roles, self.till_branch, self.docs = None, "cashier@example.com", ["URY Cashier"], "Branch 1", {}
 		profile = lambda dt, name: frappe._dict(  # noqa: E731
 			name=name, branch=self.till_branch, role_allowed_for_billing=[frappe._dict(role="URY Cashier")])

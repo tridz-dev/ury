@@ -2337,6 +2337,9 @@ class _FakeInvoice:
     and no-op lifecycle hooks."""
 
     def __init__(self, **fields):
+        # every POS Invoice has these; an app's make_invoice extension may read them
+        self.total = fields.get("grand_total", 0)
+        self.discount_amount = 0
         self.items = fields.pop("items", [])
         self.payments = fields.pop("payments", [])
         for key, value in fields.items():
