@@ -350,6 +350,8 @@ doc_events = {
     },
     "Purchase Order": {"before_validate": "ury.ury.api.ury_buffer_stock.add_buffer_on_submit"},
     "POS Profile": {"validate": "ury.ury.hooks.ury_pos_profile.validate"},
+    # An external loyalty provider blocks ERPNext's loyalty, also for programs made later
+    "Loyalty Program": {"validate": "ury.loyalty.guard.on_program_validate"},
     "Sales Invoice": {
         "before_validate": "ury.loyalty.invoice.before_validate",
         "validate": "ury.ury.hooks.ury_sales_invoice.validate",

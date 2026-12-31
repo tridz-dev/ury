@@ -1,7 +1,7 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 const post = vi.hoisted(() => vi.fn());
 vi.mock('@ury/core', () => ({ call: { post } }));
-import { loyaltyConfig, loyaltyErrorCode, maxRedeemable, posLoyaltyApi, LoyaltyError, tierLabel, LEGACY_CAPABILITIES } from './pos-loyalty-api';
+import { loyaltyConfig, loyaltyErrorCode, loyaltyMissing, maxRedeemable, posLoyaltyApi, LoyaltyError, tierLabel, LEGACY_CAPABILITIES } from './pos-loyalty-api';
 
 describe('pos-loyalty-api', () => {
   beforeEach(() => { post.mockReset(); (window as unknown as { frappe?: unknown }).frappe = undefined; });
@@ -102,5 +102,16 @@ describe('tierLabel', () => {
     expect(tierLabel({ tier: 'URYSQ-PLATINUM' } as { tier_name?: string })).toBe('');
     expect(tierLabel({})).toBe('');
     expect(tierLabel(null)).toBe('');
+  });
+});
+
+describe('loyaltyMissing', () => {
+  it('is the server message a manager is sent, else nothing', () => {
+    vi.stubGlobal('frappe', { boot: { ury_pos_loyalty_missing: 'No active Loyalty Program' } });
+    expect(loyaltyMissing()).toBe('No active Loyalty Program');
+    expect(loyaltyConfig()).toBeNull();
+    vi.stubGlobal('frappe', { boot: {} });
+    expect(loyaltyMissing()).toBeNull();
+    vi.unstubAllGlobals();
   });
 });

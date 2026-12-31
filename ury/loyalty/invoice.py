@@ -15,7 +15,7 @@ import frappe
 from frappe import _
 from frappe.utils import flt
 
-from ury.loyalty import registry
+from ury.loyalty import modes, registry
 from ury.loyalty.provider import PROVIDER_DOWN, LoyaltyError
 
 PAYLOAD_KEY = "pos_loyalty"
@@ -33,7 +33,7 @@ def _provider():
 def on_make_invoice(invoice, payload):
 	"""`ury_make_invoice_extension`: hand the till's `pos_loyalty` claim to the active provider."""
 	provider = _provider()
-	if not provider:
+	if not provider or modes.off_for(invoice):
 		return
 	payload = payload if isinstance(payload, dict) else {}
 	try:
@@ -65,11 +65,28 @@ def drop_redemption(invoice):
 def before_validate(doc, method=None):
 	if doc.get("is_return"):
 		_clear_return_redemption(doc)
+		_return_keeps_system(doc)
+		return
+	if modes.off_for(doc):
+		_keep_off(doc)
 		return
 	provider = _provider()
 	if not provider:
 		return
 	if not provider.awards_through_erpnext():
+		if modes.started_in_erpnext(doc):
+			return
+		# A provider that redeems as a discount never writes these fields: they are ERPNext points.
+		if (
+			getattr(provider, "redeem_mode", None) == "discount"
+			and doc.get("redeem_loyalty_points")
+			and doc.get("loyalty_program")
+			and not doc.get("is_consolidated")
+		):
+			frappe.throw(
+				_("ERPNext loyalty points cannot be used while another loyalty provider is active."),
+				title=_("Loyalty"),
+			)
 		# An external provider awards points itself: ERPNext must not award them as well. Its redemption is a payment
 		# line without an ERPNext program, booked to the account in URY Loyalty Settings.
 		doc.loyalty_program = None
@@ -87,6 +104,24 @@ def before_validate(doc, method=None):
 					title=_("Loyalty"),
 				)
 	provider.on_invoice_validate(doc)
+
+
+def _keep_off(doc):
+	if modes.started_in_erpnext(doc):
+		return
+	# A consolidated invoice carries the points its bills already used: keep them for the ledger.
+	if doc.get("redeem_loyalty_points") and doc.get("loyalty_program") and not doc.get("is_consolidated"):
+		frappe.throw(_("Loyalty is off at this till: points cannot be used."), title=_("Loyalty"))
+	doc.loyalty_program = None
+
+
+def _return_keeps_system(doc):
+	"""A return carries the original bill's program. ERPNext would otherwise fetch the customer's and work out an earn
+	for an original that had none."""
+	if doc.flags.get("ury_points_return") or doc.get("is_consolidated") or not doc.get("return_against"):
+		return
+	if modes.ury_till(doc):
+		doc.loyalty_program = frappe.db.get_value(doc.doctype, doc.return_against, "loyalty_program")
 
 
 def on_submit(doc, method=None):

@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { Gift } from 'lucide-react';
 import { t } from '../../i18n';
 import { rememberMember, usablePhone, useMemberCheck } from '../../lib/member-check';
-import type { LoyaltyMember } from '../../lib/pos-loyalty-api';
+import { loyaltyMissing, type LoyaltyMember } from '../../lib/pos-loyalty-api';
 import { usePOSStore } from '../../store/pos-store';
 import LoyaltyRedeemPanel, { type LoyaltyApplication, type LoyaltyStart } from '../LoyaltyRedeemPanel';
 import SideSheet from '../common/SideSheet';
@@ -50,7 +50,12 @@ const LoyaltySection = ({ payment, bill }: { payment: Payment; bill: Bill }) => 
     if (found && key) rememberMember(key, found);
   }, []);
 
-  if (!loyalty) return null;
+  if (!loyalty) {
+    const missing = loyaltyMissing();
+    return missing ? (
+      <p className="text-sm text-muted-foreground" data-testid="loyalty-missing">{missing}</p>
+    ) : null;
+  }
   return (
     <>
       <LoyaltyCard

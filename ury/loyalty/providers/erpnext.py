@@ -74,6 +74,16 @@ class ERPNextLoyaltyProvider(LoyaltyProvider):
 		)
 		return programs[0] if programs else None
 
+	def missing(self, ctx):
+		program = self.enrol_program(ctx.company)
+		ready = program and (not self.shared.is_shared or self.shared.program_for(ctx.company))
+		if ready:
+			return None
+		return _(
+			"Loyalty is on, but {0} has no active Loyalty Program. Create one in ERPNext, or choose Off in URY "
+			"Loyalty Settings."
+		).format(ctx.company)
+
 	def is_member(self, customer, company=None):
 		program = frappe.db.get_value("Customer", customer, "loyalty_program") if customer else None
 		if not program:

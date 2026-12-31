@@ -224,6 +224,8 @@ class LoyaltyProvider(ABC):
 
 	#: registry name, set by the registry when the class is loaded
 	name = None
+	#: how points pay: "tender" (ERPNext's redemption fields) or "discount" (a discount on the bill)
+	redeem_mode = "tender"
 
 	def __init__(self, settings=None):
 		self.settings = settings
@@ -280,6 +282,14 @@ class LoyaltyProvider(ABC):
 
 	def on_invoice_cancel(self, invoice) -> None:
 		return None
+
+	def missing(self, ctx: Context) -> str | None:
+		"""What must be set up before this till can use the provider, in words for a manager; None when ready."""
+		return None
+
+	def earns_by_itself(self) -> bool:
+		"""True when the provider awards points from its own hooks even while another one is chosen."""
+		return False
 
 	def awards_through_erpnext(self) -> bool:
 		"""True when earning runs through ERPNext's Loyalty Point Entry (the double-award guard allows it)."""

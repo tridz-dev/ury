@@ -8,13 +8,16 @@ clears `loyalty_program` on bills while such a provider is active (ury.loyalty.i
 
 import frappe
 from frappe import _
-from frappe.utils import today
+from frappe.utils import getdate, today
+
+from ury.loyalty import registry
 
 
-def active_programs(companies=None, on_date=None):
-	"""[(program, company)] of ERPNext Loyalty Programs running on `on_date` for the companies (all when None)."""
+def active_programs(companies=None, on_date=None, upcoming=False):
+	"""[(program, company)] of ERPNext Loyalty Programs running on `on_date` for the companies (all when None);
+	with `upcoming`, those that start later too."""
 	on_date = on_date or today()
-	filters = {"from_date": ["<=", on_date]}
+	filters = {} if upcoming else {"from_date": ["<=", on_date]}
 	if companies:
 		filters["company"] = ["in", list(companies)]
 	rows = frappe.get_all(
@@ -30,7 +33,7 @@ def check(provider, companies=None):
 	"""Throw when `provider` would award points next to an active ERPNext program."""
 	if provider.awards_through_erpnext():
 		return
-	clashes = active_programs(companies or None)
+	clashes = active_programs(companies or None, upcoming=True)
 	if clashes:
 		listed = ", ".join(f"{program} ({company})" for program, company in clashes)
 		frappe.throw(
@@ -40,3 +43,23 @@ def check(provider, companies=None):
 			).format(listed, provider.name),
 			title=_("Points would be awarded twice"),
 		)
+
+
+def on_program_validate(doc, method=None):
+	"""Loyalty Program `validate`: while an external provider is chosen, no program of a company it serves may be
+	created, reopened or extended. Ending one is allowed."""
+	provider = registry.active_provider()
+	if not provider or provider.awards_through_erpnext():
+		return
+	if doc.get("to_date") and getdate(doc.to_date) < getdate(today()):
+		return
+	served = {row.company for row in (provider.settings.get("program_companies") if provider.settings else None) or []}
+	if served and doc.company not in served:
+		return
+	frappe.throw(
+		_(
+			"URY Loyalty Settings uses another loyalty provider, so ERPNext loyalty is blocked. Set a past To Date on "
+			"this program, or choose ERPNext loyalty in URY Loyalty Settings."
+		),
+		title=_("Loyalty"),
+	)

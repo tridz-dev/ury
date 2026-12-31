@@ -210,6 +210,12 @@ export function readCapabilities(raw: unknown, legacy: boolean): LoyaltyCapabili
   return caps;
 }
 
+/** What is still to be set up before loyalty can work; the server sends it to managers only. */
+export function loyaltyMissing(): string | null {
+  const boot = (window as unknown as { frappe?: { boot?: { ury_pos_loyalty_missing?: unknown } } }).frappe?.boot;
+  return typeof boot?.ury_pos_loyalty_missing === 'string' ? boot.ury_pos_loyalty_missing : null;
+}
+
 export function loyaltyConfig(): LoyaltyConfig | null {
   const cfg = bootConfig();
   if (!cfg) return null;

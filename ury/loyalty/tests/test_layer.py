@@ -157,6 +157,7 @@ class TestBoot(unittest.TestCase):
 		prov = MagicMock()
 		prov.name = "erpnext"
 		prov.capabilities.return_value = p.Capabilities(redeem_requires_code=False)
+		prov.missing.return_value = None
 		info = self.run_boot(["URY Cashier"], prov)
 		self.assertEqual(info.ury_pos_loyalty["method_root"], "ury.loyalty.api")
 		self.assertFalse(info.ury_pos_loyalty["lookup_only"])
@@ -165,6 +166,7 @@ class TestBoot(unittest.TestCase):
 	def test_captain_is_lookup_only_and_others_get_nothing(self):
 		prov = MagicMock()
 		prov.capabilities.return_value = p.Capabilities()
+		prov.missing.return_value = None
 		self.assertTrue(self.run_boot(["URY Captain"], prov).ury_pos_loyalty["lookup_only"])
 		self.assertNotIn("ury_pos_loyalty", self.run_boot(["Accounts User"], prov))
 		self.assertNotIn("ury_pos_loyalty", self.run_boot(["URY Cashier"], None))

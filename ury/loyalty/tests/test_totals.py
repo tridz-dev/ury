@@ -238,7 +238,10 @@ class TestReturns(unittest.TestCase):
 
 	def test_return_of_a_bill_without_points_is_left_to_erpnext(self):
 		ret = self.ret()
-		with patch.object(loyalty_invoice.frappe, "get_doc", return_value=bill(name="POS-ORIG")):
+		with (
+			patch.object(loyalty_invoice.frappe, "get_doc", return_value=bill(name="POS-ORIG")),
+			patch.object(loyalty_invoice.modes, "ury_till", return_value=None),
+		):
 			loyalty_invoice.before_validate(ret)
 		self.assertEqual(ret.loyalty_program, "LP Brand")
 

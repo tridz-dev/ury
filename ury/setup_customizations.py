@@ -420,6 +420,15 @@ def get_custom_fields():
 
 		"POS Profile": [
 			{
+				# The till's own loyalty switch, see ury.loyalty.modes. URY Loyalty Settings is the master.
+				"fieldname": "ury_loyalty_enabled",
+				"fieldtype": "Check",
+				"label": "Loyalty at This Till",
+				"description": "Members earn and use points on this point of sale, when URY Loyalty Settings is not Off.",
+				"insert_after": "restaurant",
+				"default": "1",
+			},
+			{
 				# Opt-in, see ury.ury.api.ury_kot_order_number.
 				"fieldname": "custom_require_collection_code",
 				"fieldtype": "Check",

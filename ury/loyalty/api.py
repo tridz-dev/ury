@@ -24,7 +24,7 @@ from frappe import _
 from frappe.utils import cint
 
 from ury.loyalty import phone as phones
-from ury.loyalty import registry
+from ury.loyalty import modes, registry
 from ury.loyalty.provider import (
 	DISABLED,
 	INVALID_PHONE,
@@ -82,9 +82,10 @@ def require_staff(roles=POS_ROLES):
 	return user
 
 
-def _provider():
+def _provider(pos_profile=None):
+	"""The active provider; refused at a till whose loyalty is switched off."""
 	provider = registry.active_provider()
-	if not provider:
+	if not provider or not modes.profile_on(pos_profile):
 		raise LoyaltyError(DISABLED, _("Loyalty is not set up on this till."))
 	return provider
 
@@ -167,29 +168,31 @@ def _order(order, user, draft=True):
 def lookup(phone):
 	user = require_staff(LOOKUP_ROLES)
 	_limit("lookup", user, LOOKUP_LIMIT, LOOKUP_WINDOW)
-	provider = _provider()
-	return provider.lookup(_phone(phone), context(user)).as_dict()
+	ctx = context(user)
+	provider = _provider(ctx.pos_profile)
+	return provider.lookup(_phone(phone), ctx).as_dict()
 
 
 @frappe.whitelist(methods=["POST"])
 @answers
 def summary(customer=None, phone=None):
 	user = require_staff()
-	provider = _provider()
+	ctx = context(user)
+	provider = _provider(ctx.pos_profile)
 	if not customer:
 		customer = phones.find_customer(_phone(phone)) if phone else None
 	if not customer:
 		raise LoyaltyError(NOT_FOUND, _("This number is not a loyalty member."))
 	frappe.has_permission("Customer", doc=customer, throw=True)
-	return provider.summary(customer, context(user)).as_dict()
+	return provider.summary(customer, ctx).as_dict()
 
 
 @frappe.whitelist(methods=["POST"])
 @answers
 def quote(order, phone=None, customer=None, code=None):
 	user = require_staff()
-	provider = _provider()
 	doc = _order(order, user)
+	provider = _provider(doc.get("pos_profile"))
 	return provider.quote(
 		doc, _phone(phone) if phone else None, customer or None, code or None, context(user, doc)
 	).as_dict()
@@ -205,8 +208,8 @@ def apply(order, points, redeem_token=None, customer=None):
 		points = 0
 	if points <= 0:
 		raise LoyaltyError(INVALID_POINTS, _("Enter the points to use."))
-	provider = _provider()
 	doc = _order(order, user)
+	provider = _provider(doc.get("pos_profile"))
 	return provider.apply(doc, points, redeem_token or None, customer or None, context(user, doc)).as_dict()
 
 
@@ -233,8 +236,8 @@ def status(order):
 @answers
 def enrol(phone, name=None, consent=0):
 	user = require_staff()
-	provider = _provider()
 	ctx = context(user)
+	provider = _provider(ctx.pos_profile)
 	if not provider.capabilities(ctx).enrol:
 		raise LoyaltyError(NOT_SUPPORTED, _("Enrolment is not available on this till."))
 	_limit("enrol", user, ENROL_LIMIT, ENROL_WINDOW)
@@ -246,12 +249,13 @@ def enrol(phone, name=None, consent=0):
 @answers
 def send_code(phone):
 	user = require_staff()
-	provider = _provider()
-	return provider.send_code(_phone(phone), context(user))
+	ctx = context(user)
+	return _provider(ctx.pos_profile).send_code(_phone(phone), ctx)
 
 
 @frappe.whitelist(methods=["GET", "POST"])
 @answers
 def capabilities():
 	user = require_staff(LOOKUP_ROLES)
-	return _provider().capabilities(context(user)).as_dict()
+	ctx = context(user)
+	return _provider(ctx.pos_profile).capabilities(ctx).as_dict()
