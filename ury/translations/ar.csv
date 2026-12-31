@@ -3067,3 +3067,5 @@ Table {0} has an open bill. Settle it before merging the table.,توجد فات�
 Table {0} has an open bill. Settle it before moving an order there.,توجد فاتورة مفتوحة على الطاولة {0}. قم بتسويتها قبل نقل طلب إليها.,
 "This bill was paid online and no refund task can be created for it, so it cannot be cancelled.",دُفعت هذه الفاتورة عبر الإنترنت ولا يمكن إنشاء مهمة لرد المبلغ، لذلك لا يمكن إلغاؤها.,
 A refund of {0} is due for this bill. A task to refund it was created.,يجب رد مبلغ {0} لهذه الفاتورة. تم إنشاء مهمة لرده.,
+"Only cash can be more than what is due. {0} is due, but {1} was entered by other methods.",يمكن أن يزيد النقد فقط عن المبلغ المستحق. المستحق {0} ولكن أُدخل {1} بطرق أخرى.,
+Too Much Entered,المبلغ المُدخل أكبر من المستحق,
