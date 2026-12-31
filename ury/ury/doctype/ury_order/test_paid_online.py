@@ -218,10 +218,12 @@ class TestTakePayment(Case):
 			self.pay(doc, self.cash(184))
 			self.assertEqual(rows(doc), [("Cash", 184, None)])
 
-	def test_a_bill_without_an_online_payment_is_paid_as_before(self):
+	def test_without_an_online_payment_only_cash_may_be_more_than_due(self):
 		doc = bill(payments=[row("Card", 184.0)])
-		self.pay(doc, [{"mode_of_payment": "Card", "amount": 200}, *self.cash(0)])
-		self.assertEqual(rows(doc), [("Card", 200, None), ("Cash", 0, None)])
+		self.refused(doc, [{"mode_of_payment": "Card", "amount": 200}, *self.cash(0)], words="Only cash can be more")
+		doc = bill(payments=[row("Card", 184.0)])
+		self.pay(doc, [{"mode_of_payment": "Card", "amount": 184}, *self.cash(16)])
+		self.assertEqual(rows(doc), [("Card", 184, None), ("Cash", 16, None)])
 
 	def test_each_merged_bill_keeps_its_own_online_payment(self):
 		doc = bill(204.0)

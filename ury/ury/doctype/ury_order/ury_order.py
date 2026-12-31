@@ -14,6 +14,7 @@ from frappe.model.document import Document
 from frappe.utils import add_days, cint, flt, fmt_money, get_datetime, today
 from erpnext.controllers.queries import item_query
 from ury.ury.utils.online_payments import (
+    _set_draft_discount,
 	can_make_refund_task,
 	keep_online_rows,
 	online_rows,
@@ -3640,17 +3641,18 @@ def _split_merged_payments(invoice, target, payments):
 
 
 def _check_left_to_collect(bills, payments):
-    """Refuse to collect again what the guest already paid online. Cash may be more than the rest: that is change.
+    """Refuse payments that take more than what is due by anything but cash: change is given from cash alone.
 
-    Bills without an online payment are left to the checks they always had.
+    What is due leaves out redeemed points and, so that it is not collected again, what the guest paid online.
     """
-    if not any(online_rows(bill) for bill in bills):
+    if any(bill.get("is_return") for bill in bills):
         return
 
     precision = bills[0].precision("grand_total")
+    online = any(online_rows(bill) for bill in bills)
     left = 0
     for bill in bills:
-        due, paid = amount_due(bill), paid_online(bill)
+        due, paid = amount_due(bill), paid_online(bill) if online else 0
         if flt(paid - due, precision) > 0:
             frappe.throw(
                 _("{0} was paid online for bill {1}, but only {2} is due. Refund {3} or correct the bill first.").format(
@@ -3668,7 +3670,15 @@ def _check_left_to_collect(bills, payments):
         else:
             other += flt(row.get("amount"))
     other = flt(other, precision)
-    if other > left or (cash > 0 and other >= left):
+    if not online:
+        if other > left:
+            frappe.throw(
+                _("Only cash can be more than what is due. {0} is due, but {1} was entered by other methods.").format(
+                    left, other
+                ),
+                title=_("Too Much Entered"),
+            )
+    elif other > left or (cash > 0 and other >= left):
         frappe.throw(
             _("{0} was already paid online. Only {1} is left to collect, but {2} was entered.").format(
                 flt(sum(paid_online(bill) for bill in bills), precision), left, flt(cash + other, precision)
@@ -3855,10 +3865,21 @@ def make_invoice(customer, payments, cashier, pos_profile, owner, additionalDisc
             )
 
     _set_closing_owner(invoice, closing_user)
+    asked = flt(invoice.discount_amount)
     _run_make_invoice_extensions(invoice, extension_payload)
     # After the extensions: one may have put loyalty points on the bill (or taken them off), which changes what is left
     # to collect, and which ERPNext counts in the paid amount next to the payment rows.
-    _check_left_to_collect([invoice, target] if target else [invoice], payments)
+    try:
+        _check_left_to_collect([invoice, target] if target else [invoice], payments)
+    except frappe.ValidationError:
+        if flt(invoice.discount_amount) != asked:
+            # The till reads its total from the draft: without this every new try is refused for the same amount.
+            name, discount = invoice.name, {
+                field: invoice.get(field)
+                for field in ("apply_discount_on", "additional_discount_percentage", "discount_amount")
+            }
+            frappe.db.after_rollback.add(lambda: _set_draft_discount(name, discount))
+        raise
     invoice.set_paid_amount()
     invoice.save()
 

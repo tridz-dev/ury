@@ -23,6 +23,7 @@ class TestBillingAccess(unittest.TestCase):
 			patch.object(frappe, "session", frappe._dict(user=user)),
 			patch.object(frappe, "db", MagicMock(get_value=MagicMock(return_value=saved_profile))),
 			patch.object(frappe, "get_cached_doc", side_effect=profile),
+			patch.object(frappe, "get_cached_value", return_value="Cash"),
 			patch.object(frappe, "get_doc", return_value=doc),
 			patch.object(branch_access, "get_permitted_documents", return_value=[]),
 			patch.object(frappe, "get_all", return_value=list(branches)),

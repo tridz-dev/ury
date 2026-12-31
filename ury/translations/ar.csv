@@ -3075,3 +3075,5 @@ Order {0} is already closed. Refresh and try again.,الطلب {0} مغلق با
 "The guest was asked to pay bill {0} online ({1}), and the payment gateway did not answer. So that the guest does not pay twice, a URY Manager of this branch (or the Administrator) must check the gateway, then close the ToDo for this request in Desk.",طُلب من الضيف دفع الفاتورة {0} عبر الإنترنت ({1}) ولم تردّ بوابة الدفع. حتى لا يدفع الضيف مرتين، يجب على مدير URY في هذا الفرع (أو مدير النظام) التحقق من البوابة ثم إغلاق مهمة هذا الطلب في Desk.,
 "Order {0} is not on table {1}. Refresh and try again.",الطلب {0} ليس على الطاولة {1}. حدّث الصفحة وحاول مرة أخرى.,
 Table {0} is already occupied.,الطاولة {0} مشغولة بالفعل.,
+"Only cash can be more than what is due. {0} is due, but {1} was entered by other methods.",يمكن أن يزيد النقد فقط عن المبلغ المستحق. المستحق {0} ولكن أُدخل {1} بطرق أخرى.,
+Too Much Entered,المبلغ المُدخل أكبر من المستحق,

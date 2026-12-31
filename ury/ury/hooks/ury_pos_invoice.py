@@ -667,7 +667,7 @@ def check_payment(doc):
 
 
 def check_online_payment(doc):
-    """Refuse to submit a bill when an online payment on it, or on the bill merged with it, does not fit the total.
+    """Refuse to submit a bill when the payments on it, or on the bill merged with it, do not fit the total.
 
     Submitting one merged bill submits the other. That one is not paid by copying these payments, so it must have its
     own; without this check it would stay behind as a draft while this bill is closed.
@@ -679,13 +679,12 @@ def check_online_payment(doc):
             other = None
 
     bills = [doc, other] if other else [doc]
-    if not (any(online_rows(bill) for bill in bills) or doc.flags.get("ury_refund_taken_off")):
-        return
-    if other:
+    online = any(online_rows(bill) for bill in bills) or doc.flags.get("ury_refund_taken_off")
+    if other and online:
         take_off_refunds(other)
     _check_left_to_collect(bills, [row for bill in bills for row in bill.payments if not row.get("reference_no")])
 
-    if not other or frappe.db.get_value("POS Profile", other.pos_profile, "allow_partial_payment"):
+    if not online or not other or frappe.db.get_value("POS Profile", other.pos_profile, "allow_partial_payment"):
         return
     left = flt(amount_due(other) - money_on(other), other.precision("grand_total"))
     if left > 0:
