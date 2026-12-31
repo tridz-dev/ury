@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { MessageSquare, Minus, Plus, RotateCcw, Trash2 } from 'lucide-react'
 import { Button, cn } from '@ury/ui'
 import { formatCurrency } from '@ury/core'
@@ -12,6 +13,8 @@ interface CaptainOrderLineProps {
   open: boolean
   onToggle: () => void
   disabled?: boolean
+  /** The dish's picture on the menu. Without one the line is text only. */
+  imageUrl?: string | null
   onIncrement?: () => void
   onDecrement?: () => void
   onRemove?: () => void
@@ -28,6 +31,7 @@ export default function CaptainOrderLine({
   open,
   onToggle,
   disabled,
+  imageUrl,
   onIncrement,
   onDecrement,
   onRemove,
@@ -35,6 +39,7 @@ export default function CaptainOrderLine({
   onRestore,
   onEditNote,
 }: CaptainOrderLineProps) {
+  const [failedImage, setFailedImage] = useState<string | null>(null)
   const qty = variant === 'confirmed' ? line.confirmedQty : Math.abs(line.delta)
   // A plus or minus only where the kitchen already has some of this item.
   const sign = variant === 'reduction' ? '−' : variant === 'delta' && line.baseQty > 0 ? '+' : ''
@@ -46,6 +51,16 @@ export default function CaptainOrderLine({
         {sign}
         {qty}
       </span>
+      {imageUrl && imageUrl !== failedImage && (
+        <img
+          src={imageUrl}
+          alt=""
+          loading="lazy"
+          draggable={false}
+          className="h-14 w-14 shrink-0 rounded-md bg-muted object-cover"
+          onError={() => setFailedImage(imageUrl)}
+        />
+      )}
       <span className="min-w-0 flex-1">
         <span className={cn('block break-words text-base font-medium', variant === 'reduction' && 'line-through')}>
           {line.name}
