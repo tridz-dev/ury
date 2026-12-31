@@ -3,7 +3,7 @@ import { describe, expect, it, vi, beforeEach } from "vitest";
 import { showToast } from "@ury/ui";
 import Orders from "./Orders";
 import { cancelOrder, reduceOrderItemQty, reprintKot } from "../lib/order-api";
-import { getPaidOnline, searchPosInvoice } from "../lib/invoice-api";
+import { searchPosInvoice } from "../lib/invoice-api";
 import { MemoryRouter } from "react-router-dom";
 import { printOrder } from "../lib/print";
 
