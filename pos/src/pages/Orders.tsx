@@ -835,7 +835,11 @@ export default function Orders() {
                     />
                   )}
                 </div>
-                <OrderServiceActions invoice={selectedOrder.name} editable={editable} />
+                <OrderServiceActions
+                  invoice={selectedOrder.name}
+                  editable={editable}
+                  onPay={editable && canSettle ? () => openPayment(selectedOrder) : undefined}
+                />
                 {(isSplitBill(selectedOrder) || isMergedBill(selectedOrder)) && (
                   <div className="mt-2 flex flex-wrap items-center gap-2">
                     {isSplitBill(selectedOrder) ? (

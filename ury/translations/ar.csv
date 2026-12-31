@@ -3097,3 +3097,8 @@ POS Profile {0} does not belong to branch {1}.,ملف نقطة البيع ⁨{0}
 The customer can only be changed when the bill is paid in full. The rest is owed by {0}.,لا يمكن تغيير العميل إلا عند دفع الفاتورة كاملة. المتبقي على ⁨{0}⁩.,
 This bill is in a cashier closing already. Make a return instead.,هذه الفاتورة ضمن إقفال كاشير بالفعل. أنشئ مرتجعاً بدلاً من ذلك.,
 "This bill has a return, so it cannot be cancelled.",لهذه الفاتورة مرتجع، لذلك لا يمكن إلغاؤها.,
+This order has no collection code,لا يوجد رمز استلام لهذا الطلب,
+Wrong collection code,رمز الاستلام غير صحيح,
+{0} is still to pay for this order. Take the payment first.,ما زال على هذا الطلب ⁨{0}⁩. حصّل المبلغ أولاً.,
+The kitchen has not finished this order yet.,لم ينته المطبخ من هذا الطلب بعد.,
+"This order was already handed over, closed or cancelled.",سبق تسليم هذا الطلب أو إغلاقه أو إلغاؤه.,

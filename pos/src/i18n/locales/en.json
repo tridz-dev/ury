@@ -1028,6 +1028,15 @@
     "ok": "OK",
     "override_failed": "Could not send the order with the override."
   },
+  "collect_order": {
+    "title": "Collect order",
+    "code": "Collection code",
+    "confirm": "Confirm that the customer has the order.",
+    "to_pay": "{{amount}} is still to pay. Take the payment first.",
+    "action": "Collected",
+    "sending": "Saving...",
+    "failed": "Could not mark the order as collected."
+  },
   "release_held": {
     "action": "Send to kitchen",
     "title": "Send to kitchen before payment",

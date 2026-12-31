@@ -834,6 +834,15 @@
     "ok": "Aceptar",
     "override_failed": "No se pudo enviar el pedido con la excepción."
   },
+  "collect_order": {
+    "title": "Entregar pedido",
+    "code": "Código de recogida",
+    "confirm": "Confirma que el cliente tiene el pedido.",
+    "to_pay": "Quedan {{amount}} por pagar. Cobra primero.",
+    "action": "Entregado",
+    "sending": "Guardando...",
+    "failed": "No se pudo marcar el pedido como entregado."
+  },
   "release_held": {
     "action": "Enviar a cocina",
     "title": "Enviar a cocina antes del pago",

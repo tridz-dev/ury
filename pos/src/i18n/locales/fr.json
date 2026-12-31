@@ -827,6 +827,15 @@
     "ok": "OK",
     "override_failed": "Impossible d'envoyer la commande avec la dérogation."
   },
+  "collect_order": {
+    "title": "Remettre la commande",
+    "code": "Code de retrait",
+    "confirm": "Confirmez que le client a la commande.",
+    "to_pay": "Il reste {{amount}} à payer. Encaissez d'abord.",
+    "action": "Remise",
+    "sending": "Enregistrement...",
+    "failed": "Impossible de marquer la commande comme remise."
+  },
   "release_held": {
     "action": "Envoyer en cuisine",
     "title": "Envoyer en cuisine avant paiement",
