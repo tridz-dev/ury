@@ -2,7 +2,7 @@ import { useMemo, useRef, useEffect, useState } from 'react';
 import { Clock, User, Phone, BookLock } from 'lucide-react';
 import { Badge } from '@ury/ui';
 import type { Table, TableReservation } from '../lib/table-api';
-import { t } from '../i18n';
+import { getActiveDirection, t } from '../i18n';
 
 interface TableReservationTimelineProps {
   tables?: Table[];
@@ -158,10 +158,12 @@ export default function TableReservationTimeline({
       // Position current time comfortably within the viewport (with context before and upcoming ahead)
       const scrollTarget = Math.max(0, currentPx - Math.max(160, containerWidth / 3));
 
+      // Right to left, a box scrolls towards negative numbers.
+      const left = getActiveDirection() === 'rtl' ? -scrollTarget : scrollTarget;
       requestAnimationFrame(() => {
         if (scrollContainerRef.current) {
           scrollContainerRef.current.scrollTo({
-            left: scrollTarget,
+            left,
             behavior: 'smooth',
           });
         }
@@ -172,7 +174,8 @@ export default function TableReservationTimeline({
         behavior: 'auto',
       });
     }
-  }, [selectedDate, isToday]);
+    // `loading`: the grid is not there to scroll until the bookings are read.
+  }, [selectedDate, isToday, loading]);
 
   const getStatusColorClasses = (status: string) => {
     switch (status) {
@@ -311,7 +314,7 @@ export default function TableReservationTimeline({
                   onMouseLeave={() => setHoveredId(null)}
                   onClick={onSelectReservation ? () => onSelectReservation!(res) : undefined}
                   style={{
-                    left: `${item.leftPx}px`,
+                    insetInlineStart: `${item.leftPx}px`,
                     top: `${item.topPx}px`,
                     width: `${item.widthPx}px`,
                     height: `${CARD_HEIGHT}px`,
