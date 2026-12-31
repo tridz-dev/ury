@@ -30,7 +30,6 @@ const TableUnmergeDialog = ({
       cancelLabel={t('common.cancel')}
       confirmLabel={t('tables.unmerge_confirm')}
       loadingLabel={t('common.loading')}
-      confirmVariant="danger"
       isSubmitting={isSubmitting}
       onConfirm={async () => {
         setIsSubmitting(true);

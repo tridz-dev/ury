@@ -5,15 +5,25 @@ import { usePOSStore } from '../store/pos-store';
 import { t } from '../i18n';
 import { AggregatorSelect } from './AggregatorSelect';
 import { CustomerPicker } from './CustomerPicker';
+import MemberMark from './MemberMark';
+import { useMemberCheck } from '../lib/member-check';
 
 interface CustomerSelectProps {
   disabled?: boolean;
 }
 
 export function CustomerSelect({ disabled }: CustomerSelectProps) {
-  const { selectedCustomer, setSelectedCustomer, selectedOrderType } = usePOSStore();
+  const { selectedCustomer, setSelectedCustomer, selectedOrderType, posProfile } = usePOSStore();
   const picker = useRef<HTMLDivElement>(null);
   const [changing, setChanging] = useState(false);
+  // Not for the customer used when nobody is named: that one has no phone of a guest.
+  const named = selectedOrderType !== 'Aggregators' && selectedCustomer?.id !== posProfile?.default_customer?.customer;
+  const loyalty = useMemberCheck(named ? selectedCustomer?.phone : null);
+  // The phone can lead to another customer record: this sale would not earn for that member.
+  const member =
+    loyalty.state === 'member' && (!loyalty.member.customer || loyalty.member.customer === selectedCustomer?.id)
+      ? loyalty.member
+      : null;
 
   // Change is pressed to search for somebody else, so the search is ready to type in.
   useEffect(() => {
@@ -34,14 +44,16 @@ export function CustomerSelect({ disabled }: CustomerSelectProps) {
     return (
       <div className="flex min-h-11 items-center gap-3 text-sm">
         <User className="h-4 w-6 flex-shrink-0 text-muted-foreground" aria-hidden />
-        <p className="min-w-0 flex-1 truncate">
-          <span className="font-medium text-foreground">{selectedCustomer.name}</span>
+        {/* On two lines, so that the member mark does not cut the phone number. */}
+        <p className="min-w-0 flex-1 leading-tight">
+          <span className="block truncate font-medium text-foreground">{selectedCustomer.name}</span>
           {selectedCustomer.phone && (
-            <span className="ms-2 text-muted-foreground" dir="ltr">
-              {selectedCustomer.phone}
+            <span className="block truncate text-muted-foreground">
+              <bdi dir="ltr">{selectedCustomer.phone}</bdi>
             </span>
           )}
         </p>
+        {member && <MemberMark member={member} />}
         <Button
           variant="ghost"
           size="touch"

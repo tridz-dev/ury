@@ -68,7 +68,7 @@ const CaptainMenu: React.FC<CaptainMenuProps> = ({ canAddItems }) => {
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder={t('pos_ui.search_menu')}
-            className="w-full ps-9 pe-3 py-3 rounded-lg border border-border bg-gray-50 text-base focus:outline-none focus:ring-2 focus:ring-blue-500"
+            className="w-full ps-9 pe-3 py-3 rounded-lg border border-border bg-gray-50 text-base focus:outline-none focus:ring-2 focus:ring-ring"
           />
         </div>
 
@@ -78,7 +78,7 @@ const CaptainMenu: React.FC<CaptainMenuProps> = ({ canAddItems }) => {
             className={cn(
               'shrink-0 px-4 py-2 rounded-full text-sm font-medium border',
               selectedCategory === ''
-                ? 'bg-blue-600 text-white border-blue-600'
+                ? 'bg-primary text-white border-primary'
                 : 'bg-white text-gray-700 border-border'
             )}
           >
@@ -91,7 +91,7 @@ const CaptainMenu: React.FC<CaptainMenuProps> = ({ canAddItems }) => {
               className={cn(
                 'shrink-0 px-4 py-2 rounded-full text-sm font-medium border',
                 selectedCategory === category.name
-                  ? 'bg-blue-600 text-white border-blue-600'
+                  ? 'bg-primary text-white border-primary'
                   : 'bg-white text-gray-700 border-border'
               )}
             >

@@ -49,7 +49,7 @@ const TableReservationCompleteDialog: React.FC<Props> = ({
       >
         <DialogHeader className="px-8 pt-8 pb-5 shrink-0">
           <DialogTitle className="text-xl flex items-center gap-2">
-            <CheckCircle2 className="w-6 h-6 text-blue-600" />
+            <CheckCircle2 className="w-6 h-6 text-primary" />
             {t('reservations.complete_title')}
           </DialogTitle>
 
@@ -59,7 +59,7 @@ const TableReservationCompleteDialog: React.FC<Props> = ({
         </DialogHeader>
 
         <div className="px-8 pb-8 space-y-5 overflow-y-auto min-h-0">
-          <div className="rounded-xl border border-blue-200 bg-blue-50/60 p-5 shadow-sm">
+          <div className="rounded-xl border border-primary-tint-border bg-primary-tint p-5 shadow-sm">
             <div className="mb-4 flex items-start justify-between">
               <div>
                 <p className="text-xs uppercase tracking-wide text-gray-500">{t('reservations.table_label')}</p>
@@ -72,7 +72,7 @@ const TableReservationCompleteDialog: React.FC<Props> = ({
             <div className="space-y-3">
               <div className="flex items-center gap-3">
                 <div className="flex h-9 w-9 items-center justify-center rounded-full bg-white shadow-sm">
-                  <User className="h-4 w-4 text-blue-600" />
+                  <User className="h-4 w-4 text-primary" />
                 </div>
                 <div>
                   <p className="text-xs text-gray-500">{t('reservations.customer_label')}</p>
@@ -85,7 +85,7 @@ const TableReservationCompleteDialog: React.FC<Props> = ({
               {reservation.customer_phone && (
                 <div className="flex items-center gap-3">
                   <div className="flex h-9 w-9 items-center justify-center rounded-full bg-white shadow-sm">
-                    <Phone className="h-4 w-4 text-blue-600" />
+                    <Phone className="h-4 w-4 text-primary" />
                   </div>
                   <div>
                     <p className="text-xs text-gray-500">{t('reservations.phone_label')}</p>
@@ -97,7 +97,7 @@ const TableReservationCompleteDialog: React.FC<Props> = ({
               {reservation.no_of_pax && (
                 <div className="flex items-center gap-3">
                   <div className="flex h-9 w-9 items-center justify-center rounded-full bg-white shadow-sm">
-                    <Users className="h-4 w-4 text-blue-600" />
+                    <Users className="h-4 w-4 text-primary" />
                   </div>
                   <div>
                     <p className="text-xs text-gray-500">{t('reservations.pax_label')}</p>
@@ -110,7 +110,7 @@ const TableReservationCompleteDialog: React.FC<Props> = ({
 
               <div className="flex items-center gap-3">
                 <div className="flex h-9 w-9 items-center justify-center rounded-full bg-white shadow-sm">
-                  <CalendarClock className="h-4 w-4 text-blue-600" />
+                  <CalendarClock className="h-4 w-4 text-primary" />
                 </div>
                 <div>
                   <p className="text-xs text-gray-500">{t('reservations.reservation_time_label')}</p>
@@ -129,7 +129,6 @@ const TableReservationCompleteDialog: React.FC<Props> = ({
           <Button
             onClick={onConfirm}
             disabled={loading}
-            className="bg-blue-600 hover:bg-blue-700 text-white"
           >
             {t('reservations.complete_action')}
           </Button>

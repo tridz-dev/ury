@@ -238,7 +238,13 @@
     "prints_when_paying": "Total changed. The new bill prints when you pay.",
     "paid_unconfirmed": "This bill is already paid",
     "check_other_till_change": "If you took this cash, give {{amount}} change. If another till took it, give the customer's money back.",
-    "check_other_till": "If you took this payment, you are done. If another till took it, do not keep a second payment."
+    "check_other_till": "If you took this payment, you are done. If another till took it, do not keep a second payment.",
+    "part_pay_button": "Take part payment {{amount}}",
+    "part_left_open": "{{amount}} stays open. This bill then closes, and the till cannot collect the rest later.",
+    "part_open": "{{amount}} stays open on this bill",
+    "part_needs_customer": "A part payment needs a named customer. {{amount}} would stay open.",
+    "part_owed_by": "{{amount}} stays open. {{name}} owes it.",
+    "choose_customer": "Choose customer"
   },
   "pos": {
     "not_opened_title": "POS Not Opened",
@@ -1119,7 +1125,23 @@
     "error_cap": "That is more points than this bill can take.",
     "error_not_supported": "This is not available with the current loyalty setup.",
     "paid_as_payment": "Paid as a Loyalty payment line; the rest is paid by cash or card.",
-    "continue_to_pay": "Continue without points to go back to Pay."
+    "continue_to_pay": "Continue without points to go back to Pay.",
+    "member": "Member",
+    "ask_member": "Is the guest a member?",
+    "find_member": "Find member",
+    "checking": "Checking membership...",
+    "member_has_points": "Has points to use",
+    "member_earns": "Earns points with this bill",
+    "member_other_customer": "Not on this bill yet",
+    "add_to_bill": "Add to bill",
+    "details": "Details",
+    "not_member": "Not a member yet",
+    "other_number": "Other number",
+    "join": "Join",
+    "not_answering": "Loyalty is not answering. Take the payment as usual.",
+    "points_used": "{{n}} points used",
+    "member_on_bill_points": "On this bill, has points to use",
+    "error_phone_shared": "This number belongs to more than one customer. Ask a manager to check it."
   },
   "order_change": {
     "title": "Change to {{type}}?",

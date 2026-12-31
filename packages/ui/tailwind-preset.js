@@ -13,6 +13,11 @@ export default {
         hair2: "hsl(var(--hair2))",
         "text-tertiary": "hsl(var(--text-tertiary))",
         "text-quaternary": "hsl(var(--text-quaternary))",
+        // The one main action of a screen. Near-black unless an app sets --action (the till sets its brand colour).
+        action: {
+          DEFAULT: "hsl(var(--action, var(--foreground)) / <alpha-value>)",
+          foreground: "hsl(var(--action-foreground, var(--background)) / <alpha-value>)",
+        },
         primary: {
           DEFAULT: "hsl(var(--primary))",
           foreground: "hsl(var(--primary-foreground))",

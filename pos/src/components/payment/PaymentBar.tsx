@@ -2,6 +2,7 @@ import { Loader2 } from 'lucide-react';
 import { formatCurrency } from '@ury/core';
 import { Button, Checkbox, cn } from '@ury/ui';
 import { t } from '../../i18n';
+import ErrorBox from './ErrorBox';
 import type { Payment } from './usePayment';
 
 /** The one line beside the button: why it is disabled, or what to know while it works. */
@@ -17,6 +18,7 @@ const statusOf = (payment: Payment): string | null => {
   if (payment.overWithoutCash > 0) {
     return t('payment.only_cash_over', { amount: formatCurrency(payment.overWithoutCash) });
   }
+  if (payment.partPayment) return null; // said with the amounts
   if (payment.remaining > 0) return t('payment.still_to_pay', { amount: formatCurrency(payment.remaining) });
   return null;
 };
@@ -31,6 +33,8 @@ const PaymentBar = ({ payment, narrow }: { payment: Payment; narrow: boolean }) 
   const mainLabel =
     payment.nothingToCollect || payment.nothingDue || over
       ? t('paid_online.close_bill')
+      : payment.partPayment
+        ? t('payment.part_pay_button', { amount: formatCurrency(payment.entered) })
       : payment.due > 0
         ? t('payment.pay_button', { amount: formatCurrency(payment.due) })
         : t('orders.pay');
@@ -39,16 +43,22 @@ const PaymentBar = ({ payment, narrow }: { payment: Payment; narrow: boolean }) 
     <div className="shrink-0 border-t border-border bg-card">
       <div className={cn('mx-auto w-full px-page-x', narrow ? 'max-w-screen-sm' : 'max-w-screen-xl')}>
         {(error || payment.totalsFailed) && (
-          <div className="flex flex-wrap items-center justify-end gap-3 pt-3" role="alert">
-            {payment.totalsFailed && (
-              <Button variant="outline" size="touch" onClick={payment.retryTotals}>{t('common.try_again')}</Button>
-            )}
-            {payment.printFailed && !payment.totalsFailed && (
-              <Button variant="outline" size="touch" onClick={payment.printBill} disabled={working !== null}>
-                {t('payment.try_print_again')}
-              </Button>
-            )}
-            <p className="min-w-0 text-end text-sm font-medium text-destructive">{error ?? t('payment.total_load_failed')}</p>
+          <div className="pt-3">
+            <ErrorBox
+              actions={
+                payment.totalsFailed ? (
+                  <Button variant="outline" size="touch" className="text-foreground" onClick={payment.retryTotals}>{t('common.try_again')}</Button>
+                ) : (
+                  payment.printFailed && (
+                    <Button variant="outline" size="touch" className="text-foreground" onClick={payment.printBill} disabled={working !== null}>
+                      {t('payment.try_print_again')}
+                    </Button>
+                  )
+                )
+              }
+            >
+              {error ?? t('payment.total_load_failed')}
+            </ErrorBox>
           </div>
         )}
         <div className="flex items-center justify-between gap-grid-gap py-3">
@@ -73,7 +83,7 @@ const PaymentBar = ({ payment, narrow }: { payment: Payment; narrow: boolean }) 
             </div>
             {payment.mayBill && twoSteps && (
               <>
-                <Button size="xl" className="min-w-48" onClick={payment.printBill}>
+                <Button size="xl" variant="accent" className="min-w-48" onClick={payment.printBill}>
                   <span className="me-1 tabular-nums">1</span> {t('payment.print_bill')}
                 </Button>
                 <Button size="xl" variant="outline" className="min-w-48" disabled>
@@ -84,7 +94,8 @@ const PaymentBar = ({ payment, narrow }: { payment: Payment; narrow: boolean }) 
             {payment.mayBill && !twoSteps && (
               <Button
                 size="xl"
-                className="min-w-64"
+                variant="accent"
+                className="min-w-64 font-semibold shadow-md"
                 onClick={printFirst ? payment.printBill : payment.pay}
                 disabled={printFirst ? working !== null : !payment.canPay}
               >

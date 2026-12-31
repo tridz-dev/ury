@@ -405,13 +405,13 @@ export default function Reservations() {
       {/* Header */}
       <div className="bg-white border-b border-gray-200 px-6 py-3.5 flex flex-wrap items-center justify-between gap-4 shrink-0">
         <div className="flex items-center gap-3">
-          <div className="p-2.5 bg-blue-50 text-blue-600 rounded-xl">
+          <div className="p-2.5 bg-primary-tint text-primary rounded-xl">
             <BookLock className="w-6 h-6" />
           </div>
           <div>
             <h1 className="text-xl font-bold text-gray-900 flex items-center gap-2">
               {t('reservations.page_title')}
-              <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-blue-100 text-blue-700">
+              <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-primary-tint text-primary">
                 {filteredReservations.length}
               </span>
             </h1>
@@ -617,7 +617,7 @@ export default function Reservations() {
                                   onClick={() => handleOpenEdit(res)}
                                   className="w-full text-start px-4 py-2 text-xs font-medium text-gray-700 hover:bg-gray-50 flex items-center gap-2"
                                 >
-                                  <Pencil className="w-3.5 h-3.5 text-blue-600" />
+                                  <Pencil className="w-3.5 h-3.5 text-primary" />
                                   <span>{t('reservations.edit_action')}</span>
                                 </button>
 
@@ -675,8 +675,8 @@ export default function Reservations() {
 
                       {/* Reservation Time */}
                       <div className="flex items-center gap-2.5 text-gray-600 text-xs pt-1">
-                        <CalendarClock className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-                        <span className="font-medium text-blue-900">
+                        <CalendarClock className="w-3.5 h-3.5 text-primary shrink-0" />
+                        <span className="font-medium text-primary-700">
                           {formatDateTime(res.reserved_at)}
                         </span>
                       </div>

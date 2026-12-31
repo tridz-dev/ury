@@ -99,7 +99,7 @@ const ChangeServiceModeDialog = ({
                   role="radio"
                   aria-checked={target === code}
                   onClick={() => setTarget(code)}
-                  className={`rounded border px-3 py-1 text-sm ${target === code ? 'border-blue-600 bg-blue-50' : 'border-gray-300'}`}
+                  className={`rounded border px-3 py-1 text-sm ${target === code ? 'border-primary bg-primary-tint' : 'border-gray-300'}`}
                 >
                   {MODE_LABELS[code]}
                 </button>
@@ -131,7 +131,7 @@ const ChangeServiceModeDialog = ({
             type="button"
             onClick={confirm}
             disabled={busy || !target || !reason.trim()}
-            className="rounded bg-blue-600 px-3 py-1 text-sm text-white disabled:opacity-50"
+            className="rounded bg-primary px-3 py-1 text-sm text-white disabled:opacity-50"
           >
             Change mode
           </button>

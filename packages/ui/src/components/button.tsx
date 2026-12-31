@@ -26,15 +26,16 @@ const buttonVariants = cva(
         // darker step, use it; where it doesn't, `brightness-95` gets the same
         // result without inventing a colour.
         //
-        // `default` is the mockup's `.btn.p`: solid near-black, used for the
+        // `default` is the mockup's `.btn.p`: solid, near-black unless the app sets
+        // the `--action` token (the till uses its brand colour), used for the
         // one deliberate primary action on a page. It used to be bright blue
         // (`bg-primary`) — that read as "everything important is blue" across
         // the whole app, when the reference design reserves colour for the
-        // rare, genuinely different case. Reuses the same `foreground`/
-        // `background` tokens as `solid` below (kept as a back-compat alias —
+        // rare, genuinely different case. Reuses the same `action` token
+        // as `solid` below (kept as a back-compat alias —
         // do not diverge the two).
         default:
-          "bg-foreground text-background shadow-sm hover:bg-foreground/90 active:bg-foreground active:brightness-90 active:shadow-none",
+          "bg-action text-action-foreground shadow-sm hover:bg-action/90 active:bg-action active:brightness-90 active:shadow-none",
         // The rare, deliberate blue call-to-action — opt in explicitly by
         // name. This is what `default` used to render as; anything that
         // still wants that accent treatment (not "this is the primary
@@ -56,7 +57,7 @@ const buttonVariants = cva(
         chrome:
           "bg-card text-foreground shadow-[inset_0_0_0_1px_hsl(var(--hair2))] hover:bg-muted active:bg-hair active:shadow-[inset_0_0_0_1px_hsl(var(--hair2))]",
         solid:
-          "bg-foreground text-background shadow-none hover:bg-foreground/90 active:bg-foreground active:brightness-90",
+          "bg-action text-action-foreground shadow-none hover:bg-action/90 active:bg-action active:brightness-90",
         secondary:
           "bg-secondary text-secondary-foreground shadow-sm hover:bg-secondary/80 active:bg-secondary/60 active:shadow-none",
         ghost:

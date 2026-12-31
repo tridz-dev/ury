@@ -15,7 +15,7 @@ import { orderTypeLabel } from '../data/order-types';
 import InitialLoader from '../components/InitialLoader';
 
 /** Under 1024px the cart is a drawer: this bar shows what is in it and opens it. */
-function CartBar({ onOpen, savedBill }: { onOpen: () => void; savedBill: string | null }) {
+function CartBar({ open, onOpen, savedBill }: { open: boolean; onOpen: () => void; savedBill: string | null }) {
   const { activeOrders, selectedOrderType, getItemPrice } = usePOSStore(
     useShallow((s) => ({
       activeOrders: s.activeOrders,
@@ -32,7 +32,7 @@ function CartBar({ onOpen, savedBill }: { onOpen: () => void; savedBill: string 
     <div className="flex flex-shrink-0 gap-2 border-t border-border bg-card p-3 lg:hidden">
       {savedBill && count === 0 && <SavedBillButton bill={savedBill} className="h-14 flex-1 text-base" />}
       <Button
-        variant={count > 0 ? 'default' : 'outline'}
+        variant={count > 0 && !open ? 'default' : 'outline'}
         size="xl"
         className="min-w-0 flex-1 justify-between gap-3 px-4 text-base"
         onClick={onOpen}
@@ -123,7 +123,7 @@ export default function POS() {
       <Sidebar disabled={isMenuInteractionDisabled()} />
       <div className="flex-1 min-w-0 flex flex-col h-full min-h-0 overflow-hidden">
         <MenuList onItemClick={handleItemClick} onItemOptions={handleItemOptions} />
-        <CartBar onOpen={() => setIsCartOpen(true)} savedBill={savedBill} />
+        <CartBar open={isCartOpen} onOpen={() => setIsCartOpen(true)} savedBill={savedBill} />
       </div>
       {isCartOpen && (
         <div className="absolute inset-0 z-20 bg-foreground/40 lg:hidden" onClick={closeCart} aria-hidden />

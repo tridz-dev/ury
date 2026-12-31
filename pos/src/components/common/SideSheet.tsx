@@ -10,6 +10,8 @@ export interface SideSheetProps {
   /** Translated heading; also names the dialog for screen readers. */
   title: string;
   description?: string;
+  /** Stands before the title on the brand tint. */
+  icon?: ReactNode;
   children: ReactNode;
   /** Stays at the bottom while the body scrolls. Put the one primary button here. */
   footer?: ReactNode;
@@ -30,6 +32,7 @@ export default function SideSheet({
   onClose,
   title,
   description,
+  icon,
   children,
   footer,
   className,
@@ -65,6 +68,11 @@ export default function SideSheet({
         )}
       >
         <div className="flex flex-shrink-0 items-center gap-grid-gap border-b border-border px-panelX py-panelY">
+          {icon && (
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary-tint text-primary" aria-hidden="true">
+              {icon}
+            </span>
+          )}
           <div className="min-w-0 flex-1">
             <DialogTitle>{title}</DialogTitle>
             {description && <DialogDescription>{description}</DialogDescription>}

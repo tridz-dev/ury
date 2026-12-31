@@ -7,6 +7,7 @@ import Payment from './Payment';
 import { TillContext } from '../components/till-context';
 import recorded from '../test/payment-bodies.json';
 import { printOrder } from '../lib/print';
+import { forgetMembers } from '../lib/member-check';
 
 /* A small stand-in for the server: one bill, its discount, its points and what was paid online. */
 const server = vi.hoisted(() => ({
@@ -19,13 +20,14 @@ const server = vi.hoisted(() => ({
 const env = vi.hoisted(() => ({
   profile: {} as Record<string, any>,
   modes: ['Cash', 'Credit Card', 'Bank'],
+  cashModes: ['Cash'],
   user: null as null | { name: string; roles: string[] },
   selectedOrder: null as any,
 }));
 
 vi.mock('../store/pos-store', () => {
   const fetchPaymentModes = () => {};
-  return { usePOSStore: () => ({ paymentModes: env.modes, fetchPaymentModes, posProfile: env.profile, currency: 'AED' }) };
+  return { usePOSStore: () => ({ paymentModes: env.modes, cashModes: env.cashModes, fetchPaymentModes, posProfile: env.profile, currency: 'AED' }) };
 });
 vi.mock('../store/root-store', () => {
   const useRootStore = (select: (s: any) => unknown) => select({ user: env.user });
@@ -34,6 +36,10 @@ vi.mock('../store/root-store', () => {
   return { useRootStore };
 });
 vi.mock('../lib/print', () => ({ printOrder: vi.fn() }));
+vi.mock('../lib/customer-api', () => ({
+  searchCustomers: vi.fn(async () => [{ name: 'CUST-1', content: 'Customer Name : Sara | Mobile Number : 0550000000' }]),
+  addCustomer: vi.fn(),
+}));
 const panel = vi.hoisted(() => ({ mount: vi.fn() }));
 vi.mock('/assets/demo/panel.js', () => panel);
 vi.mock('@ury/core', async (original) => ({
@@ -50,6 +56,7 @@ const sequence = () => server.posts.map((p) => p.method);
 
 beforeEach(() => {
   vi.clearAllMocks();
+  forgetMembers();
   Object.assign(server, { subtotal: 125, paid_online: 0, points: 0, posts: [] });
   server.bill = {
     name: 'INV-1', docstatus: 0, customer: 'Walk-in', customer_name: 'Walk-in', order_type: 'Take Away',
@@ -62,6 +69,7 @@ beforeEach(() => {
     enable_payment_without_printing: 1, role_allowed_for_billing: [{ role: 'URY Cashier' }],
   };
   env.modes = ['Cash', 'Credit Card', 'Bank'];
+  env.cashModes = ['Cash'];
   env.user = { name: 'cashier@x', roles: ['URY Cashier'] };
   env.selectedOrder = null;
   (window as any).frappe = undefined;
@@ -246,6 +254,132 @@ describe('sends the recorded requests', () => {
       expect(server.posts).toEqual((recorded as Record<string, unknown>)[title]);
     }
   );
+});
+
+describe('cash goes by the type of the method, not by its name (UB-235)', () => {
+  it.each(['Cash AED', 'نقدا'])('%s takes more than the bill and gives change', async (name) => {
+    env.modes = ['Credit Card', name];
+    env.cashModes = [name];
+    await openPage();
+    await ready(/^Pay /);
+    expect(screen.getByRole('radio', { name })).toBeChecked();
+    type(screen.getByLabelText('Cash received'), '200');
+    expect(screen.getByTestId('payment-change')).toHaveTextContent('75');
+    noPrint();
+    await press(/^Pay /);
+    expect(await screen.findByTestId('payment-change-due')).toHaveTextContent('75');
+    expect(makeInvoice()[0].payments).toEqual([{ mode_of_payment: name, amount: 200 }]);
+  });
+
+  it('a method only named Cash, of another type, takes the exact amount', async () => {
+    env.cashModes = [];
+    await openPage();
+    await ready(/^Pay /);
+    expect(screen.queryByLabelText('Cash received')).toBeNull();
+    fireEvent.click(await ready('Split payment'));
+    type(screen.getByLabelText('Cash'), '200');
+    expect(button(/^Pay /)).toBeDisabled();
+  });
+});
+
+describe('a part of the bill (UB-236)', () => {
+  const pay60 = async () => {
+    await openPage();
+    await ready(/^Pay /);
+    type(screen.getByLabelText('Cash received'), '60');
+  };
+
+  it('is refused unless the POS Profile allows it', async () => {
+    await pay60();
+    expect(button(/^Pay /)).toBeDisabled();
+    expect(screen.queryByTestId('payment-part')).toBeNull();
+    expect(screen.getByText(/65 still to pay/)).toBeInTheDocument();
+  });
+
+  it('is taken when the POS Profile allows it, and says what stays open before and after', async () => {
+    env.profile.allow_partial_payment = 1;
+    await pay60();
+    expect(screen.getByTestId('payment-part')).toHaveTextContent(/65.* stays open/);
+    noPrint();
+    await press(/^Take part payment .*60/);
+    expect(await screen.findByRole('heading', { name: /^Paid .*60/ })).toBeInTheDocument();
+    expect(screen.getByTestId('payment-left-open')).toHaveTextContent(/65.* stays open/);
+    expect(makeInvoice()[0].payments).toEqual([{ mode_of_payment: 'Cash', amount: 60 }]);
+  });
+
+  it('still needs an amount, and all of a bill that was partly paid online', async () => {
+    env.profile.allow_partial_payment = 1;
+    const view = await openPage();
+    await ready(/^Pay /);
+    type(screen.getByLabelText('Cash received'), '');
+    expect(button(/^Pay /)).toBeDisabled();
+    view.unmount();
+    server.paid_online = 50;
+    await openPage();
+    await ready(/^Pay .*75/);
+    type(screen.getByLabelText('Cash received'), '60');
+    expect(button(/^Pay /)).toBeDisabled();
+  });
+});
+
+describe('no part payment for the unnamed customer (R22-3)', () => {
+  const chooseSara = async () => {
+    fireEvent.click(screen.getByTestId('payment-customer'));
+    type(screen.getByPlaceholderText(/search/i), 'Sara');
+    fireEvent.mouseDown(await screen.findByText('Sara'));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  };
+  const allowPart = () => {
+    env.profile.allow_partial_payment = 1;
+    env.profile.default_customer = { customer: 'Walk-in' };
+  };
+
+  it('holds Pay until a customer is chosen, then bills them and shows their name', async () => {
+    allowPart();
+    await openPage();
+    noPrint();
+    type(await screen.findByLabelText('Cash received'), '60');
+    expect(screen.getByTestId('payment-part')).toHaveTextContent(/needs a named customer.*65.* would stay open/);
+    expect(button(/^Pay /)).toBeDisabled();
+    await chooseSara();
+    expect(screen.getByTestId('payment-part')).toHaveTextContent(/65.* stays open.*Sara.* owes it/);
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Sara');
+    await press(/^Take part payment/);
+    await settle();
+    expect(makeInvoice()[0]).toMatchObject({ customer: 'CUST-1', payments: [{ mode_of_payment: 'Cash', amount: 60 }] });
+  });
+
+  it('counts the customer of an order type as unnamed too, and not a full payment', async () => {
+    allowPart();
+    env.profile.order_type_customer_map = { 'Take Away': { customer: 'Guest' } };
+    server.bill.customer = 'Guest';
+    await openPage();
+    expect(screen.queryByTestId('payment-part')).toBeNull();
+    await ready(/^Pay /);
+    type(screen.getByLabelText('Cash received'), '60');
+    expect(screen.getByTestId('payment-customer')).toBeEnabled();
+    expect(button(/^Pay /)).toBeDisabled();
+  });
+
+  it('checks the chosen customer for membership, and Cancel loyalty goes back to them', async () => {
+    withLoyalty();
+    allowPart();
+    await openPage();
+    type(await screen.findByLabelText('Cash received'), '60');
+    await chooseSara();
+    await waitFor(() =>
+      expect(vi.mocked(call.post)).toHaveBeenCalledWith('ury.loyalty.api.lookup', { phone: '0550000000' })
+    );
+    // The number leads to the record MEMBER, not to the one chosen.
+    fireEvent.click(await screen.findByTestId('loyalty-add'));
+    fireEvent.click(await screen.findByTestId('loyalty-open'));
+    await screen.findByTestId('loyalty-balance');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel loyalty' }));
+    noPrint();
+    await press(/^Take part payment/);
+    await settle();
+    expect(makeInvoice()[0].customer).toBe('CUST-1');
+  });
 });
 
 describe('discounts', () => {
@@ -892,6 +1026,165 @@ describe('a printed bill whose total has changed', () => {
     await applyInPage('Percentage', '10');
     await ready(/^Pay .*112.5/);
     expect(notice()).toBeNull();
+  });
+});
+
+describe('loyalty block', () => {
+  const asked = (name: string) => vi.mocked(call.post).mock.calls.filter(([m]) => last(m as string) === name);
+  const answer = (replies: Record<string, unknown>) => {
+    withLoyalty();
+    const usual = vi.mocked(call.post).getMockImplementation()!;
+    vi.mocked(call.post).mockImplementation((async (method: string, body: any) =>
+      last(method)! in replies ? replies[last(method)!] : usual(method, body)) as any);
+  };
+  const card = (state: string) =>
+    waitFor(() => {
+      expect(screen.getByTestId('loyalty-card')).toHaveAttribute('data-state', state);
+      return screen.getByTestId('loyalty-card');
+    });
+
+  it('says by itself that the guest is a member, with one request and no balance', async () => {
+    withLoyalty();
+    Object.assign(server.bill, { mobile_number: '0500000000', customer: 'MEMBER' });
+    await openPage();
+    const block = await card('member');
+    expect(block).toHaveTextContent('Asha');
+    expect(block).toHaveTextContent('On this bill, has points to use');
+    expect(block).not.toHaveTextContent('500');
+    await ready(/^Pay /);
+    expect(asked('lookup')).toHaveLength(1);
+    expect(asked('quote')).toHaveLength(0);
+    noPrint();
+    await press(/^Pay /);
+    await settle();
+    expect(makeInvoice()[0].customer).toBe('MEMBER');
+  });
+
+  it('says that a member found under another customer is not on the bill, and adds them only when asked (R22-2)', async () => {
+    withLoyalty();
+    Object.assign(server.bill, { mobile_number: '0500000000', customer: 'OTHER' });
+    const view = await openPage();
+    expect(await card('not_on_bill')).toHaveTextContent('Not on this bill yet');
+    noPrint();
+    await press(/^Pay /);
+    await settle();
+    expect(makeInvoice()[0].customer).toBe('OTHER'); // looking does not change the bill
+    view.unmount();
+
+    await openPage();
+    await card('not_on_bill');
+    fireEvent.click(screen.getByTestId('loyalty-add'));
+    expect(await card('member')).toHaveTextContent('On this bill, has points to use');
+    noPrint();
+    await press(/^Pay /);
+    await settle(2);
+    expect(makeInvoice()[1].customer).toBe('MEMBER');
+  });
+
+  it('puts the first customer back when loyalty is cancelled after adding the member (R22-2)', async () => {
+    withLoyalty();
+    Object.assign(server.bill, { mobile_number: '0500000000', customer: 'OTHER' });
+    await openPage();
+    await card('not_on_bill');
+    fireEvent.click(screen.getByTestId('loyalty-add'));
+    await card('member');
+    fireEvent.click(screen.getByTestId('loyalty-open'));
+    await screen.findByTestId('loyalty-balance');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel loyalty' }));
+    await card('not_on_bill');
+    noPrint();
+    await press(/^Pay /);
+    await settle();
+    expect(makeInvoice()[0].customer).toBe('OTHER');
+  });
+
+  it('goes from the block straight to the points when no code is needed', async () => {
+    withLoyalty();
+    Object.assign(server.bill, { mobile_number: '0500000000', customer: 'MEMBER' });
+    await openPage();
+    await card('member');
+    fireEvent.click(screen.getByTestId('loyalty-open'));
+    expect(await screen.findByTestId('loyalty-balance')).toHaveTextContent('500');
+    expect(asked('quote')[0][1]).toMatchObject({ phone: '0500000000', customer: 'MEMBER' });
+  });
+
+  it.each([[null], ['12'], ['0000000000']])('asks nothing for the number %s', async (phone) => {
+    withLoyalty();
+    server.bill.mobile_number = phone;
+    await openPage();
+    await card('none');
+    expect(asked('lookup')).toHaveLength(0);
+  });
+
+  it('asks nothing for the customer used when nobody is named', async () => {
+    withLoyalty();
+    server.bill.mobile_number = '0500000000';
+    env.profile.default_customer = { customer: 'Walk-in' };
+    await openPage();
+    await card('none');
+    expect(asked('lookup')).toHaveLength(0);
+  });
+
+  it('offers to join with the phone and the name of the bill', async () => {
+    answer({ lookup: { message: { found: false } } });
+    (window as any).frappe.boot.ury_pos_loyalty.capabilities = {
+      ...(window as any).frappe.boot.ury_pos_loyalty.capabilities, enrol: true,
+    };
+    Object.assign(server.bill, { mobile_number: '0500000000', customer_name: 'Sample Guest' });
+    await openPage();
+    await card('not_member');
+    fireEvent.click(screen.getByTestId('loyalty-join'));
+    expect(await screen.findByDisplayValue('Sample Guest')).toBeInTheDocument();
+  });
+
+  it('never holds up Pay while it is checking', async () => {
+    answer({ lookup: new Promise(() => {}) });
+    server.bill.mobile_number = '0500000000';
+    await openPage();
+    await card('checking');
+    noPrint();
+    await press(/^Pay /);
+    await settle();
+    expect(makeInvoice()).toHaveLength(1);
+  });
+
+  it('says that a number several customers have needs a manager, and does not hold Pay', async () => {
+    const shared = { message: { ok: false, error: { code: 'PHONE_SHARED', message: 'Several customers have this phone number.' } } };
+    answer({ lookup: shared });
+    server.bill.mobile_number = '0500000000';
+    await openPage();
+    const block = await card('shared');
+    expect(block).toHaveTextContent('more than one customer. Ask a manager to check it.');
+    expect(screen.queryByRole('button', { name: /Try again/ })).toBeNull();
+    await ready(/^Pay /);
+    fireEvent.click(screen.getByTestId('loyalty-open'));
+    type(screen.getByLabelText(/phone/i), '0500000000');
+    fireEvent.click(screen.getByRole('button', { name: 'Find' }));
+    expect(await screen.findByTestId('loyalty-error')).toHaveTextContent('more than one customer');
+  });
+
+  it('does not check the bill of a delivery app (R22-10)', async () => {
+    withLoyalty();
+    Object.assign(server.bill, { order_type: 'Aggregators', customer: 'Delivery App', mobile_number: '0500000000' });
+    await openPage();
+    await ready(/^Pay /);
+    expect(await card('none')).toHaveTextContent('Find member');
+    expect(asked('lookup')).toHaveLength(0);
+  });
+
+  it('says so when loyalty does not answer, takes the payment and can try again', async () => {
+    const down = Promise.reject(Object.assign(new Error('down'), { code: 'PROVIDER_DOWN' }));
+    down.catch(() => {}); // handled when the till asks
+    answer({ lookup: down });
+    server.bill.mobile_number = '0500000000';
+    await openPage();
+    expect(await card('unavailable')).toHaveTextContent('Take the payment as usual.');
+    expect(screen.getByTestId('loyalty-open')).toHaveTextContent('Find member'); // R22-9
+    await ready(/^Pay /);
+    withLoyalty();
+    answer({ lookup: { message: { found: true, name: 'Asha', has_points: false } } });
+    fireEvent.click(button(/^Try again/));
+    await card('member');
   });
 });
 

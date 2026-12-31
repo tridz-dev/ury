@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useRef } from 'react';
+import { isUnnamedCustomer } from '../lib/unnamed-customer';
 import { Printer } from 'lucide-react';
+import DangerButton from '../components/common/DangerButton';
 import { Badge, Button, Card, CardContent, cn } from '@ury/ui';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@ury/ui';
 import { showToast, selectedClass } from '@ury/ui';
@@ -613,11 +615,7 @@ export default function Orders() {
 
   // A walk-in's name says nothing, so its bill number leads.
   const profile = posStore.posProfile;
-  const walkIns = [
-    profile?.default_customer,
-    ...Object.values(profile?.order_type_customer_map ?? {}),
-  ].map((entry) => entry?.customer);
-  const isWalkIn = (order: POSInvoice) => !order.restaurant_table && walkIns.includes(order.customer);
+  const isWalkIn = (order: POSInvoice) => !order.restaurant_table && isUnnamedCustomer(profile, order.customer);
   const billTitle = (order: POSInvoice) =>
     isWalkIn(order) ? `${shortNumber(order.name)} ${orderTitle(order)}` : orderTitle(order);
   const onePage = pagination.currentPage === 1 && !pagination.hasNextPage;
@@ -881,9 +879,9 @@ export default function Orders() {
                     <Button variant="outline" size="lg" onClick={() => setCancelDialogOpen(false)} disabled={cancelLoading}>
                       {t('orders.keep_order')}
                     </Button>
-                    <Button variant="danger" size="lg" onClick={handleCancelOrder} disabled={cancelLoading}>
+                    <DangerButton size="lg" onClick={handleCancelOrder} disabled={cancelLoading}>
                       {cancelLoading ? t('common.cancelling') : t('orders.cancel_order')}
-                    </Button>
+                    </DangerButton>
                   </DialogFooter>
                 </DialogContent>
               </Dialog>
@@ -908,7 +906,7 @@ export default function Orders() {
                         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
                           <p dir="auto" className="text-sm font-medium text-foreground">{item.item_name}</p>
                           {discountPercentage !== null && (
-                            <Badge variant="danger" className="shrink-0">
+                            <Badge variant="success" className="shrink-0">
                               -{discountPercentage}%
                             </Badge>
                           )}

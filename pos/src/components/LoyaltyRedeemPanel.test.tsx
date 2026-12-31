@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import LoyaltyRedeemPanel from './LoyaltyRedeemPanel';
 import { LEGACY_CAPABILITIES, LoyaltyError, type PosLoyaltyApi } from '../lib/pos-loyalty-api';
 
@@ -372,5 +372,52 @@ describe('LoyaltyRedeemPanel', () => {
     await toCode();
     fireEvent.paste(screen.getByTestId('loyalty-code-0'), { clipboardData: { getData: () => '123456' } });
     expect((await screen.findByTestId('loyalty-error')).textContent).toBe('loyalty.error_code_expired');
+  });
+
+  describe('an answer of Find belongs to the number it was asked for (R22-1)', () => {
+    const find = () => {
+      let answer = (_found: boolean) => {};
+      const api = makeApi({
+        lookup: vi.fn(() => new Promise<any>((resolve) => {
+          answer = (found) => resolve({ found, customer: 'CUST-1', name: 'Asha', has_points: true });
+        })),
+      });
+      const props = { onCustomer: vi.fn(), onDiscount: vi.fn(), onPayload: vi.fn(), invoice: 'INV-1', billTotal: 500, api };
+      const onMember = vi.fn();
+      const sheet = {
+        start: { mode: 'find' as const, phone: '0500000001', name: '', member: null },
+        onDone: vi.fn(), onBusy: vi.fn(), onMember, onApplied: vi.fn(), onStatus: vi.fn(),
+      };
+      const view = render(<LoyaltyRedeemPanel {...props} customer="WALK-IN" sheet={sheet} />);
+      fireEvent.click(screen.getByText('loyalty.find'));
+      const settle = () => act(async () => answer(true));
+      const nobody = () => {
+        expect(screen.queryByTestId('loyalty-member')).toBeNull();
+        expect(props.onCustomer).not.toHaveBeenCalled();
+        expect(onMember.mock.calls.filter(([m]) => m)).toEqual([]);
+      };
+      return { ...props, onMember, sheet, view, settle, nobody };
+    };
+
+    it('locks the number while it is asked, and reports the member with it', async () => {
+      const { onMember, settle } = find();
+      expect(screen.getByLabelText('loyalty.phone_label')).toHaveAttribute('readonly');
+      await settle();
+      expect(onMember).toHaveBeenLastCalledWith(expect.objectContaining({ name: 'Asha' }), '0500000001');
+    });
+
+    it('drops it when the number was changed meanwhile', async () => {
+      const { settle, nobody } = find();
+      fireEvent.change(screen.getByLabelText('loyalty.phone_label'), { target: { value: '0500000002' } });
+      await settle();
+      nobody();
+    });
+
+    it('drops it when the customer of the bill was changed meanwhile', async () => {
+      const { view, settle, nobody, onMember: _m, ...props } = find();
+      view.rerender(<LoyaltyRedeemPanel {...props} customer="OTHER" />);
+      await settle();
+      nobody();
+    });
   });
 });

@@ -14,6 +14,7 @@ import {
   cn,
   selectedClass,
 } from '@ury/ui';
+import DangerButton from './common/DangerButton';
 import { call, db, formatCurrency, shouldMaskAmounts } from '@ury/core';
 import { t } from '../i18n';
 import { usePOSStore } from '../store/pos-store';
@@ -948,9 +949,9 @@ const POSClosingDialog = ({
               >
                 {t('pos_closing.confirm_back')}
               </Button>
-              <Button variant="destructive" size="lg" onClick={handleConfirmSubmit} disabled={isSubmitting}>
+              <DangerButton size="lg" onClick={handleConfirmSubmit} disabled={isSubmitting}>
                 {isSubmitting ? t('pos_closing.submitting') : t('pos_closing.confirm_submit')}
-              </Button>
+              </DangerButton>
             </div>
           </div>
         </div>

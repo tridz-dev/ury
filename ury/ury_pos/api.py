@@ -177,7 +177,12 @@ def getModeOfPayment():
     modeOfPayments = []
     for mop in mode_of_payments:
         modeOfPayments.append(
-            {"mode_of_payment": mop.mode_of_payment, "opening_amount": float(0)}
+            {
+                "mode_of_payment": mop.mode_of_payment,
+                "opening_amount": float(0),
+                # Only cash may be more than what is due: _check_left_to_collect goes by this type too.
+                "type": frappe.get_cached_value("Mode of Payment", mop.mode_of_payment, "type"),
+            }
         )
     return modeOfPayments
 
@@ -925,6 +930,7 @@ def getPosProfileFull(pos_profile):
         "enable_payment_without_printing": profile.get("custom_enable_payment_without_printing") or 0,
         "custom_enable_payment_without_printing": profile.get("custom_enable_payment_without_printing") or 0,
         "show_image": profile.get("show_image") or 0,
+        "allow_partial_payment": profile.get("allow_partial_payment") or 0,
         **get_default_customer_config(profile),
     }
 

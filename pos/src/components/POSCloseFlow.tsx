@@ -11,6 +11,7 @@ import {
   DialogTitle,
 } from '@ury/ui';
 import { CheckCircle2 } from 'lucide-react';
+import DangerButton from './common/DangerButton';
 import { useNavigate } from 'react-router-dom';
 import { t } from '../i18n';
 import POSClosingDialog from './POSClosingDialog';
@@ -84,15 +85,14 @@ const POSCloseFlow = () => {
             <Button variant="outline" onClick={() => setConfirmOpen(false)}>
               {t('settings.confirm_cancel')}
             </Button>
-            <Button
-              variant="danger"
+            <DangerButton
               onClick={() => {
                 setConfirmOpen(false);
                 setClosingOpen(true);
               }}
             >
               {t('settings.confirm_button')}
-            </Button>
+            </DangerButton>
           </DialogFooter>
         </DialogContent>
       </Dialog>

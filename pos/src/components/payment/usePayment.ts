@@ -1,8 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { call, formatCurrency, parseFrappeError, isServerAnswer } from '@ury/core';
-import { usePOSStore } from '../../store/pos-store';
+import { type Customer, usePOSStore } from '../../store/pos-store';
 import { useRootStore } from '../../store/root-store';
-import { DEFAULT_PAYMENT_MODE } from '../../data/order-types';
 import { t } from '../../i18n';
 import { resolvePrintFormat } from '../../lib/invoice-api';
 import type { PaymentTotals } from '../../lib/payment-api';
@@ -11,6 +10,7 @@ import { loyaltyConfig } from '../../lib/pos-loyalty-api';
 import { mayTakePayment } from '../../lib/may-take-payment';
 import { prepaidOf, readTotals, roundMoney } from '../../lib/prepaid';
 import { printOrder } from '../../lib/print';
+import { isUnnamedCustomer } from '../../lib/unnamed-customer';
 import { amountText, savedDiscount, type Bill, type Discount } from './bill';
 
 /** A second tap must not land on a button that has just changed: Save and pay or Print bill into Pay, or Pay into another amount. */
@@ -21,9 +21,11 @@ const SLOW_MS = 8000;
 const ORDER_API = 'ury.ury.doctype.ury_order.ury_order';
 
 export interface PaymentResult {
-  /** What the bill asked the cashier to collect. */
+  /** What was collected: what the bill asked for, or less when a part may stay open. */
   paid: number;
   change: number;
+  /** What the guest still owes on the closed bill. */
+  leftOpen: number;
   closedOnline: boolean;
   /**
    * The answer was lost or refused and the bill is closed with the rows this till sent. Another till can send the
@@ -86,7 +88,7 @@ const toNumber = (value: string | undefined) => {
 /** Everything the payment page knows and does: totals, what the cashier entered, printing and the payment itself. */
 export function usePayment({ bill, openedByTap, refreshBill, onPaid }: Options) {
   const user = useRootStore((state) => state.user);
-  const { paymentModes, fetchPaymentModes, posProfile, currency } = usePOSStore();
+  const { paymentModes, cashModes, fetchPaymentModes, posProfile, currency } = usePOSStore();
   const profileName = posProfile?.name || '';
   const cashier = posProfile?.cashier || '';
   const table = bill.restaurant_table || null;
@@ -133,6 +135,8 @@ export function usePayment({ bill, openedByTap, refreshBill, onPaid }: Options) 
   const [loyaltyActive, setLoyaltyActive] = useState(false);
   const [reloadingBill, setReloadingBill] = useState(false);
   const [customer, setCustomer] = useState(bill.customer);
+  /** The customer the cashier chose on this page; loyalty goes back to them, not to the bill's. */
+  const [picked, setPicked] = useState<Customer | null>(null);
   const [panelPayload, setPanelPayload] = useState<Record<string, unknown>>({});
   const panelOwnsDiscount = panelDiscount > 0;
 
@@ -251,10 +255,8 @@ export function usePayment({ bill, openedByTap, refreshBill, onPaid }: Options) 
   const mode =
     chosenMode && paymentModes.includes(chosenMode)
       ? chosenMode
-      : paymentModes.includes(DEFAULT_PAYMENT_MODE)
-        ? DEFAULT_PAYMENT_MODE
-        : paymentModes[0];
-  const isCash = mode === DEFAULT_PAYMENT_MODE;
+      : (paymentModes.find((id) => cashModes.includes(id)) ?? paymentModes[0]);
+  const isCash = cashModes.includes(mode);
 
   const entries = split
     ? paymentModes.map((id) => ({ mode_of_payment: id, amount: toNumber(splitAmounts[id]) }))
@@ -272,9 +274,15 @@ export function usePayment({ bill, openedByTap, refreshBill, onPaid }: Options) 
   const entered = roundMoney(rows.reduce((sum, row) => sum + row.amount, 0));
   const remaining = Math.max(0, roundMoney(due - entered));
   // Change is given from cash only: the other methods together cannot take more than what is due.
-  const notCash = rows.reduce((sum, row) => (row.mode_of_payment === DEFAULT_PAYMENT_MODE ? sum : sum + row.amount), 0);
+  const notCash = rows.reduce((sum, row) => (cashModes.includes(row.mode_of_payment) ? sum : sum + row.amount), 0);
   const overWithoutCash = Math.max(0, roundMoney(notCash - due));
   const change = overWithoutCash > 0 ? 0 : Math.max(0, roundMoney(entered - due));
+
+  /** The POS Profile lets a bill close with a part unpaid. Not with money received online: that must fit the total. */
+  const partAllowed = remaining > 0 && entered > 0 && !isPrepaid && Number(posProfile?.allow_partial_payment) === 1;
+  // Nobody can be asked for the rest of an unnamed bill.
+  const partNeedsCustomer = partAllowed && isUnnamedCustomer(posProfile, customer);
+  const partPayment = partAllowed && !partNeedsCustomer;
 
   const loyaltyOpen = loyaltyActive && !isPrepaid;
   const settled = totals !== null && !loadingTotals && !reloadingBill && working === null;
@@ -284,7 +292,7 @@ export function usePayment({ bill, openedByTap, refreshBill, onPaid }: Options) 
     !mustPrintFirst &&
     prepaid?.state !== 'over' &&
     !loyaltyOpen &&
-    (nothingToCollect || (rows.length > 0 && remaining === 0 && overWithoutCash === 0));
+    (nothingToCollect || (rows.length > 0 && (remaining === 0 || partPayment) && overWithoutCash === 0));
 
   const restHere = (id: string) =>
     setSplitAmounts((amounts) => {
@@ -465,7 +473,7 @@ export function usePayment({ bill, openedByTap, refreshBill, onPaid }: Options) 
         ...(Object.keys(panelPayload).length > 0 ? { extension_payload: panelPayload } : {}),
       };
 
-      const result = { paid: due, change, closedOnline: nothingToCollect };
+      const result = { paid: partPayment ? entered : due, change, leftOpen: remaining, closedOnline: nothingToCollect };
       let onPaper = false;
       try {
         await call.post(`${ORDER_API}.make_invoice`, request);
@@ -517,6 +525,7 @@ export function usePayment({ bill, openedByTap, refreshBill, onPaid }: Options) 
   return {
     currency,
     paymentModes,
+    cashModes,
     maxDiscountPercentage: Number(posProfile?.max_discount_percentage) || 0,
     totals,
     totalsFailed: totals === null && !loadingTotals,
@@ -532,6 +541,13 @@ export function usePayment({ bill, openedByTap, refreshBill, onPaid }: Options) 
     due,
     entered,
     remaining,
+    partPayment,
+    partNeedsCustomer,
+    picked,
+    pickCustomer: (next: Customer | null) => {
+      setPicked(next);
+      setCustomer(next?.id ?? bill.customer);
+    },
     overWithoutCash,
     change,
     // methods
@@ -565,7 +581,7 @@ export function usePayment({ bill, openedByTap, refreshBill, onPaid }: Options) 
     loyaltyOpen,
     customer,
     setCustomer,
-    resetCustomer: () => setCustomer(bill.customer),
+    resetCustomer: () => setCustomer(picked?.id ?? bill.customer),
     setLoyaltyActive,
     handlePanelDiscount,
     handlePanelPayload,

@@ -1,18 +1,20 @@
-import { Banknote, Check, CreditCard, Landmark, Smartphone, Wallet, type LucideIcon } from 'lucide-react';
+import { useState } from 'react';
+import { AlertTriangle, Banknote, Check, CreditCard, Landmark, Smartphone, Wallet, type LucideIcon } from 'lucide-react';
 import { formatCurrency } from '@ury/core';
 import { Button, cn, Input, selectedClass } from '@ury/ui';
 import { t } from '../../i18n';
+import { CustomerPicker } from '../CustomerPicker';
+import SideSheet from '../common/SideSheet';
 import { nextNotes } from './bill';
 import ExtraRow, { RowAction } from './ExtraRow';
 import type { Payment } from './usePayment';
 
 const ICONS: Array<[RegExp, LucideIcon]> = [
-  [/cash/i, Banknote],
   [/card|credit|debit|visa|master/i, CreditCard],
   [/bank|transfer|wire|cheque/i, Landmark],
   [/upi|qr|phone|mobile|pay/i, Smartphone],
 ];
-const iconFor = (mode: string) => ICONS.find(([pattern]) => pattern.test(mode))?.[1] ?? Wallet;
+const iconFor = (mode: string, cash: boolean) => cash ? Banknote : ICONS.find(([pattern]) => pattern.test(mode))?.[1] ?? Wallet;
 
 /** Stays selected under the pointer: the outline button changes colour on hover. */
 const SELECTED = `${selectedClass} hover:border-primary hover:bg-primary-tint hover:text-primary`;
@@ -26,8 +28,14 @@ const Outcome = ({ label, amount, testId, short }: { label: string; amount: numb
 
 /** One tile per method: a tap puts the whole amount on it. Cash also takes the amount received. */
 const MethodPicker = ({ payment }: { payment: Payment }) => {
-  const { paymentModes, mode, split, due } = payment;
+  const { paymentModes, cashModes, mode, split, due } = payment;
   const disabled = !payment.totals || payment.working !== null;
+  const [choosing, setChoosing] = useState(false);
+  // Named here as who owes the rest, unless loyalty has put another customer on the bill since.
+  const owes = payment.picked && payment.picked.id === payment.customer ? payment.picked : null;
+  // Points on the bill belong to its customer.
+  const fixed = (payment.totals?.loyalty ?? 0) > 0;
+  const amount = `\u2068${formatCurrency(payment.remaining)}\u2069`;
 
   return (
     <div className="space-y-3">
@@ -69,7 +77,7 @@ const MethodPicker = ({ payment }: { payment: Payment }) => {
           className="grid grid-cols-2 gap-2 lg:grid-cols-3"
         >
           {paymentModes.map((id) => {
-            const Icon = iconFor(id);
+            const Icon = iconFor(id, cashModes.includes(id));
             const selected = id === mode;
             return (
               <Button
@@ -80,11 +88,19 @@ const MethodPicker = ({ payment }: { payment: Payment }) => {
                 disabled={disabled}
                 onClick={() => payment.chooseMode(id)}
                 className={cn(
-                  'h-16 justify-start gap-2 whitespace-normal px-3 text-start text-sm leading-tight',
+                  'h-16 justify-start gap-3 whitespace-normal bg-card px-3 text-start text-sm font-semibold leading-tight',
                   selected && SELECTED
                 )}
               >
-                <Icon className="h-5 w-5 shrink-0" aria-hidden="true" />
+                <span
+                  className={cn(
+                    'flex h-9 w-9 shrink-0 items-center justify-center rounded-md',
+                    selected ? 'bg-card text-primary' : 'bg-muted text-muted-foreground'
+                  )}
+                  aria-hidden="true"
+                >
+                  <Icon className="h-5 w-5" />
+                </span>
                 <span className="line-clamp-2 min-w-0 flex-1 break-words">{id}</span>
                 {selected && <Check className="h-4 w-4 shrink-0" aria-hidden="true" />}
               </Button>
@@ -156,18 +172,60 @@ const MethodPicker = ({ payment }: { payment: Payment }) => {
         </div>
       )}
 
-      {paymentModes.length > 1 && (
-        <ExtraRow label={t('payment.split')}>
-          <RowAction
-            onClick={() => payment.setSplit(!split)}
-            disabled={disabled}
-            label={split ? undefined : t('payment.split')}
-          >
-            {split ? t('payment.single_method') : t('payment.split_action')}
-          </RowAction>
-        </ExtraRow>
+      {(payment.partPayment || payment.partNeedsCustomer) && (
+        <div
+          className="flex items-center gap-2 rounded-md border border-warning-tint-border bg-warning-tint px-3 py-2 text-sm font-medium text-warning-700"
+          data-testid="payment-part"
+        >
+          <AlertTriangle className="h-5 w-5 shrink-0" aria-hidden="true" />
+          <p role="status" className="min-w-0 flex-1">
+            {payment.partNeedsCustomer
+              ? t('payment.part_needs_customer', { amount })
+              : owes
+                ? t('payment.part_owed_by', { amount, name: `\u2068${owes.name}\u2069` })
+                : t('payment.part_left_open', { amount })}
+          </p>
+          {!fixed && (payment.partNeedsCustomer || owes) && (
+            <Button
+              variant="outline"
+              size="touch"
+              className="shrink-0 text-foreground"
+              onClick={() => setChoosing(true)}
+              disabled={disabled}
+              data-testid="payment-customer"
+            >
+              {t(owes ? 'common.change' : 'payment.choose_customer')}
+            </Button>
+          )}
+        </div>
       )}
+      <SideSheet open={choosing} onClose={() => setChoosing(false)} title={t('payment.choose_customer')}>
+        <CustomerPicker
+          value={payment.picked}
+          onChange={(next) => {
+            payment.pickCustomer(next);
+            if (next) setChoosing(false);
+          }}
+        />
+      </SideSheet>
     </div>
+  );
+};
+
+/** One method for all of it, or an amount for each. */
+export const SplitRow = ({ payment }: { payment: Payment }) => {
+  const { paymentModes, split } = payment;
+  if (paymentModes.length < 2) return null;
+  return (
+    <ExtraRow label={t('payment.split')}>
+      <RowAction
+        onClick={() => payment.setSplit(!split)}
+        disabled={!payment.totals || payment.working !== null}
+        label={split ? undefined : t('payment.split')}
+      >
+        {split ? t('payment.single_method') : t('payment.split_action')}
+      </RowAction>
+    </ExtraRow>
   );
 };
 

@@ -11,7 +11,8 @@ import ErrorState from '../components/common/ErrorState';
 import BillPane from '../components/payment/BillPane';
 import DiscountRow from '../components/payment/DiscountRow';
 import LoyaltySection from '../components/payment/LoyaltySection';
-import MethodPicker from '../components/payment/MethodPicker';
+import MethodPicker, { SplitRow } from '../components/payment/MethodPicker';
+import OtherPanels from '../components/payment/OtherPanels';
 import PaymentBar from '../components/payment/PaymentBar';
 import PrintNotice from '../components/payment/PrintNotice';
 import DrawerNotice from '../components/payment/DrawerNotice';
@@ -97,9 +98,12 @@ const OpenBill = ({ bill, openedByTap, notSent, onDismissNotSent, refreshBill, o
   );
   const billPane = linesFailed ? <ErrorState onRetry={loadLines} /> : <BillPane lines={lines} payment={payment} full={narrow} />;
 
+  const guest =
+    payment.picked && payment.picked.id === payment.customer ? payment.picked.name : bill.customer_name || bill.customer;
+
   return (
     <Shell
-      title={[where, bill.customer_name || bill.customer].filter(Boolean).join(getActiveDirection() === 'rtl' ? '، ' : ', ')}
+      title={[where, guest].filter(Boolean).join(getActiveDirection() === 'rtl' ? '، ' : ', ')}
       invoice={bill.name}
       onBack={onBack}
       backDisabled={payment.working !== null}
@@ -129,24 +133,28 @@ const OpenBill = ({ bill, openedByTap, notSent, onDismissNotSent, refreshBill, o
             <div className="min-h-0 lg:col-span-5">{billPane}</div>
             <section
               aria-label={t('payment.pay_heading')}
-              className="min-h-0 rounded-lg border border-border bg-card px-panelX py-panelY lg:col-span-7 lg:h-full lg:overflow-y-auto"
+              className="min-h-0 rounded-lg border border-border bg-card px-panelX py-panelY shadow lg:col-span-7 lg:h-full lg:overflow-y-auto"
             >
               {notice}
               <p className="text-sm font-medium text-muted-foreground">{t('payment.amount_due')}</p>
               {payment.nothingDue ? (
-                <p className="mb-6 mt-1 text-2xl font-semibold" data-testid="payment-due">{t('payment.nothing_to_collect')}</p>
+                <p className="mb-4 mt-1 text-2xl font-semibold" data-testid="payment-due">{t('payment.nothing_to_collect')}</p>
               ) : (
-                <p className="mb-6 mt-1 text-5xl font-bold leading-none tabular-nums" data-testid="payment-due">
+                <p className="mb-4 mt-1 text-5xl font-bold leading-none tabular-nums" data-testid="payment-due">
                   <span dir="ltr">{payment.totals ? formatCurrency(payment.due) : '...'}</span>
                 </p>
               )}
               {payment.mayBill && (
-                <>
-                  <PrintNotice payment={payment} className="mb-3" />
+                <div className="space-y-3">
+                  <LoyaltySection payment={payment} bill={bill} />
+                  <PrintNotice payment={payment} />
                   {!payment.nothingDue && <MethodPicker payment={payment} />}
-                  <LoyaltySection payment={payment} invoice={bill.name} />
-                  {payment.discountAllowed && <DiscountRow payment={payment} />}
-                </>
+                  <div className="grid gap-x-8 border-t border-border sm:auto-cols-fr sm:grid-flow-col">
+                    {!payment.nothingDue && <SplitRow payment={payment} />}
+                    {payment.discountAllowed && <DiscountRow payment={payment} />}
+                  </div>
+                  <OtherPanels payment={payment} invoice={bill.name} />
+                </div>
               )}
             </section>
           </div>
@@ -225,6 +233,14 @@ const Payment = () => {
       <Button variant={variant} size="xl" className="min-w-72" onClick={() => navigate('/register', { replace: true })}>{t('payment.new_order')}</Button>
     </div>
   );
+  const leftOpen = result !== null && result.leftOpen > 0 && (
+    <p
+      className="rounded-md border border-warning-tint-border bg-warning-tint px-panelX py-panelY text-lg font-medium text-warning-700"
+      data-testid="payment-left-open"
+    >
+      {t('payment.part_open', { amount: `\u2068${formatCurrency(result.leftOpen)}\u2069` })}
+    </p>
+  );
   // It may have been this till or another: say which bill, and what to do in both cases.
   if (result?.unconfirmed) {
     const where = bill && (billTableLabel(bill) ?? bill.customer_name ?? bill.customer);
@@ -250,6 +266,7 @@ const Payment = () => {
               : t('payment.check_other_till')}
           </p>
         )}
+        {leftOpen}
         {/* Neither button is solid: the advice above is read first. */}
         {nextOrder('outline')}
       </Outcome>
@@ -272,6 +289,7 @@ const Payment = () => {
             {t('payment.change_due_label')} <span dir="ltr" className="tabular-nums">{formatCurrency(result.change)}</span>
           </p>
         )}
+        {leftOpen}
         {nextOrder('default')}
       </Outcome>
     );

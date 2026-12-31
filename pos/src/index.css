@@ -6,6 +6,33 @@
 @tailwind components;
 @tailwind utilities;
 
+/* URY's own colour, crimson #AA1845: the light primary and ring tokens of the URY design system
+   (ury-design/dist/tokens.css), over the older blue of the shared theme. Only for this app, till and captain pages.
+   The till has no dark mode, so the dark values, which still wait for approval there, are not used. */
+@layer base {
+  :root {
+    --primary-50: 342 80% 97%;
+    --primary-100: 342 80% 93%;
+    --primary-200: 342 78% 86%;
+    --primary-300: 342 76% 76%;
+    --primary-400: 342 76% 60%;
+    --primary-500: 341.5 75.3% 38.0%;
+    --primary-600: 342 76% 32%;
+    --primary-700: 342 74% 27%;
+    --primary-800: 342 72% 22%;
+    --primary-900: 342 70% 17%;
+    --primary-950: 342 68% 12%;
+    --primary: 341.5 75.3% 38.0%;
+    --primary-foreground: 210 40% 98%;
+    --primary-tint: 342 70% 96.5%;
+    --primary-tint-border: 342 60% 87%;
+    --ring: 341.5 75.3% 38.0%;
+    /* The one main action of a screen: every `default` Button. */
+    --action: var(--primary);
+    --action-foreground: var(--primary-foreground);
+  }
+}
+
 @layer base {
   body {
     @apply bg-background text-foreground;

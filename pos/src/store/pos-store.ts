@@ -162,6 +162,8 @@ interface POSState {
   /** Why the last cart change was refused. Shown in the cart; `error` is for loads that failed. */
   cartError: string | null;
   paymentModes: string[];
+  /** Those of type Cash: the only ones that take more than what is due and give change. */
+  cashModes: string[];
   orders: Order[];
   selectedAggregator: Aggregator | null;
   currency: string;
@@ -430,6 +432,7 @@ return {
   error: null,
   cartError: null,
   paymentModes: ['Cash'],
+  cashModes: ['Cash'],
   orders: [],
   posProfile: null,
   customerGroups: [],
@@ -627,7 +630,10 @@ return {
   fetchPaymentModes: async () => {
     try {
       const modes = await getPaymentModes();
-      set({ paymentModes: modes });
+      set({
+        paymentModes: modes.map((mode) => mode.mode_of_payment),
+        cashModes: modes.filter((mode) => mode.type === 'Cash').map((mode) => mode.mode_of_payment),
+      });
     } catch (error) {
       console.error('Failed to fetch payment modes:', error);
     }
