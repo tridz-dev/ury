@@ -151,11 +151,14 @@ export async function splitBill(
   itemsToMove: SplitBillItemMove[],
   customer?: string | null
 ): Promise<SplitBillResponse> {
-  const res = await call.post('ury.ury.doctype.ury_order.ury_order.split_bill', {
-    source_invoice: sourceInvoice,
-    items_to_move: itemsToMove,
-    customer: customer || undefined,
-  });
+  const res = await withTimeLimit(
+    call.post('ury.ury.doctype.ury_order.ury_order.split_bill', {
+      source_invoice: sourceInvoice,
+      items_to_move: itemsToMove,
+      customer: customer || undefined,
+    }),
+    SEND_LIMIT_MS
+  );
   return res.message as SplitBillResponse;
 }
 
@@ -164,11 +167,14 @@ export async function tableTransfer(
   newTable: string,
   invoice: string
 ): Promise<void> {
-  await call.post('ury.ury.doctype.ury_order.ury_order.table_transfer', {
-    table,
-    newTable,
-    invoice,
-  });
+  await withTimeLimit(
+    call.post('ury.ury.doctype.ury_order.ury_order.table_transfer', {
+      table,
+      newTable,
+      invoice,
+    }),
+    SEND_LIMIT_MS
+  );
 }
 
 export async function captainTransfer(
@@ -176,11 +182,14 @@ export async function captainTransfer(
   newCaptain: string,
   invoice: string
 ): Promise<void> {
-  await call.post('ury.ury.doctype.ury_order.ury_order.captain_transfer', {
-    currentCaptain,
-    newCaptain,
-    invoice,
-  });
+  await withTimeLimit(
+    call.post('ury.ury.doctype.ury_order.ury_order.captain_transfer', {
+      currentCaptain,
+      newCaptain,
+      invoice,
+    }),
+    SEND_LIMIT_MS
+  );
 }
 
 /**

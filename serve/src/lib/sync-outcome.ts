@@ -1,6 +1,8 @@
-import type { SyncOrderResponse } from './order-api'
+import type { SyncOrderRequest, SyncOrderResponse } from './order-api'
 import { getSyncedInvoiceName, isSyncFailure } from './order-api'
 import { apiErrorMessage } from './api-error'
+import { NoAnswerError } from './time-limit'
+import { DELIVERY } from '../data/order-types'
 
 /**
  * Backend `sync_order` (`ury_order.py`):
@@ -59,8 +61,23 @@ export function classifySyncThrownError(
   return { kind: 'uncertain', message }
 }
 
+/**
+ * Whether a split or a move may have been done although it failed here: no answer, a timeout or a crash.
+ * The server cannot tell a second try from a new one, so none is offered.
+ */
+export function isUnanswered(error: unknown): boolean {
+  if (error instanceof NoAnswerError) return true
+  const status = (error as { httpStatus?: unknown } | null)?.httpStatus
+  return typeof status === 'number' && (status < 400 || status === 408 || status >= 500)
+}
+
+/** The page an order was sent from: the table name, `takeaway` or `delivery`. */
+export const sendDestination = (request: SyncOrderRequest) =>
+  request.table || (request.order_type === DELIVERY ? 'delivery' : 'takeaway')
+
 const LOOK_FIRST_AFTER_MS = 4 * 60_000
-const REPEAT_LIMIT_MS = 12 * 60 * 60_000
+/** After this a send is not repeated, and not kept on the tablet. */
+export const REPEAT_LIMIT_MS = 12 * 60 * 60_000
 
 /**
  * How an unclear send is settled. The server keeps the request_id for a day in its cache, which can be emptied.

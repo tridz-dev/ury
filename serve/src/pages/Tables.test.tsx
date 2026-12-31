@@ -744,6 +744,36 @@ describe('TablesPage actions menu', () => {
     expect(screen.getByRole('button', { name: 'Give to another captain' })).toBeInTheDocument()
   })
 
+  it.each([
+    ['Move to another table', /T2/, 'Move', /Check tables T9 and T2/, tableTransfer],
+    ['Give to another captain', /Cara/, 'Hand over', /Check who has Table T9/, captainTransfer],
+  ] as const)('%s without an answer closes and says what to check', async (menu, option, confirm, text, move) => {
+    const user = userEvent.setup()
+    stubContext({ canTransferCaptain: true, canTransferTable: true, canAccessOther: true })
+    getTables.mockResolvedValue([
+      { name: 'T9', occupied: 1, latest_invoice_time: null, is_take_away: 0, restaurant_room: 'Hall A', table_shape: 'Square' },
+    ])
+    getActiveTableOrders.mockResolvedValue(
+      new Map([['T9', { invoiceName: 'INV-9', waiter: 'captain1', payable: 40, paidOnline: 0, invoicePrinted: false }]])
+    )
+    getUserFullNames.mockResolvedValue(new Map([['captain1', 'Captain One']]))
+    getVacantTablesForBranch.mockResolvedValue([{ name: 'T2', restaurant_room: 'Hall A' }])
+    getBranchCaptains.mockResolvedValue([{ name: 'cara', label: 'Cara' }])
+    move.mockRejectedValue({ httpStatus: 0, message: 'Network Error' })
+
+    render(<TablesPage />)
+    await user.click(await screen.findByRole('button', { name: 'Table actions' }))
+    await user.click(screen.getByRole('button', { name: menu }))
+    const dialog = await screen.findByRole('dialog')
+    await user.click(await within(dialog).findByRole('button', { name: option }))
+    const before = getTables.mock.calls.length
+    await user.click(within(dialog).getByRole('button', { name: confirm }))
+    expect(await screen.findByText(text)).toBeInTheDocument()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(move).toHaveBeenCalledTimes(1)
+    expect(getTables.mock.calls.length).toBeGreaterThan(before)
+  })
+
   it('hides captain transfer without the capability', async () => {
     const user = userEvent.setup()
     stubContext({ canTransferCaptain: false, canTransferTable: true, canAccessOther: true })

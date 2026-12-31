@@ -740,7 +740,15 @@
     "open_unclear": "Open {{order}}",
     "unclear_order": "{{order}}: we could not confirm that the order was sent.",
     "logout_unsent": "{{order}} has dishes that were not sent or not confirmed. They are removed.",
-    "cancel_unclear": "We could not confirm that the order was cancelled. Ask a cashier to check it, and any refund, in the POS."
+    "cancel_unclear": "We could not confirm that the order was cancelled. Ask a cashier to check it, and any refund, in the POS.",
+    "refused_title": "{{order}}: the order was not saved.",
+    "refused_no_reason": "Someone else may have changed it.",
+    "refused_help": "Its dishes are waiting. Open it to change or send them again.",
+    "discard_dishes": "Discard the dishes",
+    "discard_help": "{{order}}: the dishes that were not sent are removed.",
+    "split_unclear": "No answer: the bill may or may not have been split. Check the bills of {{order}} before splitting again.",
+    "table_move_unclear": "No answer: the order may or may not have been moved. Check tables {{from}} and {{to}} before moving it again.",
+    "captain_move_unclear": "No answer: the order may or may not have been handed over. Check who has {{order}} before handing it over again."
   },
   "ops": {
     "notifications": "Notifications",
