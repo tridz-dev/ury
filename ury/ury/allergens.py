@@ -95,7 +95,12 @@ def get_allergens_for_items(item_codes, rollup=None):
         own.setdefault(row.parent, set()).add(row.allergen)
 
     details = {
-        a.name: {"name": a.name, "code": a.code or a.name[:3].upper(), "icon": a.icon}
+        a.name: {
+            "name": a.name,
+            "label": frappe._(a.name),
+            "code": a.code or a.name[:3].upper(),
+            "icon": a.icon,
+        }
         for a in frappe.get_all(
             "Allergen", filters={"enabled": 1}, fields=["name", "code", "icon"]
         )

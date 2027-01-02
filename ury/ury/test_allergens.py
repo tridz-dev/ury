@@ -111,6 +111,12 @@ class TestAllergenRollupAndSurfaces(FrappeTestCase):
         self.assertEqual(res["TST-ALG-PLAIN"], [])
         self.assertEqual({a["name"] for a in res["TST-ALG-MILK"]}, {"Milk", "Eggs"})
 
+    def test_every_allergen_carries_a_translatable_label(self):
+        with patch.object(allergens, "get_component_items", side_effect=self._components):
+            res = allergens.get_allergens_for_items(["TST-ALG-MILK"], rollup=False)
+        for a in res["TST-ALG-MILK"]:
+            self.assertEqual(a["label"], frappe._(a["name"]))
+
     def test_rollup_setting_off_gives_own_only(self):
         with patch.object(allergens, "get_component_items", side_effect=self._components):
             res = allergens.get_allergens_for_items(["TST-ALG-DISH"], rollup=False)
@@ -216,3 +222,71 @@ class TestAllergenRollupAndSurfaces(FrappeTestCase):
             self.assertNotIn("allergens", kots[0]["kot_items"][0])
         finally:
             _set_settings(enable_allergens=1)
+
+
+
+class TestRealBomRollup(FrappeTestCase):
+    """Roll-up through real, submitted BOMs including a sub-assembly (no mocks)."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.company = frappe.db.get_value("Company", {}, "name")
+        if not cls.company:
+            return
+        allergens.seed_allergens()
+        _set_settings(enable_allergens=1, rollup_from_bom=1, show_on_pos=1)
+        _make_item("TST-RB-FLOUR", ["Cereals containing gluten"])
+        _make_item("TST-RB-EGGS", ["Eggs"])
+        _make_item("TST-RB-FISH", ["Fish"])
+        _make_item("TST-RB-DOUGH")
+        _make_item("TST-RB-DISH", ["Sulphur dioxide and sulphites"])
+        dough = cls._bom("TST-RB-DOUGH", [("TST-RB-FLOUR", None), ("TST-RB-EGGS", None)])
+        cls._bom("TST-RB-DISH", [("TST-RB-DOUGH", dough), ("TST-RB-FISH", None)])
+
+    @classmethod
+    def _bom(cls, item, rows):
+        bom = frappe.get_doc(
+            {
+                "doctype": "BOM",
+                "item": item,
+                "company": cls.company,
+                "quantity": 1,
+                "is_default": 1,
+                "is_active": 1,
+                "rm_cost_as_per": "Valuation Rate",
+                "items": [
+                    {"item_code": c, "qty": 1, **({"bom_no": b} if b else {})} for c, b in rows
+                ],
+            }
+        )
+        bom.insert(ignore_permissions=True)
+        bom.submit()
+        return bom.name
+
+    def setUp(self):
+        if not self.company:
+            self.skipTest("needs a Company for BOM creation")
+
+    def test_dish_is_own_plus_sub_assembly_components(self):
+        res = allergens.get_allergens_for_items(["TST-RB-DISH"], rollup=True)
+        self.assertEqual(
+            {a["name"] for a in res["TST-RB-DISH"]},
+            {"Sulphur dioxide and sulphites", "Fish", "Eggs", "Cereals containing gluten"},
+        )
+
+    def test_rollup_off_keeps_only_own(self):
+        res = allergens.get_allergens_for_items(["TST-RB-DISH"], rollup=False)
+        self.assertEqual({a["name"] for a in res["TST-RB-DISH"]}, {"Sulphur dioxide and sulphites"})
+
+    def test_cancelled_bom_stops_contributing(self):
+        extra = "TST-RB-SOLO"
+        _make_item(extra, [])
+        _make_item("TST-RB-NUTS", ["Peanuts"])
+        name = self._bom(extra, [("TST-RB-NUTS", None)])
+        self.assertEqual(
+            [a["code"] for a in allergens.get_allergens_for_items([extra], rollup=True)[extra]],
+            ["PEA"],
+        )
+        frappe.get_doc("BOM", name).cancel()
+        self.assertEqual(allergens.get_allergens_for_items([extra], rollup=True)[extra], [])

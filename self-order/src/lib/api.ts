@@ -34,7 +34,7 @@ export interface MenuItem {
   item_image: string | null
   course: string | null
   course_label: string | null
-  allergens?: { name: string; code: string; icon?: string | null }[]
+  allergens?: { name: string; label?: string; code: string; icon?: string | null }[]
 }
 
 export interface MenuResponse {

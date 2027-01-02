@@ -27,13 +27,13 @@ const MenuCard: FC<MenuCardProps> = ({
   return (
     <div
       className={cn(
-        "bg-white rounded-lg shadow-sm overflow-hidden hover:shadow-md transition-shadow cursor-pointer h-56 flex flex-col",
+        "bg-white rounded-lg shadow-sm overflow-hidden hover:shadow-md transition-shadow cursor-pointer min-h-56 flex flex-col [container-type:inline-size]",
         disabled && "opacity-50 cursor-not-allowed pointer-events-none"
       )}
       onClick={disabled ? undefined : onClick}
     >
       {/* Image section - fixed height */}
-      <div className="h-24">
+      <div className="h-24 shrink-0">
         {item_image ? (
           <img
             src={item_image}
@@ -75,7 +75,7 @@ const MenuCard: FC<MenuCardProps> = ({
           </p>
         </div>
 
-        <AllergenBadges allergens={allergens} className="mt-1" />
+        <AllergenBadges allergens={allergens} className="mt-1" iconsNeedRoom />
 
         {/* Price section - pushed to bottom */}
         <div className="mt-auto pt-2">

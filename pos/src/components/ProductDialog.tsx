@@ -467,10 +467,10 @@ const ProductDialog: React.FC<ProductDialogProps> = ({
                       )}
                     >
                       <div className="flex justify-between items-center">
-                        <span>
-                          {addon.name}
+                        <div>
+                          <span>{addon.name}</span>
                           <AllergenBadges allergens={menuItems.find((m: any) => m.item === addon.id)?.allergens} className="mt-1" />
-                        </span>
+                        </div>
                         <span className="text-sm text-gray-500">+{formatCurrency(Number(addon.price))}</span>
                       </div>
                     </button>

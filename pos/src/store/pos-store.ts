@@ -30,7 +30,7 @@ export interface MenuItem extends Omit<APIMenuItem, 'rate' | 'item_image'> {
   quantity?: number;
   description?: string;
   special_dish?: 1 | 0;
-  allergens?: { name: string; code: string; icon?: string | null }[];
+  allergens?: { name: string; label?: string; code: string; icon?: string | null }[];
   category?: string;
   variants?: Array<{ id: string; name: string; price: number }>;
   addons?: Array<{ id: string; name: string; price: number; category: 'sides' | 'drinks' | 'desserts' }>;
