@@ -6,6 +6,7 @@ import { formatCurrency } from '@ury/core';
 import { Button, Dialog, DialogContent, Input } from '@ury/ui';
 import { db } from '@ury/core';
 import { t } from '../i18n';
+import AllergenBadges from './AllergenBadges';
 
 interface Variant {
   id: string;
@@ -363,6 +364,7 @@ const ProductDialog: React.FC<ProductDialogProps> = ({
                 </>
               )}
             </div>
+            <AllergenBadges allergens={selectedItem?.allergens} className="mt-2" />
           </div>
 
           <div className="mt-6">
@@ -428,7 +430,10 @@ const ProductDialog: React.FC<ProductDialogProps> = ({
                           : 'border-gray-200 hover:border-blue-200'
                       )}
                     >
-                      <div className="font-medium">{variant.name}</div>
+                      <div>
+                        <div className="font-medium">{variant.name}</div>
+                        <AllergenBadges allergens={menuVariant?.allergens} className="mt-1" />
+                      </div>
                       <div className="text-sm text-gray-500">{formatCurrency(menuVariant ? Number(menuVariant.price) : 0)}</div>
                     </button>
                   );
@@ -462,7 +467,10 @@ const ProductDialog: React.FC<ProductDialogProps> = ({
                       )}
                     >
                       <div className="flex justify-between items-center">
-                        <span>{addon.name}</span>
+                        <div>
+                          <span>{addon.name}</span>
+                          <AllergenBadges allergens={menuItems.find((m: any) => m.item === addon.id)?.allergens} className="mt-1" />
+                        </div>
                         <span className="text-sm text-gray-500">+{formatCurrency(Number(addon.price))}</span>
                       </div>
                     </button>

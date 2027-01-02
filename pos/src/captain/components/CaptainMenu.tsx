@@ -120,6 +120,7 @@ const CaptainMenu: React.FC<CaptainMenuProps> = ({ canAddItems }) => {
                 price={item.price}
                 item_image={item.image}
                 course={item.course_label || item.course}
+                allergens={item.allergens}
                 item={item.item}
                 onClick={() => handleTap(item)}
                 disabled={disabled}

@@ -122,6 +122,10 @@ ury_demo_transaction_doctypes = [
 # ----------
 
 # add methods and filters to jinja environment
+jinja = {
+    "methods": ["ury.ury.allergens.allergen_line"],
+}
+
 # jinja = {
 # 	"methods": "ury.utils.jinja_methods",
 # 	"filters": "ury.utils.jinja_filters"

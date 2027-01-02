@@ -376,6 +376,7 @@ def get_customer_menu(session):
             room=None,
             order_type=order_type,
             cashier=False,
+            surface="menu",
         )
 
     # resolve_restaurant_menu() already returns a sanitized item list
@@ -541,6 +542,7 @@ def add_customer_items(session, items):
                 room=None,
                 order_type="Dine In" if session.table else "Take Away",
                 cashier=False,
+                surface=None,  # only item codes are used here; skip allergen lookups
             )["items"]
         }
 

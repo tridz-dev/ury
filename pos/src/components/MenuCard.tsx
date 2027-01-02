@@ -1,6 +1,7 @@
 import { FC } from 'react';
 import { cn } from '@ury/ui';
 import { formatCurrency } from '@ury/core';
+import AllergenBadges, { Allergen } from './AllergenBadges';
 
 interface MenuCardProps {
   id: string;
@@ -8,6 +9,7 @@ interface MenuCardProps {
   price: number;
   item_image: string | null;
   course?: string;
+  allergens?: Allergen[];
   item: string;
   onClick?: () => void;
   disabled?: boolean;
@@ -18,19 +20,20 @@ const MenuCard: FC<MenuCardProps> = ({
   price, 
   item_image, 
   course, 
+  allergens,
   onClick,
   disabled 
 }) => {
   return (
     <div
       className={cn(
-        "bg-white rounded-lg shadow-sm overflow-hidden hover:shadow-md transition-shadow cursor-pointer h-56 flex flex-col",
+        "bg-white rounded-lg shadow-sm overflow-hidden hover:shadow-md transition-shadow cursor-pointer min-h-56 flex flex-col [container-type:inline-size]",
         disabled && "opacity-50 cursor-not-allowed pointer-events-none"
       )}
       onClick={disabled ? undefined : onClick}
     >
       {/* Image section - fixed height */}
-      <div className="h-24">
+      <div className="h-24 shrink-0">
         {item_image ? (
           <img
             src={item_image}
@@ -71,6 +74,8 @@ const MenuCard: FC<MenuCardProps> = ({
             {course || ' '}
           </p>
         </div>
+
+        <AllergenBadges allergens={allergens} className="mt-1" iconsNeedRoom />
 
         {/* Price section - pushed to bottom */}
         <div className="mt-auto pt-2">

@@ -4,6 +4,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '
 import { useIdleReset } from '../hooks/useIdleReset'
 import { useOrderingSession } from '../hooks/useOrderingSession'
 import type { MenuItem, OrderingContext } from '../lib/api'
+import AllergenChips from './shared/AllergenChips'
 
 const IDLE_WARN_MS = 60000
 const IDLE_RESET_GRACE_MS = 15000
@@ -306,6 +307,7 @@ function MenuCard({
       )}
       <div className="p-4">
         <div className="text-lg font-medium">{item.item_name}</div>
+        <AllergenChips allergens={item.allergens} />
         <div className="mt-1 text-base text-muted-foreground tabular-nums">{formatCurrency(item.rate)}</div>
         {qtyInCart > 0 && (
           <div className="mt-2 text-sm font-semibold text-primary">In cart: {qtyInCart}</div>

@@ -30,6 +30,7 @@ export interface MenuItem extends Omit<APIMenuItem, 'rate' | 'item_image'> {
   quantity?: number;
   description?: string;
   special_dish?: 1 | 0;
+  allergens?: { name: string; label?: string; code: string; icon?: string | null }[];
   category?: string;
   variants?: Array<{ id: string; name: string; price: number }>;
   addons?: Array<{ id: string; name: string; price: number; category: 'sides' | 'drinks' | 'desserts' }>;
@@ -427,6 +428,7 @@ export const usePOSStore = create<POSStore>((set, get) => ({
         course_label: item.course_label || item.course,
         description: item.description || '',
         special_dish: item.special_dish || 0,
+        allergens: item.allergens || [],
         tax_rate: 0,
       }));
 
